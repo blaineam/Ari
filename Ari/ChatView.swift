@@ -23,11 +23,10 @@ struct ChatView: View {
     init(_ bot: Bot) { self.bot = bot }
     @State private var inputText: String = ""
     @State private var spokenText: String = ""
-    @State private var TTS: Bool = false
+    @AppStorage("TTS")  private var TTS: Bool = false
     @State private var currentResponse: Message?
 
     @State private var loading = false
-    @State private var stopping = false
     @State private var presentedPrompts: [SuggestedMessage] = []
 
     @FocusState private var inputFocused: Bool
@@ -36,7 +35,6 @@ struct ChatView: View {
 
     func stop() {
         bot.stop()
-        stopping = true
         loading = false
         synthesizer.stopSpeaking(at: .immediate)
     }
@@ -50,7 +48,6 @@ struct ChatView: View {
             inputText = ""
             self.spokenText = ""
             self.loading = true
-            self.stopping = false
             self.currentResponse = Message(content: "", isCurrentUser: false)
             messages.append(self.currentResponse!)
             Task {
@@ -95,7 +92,7 @@ struct ChatView: View {
                 Button {
                     self.TTS.toggle()
                 } label: {
-                    Image(systemName: TTS ? "speaker.slash.fill" : "speaker.wave.3.fill")
+                    Image(systemName: TTS ? "speaker.wave.3.fill": "speaker.slash.fill")
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(width: 20, height: 20, alignment: .center)
@@ -226,7 +223,7 @@ struct ChatView: View {
                 self.messages[row].content = newValue
             }
         }.onChange(of: loading) { _, newValue in
-            if self.TTS && self.stopping == false && newValue == false && self.synthesizer.isSpeaking {
+            if self.TTS && newValue == false && self.synthesizer.isSpeaking {
                 speak()
             }
         }.onChange(of: self.TTS) { _, newValue in
