@@ -43,7 +43,21 @@ open class LLM: ObservableObject {
     
     @Published public private(set) var output = ""    
     @MainActor public func setOutput(to newOutput: consuming String) {
-        output = newOutput
+        var out = newOutput
+        for search in [
+            "<</think>",
+            "<<think>",
+            "<</response>",
+            "<?</＞>",
+            "<</＞",
+            "<｜end▁of▁sentence｜>",
+            "<｜begin▁of▁sentence｜>",
+            "<｜Assistant｜>",
+            "<｜User｜>",
+        ] {
+            out = out.replacingOccurrences(of: search, with: "")
+        }
+        output = out
     }
     
     private var context: Context!
@@ -62,10 +76,10 @@ open class LLM: ObservableObject {
         stopSequence: String? = nil,
         history: [Chat] = [],
         seed: UInt32 = .random(in: .min ... .max),
-        topK: Int32 = 40,
+        topK: Int32 = 64,
         topP: Float = 0.95,
-        temp: Float = 0.8,
-        historyLimit: Int = 8,
+        temp: Float = 0.6,
+        historyLimit: Int = 12,
         maxTokenCount: Int32 = 2048
     ) {
         self.path = path.cString(using: .utf8)!
@@ -544,6 +558,16 @@ public struct Template {
         )
     }
     
+    public static func deepseek(_ systemPrompt: String? = nil) -> Template {
+        return Template(
+            system: ("<｜begin▁of▁sentence｜>", "\r\n\n"),
+            user: ("<｜User｜>","\r\n\n"),
+            bot: ("<｜Assistant｜>", "\r\n\n"),
+            stopSequence: "<｜end▁of▁sentence｜>",
+            systemPrompt: systemPrompt
+        )
+    }
+    
     public static func llama(_ systemPrompt: String? = nil) -> Template {
         return Template(
             prefix: "[INST] ",
@@ -617,7 +641,7 @@ public struct HuggingFaceModel {
         self.filterRegexPattern = "(?i)\(quantization.rawValue)"
     }
     
-    package func getDownloadURLStrings() async throws -> [String] {
+    private func getDownloadURLStrings() async throws -> [String] {
         let url = URL(string: "https://huggingface.co/\(name)/tree/main")!
         let data = try await url.getData()
         let content = String(data: data, encoding: .utf8)!
@@ -627,7 +651,7 @@ public struct HuggingFaceModel {
         return matches.map { match in root + match }
     }
 
-    package func getDownloadURL() async throws -> URL? {
+    private func getDownloadURL() async throws -> URL? {
         let urlStrings = try await getDownloadURLStrings()
         for urlString in urlStrings {
             let found = try filterRegexPattern.hasMatch(in: urlString)
@@ -690,7 +714,7 @@ extension URL {
     }
 }
 
-package extension String {
+private extension String {
     func matches(in content: String) throws -> [String] {
         let pattern = try NSRegularExpression(pattern: self)
         let range = NSRange(location: 0, length: content.utf16.count)

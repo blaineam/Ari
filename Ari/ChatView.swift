@@ -6,14 +6,65 @@
 //
 import AVKit
 import Combine
-import LLM
 import SwiftUI
+import AppIntents
+import MarkdownUI
 
 class Bot: LLM {
-    convenience init() {
-        let url = Bundle.main.url(forResource: "rocket-3b.Q5_K_S", withExtension: "gguf")!
-        let systemPrompt = "You are a helpful assistant named Ari."
-        self.init(from: url, template: .chatML(systemPrompt), maxTokenCount: 10000)
+    convenience init(_ promptExpansion: String = "", _ isAppIntent: Bool = false,  _ model: String? = nil) {
+#if os(iOS) || os(watchOS) || os(tvOS)
+    var targetModel =  "DeepSeek-R1-Distill-Qwen-1.5B-Q6_K"
+#elseif os(macOS)
+    var targetModel = "DeepSeek-R1-Distill-Llama-8B-Q5_K_M"
+#else
+    var targetModel =  "DeepSeek-R1-Distill-Qwen-1.5B-Q6_K"
+#endif
+        
+        if model != nil {
+            targetModel = model!
+        }
+        
+        //"rocket-3b.Q5_K_S"  "Qwen2.5-Coder-3B-Instruct.Q5_K_M"
+        let url = Bundle.main.url(forResource: targetModel, withExtension: "gguf")!
+        let systemPrompt = "You are a helpful assistant named Ari.  " + promptExpansion
+        self.init(from: url, template: .deepseek(systemPrompt), topK: isAppIntent ? 32 : 64, maxTokenCount: Int32(isAppIntent ? 500 : 20000))
+    }
+}
+
+struct AskAri: AppIntent {
+    static var openAppWhenRun: Bool = false
+    static var title: LocalizedStringResource = "Ask Ari"
+    static var description = "Gets an answer from Ari for your question."
+    
+    @Parameter(title: "Question")
+    var question: String
+    
+    static var parameterSummary: some ParameterSummary {
+        Summary("Ask Ari \(\.$question)")
+    }
+    
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let bot: Bot = Bot("Use only plain text and Keep responses no longer than 4 sentences.", true)
+        await bot.respond(to: self.question)
+        
+        return .result(
+            value: bot.output,
+            dialog: "\(bot.output)"
+        )
+    }
+}
+
+class AppShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: AskAri(),
+            phrases: [
+                "Ask \(.applicationName)",
+            ],
+            shortTitle: "Ask Ari",
+            systemImageName: "sparkles"
+        )
     }
 }
 
@@ -113,6 +164,7 @@ struct ChatView: View {
                 }.buttonStyle(PlainButtonStyle())
                 Spacer()
                 Button {
+                    stop()
                     messages = [defaultMessage]
                     bot.history = []
                     self.presentedPrompts = self.pickedPrompts
@@ -213,6 +265,11 @@ struct ChatView: View {
         }.onAppear(perform: {
             self.presentedPrompts = self.pickedPrompts
         }).onChange(of: bot.output) { oldValue, newValue in
+            
+            if bot.output.count > 200 && bot.output.prefix(bot.output.count - 200).contains(bot.output.suffix(200)) {
+                stop()
+            }
+            
             if self.TTS && oldValue.count < newValue.count {
                 self.spokenText += String(newValue[oldValue.endIndex...])
                 if self.spokenText.count > 100 {
@@ -233,6 +290,7 @@ struct ChatView: View {
         }
     }
 }
+
 
 #Preview {
     ChatView(Bot())
