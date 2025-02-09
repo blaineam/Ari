@@ -11,12 +11,12 @@ import AppIntents
 import MarkdownUI
 
 class Bot: LLM {
-    convenience init(_ promptExpansion: String = "", _ isAppIntent: Bool = false,  _ model: String? = nil) {
-#if os(iOS) || os(watchOS) || os(tvOS)
-    var targetModel =  "DeepSeek-R1-Distill-Qwen-1.5B-Q6_K"
-#elseif os(macOS)
+    convenience init(_ promptExpansion: String = "", _ isAppIntent: Bool = false,  _ model: String? = nil, history: [Chat] = []) {
+#if os(macOS)
+    let historyLimit: Int = 100
     var targetModel = "DeepSeek-R1-Distill-Llama-8B-Q5_K_M"
 #else
+    let historyLimit: Int = 25
     var targetModel =  "DeepSeek-R1-Distill-Qwen-1.5B-Q6_K"
 #endif
         
@@ -27,7 +27,7 @@ class Bot: LLM {
         //"rocket-3b.Q5_K_S"  "Qwen2.5-Coder-3B-Instruct.Q5_K_M"
         let url = Bundle.main.url(forResource: targetModel, withExtension: "gguf")!
         let systemPrompt = "You are a helpful assistant named Ari.  " + promptExpansion
-        self.init(from: url, template: .deepseek(systemPrompt), topK: isAppIntent ? 32 : 64, maxTokenCount: Int32(isAppIntent ? 500 : 20000))
+        self.init(from: url, template: .deepseek(systemPrompt), history: history, topK: isAppIntent ? 32 : 64, historyLimit: historyLimit, maxTokenCount: Int32(isAppIntent ? 500 : 20000))
     }
 }
 
@@ -69,16 +69,19 @@ class AppShortcuts: AppShortcutsProvider {
 }
 
 struct ChatView: View {
+    @ObservedObject var chatModel: ChatModel = ChatModel()
     @ObservedObject var bot: Bot
-    @State var messages = DataSource.messages
     init(_ bot: Bot) { self.bot = bot }
     @State private var inputText: String = ""
     @State private var spokenText: String = ""
     @AppStorage("TTS")  private var TTS: Bool = false
     @State private var currentResponse: Message?
+    @State private var selectedConversation: Conversation?
 
+    @State private var isDrawerOpen = false
     @State private var loading = false
     @State private var presentedPrompts: [SuggestedMessage] = []
+    @State private var confirmDelete: Bool = false
 
     @FocusState private var inputFocused: Bool
 
@@ -94,13 +97,13 @@ struct ChatView: View {
         Task {
             self.inputFocused = false
             let userMessage = Message(content: inputText, isCurrentUser: true)
-            messages.append(userMessage)
+            chatModel.current?.messages.append(userMessage)
             let temporaryInput = inputText
             inputText = ""
             self.spokenText = ""
             self.loading = true
             self.currentResponse = Message(content: "", isCurrentUser: false)
-            messages.append(self.currentResponse!)
+            chatModel.current?.messages.append(self.currentResponse!)
             Task {
                 await bot.respond(to: temporaryInput)
                 loading = false
@@ -136,24 +139,45 @@ struct ChatView: View {
         }
         return picks
     }
-
-    var body: some View {
-        VStack {
+    
+    var header: some View {
+        GeometryReader { geometry in
             HStack {
+                HStack {
+                    Button {
+                        withAnimation(.easeInOut) {
+                            chatModel.load()
+                            isDrawerOpen.toggle()
+                        }
+                    } label: {
+                        Image(systemName: isDrawerOpen ? "xmark": "list.bullet")
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 20, height: 20, alignment: .center)
+                            .padding(10).contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer), options: .nonRepeating))
+                    }.background(.secondary.opacity(0.2))
+                        .cornerRadius(30).padding(.leading, 10).buttonStyle(PlainButtonStyle())
+                    Button {
+                        withAnimation {
+                            self.TTS.toggle()
+                        }
+                    } label: {
+                        Image(systemName: TTS ? "speaker.wave.3.fill": "speaker.slash.fill")
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 20, height: 20, alignment: .center)
+                            .padding(10).contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer), options: .nonRepeating))
+                    }.background(.secondary.opacity(0.2))
+                        .cornerRadius(30).padding(.leading, 10).buttonStyle(PlainButtonStyle())
+                    Spacer()
+                }.padding(.horizontal, 10).frame(width:  geometry.size.width / 2 - 25 - 10, height: 60)
                 Button {
-                    self.TTS.toggle()
-                } label: {
-                    Image(systemName: TTS ? "speaker.wave.3.fill": "speaker.slash.fill")
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 20, height: 20, alignment: .center)
-                        .padding(10)
-                }.background(.secondary.opacity(0.2))
-                    .cornerRadius(30).padding(10).buttonStyle(PlainButtonStyle())
-                Spacer()
-                Button {
-                    self.inputText = "Who are you?"
-                    queryLLM()
+                    withAnimation {
+                        isDrawerOpen = false
+                        chatModel.add(Conversation())
+                        self.inputText = "Who are you?"
+                        queryLLM()
+                    }
                 } label: {
                     Image("Ari-logo")
                         .resizable()
@@ -162,109 +186,185 @@ struct ChatView: View {
                         .cornerRadius(40)
                         .padding(10)
                 }.buttonStyle(PlainButtonStyle())
-                Spacer()
-                Button {
-                    stop()
-                    messages = [defaultMessage]
-                    bot.history = []
-                    self.presentedPrompts = self.pickedPrompts
-                } label: {
-                    Image(systemName: "pencil")
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 20, height: 20, alignment: .center)
-                        .padding(10)
-                }.background(.secondary.opacity(0.2))
-                    .cornerRadius(30).padding(10).buttonStyle(PlainButtonStyle())
-            }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack {
-                        ForEach(messages, id: \.self) { message in
-                            MessageView(currentMessage: message)
-                                .id(message)
-                        }
-                    }
-                    .onReceive(Just(messages)) { _ in
-                        withAnimation {
-                            proxy.scrollTo(messages.last, anchor: .bottom)
-                        }
-                    }.onAppear {
-                        withAnimation {
-                            proxy.scrollTo(messages.last, anchor: .bottom)
-                        }
-                    }
-                }
-                if messages.count == 1 && inputText.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 20) {
-                            ForEach(self.presentedPrompts, id: \.self) { prompt in
-                                Button {
-                                    self.inputText = prompt.header + " " + prompt.body
-                                    queryLLM()
-                                } label: {
-                                    VStack(alignment: .leading) {
-                                        Text(prompt.header)
-                                            .bold()
-                                            .dynamicTypeSize(.xxLarge)
-                                            .foregroundColor(.primary)
-                                            .padding(.top, 10)
-                                            .padding(.leading, 10)
-                                            .padding(.trailing, 10)
-                                            .padding(.bottom, 5)
-                                        Text(prompt.body)
-                                            .dynamicTypeSize(.medium)
-                                            .foregroundColor(.primary)
-                                            .padding(.leading, 10)
-                                            .padding(.trailing, 10)
-                                            .padding(.bottom, 10)
-                                    }
-                                }.background(.secondary.opacity(0.2))
-                                    .cornerRadius(20).buttonStyle(PlainButtonStyle())
-                                    .id(prompt)
-                            }
-                        }.padding(.leading, 10)
-                    }
-                }
                 HStack {
-                    TextField("Ask Ari anything...", text: $inputText, axis: .vertical)
-                        .lineLimit(1 ... 10)
-                        .padding(10)
-                        .background(.secondary.opacity(0.2))
-                        .cornerRadius(20).focusEffectDisabled()
-                        .border(.clear)
-                        .textFieldStyle(.plain)
-                        .focused($inputFocused)
+                    Spacer()
                     Button {
-                        if loading {
+                        withAnimation {
+                            isDrawerOpen = false
                             stop()
-                        } else {
-                            queryLLM()
+                            chatModel.add(Conversation())
+                            bot.history = chatModel.current?.history ?? []
+                            self.presentedPrompts = self.pickedPrompts
                         }
                     } label: {
-                        if loading {
-                            Image(systemName: "stop.fill")
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 20, height: 20, alignment: .center)
-                                .padding(10)
-                        } else {
-                            Image(systemName: "paperplane.fill")
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 20, height: 20, alignment: .center)
-                                .padding(10)
+                        Image(systemName: "pencil")
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 20, height: 20, alignment: .center)
+                            .padding(10)
+                    }.background(.secondary.opacity(0.2))
+                        .cornerRadius(30).padding(.trailing, 10).buttonStyle(PlainButtonStyle())
+                }.padding(.horizontal, 10).padding(.trailing, 10).frame(width: geometry.size.width / 2 - 25 - 8, height: 50)
+            }.frame(height: 60)
+        }.padding(0).frame(height: 60)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .bottomLeading) {
+            VStack {
+                header
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack {
+                            ForEach(chatModel.current?.messages ?? [], id: \.self) { message in
+                                MessageView(currentMessage: message)
+                                    .id(message)
+                            }
                         }
-                    }.disabled(inputText.isEmpty && !loading)
-                        .foregroundColor(.white)
-                        .background(.accent)
-                        .cornerRadius(20).buttonStyle(PlainButtonStyle())
+                        .onReceive(Just(chatModel.current?.messages)) { _ in
+                            withAnimation {
+                                proxy.scrollTo(chatModel.current?.messages.last, anchor: .bottom)
+                            }
+                        }.onAppear {
+                            withAnimation {
+                                proxy.scrollTo(chatModel.current?.messages.last, anchor: .bottom)
+                            }
+                        }
+                    }
+                    if chatModel.current?.messages.count == 1 && inputText.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 20) {
+                                ForEach(self.presentedPrompts, id: \.self) { prompt in
+                                    Button {
+                                        self.inputText = prompt.header + " " + prompt.body
+                                        queryLLM()
+                                    } label: {
+                                        VStack(alignment: .leading) {
+                                            Text(prompt.header)
+                                                .bold()
+                                                .dynamicTypeSize(.xxLarge)
+                                                .foregroundColor(.primary)
+                                                .padding(.top, 10)
+                                                .padding(.leading, 10)
+                                                .padding(.trailing, 10)
+                                                .padding(.bottom, 5)
+                                            Text(prompt.body)
+                                                .dynamicTypeSize(.medium)
+                                                .foregroundColor(.primary)
+                                                .padding(.leading, 10)
+                                                .padding(.trailing, 10)
+                                                .padding(.bottom, 10)
+                                        }
+                                    }.background(.secondary.opacity(0.2))
+                                        .cornerRadius(20).buttonStyle(PlainButtonStyle())
+                                        .id(prompt)
+                                }
+                            }.padding(.leading, 10)
+                        }
+                    }
+                    HStack {
+                        TextField("Ask Ari anything...", text: $inputText, axis: .vertical)
+                            .lineLimit(1 ... 10)
+                            .padding(10)
+                            .background(.secondary.opacity(0.2))
+                            .cornerRadius(20).focusEffectDisabled()
+                            .border(.clear)
+                            .textFieldStyle(.plain)
+                            .focused($inputFocused)
+                        Button {
+                            withAnimation {
+                                isDrawerOpen = false
+                                if loading {
+                                    stop()
+                                } else {
+                                    queryLLM()
+                                }
+                            }
+                        } label: {
+                            Image(systemName: loading ? "stop.fill" : "paperplane.fill")
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 20, height: 20, alignment: .center)
+                                .padding(10).contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer), options: .nonRepeating))
+                       
+                        }.disabled(inputText.isEmpty && !loading)
+                            .foregroundColor(.white)
+                            .background(.accent)
+                            .cornerRadius(20).buttonStyle(PlainButtonStyle())
+                    }
+                    .padding()
                 }
-                .padding()
             }
-        }.onAppear(perform: {
+           if isDrawerOpen {
+                   VStack {
+                       Text("Previous Chats").font(.headline).padding(10).padding(.top, 5)
+                       List(chatModel.conversations, id: \.self, selection: $selectedConversation) { conversation in
+                           Text(conversation.title)
+                               .padding(.vertical, 10)
+                               .listRowBackground(Color.clear)
+                               .contextMenu {
+                               Button {
+                                   withAnimation {
+                                       chatModel.remove(conversation)
+                                   }
+                               } label: {
+                                   HStack {
+                                       Image(systemName: "trash")
+                                       Text("Delete")
+                                   }
+                               }
+                           }
+                       }.listStyle(PlainListStyle())
+                           .background(.clear)
+                        .scrollContentBackground(.hidden)
+                       Button {
+                           confirmDelete = true
+                       } label: {
+                           HStack {
+                               Image(systemName: "trash")
+                                   .resizable()
+                                   .aspectRatio(contentMode: .fit)
+                                   .frame(width: 20, height: 20, alignment: .center)
+                                   
+                               Text("Delete All")
+                           }
+                           .padding(10)
+                       }
+                       .foregroundColor(.white)
+                       .background(.red)
+                       .cornerRadius(30).buttonStyle(PlainButtonStyle())
+                       .padding(.bottom, 10)
+                       .padding(.top, 5)
+                   }
+                   .frame(width: 250, height: geometry.size.height - 68)
+                   .background(Color.secondarySystemBackground)
+                   .roundedCorners(30, corners: [.topRight, .bottomRight])
+                   .edgesIgnoringSafeArea(.all)
+                   .transition(
+                    .asymmetric(
+                        insertion: .move(edge: .leading),
+                        removal: .move(edge: .leading).combined(with: .opacity)
+                    ))
+           }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear(perform: {
             self.presentedPrompts = self.pickedPrompts
-        }).onChange(of: bot.output) { oldValue, newValue in
+        })
+        .onChange(of: selectedConversation) { oldValue, newValue in
+            if newValue != nil {
+                withAnimation {
+                    stop()
+                    chatModel.select(newValue!)
+                    bot.history = chatModel.current?.history ?? []
+                    //bot = Bot("", false, nil, chatModel.current?.history ?? [])
+                    isDrawerOpen = false
+                    selectedConversation = nil
+                }
+            }
+        }
+        .onChange(of: bot.output) { oldValue, newValue in
             
             if bot.output.count > 200 && bot.output.prefix(bot.output.count - 200).contains(bot.output.suffix(200)) {
                 stop()
@@ -276,17 +376,38 @@ struct ChatView: View {
                     speak()
                 }
             }
-            if let row = self.messages.firstIndex(where: { $0.id == self.currentResponse!.id }) {
-                self.messages[row].content = newValue
+            if let row = chatModel.current?.messages.firstIndex(where: { $0.id == self.currentResponse!.id }) {
+                chatModel.current?.messages[row].content = newValue
             }
-        }.onChange(of: loading) { _, newValue in
+        }
+        .onChange(of: loading) { _, newValue in
+            if newValue == false {
+                chatModel.current?.history = bot.history
+                print(bot.history)
+                chatModel.current?.title = (chatModel.current?.messages.count ?? 0) > 1 ? (chatModel.current?.messages[1].content ?? "New Chat") : "New Chat"
+                
+                chatModel.update(chatModel.current)
+            }
             if self.TTS && newValue == false && self.synthesizer.isSpeaking {
                 speak()
             }
-        }.onChange(of: self.TTS) { _, newValue in
+        }
+        .onChange(of: self.TTS) { _, newValue in
             if newValue == false {
                 self.synthesizer.stopSpeaking(at: .immediate)
             }
+        }.confirmationDialog("Delete All Conversations?", isPresented: $confirmDelete) {
+            Button {
+                chatModel.conversations.removeAll()
+                chatModel.save()
+                isDrawerOpen = false
+            } label: {
+                Text("Delete Everything").foregroundStyle(.red)
+            }
+        } message: {
+            Text("Are you sure you want to delete all previous conversations? This action cannot be undone")
+        }
+            
         }
     }
 }

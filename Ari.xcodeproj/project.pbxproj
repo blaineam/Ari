@@ -23,6 +23,12 @@
 		0D3EF8322D4A06AD004795CF /* llama in Frameworks */ = {isa = PBXBuildFile; productRef = 0D3EF8312D4A06AD004795CF /* llama */; };
 		0D647F492D4AEA3800FB1626 /* DeepSeek-R1-Distill-Qwen-1.5B-Q6_K.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0D647F482D4AEA3800FB1626 /* DeepSeek-R1-Distill-Qwen-1.5B-Q6_K.gguf */; platformFilter = ios; };
 		0D647F4E2D4AF1FD00FB1626 /* DeepSeek-R1-Distill-Llama-8B-Q5_K_M.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0D647F4A2D4AEC0800FB1626 /* DeepSeek-R1-Distill-Llama-8B-Q5_K_M.gguf */; platformFilters = (macos, ); };
+		0D9BDEBB2D583491008DB7C4 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9BDEBA2D583491008DB7C4 /* Splash */; };
+		0D9BDEBD2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */; };
+		0D9BDEBF2D58357F008DB7C4 /* TextOutputFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */; };
+		0D9BDEC32D584D0F008DB7C4 /* RoundedCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */; };
+		0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
+		0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
 		0DFBD2382D4AC2C800409256 /* llama in Frameworks */ = {isa = PBXBuildFile; productRef = 0DFBD2372D4AC2C800409256 /* llama */; };
 /* End PBXBuildFile section */
 
@@ -53,6 +59,11 @@
 		0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		0D647F482D4AEA3800FB1626 /* DeepSeek-R1-Distill-Qwen-1.5B-Q6_K.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "DeepSeek-R1-Distill-Qwen-1.5B-Q6_K.gguf"; sourceTree = "<group>"; };
 		0D647F4A2D4AEC0800FB1626 /* DeepSeek-R1-Distill-Llama-8B-Q5_K_M.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "DeepSeek-R1-Distill-Llama-8B-Q5_K_M.gguf"; sourceTree = "<group>"; };
+		0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashCodeSyntaxHighlighter.swift; sourceTree = "<group>"; };
+		0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOutputFormat.swift; sourceTree = "<group>"; };
+		0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundedCorner.swift; sourceTree = "<group>"; };
+		0D9BDEC82D585339008DB7C4 /* ChatModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModel.swift; sourceTree = "<group>"; };
+		0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
 		0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0DFACDC82BB2DD5C00257687 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -67,6 +78,7 @@
 				0D3EF8322D4A06AD004795CF /* llama in Frameworks */,
 				0D3EF82F2D4A0617004795CF /* llama in Frameworks */,
 				0D3EF7EF2D49FCE4004795CF /* MarkdownUI in Frameworks */,
+				0D9BDEBB2D583491008DB7C4 /* Splash in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -93,6 +105,11 @@
 		0D0ED0AE2BB2894F009D69C2 /* Ari */ = {
 			isa = PBXGroup;
 			children = (
+				0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */,
+				0D9BDEC82D585339008DB7C4 /* ChatModel.swift */,
+				0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */,
+				0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */,
+				0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */,
 				0D102E2A2D49AB4E00F51EC3 /* LLM.swift */,
 				0D647F4A2D4AEC0800FB1626 /* DeepSeek-R1-Distill-Llama-8B-Q5_K_M.gguf */,
 				0D647F482D4AEA3800FB1626 /* DeepSeek-R1-Distill-Qwen-1.5B-Q6_K.gguf */,
@@ -149,6 +166,7 @@
 				0D3EF8312D4A06AD004795CF /* llama */,
 				0D1EEB3A2D4AB73800A66A22 /* llama */,
 				0DFBD2372D4AC2C800409256 /* llama */,
+				0D9BDEBA2D583491008DB7C4 /* Splash */,
 			);
 			productName = Ari;
 			productReference = 0D0ED0AC2BB2894F009D69C2 /* Ari.app */;
@@ -181,6 +199,7 @@
 			packageReferences = (
 				0D102E1B2D49A39800F51EC3 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */,
 				0DFBD2362D4AC2C800409256 /* XCLocalSwiftPackageReference "llama.cpp" */,
+				0D9BDEB92D583491008DB7C4 /* XCRemoteSwiftPackageReference "Splash" */,
 			);
 			productRefGroup = 0D0ED0AD2BB2894F009D69C2 /* Products */;
 			projectDirPath = "";
@@ -211,13 +230,18 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0D9BDEBD2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift in Sources */,
 				0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */,
+				0D9BDEC32D584D0F008DB7C4 /* RoundedCorner.swift in Sources */,
 				0D102E2B2D49AB4E00F51EC3 /* LLM.swift in Sources */,
 				0D0ED0C72BB290DF009D69C2 /* MessageCell.swift in Sources */,
 				0D0ED0C52BB28A7F009D69C2 /* Message.swift in Sources */,
 				0D0ED0B02BB2894F009D69C2 /* AriApp.swift in Sources */,
 				0D2095DE2BB2A38E00DE8ED4 /* ChatView.swift in Sources */,
 				0D0ED0C92BB290FB009D69C2 /* MessageView.swift in Sources */,
+				0D9BDEBF2D58357F008DB7C4 /* TextOutputFormat.swift in Sources */,
+				0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */,
+				0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -348,11 +372,11 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 25;
+				CURRENT_PROJECT_VERSION = 27;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
-				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = "";
@@ -369,12 +393,12 @@
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.10;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -396,11 +420,11 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 25;
+				CURRENT_PROJECT_VERSION = 27;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
-				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_HARDENED_RUNTIME = NO;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = "";
@@ -417,12 +441,12 @@
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
-				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0.10;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -475,6 +499,14 @@
 				minimumVersion = 2.4.1;
 			};
 		};
+		0D9BDEB92D583491008DB7C4 /* XCRemoteSwiftPackageReference "Splash" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/JohnSundell/Splash";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.16.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -494,6 +526,11 @@
 		0D3EF8312D4A06AD004795CF /* llama */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = llama;
+		};
+		0D9BDEBA2D583491008DB7C4 /* Splash */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0D9BDEB92D583491008DB7C4 /* XCRemoteSwiftPackageReference "Splash" */;
+			productName = Splash;
 		};
 		0DFBD2372D4AC2C800409256 /* llama */ = {
 			isa = XCSwiftPackageProductDependency;

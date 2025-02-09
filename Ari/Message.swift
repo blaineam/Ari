@@ -1,6 +1,6 @@
 import Foundation
 
-struct Message: Hashable {
+struct Message: Hashable, Codable {
     var id = UUID()
     var content: String
     var isCurrentUser: Bool

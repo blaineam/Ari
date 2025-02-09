@@ -3,7 +3,18 @@ import llama
 
 public typealias Token = llama_token
 public typealias Model = OpaquePointer
-public typealias Chat = (role: Role, content: String)
+public struct Chat: Identifiable, Hashable, Codable {
+    public static func == (lhs: Chat, rhs: Chat) -> Bool {
+        lhs.id == rhs.id
+    }
+    
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+    public var id: UUID = UUID()
+    public var role: Role
+    public var content: String
+}
 
 @globalActor public actor InferenceActor {
     static public let shared = InferenceActor()
@@ -345,7 +356,8 @@ open class LLM: ObservableObject {
         let processedInput = preprocess(input, history)
         let response = getResponse(from: processedInput)
         let output = await makeOutputFrom(response)
-        history += [(.user, input), (.bot, output)]
+        history += [Chat(role: .user, content: input),
+                    Chat(role: .bot, content: output)]
         let historyCount = history.count
         if historyLimit < historyCount {
             history.removeFirst(min(2, historyCount))
@@ -482,7 +494,7 @@ extension Token {
     }
 }
 
-public enum Role {
+public enum Role: Codable {
     case user
     case bot
 }

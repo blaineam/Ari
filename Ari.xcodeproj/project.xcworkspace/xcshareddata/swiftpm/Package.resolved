@@ -1,5 +1,5 @@
 {
-  "originHash" : "e60b34abfa0f0d29a2afd1a8e28edfd5ca8f9c812905f41baae185e7ce2b058c",
+  "originHash" : "7ab01177918992eb85a95e8335138cc091f43f6ee288a248bc7be2785c1fc504",
   "pins" : [
     {
       "identity" : "networkimage",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "2849f5323265386e200484b0d0f896e73c3411b9",
         "version" : "6.0.1"
+      }
+    },
+    {
+      "identity" : "splash",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/JohnSundell/Splash",
+      "state" : {
+        "revision" : "7f4df436eb78fe64fe2c32c58006e9949fa28ad8",
+        "version" : "0.16.0"
       }
     },
     {
