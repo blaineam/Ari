@@ -145,10 +145,8 @@ struct ChatView: View {
             HStack {
                 HStack {
                     Button {
-                        withAnimation(.easeInOut) {
-                            chatModel.load()
-                            isDrawerOpen.toggle()
-                        }
+                        chatModel.load()
+                        isDrawerOpen.toggle()
                     } label: {
                         Image(systemName: isDrawerOpen ? "xmark": "list.bullet")
                             .resizable()
@@ -156,7 +154,7 @@ struct ChatView: View {
                             .frame(width: 20, height: 20, alignment: .center)
                             .padding(10).contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer), options: .nonRepeating))
                     }.background(.secondary.opacity(0.2))
-                        .cornerRadius(30).padding(.leading, 10).buttonStyle(PlainButtonStyle())
+                        .cornerRadius(30).padding(.leading, 5).buttonStyle(PlainButtonStyle())
                     Button {
                         withAnimation {
                             self.TTS.toggle()
@@ -204,7 +202,7 @@ struct ChatView: View {
                             .padding(10)
                     }.background(.secondary.opacity(0.2))
                         .cornerRadius(30).padding(.trailing, 10).buttonStyle(PlainButtonStyle())
-                }.padding(.horizontal, 10).padding(.trailing, 10).frame(width: geometry.size.width / 2 - 25 - 8, height: 50)
+                }.padding(.horizontal, 10).padding(.trailing, 5).frame(width: geometry.size.width / 2 - 25 - 8, height: 50)
             }.frame(height: 60)
         }.padding(0).frame(height: 60)
     }
@@ -257,7 +255,7 @@ struct ChatView: View {
                                                 .padding(.bottom, 10)
                                         }
                                     }.background(.secondary.opacity(0.2))
-                                        .cornerRadius(20).buttonStyle(PlainButtonStyle())
+                                        .cornerRadius(30).buttonStyle(PlainButtonStyle())
                                         .id(prompt)
                                 }
                             }.padding(.leading, 10)
@@ -291,18 +289,21 @@ struct ChatView: View {
                         }.disabled(inputText.isEmpty && !loading)
                             .foregroundColor(.white)
                             .background(.accent)
-                            .cornerRadius(20).buttonStyle(PlainButtonStyle())
+                            .cornerRadius(30).buttonStyle(PlainButtonStyle())
                     }
                     .padding()
                 }
             }
-           if isDrawerOpen {
                    VStack {
                        Text("Previous Chats").font(.headline).padding(10).padding(.top, 5)
                        List(chatModel.conversations, id: \.self, selection: $selectedConversation) { conversation in
                            Text(conversation.title)
                                .padding(.vertical, 10)
+                               .padding(.trailing, 10)
                                .listRowBackground(Color.clear)
+                               .alignmentGuide(.listRowSeparatorTrailing) { d in
+                                   250 - 20
+                                       }
                                .contextMenu {
                                Button {
                                    withAnimation {
@@ -315,7 +316,8 @@ struct ChatView: View {
                                    }
                                }
                            }
-                       }.listStyle(PlainListStyle())
+                       }
+                       .scrollIndicators(.hidden).listStyle(PlainListStyle())
                            .background(.clear)
                         .scrollContentBackground(.hidden)
                        Button {
@@ -341,12 +343,10 @@ struct ChatView: View {
                    .background(Color.secondarySystemBackground)
                    .roundedCorners(30, corners: [.topRight, .bottomRight])
                    .edgesIgnoringSafeArea(.all)
-                   .transition(
-                    .asymmetric(
-                        insertion: .move(edge: .leading),
-                        removal: .move(edge: .leading).combined(with: .opacity)
-                    ))
-           }
+                   .offset(x: isDrawerOpen ? 0 : -250)
+                   .animation(.easeInOut(duration: 0.3), value: isDrawerOpen).transition(
+                    .move(edge: .leading))
+                   //
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear(perform: {

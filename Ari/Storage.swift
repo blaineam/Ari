@@ -32,7 +32,8 @@ public class Storage {
             case .caches:
                 targetUrl = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             case .cloud:
-                targetUrl = FileManager.default.url(forUbiquityContainerIdentifier: nil)?.appending(path: "Documents")
+                targetUrl = FileManager.default.url(forUbiquityContainerIdentifier: nil)?.appending(path: "Documents") ??
+            FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
         }
         
         if let url = targetUrl {

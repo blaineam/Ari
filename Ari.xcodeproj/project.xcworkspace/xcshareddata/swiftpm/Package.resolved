@@ -1,6 +1,15 @@
 {
-  "originHash" : "7ab01177918992eb85a95e8335138cc091f43f6ee288a248bc7be2785c1fc504",
+  "originHash" : "5c5fe1e4e0e932e27842085c9cdd8ea2aea49b5ad209e9df1787a7fac4d6fd1b",
   "pins" : [
+    {
+      "identity" : "llama.cpp",
+      "kind" : "remoteSourceControl",
+      "location" : "git@github.com:blaineam/llama.cpp.git",
+      "state" : {
+        "branch" : "main",
+        "revision" : "c8e1505229824f02a472b9bbff1c79851719f44d"
+      }
+    },
     {
       "identity" : "networkimage",
       "kind" : "remoteSourceControl",
