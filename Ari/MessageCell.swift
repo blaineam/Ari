@@ -48,7 +48,7 @@ struct MessageCell: View {
                   .font(.system(.headline, design: .monospaced))
               .fontWeight(.semibold)
               .foregroundColor(Color(theme.plainTextColor))
-              .padding(.leading, 20)
+              .padding(.leading,5)
             Spacer()
               Button {
                   copyToClipboard(configuration.content)
@@ -56,13 +56,13 @@ struct MessageCell: View {
                  Image(systemName: "clipboard")
                       .resizable()
                       .aspectRatio(contentMode: .fit)
-                      .frame(width: 20, height: 20, alignment: .center)
-                      .padding(10)
+                      .frame(width: 15, height: 15, alignment: .center)
+                      .padding(5)
               }.background(.secondary.opacity(0.2))
-                  .cornerRadius(30).padding(0).buttonStyle(PlainButtonStyle())
+                  .cornerRadius(20).padding(0).buttonStyle(PlainButtonStyle())
           }
-          .padding(.horizontal, 10)
-          .padding(.vertical, 10)
+          .padding(.horizontal, 5)
+          .padding(.vertical, 5)
           .background {
             Color(theme.backgroundColor)
           }
@@ -76,11 +76,11 @@ struct MessageCell: View {
                 FontFamilyVariant(.monospaced)
                 FontSize(.em(0.85))
               }
-              .padding(30)
+              .padding(10)
           }
         }
         .background(Color.secondarySystemBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 30))
+        .clipShape(RoundedRectangle(cornerRadius: 15))
         .markdownMargin(top: .zero, bottom: .em(0.8))
       }
 
@@ -88,7 +88,7 @@ struct MessageCell: View {
         // NOTE: We are ignoring the Splash theme font
         switch self.colorScheme {
         case .dark:
-            return .wwdc18(withFont: .init(size: 16))
+            return .midnight(withFont: .init(size: 16))
         default:
             return .presentation(withFont: .init(size: 16))
         }
