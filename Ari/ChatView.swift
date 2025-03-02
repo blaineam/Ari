@@ -14,10 +14,12 @@ class Bot: LLM {
     convenience init(_ promptExpansion: String = "", _ isAppIntent: Bool = false,  _ model: String? = nil, history: [Chat] = []) {
 #if os(macOS)
     let historyLimit: Int = 100
-    var targetModel = "DeepSeek-R1-Distill-Llama-8B-Q5_K_M"
+        // var targetModel = "DeepSeek-R1-Distill-Llama-8B-Q5_K_M"
+        var targetModel = "DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0"
 #else
     let historyLimit: Int = 25
-    var targetModel =  "DeepSeek-R1-Distill-Qwen-1.5B-Q6_K"
+    //var targetModel =  "DeepSeek-R1-Distill-Qwen-1.5B-Q5_K_M"
+    var targetModel = "DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q8_0"
 #endif
         
         if model != nil {
@@ -27,7 +29,7 @@ class Bot: LLM {
         //"rocket-3b.Q5_K_S"  "Qwen2.5-Coder-3B-Instruct.Q5_K_M"
         let url = Bundle.main.url(forResource: targetModel, withExtension: "gguf")!
         let systemPrompt = "You are a helpful assistant named Ari.  " + promptExpansion
-        self.init(from: url, template: .deepseek(systemPrompt), history: history, topK: isAppIntent ? 32 : 64, historyLimit: historyLimit, maxTokenCount: Int32(isAppIntent ? 500 : 20000))
+        self.init(from: url, template: .deepseek(systemPrompt), history: history, topK: isAppIntent ? 32 : 64, temp: 0.6, historyLimit: historyLimit, maxTokenCount: Int32(isAppIntent ? 500 : 20000))
     }
 }
 
@@ -255,7 +257,7 @@ struct ChatView: View {
                                                 .padding(.bottom, 10)
                                         }
                                     }.background(.secondary.opacity(0.2))
-                                        .cornerRadius(30).buttonStyle(PlainButtonStyle())
+                                        .cornerRadius(15).buttonStyle(PlainButtonStyle())
                                         .id(prompt)
                                 }
                             }.padding(.leading, 10)

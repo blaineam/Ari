@@ -98,10 +98,10 @@ open class LLM: ObservableObject {
 #if targetEnvironment(simulator)
         modelParams.n_gpu_layers = 0
 #endif
-        let model = llama_load_model_from_file(self.path, modelParams)!
+        let model = llama_model_load_from_file(self.path, modelParams)!
         params = llama_context_default_params()
         let processorCount = Int32(ProcessInfo().processorCount)
-        self.maxTokenCount = Int(min(maxTokenCount, llama_n_ctx_train(model)))
+        self.maxTokenCount = Int(min(maxTokenCount, llama_model_n_ctx_train(model)))
         params.n_ctx = UInt32(self.maxTokenCount)
         params.n_batch = params.n_ctx
         params.n_threads = processorCount
@@ -113,7 +113,7 @@ open class LLM: ObservableObject {
         self.historyLimit = historyLimit
         self.model = model
         self.history = history
-        self.totalTokenCount = Int(llama_n_vocab(model))
+        self.totalTokenCount = Int(llama_vocab_n_tokens(llama_model_get_vocab(model)))
         self.newlineToken = model.newLineToken
         self.stopSequence = stopSequence?.utf8CString
         self.stopSequenceLength = (self.stopSequence?.count ?? 1) - 1
@@ -121,7 +121,7 @@ open class LLM: ObservableObject {
     }
     
     deinit {
-        llama_free_model(model)
+        llama_model_free(model)
     }
     
     public convenience init(
@@ -219,6 +219,21 @@ open class LLM: ObservableObject {
         llama_sampler_chain_add(sampler, llama_sampler_init_top_p(topP, 1))
         llama_sampler_chain_add(sampler, llama_sampler_init_temp(temp))
         llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed))
+        if let stopSequence = stopSequence {
+            stopSequence.withUnsafeBufferPointer { buffer in
+                if let ss = buffer.baseAddress {
+                    let cString = UnsafeMutablePointer<CChar>.allocate(capacity: stopSequence.count + 1)
+                    cString.initialize(from: ss, count: stopSequence.count)
+                    cString[stopSequence.count] = 0 // Null-terminate
+                    
+                    // Create the pointer array
+                    let pointerArray = UnsafeMutablePointer<UnsafePointer<CChar>?>.allocate(capacity: 2)
+                    pointerArray[0] = UnsafePointer(cString)
+                    pointerArray[1] = nil
+                    llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 2, 0.5, 1.75, 2, -1, pointerArray, 0))
+                }
+            }
+        }
 
         let i = batch.n_tokens - 1
         let token = llama_sampler_sample(sampler, context.pointer, i)
@@ -396,11 +411,11 @@ open class LLM: ObservableObject {
 }
 
 extension Model {
-    public var endToken: Token { llama_token_eos(self) }
-    public var newLineToken: Token { llama_token_nl(self) }
+    public var endToken: Token { llama_vocab_eos(llama_model_get_vocab(self)) }
+    public var newLineToken: Token { llama_vocab_nl(llama_model_get_vocab(self)) }
     
     public func shouldAddBOS() -> Bool {
-        let addBOS = llama_add_bos_token(self);
+        let addBOS = llama_vocab_get_add_bos(llama_model_get_vocab(self));
         guard !addBOS else {
             return llama_vocab_type(self) == LLAMA_VOCAB_TYPE_SPM
         }
@@ -415,7 +430,7 @@ extension Model {
     public func decode(_ token: Token, with multibyteCharacter: inout [CUnsignedChar]) -> String {
         var bufferLength = 16
         var buffer: [CChar] = .init(repeating: 0, count: bufferLength)
-        let actualLength = Int(llama_token_to_piece(self, token, &buffer, Int32(bufferLength), 0, false))
+        let actualLength = Int(llama_token_to_piece(llama_model_get_vocab(self), token, &buffer, Int32(bufferLength), 0, false))
         guard 0 != actualLength else { return "" }
         if actualLength < 0 {
             bufferLength = -actualLength
@@ -438,7 +453,7 @@ extension Model {
         let count = Int32(text.cString(using: .utf8)!.count)
         var tokenCount = count + 1
         let cTokens = UnsafeMutablePointer<llama_token>.allocate(capacity: Int(tokenCount)); defer { cTokens.deallocate() }
-        tokenCount = llama_tokenize(self, text, count, cTokens, tokenCount, addBOS, false)
+        tokenCount = llama_tokenize(llama_model_get_vocab(self), text, count, cTokens, tokenCount, addBOS, false)
         let tokens = (0..<Int(tokenCount)).map { cTokens[$0] }
         return tokens
     }
@@ -447,7 +462,7 @@ extension Model {
 private class Context {
     let pointer: OpaquePointer
     init(_ model: Model, _ params: llama_context_params) {
-        self.pointer = llama_new_context_with_model(model, params)
+        self.pointer = llama_init_from_model(model, params)
     }
     deinit {
         llama_free(pointer)
