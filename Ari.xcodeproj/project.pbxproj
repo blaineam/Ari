@@ -48,6 +48,9 @@
 		0D9BDEC32D584D0F008DB7C4 /* RoundedCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */; };
 		0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
 		0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
+		0DE7C0C42D8536D70024B215 /* llama in Frameworks */ = {isa = PBXBuildFile; productRef = 0D18BD442D5B24A600C82812 /* llama */; };
+		0DE7C0C52D8536D70024B215 /* llama in Frameworks */ = {isa = PBXBuildFile; productRef = 0D18BD452D5B24A600C82812 /* llama */; };
+		0DE7C0C62D8536D70024B215 /* llama in Frameworks */ = {isa = PBXBuildFile; productRef = 0D18BD462D5B24A600C82812 /* llama */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -117,6 +120,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0DE7C0C62D8536D70024B215 /* llama in Frameworks */,
+				0DE7C0C52D8536D70024B215 /* llama in Frameworks */,
+				0DE7C0C42D8536D70024B215 /* llama in Frameworks */,
 				0D18BD5E2D5B24A600C82812 /* MarkdownUI in Frameworks */,
 				0D18BD5F2D5B24A600C82812 /* Splash in Frameworks */,
 				0D92116E2D743DF900B5B0C5 /* llama.xcframework in Frameworks */,
@@ -481,7 +487,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -507,7 +513,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1.2;
+				MARKETING_VERSION = 1.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -529,7 +535,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -555,7 +561,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1.2;
+				MARKETING_VERSION = 1.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -578,7 +584,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Ari/Ari-Direct.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -609,7 +615,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1.2;
+				MARKETING_VERSION = 1.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.blaineam.Ari-Direct";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -633,7 +639,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Ari/Ari-Direct.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 31;
+				CURRENT_PROJECT_VERSION = 32;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -664,7 +670,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1.2;
+				MARKETING_VERSION = 1.1.3;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.blaineam.Ari-Direct";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";

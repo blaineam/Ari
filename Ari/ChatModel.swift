@@ -73,18 +73,25 @@ class ChatModel: ObservableObject {
         if let index = self.conversations.firstIndex(where: { $0.id == convo.id}) {
             self.conversations[index] = convo
         }
+//        print("Conversation Title: \(convo.title)")
+//        print("Conversation History: \(convo.history.count)")
+//        print("Conversation Messages: \(convo.messages.count)")
         save()
     }
     
     public func select(_ conversation: Conversation) {
-        self.current = conversation
         load()
+        self.current = self.conversations.first(where: { $0.id == conversation.id})
+//        print("Conversation Title: \(String(describing: self.current?.title))")
+//        print("Conversation History: \(String(describing: self.current?.history.count))")
+//        print("Conversation Messages: \(String(describing: self.current?.messages.count))")
         self.conversations.move(conversation, to: 0)
         save()
     }
     
     public func save(_ removal: Bool = false, _ addition: Bool = false, _ update: Bool = false) {
         Storage.store(conversations, to: .cloud, as: "conversations.json")
+        load()
     }
 }
 

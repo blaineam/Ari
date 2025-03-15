@@ -355,15 +355,13 @@ struct ChatView: View {
             self.presentedPrompts = self.pickedPrompts
         })
         .onChange(of: selectedConversation) { oldValue, newValue in
-            if newValue != nil {
-                withAnimation {
-                    stop()
-                    chatModel.select(newValue!)
-                    bot.history = chatModel.current?.history ?? []
-                    //bot = Bot("", false, nil, chatModel.current?.history ?? [])
-                    isDrawerOpen = false
-                    selectedConversation = nil
-                }
+            guard let conversation = newValue else { return }
+            withAnimation {
+                stop()
+                chatModel.select(conversation)
+                bot.history = chatModel.current?.history ?? []
+                isDrawerOpen = false
+                selectedConversation = nil
             }
         }
         .onChange(of: bot.output) { oldValue, newValue in
@@ -385,9 +383,7 @@ struct ChatView: View {
         .onChange(of: loading) { _, newValue in
             if newValue == false {
                 chatModel.current?.history = bot.history
-                print(bot.history)
                 chatModel.current?.title = (chatModel.current?.messages.count ?? 0) > 1 ? (chatModel.current?.messages[1].content ?? "New Chat") : "New Chat"
-                
                 chatModel.update(chatModel.current)
             }
             if self.TTS && newValue == false && self.synthesizer.isSpeaking {
