@@ -15,14 +15,14 @@ class Bot: LLM {
 #if os(macOS)
     let historyLimit: Int = 100
         // var targetModel = "DeepSeek-R1-Distill-Llama-8B-Q5_K_M"
-        var targetModel = "Qwen3-8B-UD-Q5_K_XL"
+        var targetModel = "mlabonne_Qwen3-8B-abliterated-Q6_K_L"
         let systemPrompt = "You are a helpful assistant named Ari.  " + promptExpansion
         let thinking = true;
     let maxTokens: Int32 = Int32(isAppIntent ? 500 : 38000)
 #else
     let historyLimit: Int = 25
     //var targetModel =  "DeepSeek-R1-Distill-Qwen-1.5B-Q5_K_M"
-    var targetModel = "Qwen3-4B-Q5_K_M"
+    var targetModel = "mlabonne_Qwen3-4B-abliterated-Q6_K"
         let systemPrompt = "You are a helpful assistant named Ari.  " + promptExpansion
         let thinking = false;
         let maxTokens: Int32 = Int32(isAppIntent ? 500 : 10000)
@@ -279,6 +279,16 @@ struct ChatView: View {
                             .border(.clear)
                             .textFieldStyle(.plain)
                             .focused($inputFocused)
+                            .onSubmit {
+                                withAnimation {
+                                        isDrawerOpen = false
+                                        if loading {
+                                            stop()
+                                        } else {
+                                            queryLLM()
+                                        }
+                                    }
+                            }
                         Button {
                             withAnimation {
                                 isDrawerOpen = false
