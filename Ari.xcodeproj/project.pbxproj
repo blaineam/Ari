@@ -15,65 +15,31 @@
 		0D0ED0C72BB290DF009D69C2 /* MessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */; };
 		0D0ED0C92BB290FB009D69C2 /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C82BB290FB009D69C2 /* MessageView.swift */; };
 		0D102E2B2D49AB4E00F51EC3 /* LLM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D102E2A2D49AB4E00F51EC3 /* LLM.swift */; };
-		0D117DBA2D6F8E2500F9B924 /* DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0D117DB92D6F8E2500F9B924 /* DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0.gguf */; platformFilters = (macos, ); };
-		0D117DBB2D6F8E2500F9B924 /* DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0D117DB92D6F8E2500F9B924 /* DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0.gguf */; };
-		0D18BD4C2D5B24A600C82812 /* SplashCodeSyntaxHighlighter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */; };
-		0D18BD4D2D5B24A600C82812 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B12BB2894F009D69C2 /* ContentView.swift */; };
-		0D18BD4E2D5B24A600C82812 /* RoundedCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */; };
-		0D18BD4F2D5B24A600C82812 /* LLM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D102E2A2D49AB4E00F51EC3 /* LLM.swift */; };
-		0D18BD502D5B24A600C82812 /* MessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */; };
-		0D18BD512D5B24A600C82812 /* Message.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C42BB28A7F009D69C2 /* Message.swift */; };
-		0D18BD522D5B24A600C82812 /* AriApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */; };
-		0D18BD532D5B24A600C82812 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */; };
-		0D18BD542D5B24A600C82812 /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C82BB290FB009D69C2 /* MessageView.swift */; };
-		0D18BD552D5B24A600C82812 /* TextOutputFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */; };
-		0D18BD562D5B24A600C82812 /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
-		0D18BD572D5B24A600C82812 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
-		0D18BD5E2D5B24A600C82812 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0D18BD422D5B24A600C82812 /* MarkdownUI */; };
-		0D18BD5F2D5B24A600C82812 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0D18BD482D5B24A600C82812 /* Splash */; };
-		0D18BD612D5B24A600C82812 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B72BB28950009D69C2 /* Preview Assets.xcassets */; };
-		0D18BD622D5B24A600C82812 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */; };
-		0D18BD632D5B24A600C82812 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B32BB28950009D69C2 /* Assets.xcassets */; };
 		0D2095DE2BB2A38E00DE8ED4 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */; };
 		0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */; };
 		0D3EF7EF2D49FCE4004795CF /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0D3EF7EE2D49FCE4004795CF /* MarkdownUI */; };
-		0D92116C2D743DCD00B5B0C5 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0D9211692D743DC300B5B0C5 /* llama.xcframework */; };
-		0D92116D2D743DCD00B5B0C5 /* llama.xcframework in Embed Libraries */ = {isa = PBXBuildFile; fileRef = 0D9211692D743DC300B5B0C5 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-		0D92116E2D743DF900B5B0C5 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0D9211692D743DC300B5B0C5 /* llama.xcframework */; };
-		0D92116F2D743DF900B5B0C5 /* llama.xcframework in Embed Libraries */ = {isa = PBXBuildFile; fileRef = 0D9211692D743DC300B5B0C5 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-		0D98CAC62D6D9B80000627C1 /* DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q8_0.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0D1911312D6D7EDE00DD2AD5 /* DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q8_0.gguf */; platformFilter = ios; };
 		0D9BDEBB2D583491008DB7C4 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9BDEBA2D583491008DB7C4 /* Splash */; };
 		0D9BDEBD2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */; };
 		0D9BDEBF2D58357F008DB7C4 /* TextOutputFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */; };
 		0D9BDEC32D584D0F008DB7C4 /* RoundedCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */; };
 		0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
 		0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
-		0DE7C0C42D8536D70024B215 /* llama in Frameworks */ = {isa = PBXBuildFile; productRef = 0D18BD442D5B24A600C82812 /* llama */; };
-		0DE7C0C52D8536D70024B215 /* llama in Frameworks */ = {isa = PBXBuildFile; productRef = 0D18BD452D5B24A600C82812 /* llama */; };
-		0DE7C0C62D8536D70024B215 /* llama in Frameworks */ = {isa = PBXBuildFile; productRef = 0D18BD462D5B24A600C82812 /* llama */; };
+		0DA60D142E0761E1000FF867 /* Qwen3-8B-UD-Q5_K_XL.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0DA60D132E0761E1000FF867 /* Qwen3-8B-UD-Q5_K_XL.gguf */; platformFilters = (macos, ); };
+		0DD67F432E0780010054345F /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0DD67F412E077DE50054345F /* llama.xcframework */; };
+		0DD67F442E0780010054345F /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 0DD67F412E077DE50054345F /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		0DD67F472E0782330054345F /* Qwen3-4B-Q5_K_M.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0DD67F462E0782330054345F /* Qwen3-4B-Q5_K_M.gguf */; platformFilter = ios; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		0D18BD662D5B24A600C82812 /* Embed Libraries */ = {
+		0DD67F452E0780010054345F /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				0D92116F2D743DF900B5B0C5 /* llama.xcframework in Embed Libraries */,
+				0DD67F442E0780010054345F /* llama.xcframework in Embed Frameworks */,
 			);
-			name = "Embed Libraries";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		0D3EF8212D49FF60004795CF /* Embed Libraries */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 10;
-			files = (
-				0D92116D2D743DCD00B5B0C5 /* llama.xcframework in Embed Libraries */,
-			);
-			name = "Embed Libraries";
+			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -89,18 +55,17 @@
 		0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageCell.swift; sourceTree = "<group>"; };
 		0D0ED0C82BB290FB009D69C2 /* MessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageView.swift; sourceTree = "<group>"; };
 		0D102E2A2D49AB4E00F51EC3 /* LLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLM.swift; sourceTree = "<group>"; };
-		0D117DB92D6F8E2500F9B924 /* DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0.gguf"; sourceTree = "<group>"; };
 		0D18BD6B2D5B24A600C82812 /* Ari-Direct-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Ari-Direct-Info.plist"; path = "/Users/blainemiller/Documents/mine/Personal/Apps/Ari/Ari/Ari/Ari-Direct-Info.plist"; sourceTree = "<absolute>"; };
-		0D18BD702D5B2E7E00C82812 /* Ari-Direct.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Ari-Direct.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		0D18BD712D5B2EF700C82812 /* Ari-Direct.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Ari-Direct.entitlements"; sourceTree = "<group>"; };
-		0D1911312D6D7EDE00DD2AD5 /* DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q8_0.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q8_0.gguf"; sourceTree = "<group>"; };
 		0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
-		0D9211692D743DC300B5B0C5 /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = llama.xcframework; sourceTree = "<group>"; };
 		0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashCodeSyntaxHighlighter.swift; sourceTree = "<group>"; };
 		0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOutputFormat.swift; sourceTree = "<group>"; };
 		0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundedCorner.swift; sourceTree = "<group>"; };
 		0D9BDEC82D585339008DB7C4 /* ChatModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModel.swift; sourceTree = "<group>"; };
 		0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
+		0DA60D132E0761E1000FF867 /* Qwen3-8B-UD-Q5_K_XL.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Qwen3-8B-UD-Q5_K_XL.gguf"; sourceTree = "<group>"; };
+		0DD67F412E077DE50054345F /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = llama.xcframework; sourceTree = "<group>"; };
+		0DD67F462E0782330054345F /* Qwen3-4B-Q5_K_M.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Qwen3-4B-Q5_K_M.gguf"; sourceTree = "<group>"; };
 		0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0DFACDC82BB2DD5C00257687 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -112,20 +77,7 @@
 			files = (
 				0D3EF7EF2D49FCE4004795CF /* MarkdownUI in Frameworks */,
 				0D9BDEBB2D583491008DB7C4 /* Splash in Frameworks */,
-				0D92116C2D743DCD00B5B0C5 /* llama.xcframework in Frameworks */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		0D18BD582D5B24A600C82812 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				0DE7C0C62D8536D70024B215 /* llama in Frameworks */,
-				0DE7C0C52D8536D70024B215 /* llama in Frameworks */,
-				0DE7C0C42D8536D70024B215 /* llama in Frameworks */,
-				0D18BD5E2D5B24A600C82812 /* MarkdownUI in Frameworks */,
-				0D18BD5F2D5B24A600C82812 /* Splash in Frameworks */,
-				0D92116E2D743DF900B5B0C5 /* llama.xcframework in Frameworks */,
+				0DD67F432E0780010054345F /* llama.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -145,7 +97,6 @@
 			isa = PBXGroup;
 			children = (
 				0D0ED0AC2BB2894F009D69C2 /* Ari.app */,
-				0D18BD702D5B2E7E00C82812 /* Ari-Direct.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -153,15 +104,15 @@
 		0D0ED0AE2BB2894F009D69C2 /* Ari */ = {
 			isa = PBXGroup;
 			children = (
-				0D9211692D743DC300B5B0C5 /* llama.xcframework */,
+				0DD67F412E077DE50054345F /* llama.xcframework */,
 				0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */,
 				0D9BDEC82D585339008DB7C4 /* ChatModel.swift */,
 				0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */,
 				0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */,
 				0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */,
 				0D102E2A2D49AB4E00F51EC3 /* LLM.swift */,
-				0D117DB92D6F8E2500F9B924 /* DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0.gguf */,
-				0D1911312D6D7EDE00DD2AD5 /* DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q8_0.gguf */,
+				0DA60D132E0761E1000FF867 /* Qwen3-8B-UD-Q5_K_XL.gguf */,
+				0DD67F462E0782330054345F /* Qwen3-4B-Q5_K_M.gguf */,
 				0DFACDC82BB2DD5C00257687 /* Info.plist */,
 				0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */,
 				0D0ED0B12BB2894F009D69C2 /* ContentView.swift */,
@@ -204,7 +155,7 @@
 				0D0ED0A82BB2894F009D69C2 /* Sources */,
 				0D0ED0A92BB2894F009D69C2 /* Frameworks */,
 				0D0ED0AA2BB2894F009D69C2 /* Resources */,
-				0D3EF8212D49FF60004795CF /* Embed Libraries */,
+				0DD67F452E0780010054345F /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -219,33 +170,6 @@
 			productReference = 0D0ED0AC2BB2894F009D69C2 /* Ari.app */;
 			productType = "com.apple.product-type.application";
 		};
-		0D18BD412D5B24A600C82812 /* Ari-Direct */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = 0D18BD672D5B24A600C82812 /* Build configuration list for PBXNativeTarget "Ari-Direct" */;
-			buildPhases = (
-				0D18BD4B2D5B24A600C82812 /* Sources */,
-				0D18BD582D5B24A600C82812 /* Frameworks */,
-				0D18BD602D5B24A600C82812 /* Resources */,
-				0D18BD662D5B24A600C82812 /* Embed Libraries */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-				0D1FB6372D5C698D00B5F355 /* PBXTargetDependency */,
-				0D1FB6352D5C698700B5F355 /* PBXTargetDependency */,
-			);
-			name = "Ari-Direct";
-			packageProductDependencies = (
-				0D18BD422D5B24A600C82812 /* MarkdownUI */,
-				0D18BD442D5B24A600C82812 /* llama */,
-				0D18BD452D5B24A600C82812 /* llama */,
-				0D18BD462D5B24A600C82812 /* llama */,
-				0D18BD482D5B24A600C82812 /* Splash */,
-			);
-			productName = Ari;
-			productReference = 0D18BD702D5B2E7E00C82812 /* Ari-Direct.app */;
-			productType = "com.apple.product-type.application";
-		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -254,7 +178,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 1530;
-				LastUpgradeCheck = 1540;
+				LastUpgradeCheck = 1640;
 				TargetAttributes = {
 					0D0ED0AB2BB2894F009D69C2 = {
 						CreatedOnToolsVersion = 15.3;
@@ -279,7 +203,6 @@
 			projectRoot = "";
 			targets = (
 				0D0ED0AB2BB2894F009D69C2 /* Ari */,
-				0D18BD412D5B24A600C82812 /* Ari-Direct */,
 			);
 		};
 /* End PBXProject section */
@@ -290,21 +213,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */,
+				0DA60D142E0761E1000FF867 /* Qwen3-8B-UD-Q5_K_XL.gguf in Resources */,
 				0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */,
-				0D98CAC62D6D9B80000627C1 /* DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q8_0.gguf in Resources */,
 				0D0ED0B42BB28950009D69C2 /* Assets.xcassets in Resources */,
-				0D117DBA2D6F8E2500F9B924 /* DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0.gguf in Resources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		0D18BD602D5B24A600C82812 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				0D117DBB2D6F8E2500F9B924 /* DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0.gguf in Resources */,
-				0D18BD612D5B24A600C82812 /* Preview Assets.xcassets in Resources */,
-				0D18BD622D5B24A600C82812 /* PrivacyInfo.xcprivacy in Resources */,
-				0D18BD632D5B24A600C82812 /* Assets.xcassets in Resources */,
+				0DD67F472E0782330054345F /* Qwen3-4B-Q5_K_M.gguf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -330,37 +242,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		0D18BD4B2D5B24A600C82812 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				0D18BD4C2D5B24A600C82812 /* SplashCodeSyntaxHighlighter.swift in Sources */,
-				0D18BD4D2D5B24A600C82812 /* ContentView.swift in Sources */,
-				0D18BD4E2D5B24A600C82812 /* RoundedCorner.swift in Sources */,
-				0D18BD4F2D5B24A600C82812 /* LLM.swift in Sources */,
-				0D18BD502D5B24A600C82812 /* MessageCell.swift in Sources */,
-				0D18BD512D5B24A600C82812 /* Message.swift in Sources */,
-				0D18BD522D5B24A600C82812 /* AriApp.swift in Sources */,
-				0D18BD532D5B24A600C82812 /* ChatView.swift in Sources */,
-				0D18BD542D5B24A600C82812 /* MessageView.swift in Sources */,
-				0D18BD552D5B24A600C82812 /* TextOutputFormat.swift in Sources */,
-				0D18BD562D5B24A600C82812 /* ChatModel.swift in Sources */,
-				0D18BD572D5B24A600C82812 /* Storage.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 /* End PBXSourcesBuildPhase section */
-
-/* Begin PBXTargetDependency section */
-		0D1FB6352D5C698700B5F355 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			productRef = 0D1FB6342D5C698700B5F355 /* MarkdownUI */;
-		};
-		0D1FB6372D5C698D00B5F355 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			productRef = 0D1FB6362D5C698D00B5F355 /* Splash */;
-		};
-/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		0D0ED0B92BB28950009D69C2 /* Debug */ = {
@@ -399,6 +281,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -461,6 +344,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -487,10 +371,9 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
-				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -513,7 +396,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1.3;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -535,10 +418,9 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 32;
+				CURRENT_PROJECT_VERSION = 33;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
-				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -561,7 +443,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1.3;
+				MARKETING_VERSION = 1.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -572,116 +454,6 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = Release;
-		};
-		0D18BD682D5B24A600C82812 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALLOW_TARGET_PLATFORM_SPECIALIZATION = YES;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = "Ari/Ari-Direct.entitlements";
-				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 32;
-				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
-				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
-				ENABLE_APP_SANDBOX = YES;
-				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				HEADER_SEARCH_PATHS = "";
-				INFOPLIST_FILE = "Ari/Ari-Direct-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = Ari;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
-				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDefault;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				LIBRARY_SEARCH_PATHS = "$(inherited)";
-				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1.3;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.blaineam.Ari-Direct";
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				REGISTER_APP_GROUPS = NO;
-				SDKROOT = iphoneos;
-				SUPPORTED_PLATFORMS = macosx;
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-			};
-			name = Debug;
-		};
-		0D18BD692D5B24A600C82812 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ALLOW_TARGET_PLATFORM_SPECIALIZATION = YES;
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = "Ari/Ari-Direct.entitlements";
-				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 32;
-				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
-				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
-				ENABLE_APP_SANDBOX = YES;
-				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				HEADER_SEARCH_PATHS = "";
-				INFOPLIST_FILE = "Ari/Ari-Direct-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = Ari;
-				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphonesimulator*]" = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphoneos*]" = YES;
-				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
-				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleDefault;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
-				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
-				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
-				LIBRARY_SEARCH_PATHS = "$(inherited)";
-				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.1.3;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.blaineam.Ari-Direct";
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				REGISTER_APP_GROUPS = NO;
-				SDKROOT = iphoneos;
-				SUPPORTED_PLATFORMS = macosx;
-				SUPPORTS_MACCATALYST = NO;
-				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
 		};
@@ -706,15 +478,6 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		0D18BD672D5B24A600C82812 /* Build configuration list for PBXNativeTarget "Ari-Direct" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				0D18BD682D5B24A600C82812 /* Debug */,
-				0D18BD692D5B24A600C82812 /* Release */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -724,22 +487,6 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 2.4.1;
-			};
-		};
-		0D18BD432D5B24A600C82812 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "git@github.com:gonzalezreal/swift-markdown-ui.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.4.1;
-			};
-		};
-		0D18BD492D5B24A600C82812 /* XCRemoteSwiftPackageReference "Splash" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/JohnSundell/Splash";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.16.0;
 			};
 		};
 		0D9BDEB92D583491008DB7C4 /* XCRemoteSwiftPackageReference "Splash" */ = {
@@ -753,38 +500,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		0D18BD422D5B24A600C82812 /* MarkdownUI */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 0D18BD432D5B24A600C82812 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */;
-			productName = MarkdownUI;
-		};
-		0D18BD442D5B24A600C82812 /* llama */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = llama;
-		};
-		0D18BD452D5B24A600C82812 /* llama */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = llama;
-		};
-		0D18BD462D5B24A600C82812 /* llama */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = llama;
-		};
-		0D18BD482D5B24A600C82812 /* Splash */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 0D18BD492D5B24A600C82812 /* XCRemoteSwiftPackageReference "Splash" */;
-			productName = Splash;
-		};
-		0D1FB6342D5C698700B5F355 /* MarkdownUI */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 0D102E1B2D49A39800F51EC3 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */;
-			productName = MarkdownUI;
-		};
-		0D1FB6362D5C698D00B5F355 /* Splash */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 0D9BDEB92D583491008DB7C4 /* XCRemoteSwiftPackageReference "Splash" */;
-			productName = Splash;
-		};
 		0D3EF7EE2D49FCE4004795CF /* MarkdownUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 0D102E1B2D49A39800F51EC3 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */;
