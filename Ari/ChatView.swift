@@ -15,21 +15,28 @@ class Bot: LLM {
 #if os(macOS)
     let historyLimit: Int = 100
         // var targetModel = "DeepSeek-R1-Distill-Llama-8B-Q5_K_M"
-        var targetModel = "DeepSeek-R1-Distill-Llama-8B-Uncensored.Q8_0"
+        var targetModel = "Qwen3-8B-UD-Q5_K_XL"
+        let systemPrompt = "You are a helpful assistant named Ari.  " + promptExpansion
+        let thinking = true;
+    let maxTokens: Int32 = Int32(isAppIntent ? 500 : 38000)
 #else
     let historyLimit: Int = 25
     //var targetModel =  "DeepSeek-R1-Distill-Qwen-1.5B-Q5_K_M"
-    var targetModel = "DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q8_0"
+    var targetModel = "Qwen3-4B-Q5_K_M"
+        let systemPrompt = "You are a helpful assistant named Ari.  " + promptExpansion
+        let thinking = false;
+        let maxTokens: Int32 = Int32(isAppIntent ? 500 : 10000)
 #endif
         
         if model != nil {
             targetModel = model!
         }
         
+        
+        
         //"rocket-3b.Q5_K_S"  "Qwen2.5-Coder-3B-Instruct.Q5_K_M"
         let url = Bundle.main.url(forResource: targetModel, withExtension: "gguf")!
-        let systemPrompt = "You are a helpful assistant named Ari.  " + promptExpansion
-        self.init(from: url, template: .deepseek(systemPrompt), history: history, topK: isAppIntent ? 32 : 64, temp: 0.6, historyLimit: historyLimit, maxTokenCount: Int32(isAppIntent ? 500 : 20000))
+        self.init(from: url, template: .qwen3(systemPrompt, thinking), history: history, topK: 20, topP: 0.95, temp: 0.65, historyLimit: historyLimit, maxTokenCount: maxTokens)
     }
 }
 

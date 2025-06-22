@@ -58,6 +58,8 @@ open class LLM: ObservableObject {
         for search in [
             "<</think>",
             "<<think>",
+            "</think>",
+            "<think>",
             "<</response>",
             "<?</＞>",
             "<</＞",
@@ -65,6 +67,18 @@ open class LLM: ObservableObject {
             "<｜begin▁of▁sentence｜>",
             "<｜Assistant｜>",
             "<｜User｜>",
+            "<im_end>",
+            "<im__end>",
+            "<|im__end|>",
+            "<im_start>assistant",
+            "<|im__start|>assistant",
+            "<im_start>system",
+            "<|im__start|>system",
+            "<im_start>user",
+            "<|im__start|>user",
+            "<im_start>",
+            "<im__start>",
+            "<|im__start|>",
         ] {
             out = out.replacingOccurrences(of: search, with: "")
         }
@@ -230,7 +244,7 @@ open class LLM: ObservableObject {
                     let pointerArray = UnsafeMutablePointer<UnsafePointer<CChar>?>.allocate(capacity: 2)
                     pointerArray[0] = UnsafePointer(cString)
                     pointerArray[1] = nil
-                    llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 2, 0.5, 1.75, 2, -1, pointerArray, 0))
+                    //llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 2, 0.5, 1.75, 2, -1, pointerArray, 0))
                 }
             }
         }
@@ -591,6 +605,16 @@ public struct Template {
             user: ("<｜User｜>","\r\n\n"),
             bot: ("<｜Assistant｜>", "\r\n\n"),
             stopSequence: "<｜end▁of▁sentence｜>",
+            systemPrompt: systemPrompt
+        )
+    }
+    
+    public static func qwen3(_ systemPrompt: String? = nil, _ thinking: Bool = false) -> Template {
+        return Template(
+            system: ("<|im_start|>system\n", "<|im_end|>\n"),
+            user: ("<|im_start|>user\n" + (thinking ? " /think" : " /no_think"), "<|im_end|>\n"),
+            bot: ("<|im_start|>assistant\n", "<|im_end|>\n"),
+            stopSequence: "<|im_end|>",
             systemPrompt: systemPrompt
         )
     }
