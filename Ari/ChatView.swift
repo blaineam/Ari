@@ -22,10 +22,10 @@ class Bot: LLM {
 #else
     let historyLimit: Int = 25
     //var targetModel =  "DeepSeek-R1-Distill-Qwen-1.5B-Q5_K_M"
-    var targetModel = "mlabonne_Qwen3-4B-abliterated-Q6_K"
+    var targetModel = "mlabonne_Qwen3-4B-abliterated-Q5_K_S"
         let systemPrompt = "You are a helpful assistant named Ari.  " + promptExpansion
         let thinking = false;
-        let maxTokens: Int32 = Int32(isAppIntent ? 500 : 10000)
+        let maxTokens: Int32 = Int32(isAppIntent ? 500 : 5000)
 #endif
         
         if model != nil {
@@ -36,7 +36,7 @@ class Bot: LLM {
         
         //"rocket-3b.Q5_K_S"  "Qwen2.5-Coder-3B-Instruct.Q5_K_M"
         let url = Bundle.main.url(forResource: targetModel, withExtension: "gguf")!
-        self.init(from: url, template: .qwen3(systemPrompt, thinking), history: history, topK: 20, topP: 0.95, temp: 0.65, historyLimit: historyLimit, maxTokenCount: maxTokens)
+        self.init(from: url, template: .qwen3(systemPrompt, thinking), history: history, topK: 20, topP: 0.95, temp: 0.6, historyLimit: historyLimit, maxTokenCount: maxTokens)
     }
 }
 
@@ -425,9 +425,4 @@ struct ChatView: View {
             
         }
     }
-}
-
-
-#Preview {
-    ChatView(Bot())
 }

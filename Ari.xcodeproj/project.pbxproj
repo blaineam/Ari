@@ -18,6 +18,7 @@
 		0D2095DE2BB2A38E00DE8ED4 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */; };
 		0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */; };
 		0D3EF7EF2D49FCE4004795CF /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0D3EF7EE2D49FCE4004795CF /* MarkdownUI */; };
+		0D727B8B2E0868E2007270A3 /* mlabonne_Qwen3-4B-abliterated-Q5_K_S.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0D727B8A2E0868E2007270A3 /* mlabonne_Qwen3-4B-abliterated-Q5_K_S.gguf */; platformFilter = ios; };
 		0D9BDEBB2D583491008DB7C4 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0D9BDEBA2D583491008DB7C4 /* Splash */; };
 		0D9BDEBD2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */; };
 		0D9BDEBF2D58357F008DB7C4 /* TextOutputFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */; };
@@ -26,7 +27,6 @@
 		0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
 		0DD67F432E0780010054345F /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0DD67F412E077DE50054345F /* llama.xcframework */; };
 		0DD67F442E0780010054345F /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 0DD67F412E077DE50054345F /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-		0DD67F492E07B6520054345F /* mlabonne_Qwen3-4B-abliterated-Q6_K.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0DD67F482E07B6520054345F /* mlabonne_Qwen3-4B-abliterated-Q6_K.gguf */; platformFilter = ios; };
 		0DD67F4B2E07B6D90054345F /* mlabonne_Qwen3-8B-abliterated-Q6_K_L.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0DD67F4A2E07B6D90054345F /* mlabonne_Qwen3-8B-abliterated-Q6_K_L.gguf */; platformFilters = (macos, ); };
 /* End PBXBuildFile section */
 
@@ -58,13 +58,13 @@
 		0D18BD6B2D5B24A600C82812 /* Ari-Direct-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Ari-Direct-Info.plist"; path = "/Users/blainemiller/Documents/mine/Personal/Apps/Ari/Ari/Ari/Ari-Direct-Info.plist"; sourceTree = "<absolute>"; };
 		0D18BD712D5B2EF700C82812 /* Ari-Direct.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "Ari-Direct.entitlements"; sourceTree = "<group>"; };
 		0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		0D727B8A2E0868E2007270A3 /* mlabonne_Qwen3-4B-abliterated-Q5_K_S.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "mlabonne_Qwen3-4B-abliterated-Q5_K_S.gguf"; sourceTree = "<group>"; };
 		0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashCodeSyntaxHighlighter.swift; sourceTree = "<group>"; };
 		0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOutputFormat.swift; sourceTree = "<group>"; };
 		0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundedCorner.swift; sourceTree = "<group>"; };
 		0D9BDEC82D585339008DB7C4 /* ChatModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModel.swift; sourceTree = "<group>"; };
 		0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
 		0DD67F412E077DE50054345F /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = llama.xcframework; sourceTree = "<group>"; };
-		0DD67F482E07B6520054345F /* mlabonne_Qwen3-4B-abliterated-Q6_K.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "mlabonne_Qwen3-4B-abliterated-Q6_K.gguf"; sourceTree = "<group>"; };
 		0DD67F4A2E07B6D90054345F /* mlabonne_Qwen3-8B-abliterated-Q6_K_L.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "mlabonne_Qwen3-8B-abliterated-Q6_K_L.gguf"; sourceTree = "<group>"; };
 		0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0DFACDC82BB2DD5C00257687 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -111,7 +111,7 @@
 				0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */,
 				0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */,
 				0D102E2A2D49AB4E00F51EC3 /* LLM.swift */,
-				0DD67F482E07B6520054345F /* mlabonne_Qwen3-4B-abliterated-Q6_K.gguf */,
+				0D727B8A2E0868E2007270A3 /* mlabonne_Qwen3-4B-abliterated-Q5_K_S.gguf */,
 				0DD67F4A2E07B6D90054345F /* mlabonne_Qwen3-8B-abliterated-Q6_K_L.gguf */,
 				0DFACDC82BB2DD5C00257687 /* Info.plist */,
 				0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */,
@@ -212,7 +212,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0DD67F492E07B6520054345F /* mlabonne_Qwen3-4B-abliterated-Q6_K.gguf in Resources */,
+				0D727B8B2E0868E2007270A3 /* mlabonne_Qwen3-4B-abliterated-Q5_K_S.gguf in Resources */,
 				0DD67F4B2E07B6D90054345F /* mlabonne_Qwen3-8B-abliterated-Q6_K_L.gguf in Resources */,
 				0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */,
 				0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */,
@@ -371,7 +371,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 34;
+				CURRENT_PROJECT_VERSION = 36;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -418,7 +418,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 34;
+				CURRENT_PROJECT_VERSION = 36;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
