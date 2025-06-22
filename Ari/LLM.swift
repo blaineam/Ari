@@ -52,14 +52,24 @@ open class LLM: ObservableObject {
     public var historyLimit: Int
     public var path: [CChar]
     
+    public func removeThinkText(from string: String) -> String {
+        guard let startRange = string.range(of: "<think>") else { return string }
+        let startIndex = startRange.upperBound
+        
+        if let endRange = string.range(of: "</think>", range: startIndex..<string.endIndex) {
+            let result = string.replacingCharacters(in: startRange.lowerBound..<endRange.upperBound, with: "")
+            return removeThinkText(from: result) // Handle nested cases recursively
+        } else {
+            return String(string[..<startRange.lowerBound])
+        }
+    }
+    
     @Published public private(set) var output = ""    
     @MainActor public func setOutput(to newOutput: consuming String) {
-        var out = newOutput
+        var out = removeThinkText(from: newOutput)
         for search in [
             "<</think>",
             "<<think>",
-            "</think>",
-            "<think>",
             "<</response>",
             "<?</＞>",
             "<</＞",
@@ -78,7 +88,7 @@ open class LLM: ObservableObject {
             "<|im__start|>user",
 //            "<im_start>",
 //            "<im__start>",
-//            "<|im__start|>",
+            "<|im__start|>",
         ] {
             out = out.replacingOccurrences(of: search, with: "")
         }
@@ -230,6 +240,7 @@ open class LLM: ObservableObject {
         let sampler = llama_sampler_chain_init(samplerParams)
         
         llama_sampler_chain_add(sampler, llama_sampler_init_top_k(topK))
+        llama_sampler_chain_add(sampler, llama_sampler_init_min_p(0.0, 1))
         llama_sampler_chain_add(sampler, llama_sampler_init_top_p(topP, 1))
         llama_sampler_chain_add(sampler, llama_sampler_init_temp(temp))
         llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed))
@@ -244,7 +255,7 @@ open class LLM: ObservableObject {
                     let pointerArray = UnsafeMutablePointer<UnsafePointer<CChar>?>.allocate(capacity: 2)
                     pointerArray[0] = UnsafePointer(cString)
                     pointerArray[1] = nil
-                    //llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 2, 0.5, 1.75, 2, -1, pointerArray, 0))
+                    llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 2, 0.5, 1.75, 2, -1, pointerArray, 0))
                 }
             }
         }
