@@ -18,7 +18,7 @@ class Bot: LLM {
         var targetModel = "mlabonne_Qwen3-8B-abliterated-Q6_K_L"
         let systemPrompt = "You are a helpful assistant named Ari.  " + promptExpansion
         let thinking = true;
-    let maxTokens: Int32 = Int32(isAppIntent ? 500 : 38000)
+    let maxTokens: Int32 = Int32(isAppIntent ? 500 : 20000)
 #else
     let historyLimit: Int = 25
     //var targetModel =  "DeepSeek-R1-Distill-Qwen-1.5B-Q5_K_M"
@@ -230,8 +230,10 @@ struct ChatView: View {
                             }
                         }
                         .onReceive(Just(chatModel.current?.messages)) { _ in
-                            withAnimation {
-                                proxy.scrollTo(chatModel.current?.messages.last, anchor: .bottom)
+                            if !loading {
+                                withAnimation {
+                                    proxy.scrollTo(chatModel.current?.messages.last, anchor: .top)
+                                }
                             }
                         }.onAppear {
                             withAnimation {
