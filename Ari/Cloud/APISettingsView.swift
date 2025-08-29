@@ -1,0 +1,1221 @@
+//
+//  APISettingsView.swift
+//  Ari
+//
+//  Extracted from ChatView.swift
+//
+
+import SwiftUI
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
+
+struct APISettingsView: View {
+    var body: some View {
+        #if os(macOS)
+        APISettingsViewMacOS()
+        #else
+        APISettingsViewiOS()
+        #endif
+    }
+}
+
+struct APISettingsViewiOS: View {
+    @Environment(\.dismiss) var dismiss
+    @State private var openAIKey = ""
+    @State private var grokKey = ""
+    @State private var anthropicKey = ""
+    @AppStorage("Ollama_Base_URL") private var ollamaURL = "http://localhost:11434"
+    @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = ""
+    @AppStorage("Grok_Web_Search_Enabled") private var grokWebSearchEnabled = true
+    @AppStorage("Grok_Max_Search_Results") private var grokMaxSearchResults = 10
+    
+    // iCloud key-value store
+    private let kvStore = NSUbiquitousKeyValueStore.default
+    
+    @State private var showOpenAIKey = false
+    @State private var showGrokKey = false
+    @State private var showAnthropicKey = false
+    @State private var availableOllamaModels: [String] = []
+    @State private var availableDrawThingsModels: [String] = []
+    @State private var selectedDrawThingsModel = ""
+    @State private var isLoadingOllamaModels = false
+    @State private var isLoadingDrawThingsModels = false
+    
+    var body: some View {
+        NavigationView {
+            Form {
+                Section(header: 
+                    HStack {
+                        Image(systemName: "brain.head.profile")
+                            .foregroundColor(.green)
+                        Text("OpenAI")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Access GPT-4, GPT-3.5, and DALL·E models")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        
+                        HStack {
+                            Image(systemName: "key.fill")
+                                .foregroundColor(.green)
+                                .frame(width: 20)
+                            
+                            if showOpenAIKey {
+                                TextField("Enter your API key", text: $openAIKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            } else {
+                                SecureField("Enter your API key", text: $openAIKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            }
+                            
+                            Button(action: { showOpenAIKey.toggle() }) {
+                                Image(systemName: showOpenAIKey ? "eye.slash.fill" : "eye.fill")
+                                    .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                        
+                        if !openAIKey.isEmpty {
+                            HStack {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("API key configured")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
+                            }
+                        }
+                        
+                        Button(action: {
+                            if let url = URL(string: "https://platform.openai.com/api-keys") {
+                                #if os(iOS)
+                                UIApplication.shared.open(url)
+                                #else
+                                NSWorkspace.shared.open(url)
+                                #endif
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "arrow.up.right.square.fill")
+                                    .foregroundColor(.green)
+                                Text("Get API Key")
+                                    .foregroundColor(.accentColor)
+                                Spacer()
+                            }
+                            .font(.caption)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.vertical, 4)
+                }
+                
+                Section(header: 
+                    HStack {
+                        Image(systemName: "bolt.fill")
+                            .foregroundColor(.purple)
+                        Text("Grok (X.AI)")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Access Grok models with real-time information")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        
+                        HStack {
+                            Image(systemName: "key.fill")
+                                .foregroundColor(.purple)
+                                .frame(width: 20)
+                            
+                            if showGrokKey {
+                                TextField("Enter your API key", text: $grokKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            } else {
+                                SecureField("Enter your API key", text: $grokKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            }
+                            
+                            Button(action: { showGrokKey.toggle() }) {
+                                Image(systemName: showGrokKey ? "eye.slash.fill" : "eye.fill")
+                                    .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                        
+                        if !grokKey.isEmpty {
+                            HStack {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("API key configured")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
+                            }
+                        }
+                        
+                        Divider()
+                        
+                        // Web Search Settings
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Web Search Settings")
+                                .font(.caption)
+                                .fontWeight(.semibold)
+                            
+                            Toggle(isOn: $grokWebSearchEnabled) {
+                                HStack {
+                                    Image(systemName: "magnifyingglass.circle.fill")
+                                        .foregroundColor(.purple)
+                                    Text("Enable Web Search")
+                                        .font(.caption)
+                                }
+                            }
+                            .toggleStyle(SwitchToggleStyle())
+                            
+                            if grokWebSearchEnabled {
+                                HStack {
+                                    Image(systemName: "number.circle.fill")
+                                        .foregroundColor(.purple)
+                                        .frame(width: 20)
+                                    
+                                    Text("Max Results:")
+                                        .font(.caption)
+                                    
+                                    Picker("", selection: $grokMaxSearchResults) {
+                                        ForEach([5, 10, 15, 20], id: \.self) { count in
+                                            Text("\(count)").tag(count)
+                                        }
+                                    }
+                                    .pickerStyle(SegmentedPickerStyle())
+                                    .frame(maxWidth: 200)
+                                }
+                                
+                                Text("Number of web sources to consider per query")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        
+                        Divider()
+                        
+                        Button(action: {
+                            if let url = URL(string: "https://console.x.ai") {
+                                #if os(iOS)
+                                UIApplication.shared.open(url)
+                                #else
+                                NSWorkspace.shared.open(url)
+                                #endif
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "arrow.up.right.square.fill")
+                                    .foregroundColor(.purple)
+                                Text("Get API Key")
+                                    .foregroundColor(.accentColor)
+                                Spacer()
+                            }
+                            .font(.caption)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.vertical, 4)
+                }
+                
+                Section(header: 
+                    HStack {
+                        Image(systemName: "person.crop.circle.fill")
+                            .foregroundColor(.orange)
+                        Text("Anthropic")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Access Claude models for thoughtful conversations")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        
+                        HStack {
+                            Image(systemName: "key.fill")
+                                .foregroundColor(.orange)
+                                .frame(width: 20)
+                            
+                            if showAnthropicKey {
+                                TextField("Enter your API key", text: $anthropicKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            } else {
+                                SecureField("Enter your API key", text: $anthropicKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            }
+                            
+                            Button(action: { showAnthropicKey.toggle() }) {
+                                Image(systemName: showAnthropicKey ? "eye.slash.fill" : "eye.fill")
+                                    .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                        
+                        if !anthropicKey.isEmpty {
+                            HStack {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("API key configured")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
+                            }
+                        }
+                        
+                        Button(action: {
+                            if let url = URL(string: "https://console.anthropic.com/account/keys") {
+                                #if os(iOS)
+                                UIApplication.shared.open(url)
+                                #else
+                                NSWorkspace.shared.open(url)
+                                #endif
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "arrow.up.right.square.fill")
+                                    .foregroundColor(.orange)
+                                Text("Get API Key")
+                                    .foregroundColor(.accentColor)
+                                Spacer()
+                            }
+                            .font(.caption)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.vertical, 4)
+                }
+                
+                Section(header: 
+                    HStack {
+                        Image(systemName: "server.rack")
+                            .foregroundColor(.blue)
+                        Text("Ollama")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Connect to self-hosted models running locally")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        
+                        HStack {
+                            Image(systemName: "network")
+                                .foregroundColor(.blue)
+                                .frame(width: 20)
+                            
+                            TextField("http://localhost:11434", text: $ollamaURL)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                                #if os(iOS)
+                                .autocapitalization(.none)
+                                #endif
+                                .disableAutocorrection(true)
+                        }
+                        
+                        if isLoadingOllamaModels {
+                            HStack {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                                Text("Loading models...")
+                                    .foregroundColor(.secondary)
+                            }
+                        } else if !availableOllamaModels.isEmpty {
+                            HStack {
+                                Image(systemName: "cube.box.fill")
+                                    .foregroundColor(.blue)
+                                    .frame(width: 20)
+                                
+                                Picker("Model", selection: $selectedOllamaModel) {
+                                    ForEach(availableOllamaModels, id: \.self) { model in
+                                        Text(model).tag(model)
+                                    }
+                                }
+                            }
+                        }
+                        
+                        Button(action: {
+                            Task {
+                                await fetchOllamaModels()
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "arrow.clockwise")
+                                Text("Fetch Available Models")
+                                Spacer()
+                            }
+                            .foregroundColor(.accentColor)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        
+                        Button(action: {
+                            if let url = URL(string: "https://ollama.com/download") {
+                                #if os(iOS)
+                                UIApplication.shared.open(url)
+                                #else
+                                NSWorkspace.shared.open(url)
+                                #endif
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "arrow.up.right.square.fill")
+                                    .foregroundColor(.blue)
+                                Text("Install Ollama")
+                                    .foregroundColor(.accentColor)
+                                Spacer()
+                            }
+                            .font(.caption)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.vertical, 4)
+                }
+                
+                Section(header:
+                    HStack {
+                        Image(systemName: "paintbrush.fill")
+                            .foregroundColor(.pink)
+                        Text("Draw Things (Self-Hosted)")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Connect to local Draw Things server for image generation")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        
+                        HStack {
+                            Image(systemName: "server.rack")
+                                .foregroundColor(.pink)
+                                .frame(width: 20)
+                            
+                            TextField("http://127.0.0.1:50051", text: Binding(
+                                get: { UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:50051" },
+                                set: { UserDefaults.standard.set($0, forKey: "DrawThings_Server_URL") }
+                            ))
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                            #if os(iOS)
+                            .autocapitalization(.none)
+                            #endif
+                            .disableAutocorrection(true)
+                        }
+                        
+                        // Only show model picker if models have been fetched
+                        if !availableDrawThingsModels.isEmpty {
+                            HStack {
+                                Image(systemName: "cube.fill")
+                                    .foregroundColor(.pink)
+                                    .frame(width: 20)
+                                
+                                Picker("Model", selection: Binding(
+                                    get: { 
+                                        let current = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
+                                        return availableDrawThingsModels.contains(current) ? current : (availableDrawThingsModels.first ?? "")
+                                    },
+                                    set: { 
+                                        UserDefaults.standard.set($0, forKey: "DrawThings_Model")
+                                        UserDefaults.standard.set($0, forKey: "SelectedDrawThingsModel") 
+                                    }
+                                )) {
+                                    ForEach(availableDrawThingsModels, id: \.self) { model in
+                                        Text(model).tag(model)
+                                    }
+                                }
+                                .pickerStyle(MenuPickerStyle())
+                            }
+                        }
+                        
+                        Button(action: {
+                            Task {
+                                await fetchDrawThingsModels()
+                            }
+                        }) {
+                            HStack {
+                                if isLoadingDrawThingsModels {
+                                    ProgressView()
+                                        .scaleEffect(0.8)
+                                } else {
+                                    Image(systemName: "arrow.clockwise")
+                                }
+                                Text(isLoadingDrawThingsModels ? "Loading..." : "Fetch Available Models")
+                                Spacer()
+                            }
+                            .foregroundColor(.accentColor)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        .disabled(isLoadingDrawThingsModels)
+                        
+                        Button(action: {
+                            if let url = URL(string: "https://github.com/drawthingsai/draw-things-community") {
+                                #if os(iOS)
+                                UIApplication.shared.open(url)
+                                #else
+                                NSWorkspace.shared.open(url)
+                                #endif
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "arrow.up.right.square.fill")
+                                    .foregroundColor(.pink)
+                                Text("Get Draw Things")
+                                    .foregroundColor(.accentColor)
+                                Spacer()
+                            }
+                            .font(.caption)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.vertical, 4)
+                }
+                
+                Section(header: 
+                    HStack {
+                        Image(systemName: "lock.shield.fill")
+                            .foregroundColor(.gray)
+                        Text("Privacy & Security")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Image(systemName: "lock.fill")
+                                .foregroundColor(.green)
+                            Text("Your API keys are stored securely")
+                                .font(.caption)
+                        }
+                        
+                        HStack {
+                            Image(systemName: "shield.fill")
+                                .foregroundColor(.accentColor)
+                            Text("Encrypted in device keychain")
+                                .font(.caption)
+                        }
+                        
+                        HStack {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.yellow)
+                            Text("API requests are sent to cloud providers")
+                                .font(.caption)
+                        }
+                    }
+                    .foregroundColor(.secondary)
+                    .padding(.vertical, 4)
+                }
+            }
+            .navigationTitle("API Settings")
+            #if os(iOS)
+            .navigationBarItems(trailing: Button("Done") {
+                dismiss()
+            })
+            #else
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Done") {
+                        dismiss()
+                    }
+                }
+            }
+            #endif
+        }
+        .onAppear {
+            loadKeysFromiCloud()
+            setupiCloudSync()
+        }
+        .onChange(of: openAIKey) { _, newValue in
+            saveToCombinedStorages("OpenAI_API_Key", newValue)
+        }
+        .onChange(of: grokKey) { _, newValue in
+            saveToCombinedStorages("Grok_API_Key", newValue)
+        }
+        .onChange(of: anthropicKey) { _, newValue in
+            saveToCombinedStorages("Anthropic_API_Key", newValue)
+        }
+    }
+    
+    private func loadKeysFromiCloud() {
+        // Load from iCloud or fall back to local storage
+        if let iCloudKey = kvStore.string(forKey: "OpenAI_API_Key") {
+            openAIKey = iCloudKey
+        } else if let localKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key") {
+            openAIKey = localKey
+            // Migrate to iCloud
+            kvStore.set(localKey, forKey: "OpenAI_API_Key")
+        }
+        
+        if let iCloudKey = kvStore.string(forKey: "Grok_API_Key") {
+            grokKey = iCloudKey
+        } else if let localKey = UserDefaults.standard.string(forKey: "Grok_API_Key") {
+            grokKey = localKey
+            kvStore.set(localKey, forKey: "Grok_API_Key")
+        }
+        
+        if let iCloudKey = kvStore.string(forKey: "Anthropic_API_Key") {
+            anthropicKey = iCloudKey
+        } else if let localKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key") {
+            anthropicKey = localKey
+            kvStore.set(localKey, forKey: "Anthropic_API_Key")
+        }
+    }
+    
+    private func setupiCloudSync() {
+        // Listen for iCloud changes
+        NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+            object: kvStore,
+            queue: .main
+        ) { _ in
+            loadKeysFromiCloud()
+        }
+        
+        // Initial sync
+        kvStore.synchronize()
+    }
+    
+    private func saveToCombinedStorages(_ key: String, _ value: String) {
+        // Save to both local and iCloud
+        UserDefaults.standard.set(value, forKey: key)
+        kvStore.set(value, forKey: key)
+        kvStore.synchronize()
+    }
+    
+    private func fetchOllamaModels() async {
+        // Prevent multiple simultaneous calls  
+        if isLoadingOllamaModels {
+            print("Ollama model fetch already in progress, ignoring request")
+            return
+        }
+        
+        isLoadingOllamaModels = true
+        let client = CloudModelClient()
+        let models = await client.fetchOllamaModels(baseURL: ollamaURL)
+        
+        await MainActor.run {
+            availableOllamaModels = models
+            if !models.isEmpty && selectedOllamaModel.isEmpty {
+                selectedOllamaModel = models[0]
+            }
+            isLoadingOllamaModels = false
+        }
+    }
+    
+    private func fetchDrawThingsModels() async {
+        // Prevent multiple simultaneous calls
+        if isLoadingDrawThingsModels {
+            print("DrawThings model fetch already in progress, ignoring request")
+            return
+        }
+        
+        isLoadingDrawThingsModels = true
+        let client = CloudModelClient()
+        let models = await client.fetchDrawThingsModels()
+        
+        await MainActor.run {
+            availableDrawThingsModels = models
+            if !models.isEmpty {
+                let currentModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
+                if currentModel.isEmpty || !models.contains(currentModel) {
+                    UserDefaults.standard.set(models[0], forKey: "DrawThings_Model")
+                }
+            }
+            isLoadingDrawThingsModels = false
+        }
+    }
+}
+//
+//  APISettingsViewMacOS.swift
+//  Ari
+//
+//  macOS-specific API Settings View with proper UI
+//
+
+import SwiftUI
+
+#if os(macOS)
+import AppKit
+
+struct APISettingsViewMacOS: View {
+    @Environment(\.dismiss) var dismiss
+    @State private var openAIKey = ""
+    @State private var grokKey = ""
+    @State private var anthropicKey = ""
+    @AppStorage("Ollama_Base_URL") private var ollamaURL = "http://localhost:11434"
+    @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = ""
+    @AppStorage("Grok_Web_Search_Enabled") private var grokWebSearchEnabled = true
+    @AppStorage("Grok_Max_Search_Results") private var grokMaxSearchResults = 10
+    @AppStorage("DrawThings_Server_URL") private var drawThingsURL = "http://127.0.0.1:7888"
+    @AppStorage("DrawThings_SharedSecret") private var drawThingsSecret = ""
+    @AppStorage("DrawThings_Model") private var selectedDrawThingsModel = ""
+    
+    // iCloud key-value store
+    private let kvStore = NSUbiquitousKeyValueStore.default
+    
+    @State private var showOpenAIKey = false
+    @State private var showGrokKey = false
+    @State private var showAnthropicKey = false
+    @State private var showDrawThingsSecret = false
+    @State private var availableOllamaModels: [String] = []
+    @State private var availableDrawThingsModels: [String] = []
+    @State private var isLoadingOllamaModels = false
+    @State private var isLoadingDrawThingsModels = false
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            // Custom title bar
+            HStack {
+                Text("API Settings")
+                    .font(.title2)
+                    .fontWeight(.semibold)
+                
+                Spacer()
+                
+                Button("Done") {
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding()
+            .background(Color(NSColor.windowBackgroundColor))
+            
+            Divider()
+            
+            // Main content with proper scrolling
+            ScrollView {
+                VStack(spacing: 20) {
+                    openAISection
+                    grokSection
+                    anthropicSection
+                    ollamaSection
+                    drawThingsSection
+                    privacyNotice
+                }
+                .padding(20)
+            }
+        }
+        .frame(minWidth: 600, idealWidth: 700, maxWidth: 800, minHeight: 500, idealHeight: 650)
+        .task {
+            await loadAvailableModels()
+        }
+        .onAppear {
+            loadKeysFromiCloud()
+            setupiCloudSync()
+        }
+        .onChange(of: openAIKey) { _, newValue in
+            saveToCombinedStorages("OpenAI_API_Key", newValue)
+        }
+        .onChange(of: grokKey) { _, newValue in
+            saveToCombinedStorages("Grok_API_Key", newValue)
+        }
+        .onChange(of: anthropicKey) { _, newValue in
+            saveToCombinedStorages("Anthropic_API_Key", newValue)
+        }
+    }
+    
+    private func loadKeysFromiCloud() {
+        // Load from iCloud or fall back to local storage
+        if let iCloudKey = kvStore.string(forKey: "OpenAI_API_Key") {
+            openAIKey = iCloudKey
+        } else if let localKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key") {
+            openAIKey = localKey
+            // Migrate to iCloud
+            kvStore.set(localKey, forKey: "OpenAI_API_Key")
+        }
+        
+        if let iCloudKey = kvStore.string(forKey: "Grok_API_Key") {
+            grokKey = iCloudKey
+        } else if let localKey = UserDefaults.standard.string(forKey: "Grok_API_Key") {
+            grokKey = localKey
+            kvStore.set(localKey, forKey: "Grok_API_Key")
+        }
+        
+        if let iCloudKey = kvStore.string(forKey: "Anthropic_API_Key") {
+            anthropicKey = iCloudKey
+        } else if let localKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key") {
+            anthropicKey = localKey
+            kvStore.set(localKey, forKey: "Anthropic_API_Key")
+        }
+    }
+    
+    private func setupiCloudSync() {
+        // Listen for iCloud changes
+        NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+            object: kvStore,
+            queue: .main
+        ) { _ in
+            loadKeysFromiCloud()
+        }
+        
+        // Initial sync
+        kvStore.synchronize()
+    }
+    
+    private func saveToCombinedStorages(_ key: String, _ value: String) {
+        // Save to both local and iCloud
+        UserDefaults.standard.set(value, forKey: key)
+        kvStore.set(value, forKey: key)
+        kvStore.synchronize()
+    }
+    
+    // MARK: - OpenAI Section
+    private var openAISection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "brain.head.profile")
+                    .foregroundColor(.green)
+                    .font(.title3)
+                Text("OpenAI")
+                    .font(.headline)
+                Spacer()
+            }
+            
+            Text("Access GPT-4, GPT-3.5, and DALL·E models")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            
+            HStack {
+                Image(systemName: "key.fill")
+                    .foregroundColor(.green)
+                    .frame(width: 20)
+                
+                Group {
+                    if showOpenAIKey {
+                        TextField("Enter your API key", text: $openAIKey)
+                    } else {
+                        SecureField("Enter your API key", text: $openAIKey)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+                
+                Button(action: { showOpenAIKey.toggle() }) {
+                    Image(systemName: showOpenAIKey ? "eye.slash.fill" : "eye.fill")
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+            
+            if !openAIKey.isEmpty {
+                HStack {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("API key configured")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            }
+            
+            Button(action: {
+                if let url = URL(string: "https://platform.openai.com/api-keys") {
+                    NSWorkspace.shared.open(url)
+                }
+            }) {
+                HStack {
+                    Image(systemName: "arrow.up.right.square.fill")
+                        .foregroundColor(.green)
+                    Text("Get API Key")
+                        .foregroundColor(.accentColor)
+                }
+                .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+    
+    // MARK: - Grok Section
+    private var grokSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "bolt.fill")
+                    .foregroundColor(.purple)
+                    .font(.title3)
+                Text("Grok (X.AI)")
+                    .font(.headline)
+                Spacer()
+            }
+            
+            Text("Access Grok models with real-time information")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            
+            HStack {
+                Image(systemName: "key.fill")
+                    .foregroundColor(.purple)
+                    .frame(width: 20)
+                
+                Group {
+                    if showGrokKey {
+                        TextField("Enter your API key", text: $grokKey)
+                    } else {
+                        SecureField("Enter your API key", text: $grokKey)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+                
+                Button(action: { showGrokKey.toggle() }) {
+                    Image(systemName: showGrokKey ? "eye.slash.fill" : "eye.fill")
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+            
+            if !grokKey.isEmpty {
+                HStack {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("API key configured")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+                
+                Divider()
+                
+                // Web Search Settings
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Enable Web Search", isOn: $grokWebSearchEnabled)
+                        .toggleStyle(.switch)
+                    
+                    if grokWebSearchEnabled {
+                        HStack {
+                            Text("Max search results:")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            
+                            Stepper(value: $grokMaxSearchResults, in: 1...20) {
+                                Text("\(grokMaxSearchResults)")
+                                    .monospacedDigit()
+                                    .frame(minWidth: 30)
+                            }
+                        }
+                    }
+                }
+            }
+            
+            Button(action: {
+                if let url = URL(string: "https://console.x.ai") {
+                    NSWorkspace.shared.open(url)
+                }
+            }) {
+                HStack {
+                    Image(systemName: "arrow.up.right.square.fill")
+                        .foregroundColor(.purple)
+                    Text("Get API Key")
+                        .foregroundColor(.accentColor)
+                }
+                .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+    
+    // MARK: - Anthropic Section
+    private var anthropicSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "atom")
+                    .foregroundColor(.orange)
+                    .font(.title3)
+                Text("Anthropic (Claude)")
+                    .font(.headline)
+                Spacer()
+            }
+            
+            Text("Access Claude 4 Opus, Claude 4 Sonnet, Claude 3.5, and other models")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            
+            HStack {
+                Image(systemName: "key.fill")
+                    .foregroundColor(.orange)
+                    .frame(width: 20)
+                
+                Group {
+                    if showAnthropicKey {
+                        TextField("Enter your API key", text: $anthropicKey)
+                    } else {
+                        SecureField("Enter your API key", text: $anthropicKey)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+                
+                Button(action: { showAnthropicKey.toggle() }) {
+                    Image(systemName: showAnthropicKey ? "eye.slash.fill" : "eye.fill")
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+            
+            if !anthropicKey.isEmpty {
+                HStack {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("API key configured")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            }
+            
+            Button(action: {
+                if let url = URL(string: "https://console.anthropic.com/account/keys") {
+                    NSWorkspace.shared.open(url)
+                }
+            }) {
+                HStack {
+                    Image(systemName: "arrow.up.right.square.fill")
+                        .foregroundColor(.orange)
+                    Text("Get API Key")
+                        .foregroundColor(.accentColor)
+                }
+                .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+    
+    // MARK: - Ollama Section
+    private var ollamaSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "server.rack")
+                    .foregroundColor(.blue)
+                    .font(.title3)
+                Text("Ollama (Local Server)")
+                    .font(.headline)
+                Spacer()
+            }
+            
+            Text("Run open-source models locally with Ollama")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            
+            HStack {
+                Image(systemName: "link.circle.fill")
+                    .foregroundColor(.blue)
+                    .frame(width: 20)
+                
+                TextField("Base URL", text: $ollamaURL)
+                    .textFieldStyle(.roundedBorder)
+                
+                if isLoadingOllamaModels {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                } else {
+                    Button("Refresh Models") {
+                        Task { await fetchOllamaModels() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            
+            if !availableOllamaModels.isEmpty {
+                HStack {
+                    Text("Model:")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    
+                    Picker("", selection: $selectedOllamaModel) {
+                        ForEach(availableOllamaModels, id: \.self) { model in
+                            Text(model).tag(model)
+                        }
+                    }
+                    .pickerStyle(MenuPickerStyle())
+                    .frame(maxWidth: 300)
+                }
+            }
+            
+            Button(action: {
+                if let url = URL(string: "https://ollama.ai") {
+                    NSWorkspace.shared.open(url)
+                }
+            }) {
+                HStack {
+                    Image(systemName: "arrow.up.right.square.fill")
+                        .foregroundColor(.blue)
+                    Text("Get Ollama")
+                        .foregroundColor(.accentColor)
+                }
+                .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+    
+    // MARK: - Draw Things Section
+    private var drawThingsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "paintbrush.fill")
+                    .foregroundColor(.pink)
+                    .font(.title3)
+                Text("Draw Things (Image Generation)")
+                    .font(.headline)
+                Spacer()
+            }
+            
+            Text("Generate images locally with Draw Things")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            
+            HStack {
+                Image(systemName: "link.circle.fill")
+                    .foregroundColor(.pink)
+                    .frame(width: 20)
+                
+                TextField("Server URL", text: $drawThingsURL)
+                    .textFieldStyle(.roundedBorder)
+                
+                if isLoadingDrawThingsModels {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                } else {
+                    Button("Refresh Models") {
+                        Task { await fetchDrawThingsModels() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            
+            HStack {
+                Image(systemName: "lock.fill")
+                    .foregroundColor(.pink)
+                    .frame(width: 20)
+                
+                Group {
+                    if showDrawThingsSecret {
+                        TextField("Shared Secret (optional)", text: $drawThingsSecret)
+                    } else {
+                        SecureField("Shared Secret (optional)", text: $drawThingsSecret)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+                
+                Button(action: { showDrawThingsSecret.toggle() }) {
+                    Image(systemName: showDrawThingsSecret ? "eye.slash.fill" : "eye.fill")
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+            
+            if !availableDrawThingsModels.isEmpty {
+                HStack {
+                    Text("Model:")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    
+                    Picker("", selection: $selectedDrawThingsModel) {
+                        ForEach(availableDrawThingsModels, id: \.self) { model in
+                            Text(model).tag(model)
+                        }
+                    }
+                    .pickerStyle(MenuPickerStyle())
+                    .frame(maxWidth: 300)
+                }
+                .onChange(of: selectedDrawThingsModel) { _, newValue in
+                    UserDefaults.standard.set(newValue, forKey: "DrawThings_Model")
+                }
+            }
+            
+            Button(action: {
+                if let url = URL(string: "https://drawthings.ai") {
+                    NSWorkspace.shared.open(url)
+                }
+            }) {
+                HStack {
+                    Image(systemName: "arrow.up.right.square.fill")
+                        .foregroundColor(.pink)
+                    Text("Get Draw Things")
+                        .foregroundColor(.accentColor)
+                }
+                .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+    
+    // MARK: - Privacy Notice
+    private var privacyNotice: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(.yellow)
+                Text("Privacy Notice")
+                    .font(.headline)
+            }
+            
+            Text("API requests are sent to cloud providers and are subject to their terms of service and privacy policies. Local models (Ollama, Draw Things) keep your data on your device.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+    
+    // MARK: - Helper Functions
+    private func loadAvailableModels() async {
+        await fetchOllamaModels()
+        await fetchDrawThingsModels()
+    }
+    
+    private func fetchOllamaModels() async {
+        guard !isLoadingOllamaModels else { return }
+        isLoadingOllamaModels = true
+        
+        let client = CloudModelClient()
+        let models = await client.fetchOllamaModels(baseURL: ollamaURL)
+        
+        await MainActor.run {
+            availableOllamaModels = models
+            if !models.isEmpty && selectedOllamaModel.isEmpty {
+                selectedOllamaModel = models[0]
+            }
+            isLoadingOllamaModels = false
+        }
+    }
+    
+    private func fetchDrawThingsModels() async {
+        guard !isLoadingDrawThingsModels else { return }
+        isLoadingDrawThingsModels = true
+        
+        let client = CloudModelClient()
+        let models = await client.fetchDrawThingsModels()
+        
+        await MainActor.run {
+            availableDrawThingsModels = models
+            if !models.isEmpty {
+                let currentModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
+                if currentModel.isEmpty || !models.contains(currentModel) {
+                    selectedDrawThingsModel = models[0]
+                    UserDefaults.standard.set(models[0], forKey: "DrawThings_Model")
+                } else {
+                    selectedDrawThingsModel = currentModel
+                }
+            }
+            isLoadingDrawThingsModels = false
+        }
+    }
+}
+#endif // os(macOS)

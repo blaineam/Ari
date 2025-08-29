@@ -1,0 +1,235 @@
+//
+//  ModelSelectionHelper.swift
+//  Ari
+//
+//  Auto-selection logic for AI models based on prompt context
+//
+
+import Foundation
+
+struct ModelSelectionHelper {
+    // Available models by provider (restricted to latest versions)
+    static let openAIModels = [
+        "gpt-5",
+        "gpt-5-mini",
+        "gpt-5-nano",
+        "gpt-4.1",
+        "gpt-image-1",
+        "dall-e-3",
+        "gpt-4o",
+        "gpt-4o-mini", 
+        "gpt-4-turbo"
+    ]
+    
+    static let grokModels = [
+        "grok-2-image",
+        "grok-4",
+        "grok-code-fast",
+        "grok-3",
+        "grok-3-mini"
+    ]
+    
+    static let anthropicModels = [
+        "claude-opus-4-1-20250805",
+        "claude-opus-4-20250514",
+        "claude-sonnet-4-20250514",
+        "claude-3-5-sonnet-20241022",
+        "claude-3-5-haiku-20241022",
+        "claude-3-opus-20240229"
+    ]
+    
+    // Keywords for different task types
+    private static let codingKeywords = [
+        "code", "function", "implement", "debug", "fix", "bug", "error",
+        "class", "method", "variable", "algorithm", "optimize", "refactor",
+        "api", "database", "sql", "query", "frontend", "backend", "server",
+        "compile", "build", "test", "unit test", "integration", "deployment",
+        "git", "commit", "merge", "branch", "pull request", "review code",
+        "python", "javascript", "swift", "java", "c++", "rust", "go", "ruby",
+        "react", "vue", "angular", "node", "django", "rails", "spring",
+        "html", "css", "json", "xml", "yaml", "dockerfile", "kubernetes"
+    ]
+    
+    private static let researchKeywords = [
+        "research", "study", "analyze", "investigate", "explore", "examine",
+        "data", "statistics", "correlation", "hypothesis", "evidence", "findings",
+        "paper", "article", "journal", "publication", "citation", "reference",
+        "literature", "review", "survey", "methodology", "experiment", "results",
+        "scientific", "academic", "scholarly", "peer-reviewed", "thesis", "dissertation"
+    ]
+    
+    private static let creativeKeywords = [
+        "write", "story", "poem", "creative", "narrative", "fiction", "plot",
+        "character", "dialogue", "scene", "chapter", "novel", "screenplay",
+        "brainstorm", "idea", "concept", "design", "art", "music", "lyrics",
+        "marketing", "campaign", "slogan", "brand", "content", "copy", "blog"
+    ]
+    
+    private static let analysisKeywords = [
+        "analyze", "explain", "compare", "evaluate", "assess", "review",
+        "summarize", "breakdown", "interpret", "understand", "clarify",
+        "pros and cons", "advantages", "disadvantages", "benefits", "risks",
+        "strategy", "plan", "decision", "recommendation", "conclusion"
+    ]
+    
+    private static let mathKeywords = [
+        "calculate", "solve", "equation", "formula", "math", "mathematical",
+        "algebra", "calculus", "geometry", "statistics", "probability",
+        "derivative", "integral", "matrix", "vector", "proof", "theorem",
+        "graph", "plot", "function", "logarithm", "exponential", "trigonometry"
+    ]
+    
+    private static let reasoningKeywords = [
+        "reason", "think", "logic", "deduce", "infer", "conclude",
+        "step by step", "systematic", "methodical", "proof", "validate",
+        "verify", "check", "confirm", "puzzle", "problem-solving", "critical thinking"
+    ]
+    
+    // Analyze prompt for task type
+    private static func analyzePromptType(_ prompt: String) -> (isCoding: Bool, isResearch: Bool, isCreative: Bool, isAnalysis: Bool, isMath: Bool, isReasoning: Bool, isQuick: Bool) {
+        let lowercased = prompt.lowercased()
+        let wordCount = prompt.split(separator: " ").count
+        
+        // Check for code blocks
+        let hasCodeBlock = prompt.contains("```")
+        
+        // Count keyword matches
+        let codingScore = codingKeywords.filter { lowercased.contains($0) }.count + (hasCodeBlock ? 5 : 0)
+        let researchScore = researchKeywords.filter { lowercased.contains($0) }.count
+        let creativeScore = creativeKeywords.filter { lowercased.contains($0) }.count
+        let analysisScore = analysisKeywords.filter { lowercased.contains($0) }.count
+        let mathScore = mathKeywords.filter { lowercased.contains($0) }.count
+        let reasoningScore = reasoningKeywords.filter { lowercased.contains($0) }.count
+        
+        return (
+            isCoding: codingScore > 0 || hasCodeBlock,
+            isResearch: researchScore > 0,
+            isCreative: creativeScore > 0,
+            isAnalysis: analysisScore > 0,
+            isMath: mathScore > 0,
+            isReasoning: reasoningScore > 0,
+            isQuick: wordCount < 20 && codingScore == 0 && researchScore == 0 && mathScore == 0
+        )
+    }
+    
+    // Auto-select model based on prompt complexity and keywords
+    static func selectOptimalModel(for prompt: String, provider: ModelProvider) -> String {
+        let analysis = analyzePromptType(prompt)
+        let wordCount = prompt.split(separator: " ").count
+        let isComplex = wordCount > 50
+        
+        switch provider {
+        case .openai:
+            // GPT-5 models excel at reasoning and complex problem-solving
+            if analysis.isReasoning || analysis.isMath {
+                return isComplex ? "gpt-5" : "gpt-5-mini"
+            }
+            // GPT-4o is best for coding and technical tasks
+            else if analysis.isCoding {
+                return isComplex ? "gpt-4o" : "gpt-4o-mini"
+            }
+            // GPT-4-turbo is good for research and analysis
+            else if analysis.isResearch || analysis.isAnalysis {
+                return "gpt-4-turbo"
+            }
+            // Quick responses
+            else if analysis.isQuick {
+                return "gpt-4o-mini"
+            }
+            // Default to GPT-4o for general tasks
+            else {
+                return "gpt-4o"
+            }
+            
+        case .grok:
+            // Grok-code-fast for coding
+            if analysis.isCoding {
+                return "grok-code-fast"
+            }
+            
+            if analysis.isResearch && isComplex {
+                return "grok-4"
+            }
+            // Grok-3-mini for quick responses
+            else if analysis.isQuick {
+                return "grok-3-mini"
+            }
+            // Grok-4 for general and creative tasks
+            else if analysis.isCreative || analysis.isAnalysis {
+                return "grok-4"
+            }
+            // Default
+            else {
+                return wordCount > 30 ? "grok-4" : "grok-3"
+            }
+            
+        case .anthropic:
+            // Claude Opus 4.1 is the most capable for complex reasoning and analysis
+            if (analysis.isCoding || analysis.isAnalysis || analysis.isReasoning) && isComplex {
+                return "claude-opus-4-1-20250805"
+            }
+            // Claude Sonnet 4 excels at general tasks with improved reasoning
+            else if analysis.isCoding || analysis.isAnalysis {
+                return "claude-sonnet-4-20250514"
+            }
+            // Claude Opus 4 for creative and research tasks requiring deep analysis
+            else if analysis.isCreative || analysis.isResearch {
+                return "claude-opus-4-20250514"
+            }
+            // Claude 3.5 Haiku for quick responses and simple tasks
+            else if analysis.isQuick || wordCount < 30 {
+                return "claude-3-5-haiku-20241022"
+            }
+            // Default to Claude Sonnet 4 for general tasks
+            else {
+                return "claude-sonnet-4-20250514"
+            }
+            
+        case .ollama, .local, .drawThings:
+            return ""  // No auto-selection for local models
+        }
+    }
+    
+    // Get display name for model
+    static func getDisplayName(for model: String, provider: ModelProvider) -> String {
+        switch provider {
+        case .openai:
+            switch model {
+            case "gpt-5": return "GPT-5"
+            case "gpt-5-mini": return "GPT-5 Mini"
+            case "gpt-5-nano": return "GPT-5 Nano"
+            case "gpt-4.1": return "GPT-4.1"
+            case "gpt-image-1": return "GPT Image 1"
+            case "dall-e-3": return "DALL-E 3"
+            case "gpt-4o": return "GPT-4o"
+            case "gpt-4o-mini": return "GPT-4o Mini"
+            case "gpt-4-turbo": return "GPT-4 Turbo"
+            default: return model
+            }
+            
+        case .grok:
+            switch model {
+            case "grok-2-image": return "Grok 2 Image"
+            case "grok-4": return "Grok 4"
+            case "grok-code-fast": return "Grok Code Fast"
+            case "grok-3": return "Grok 3"
+            case "grok-3-mini": return "Grok 3 Mini"
+            default: return model
+            }
+            
+        case .anthropic:
+            switch model {
+            case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
+            case "claude-opus-4-20250514": return "Claude Opus 4"
+            case "claude-sonnet-4-20250514": return "Claude Sonnet 4"
+            case "claude-3-5-sonnet-20241022": return "Claude 3.5 Sonnet"
+            case "claude-3-5-haiku-20241022": return "Claude 3.5 Haiku"
+            case "claude-3-opus-20240229": return "Claude 3 Opus"
+            default: return model
+            }
+            
+        case .ollama, .local, .drawThings:
+            return model
+        }
+    }
+}

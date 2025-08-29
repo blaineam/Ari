@@ -20,6 +20,10 @@ struct Conversation: Identifiable, Hashable, Codable {
     var title: String = "New Chat"
     var messages: [Message] = [defaultMessage]
     var history: [Chat] = []
+    
+    // Store last used model for this conversation
+    var lastUsedProvider: ModelProvider?
+    var lastUsedModel: String?
 }
 
 class ChatModel: ObservableObject {
@@ -49,13 +53,29 @@ class ChatModel: ObservableObject {
     
     public func add(_ conversation: Conversation) {
         load()
-        self.conversations.insert(conversation, at: 0)
-        self.current = conversation
+        
+        // Merge empty conversations - find existing empty conversation
+        if let existingEmpty = self.conversations.first(where: { convo in
+            // Consider a conversation empty if it only has the default message
+            convo.messages.count == 1 && convo.messages.first?.content == defaultMessage.content && convo.history.isEmpty
+        }) {
+            // Use the existing empty conversation instead of creating new
+            self.current = existingEmpty
+        } else {
+            // No empty conversation exists, create new one
+            self.conversations.insert(conversation, at: 0)
+            self.current = conversation
+        }
+        
         save()
     }
     
     public func remove(_ conversation: Conversation) {
         load()
+        
+        // Clean up any associated images before removing conversation
+        cleanupConversationImages(conversation)
+        
         if let cid = current?.id, cid == conversation.id {
            if conversations.count > 1 {
                current = conversations.first(where: { $0.id != conversation.id })
@@ -65,6 +85,35 @@ class ChatModel: ObservableObject {
         }
         self.conversations.removeAll { $0.id == conversation.id }
         save()
+    }
+    
+    private func cleanupConversationImages(_ conversation: Conversation) {
+        // Clean up images for all messages in the conversation
+        for message in conversation.messages {
+            // Clean up AI-generated images
+            if let imageURL = message.imageURL,
+               imageURL.isFileURL,
+               FileManager.default.fileExists(atPath: imageURL.path) {
+                do {
+                    try FileManager.default.removeItem(at: imageURL)
+                    print("Deleted AI-generated image: \(imageURL.lastPathComponent)")
+                } catch {
+                    print("Error deleting AI-generated image: \(error)")
+                }
+            }
+            
+            // Clean up user-provided images
+            if let userImageURL = message.userImageURL,
+               userImageURL.isFileURL,
+               FileManager.default.fileExists(atPath: userImageURL.path) {
+                do {
+                    try FileManager.default.removeItem(at: userImageURL)
+                    print("Deleted user image: \(userImageURL.lastPathComponent)")
+                } catch {
+                    print("Error deleting user image: \(error)")
+                }
+            }
+        }
     }
     
     public func update(_ conversation: Conversation?) {
@@ -90,6 +139,25 @@ class ChatModel: ObservableObject {
     }
     
     public func save(_ removal: Bool = false, _ addition: Bool = false, _ update: Bool = false) {
+        // Clean up duplicate empty conversations before saving
+        var seenEmptyConversation = false
+        self.conversations = self.conversations.filter { convo in
+            let isEmpty = convo.messages.count == 1 && 
+                         convo.messages.first?.content == defaultMessage.content && 
+                         convo.history.isEmpty
+            
+            if isEmpty {
+                if seenEmptyConversation {
+                    // Skip duplicate empty conversations
+                    return false
+                } else {
+                    seenEmptyConversation = true
+                    return true
+                }
+            }
+            return true
+        }
+        
         Storage.store(conversations, to: .cloud, as: "conversations.json")
         load()
     }

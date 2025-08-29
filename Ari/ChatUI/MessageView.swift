@@ -1,0 +1,412 @@
+import SwiftUI
+#if os(iOS)
+import UIKit
+import QuickLook
+#else
+import AppKit
+#endif
+
+// Helper view for loading images from local files (including iCloud)
+struct LocalImageView: View {
+    let url: URL
+    let width: CGFloat
+    let height: CGFloat
+    let strokeColor: Color
+    
+    @State private var loadedImage: Image?
+    @State private var isLoading = true
+    
+    var body: some View {
+        Group {
+            if let image = loadedImage {
+                image
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: width, height: height)
+                    .clipped()
+                    .cornerRadius(12)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .stroke(strokeColor, lineWidth: 1)
+                    )
+            } else if isLoading {
+                ProgressView()
+                    .frame(width: width, height: height)
+                    .background(Color.secondary.opacity(0.1))
+                    .cornerRadius(12)
+            } else {
+                Image(systemName: "photo")
+                    .foregroundColor(.secondary)
+                    .frame(width: width, height: height)
+                    .background(Color.secondary.opacity(0.1))
+                    .cornerRadius(12)
+            }
+        }
+        .onAppear {
+            loadImage()
+        }
+    }
+    
+    private func loadImage() {
+        Task {
+            await loadImageAsync()
+        }
+    }
+    
+    private func loadImageAsync() async {
+        // First check if file exists
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            print("Image file does not exist at path: \(url.path)")
+            DispatchQueue.main.async {
+                self.isLoading = false
+            }
+            return
+        }
+        
+        // Try to load the file with proper coordination
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordinatorError: NSError?
+        var loadSucceeded = false
+        
+        coordinator.coordinate(readingItemAt: url, options: [.withoutChanges, .immediatelyAvailableMetadataOnly], error: &coordinatorError) { (coordURL) in
+            do {
+                let data = try Data(contentsOf: coordURL)
+                #if os(macOS)
+                if let nsImage = NSImage(data: data) {
+                    DispatchQueue.main.async {
+                        self.loadedImage = Image(nsImage: nsImage)
+                        self.isLoading = false
+                        loadSucceeded = true
+                    }
+                }
+                #else
+                if let uiImage = UIImage(data: data) {
+                    DispatchQueue.main.async {
+                        self.loadedImage = Image(uiImage: uiImage)
+                        self.isLoading = false
+                        loadSucceeded = true
+                    }
+                }
+                #endif
+            } catch {
+                print("Failed to load image data: \(error)")
+            }
+        }
+        
+        // If coordinator failed or didn't load successfully, try alternative approaches
+        if !loadSucceeded {
+            // Check if file needs to be downloaded from iCloud
+            var isUbiquitous = false
+            if let resourceValues = try? url.resourceValues(forKeys: [.isUbiquitousItemKey]) {
+                isUbiquitous = resourceValues.isUbiquitousItem ?? false
+            }
+            
+            if isUbiquitous {
+                // Check if file is downloaded
+                var isDownloaded = false
+                if let resourceValues = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]) {
+                    let status = resourceValues.ubiquitousItemDownloadingStatus
+                    isDownloaded = (status == .current || status == .downloaded)
+                }
+                
+                if !isDownloaded {
+                    // Start download
+                    do {
+                        try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                        print("Started downloading iCloud file: \(url.lastPathComponent)")
+                        // Retry after delay
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                            Task {
+                                await loadImageAsync()
+                            }
+                        }
+                        return
+                    } catch {
+                        print("Failed to start iCloud download: \(error)")
+                    }
+                }
+            }
+            
+            // Final fallback: try direct load
+            DispatchQueue.global().async {
+                do {
+                    let data = try Data(contentsOf: self.url)
+                    #if os(macOS)
+                    if let nsImage = NSImage(data: data) {
+                        DispatchQueue.main.async {
+                            self.loadedImage = Image(nsImage: nsImage)
+                            self.isLoading = false
+                        }
+                    } else {
+                        DispatchQueue.main.async {
+                            self.isLoading = false
+                        }
+                    }
+                    #else
+                    if let uiImage = UIImage(data: data) {
+                        DispatchQueue.main.async {
+                            self.loadedImage = Image(uiImage: uiImage)
+                            self.isLoading = false
+                        }
+                    } else {
+                        DispatchQueue.main.async {
+                            self.isLoading = false
+                        }
+                    }
+                    #endif
+                } catch {
+                    print("Final fallback load failed: \(error)")
+                    DispatchQueue.main.async {
+                        self.isLoading = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct MessageView: View {
+    var currentMessage: Message
+    var onRetry: (() -> Void)? = nil
+    #if os(iOS)
+    @State private var showingQuickLook = false
+    #endif
+    
+    // Note: downloadFromiCloudIfNeeded is no longer needed as LocalImageView handles this
+
+    var body: some View {
+        VStack(alignment: currentMessage.isCurrentUser ? .trailing : .leading, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 10) {
+                if !currentMessage.isCurrentUser {
+    //                Image(systemName: "person.circle.fill")
+    //                    .resizable()
+    //                    .frame(width: 40, height: 40, alignment: .center)
+    //                    .cornerRadius(20)
+                } else {
+                    Spacer()
+                }
+                MessageCell(contentMessage: currentMessage.content,
+                            isCurrentUser: currentMessage.isCurrentUser,
+                            onRetry: currentMessage.isCurrentUser ? onRetry : nil)
+            }
+            
+            // Display user-provided image if present
+            if currentMessage.isCurrentUser, let userImageURL = currentMessage.userImageURL {
+                // For local files, use LocalImageView for proper iCloud handling
+                if userImageURL.isFileURL {
+                    LocalImageView(
+                        url: userImageURL,
+                        width: 200,
+                        height: 200,
+                        strokeColor: Color.blue.opacity(0.3)
+                    )
+                    .onTapGesture {
+                        #if os(iOS)
+                        showingQuickLook = true
+                        #else
+                        NSWorkspace.shared.open(userImageURL)
+                        #endif
+                    }
+                    .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
+                } else {
+                    // Remote URL - use AsyncImage
+                    AsyncImage(url: userImageURL) { image in
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 200, height: 200)
+                        .clipped()
+                        .cornerRadius(12)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.blue.opacity(0.3), lineWidth: 1)
+                        )
+                } placeholder: {
+                    ProgressView()
+                        .frame(width: 200, height: 200)
+                        .background(Color.secondary.opacity(0.1))
+                        .cornerRadius(12)
+                    }
+                    .onTapGesture {
+                        #if os(iOS)
+                        showingQuickLook = true
+                        #else
+                        NSWorkspace.shared.open(userImageURL)
+                        #endif
+                    }
+                    .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
+                }
+            }
+            
+            // Display attached documents if present  
+            if currentMessage.isCurrentUser, let documentURLs = currentMessage.attachedDocumentURLs, !documentURLs.isEmpty {
+                VStack(alignment: .trailing, spacing: 4) {
+                    ForEach(documentURLs, id: \.self) { url in
+                        HStack(spacing: 6) {
+                            Image(systemName: "doc.text.fill")
+                                .foregroundColor(.blue)
+                                .font(.system(size: 12))
+                            Text(url.lastPathComponent)
+                                .font(.caption)
+                                .foregroundColor(.blue)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Color.blue.opacity(0.1))
+                        .cornerRadius(10)
+                    }
+                }
+                .padding(.trailing, currentMessage.isCurrentUser ? 0 : 50)
+            }
+            
+            // Display AI-generated image if present
+            if let imageURL = currentMessage.imageURL {
+                // For local files, use LocalImageView for proper iCloud handling
+                if imageURL.isFileURL {
+                    LocalImageView(
+                        url: imageURL,
+                        width: 250,
+                        height: 250,
+                        strokeColor: Color.secondary.opacity(0.2)
+                    )
+                    .onTapGesture {
+                        #if os(iOS)
+                        showingQuickLook = true
+                        #else
+                        NSWorkspace.shared.open(imageURL)
+                        #endif
+                    }
+                    .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
+                } else {
+                    // Remote URL - use AsyncImage
+                    AsyncImage(url: imageURL) { image in
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 250, height: 250)
+                        .clipped()
+                        .cornerRadius(12)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
+                        )
+                } placeholder: {
+                    ProgressView()
+                        .frame(width: 250, height: 250)
+                        .background(Color.secondary.opacity(0.1))
+                        .cornerRadius(12)
+                    }
+                    .onTapGesture {
+                        #if os(iOS)
+                        showingQuickLook = true
+                        #else
+                        // Open image directly with the default image viewer on macOS
+                        NSWorkspace.shared.open(imageURL)
+                        #endif
+                    }
+                    .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        #if os(iOS)
+        .sheet(isPresented: $showingQuickLook) {
+            // Show either AI-generated image or user-provided image
+            if let imageURL = currentMessage.imageURL {
+                QuickLookImageView(url: imageURL)
+            } else if let userImageURL = currentMessage.userImageURL {
+                QuickLookImageView(url: userImageURL)
+            }
+        }
+        #endif
+    }
+}
+
+#if os(iOS)
+struct QuickLookImageView: UIViewControllerRepresentable {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    @State private var localURL: URL?
+    
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        controller.delegate = context.coordinator
+        
+        // Wrap in navigation controller to ensure share button is visible
+        let navController = UINavigationController(rootViewController: controller)
+        navController.navigationBar.isTranslucent = true
+        
+        // Check if file exists for local URLs
+        if url.isFileURL {
+            if FileManager.default.fileExists(atPath: url.path) {
+                context.coordinator.localURL = url
+            } else {
+                print("File not found at path: \(url.path)")
+                // Try to find in documents
+                let filename = url.lastPathComponent
+                if let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                    let possibleURL = documentsURL.appendingPathComponent("images").appendingPathComponent(filename)
+                    if FileManager.default.fileExists(atPath: possibleURL.path) {
+                        context.coordinator.localURL = possibleURL
+                    }
+                }
+            }
+        } else if url.scheme == "http" || url.scheme == "https" {
+            // Download remote image
+            Task {
+                do {
+                    let (data, _) = try await URLSession.shared.data(from: url)
+                    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
+                    try data.write(to: tempURL)
+                    await MainActor.run {
+                        context.coordinator.localURL = tempURL
+                        controller.reloadData()
+                    }
+                } catch {
+                    print("Failed to download image: \(error)")
+                }
+            }
+        } else {
+            context.coordinator.localURL = url
+        }
+        
+        return navController
+    }
+    
+    func updateUIViewController(_ uiViewController: UINavigationController, context: Context) {}
+    
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+    
+    class Coordinator: NSObject, QLPreviewControllerDataSource, QLPreviewControllerDelegate {
+        let parent: QuickLookImageView
+        var localURL: URL?
+        
+        init(_ parent: QuickLookImageView) {
+            self.parent = parent
+        }
+        
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+            return localURL != nil ? 1 : 0
+        }
+        
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+            return (localURL ?? parent.url) as QLPreviewItem
+        }
+        
+        // Enable editing/sharing
+        func previewController(_ controller: QLPreviewController, editingModeFor previewItem: QLPreviewItem) -> QLPreviewItemEditingMode {
+            return .createCopy
+        }
+    }
+}
+#endif
+
+#Preview {
+    MessageView(currentMessage: Message(content: "This is a single message cell with avatar. If user is current user, we won't display the avatar.", isCurrentUser: false))
+}

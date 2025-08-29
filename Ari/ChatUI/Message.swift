@@ -1,0 +1,340 @@
+import Foundation
+
+struct Message: Identifiable, Hashable, Codable {
+    var id = UUID()
+    var content: String
+    var isCurrentUser: Bool
+    
+    // Store relative paths/filenames for local files
+    var imageFilename: String? = nil  // Filename for AI-generated image
+    var remoteImageURL: URL? = nil  // Keep remote URL as backup
+    var userImageFilename: String? = nil  // Filename for user-provided image
+    var attachedDocumentFilenames: [String]? = nil  // Document filenames
+    
+    // CodingKeys for custom encoding/decoding
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case content
+        case isCurrentUser
+        case imageFilename
+        case remoteImageURL
+        case userImageFilename
+        case attachedDocumentFilenames
+        // Legacy keys for backward compatibility
+        case imageURL
+        case userImageURL
+        case attachedDocumentURLs
+    }
+    
+    // Custom initializer from decoder for backward compatibility
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        
+        // Decode basic properties
+        id = try container.decode(UUID.self, forKey: .id)
+        content = try container.decode(String.self, forKey: .content)
+        isCurrentUser = try container.decode(Bool.self, forKey: .isCurrentUser)
+        
+        // Try to decode new filename properties first
+        imageFilename = try container.decodeIfPresent(String.self, forKey: .imageFilename)
+        remoteImageURL = try container.decodeIfPresent(URL.self, forKey: .remoteImageURL)
+        userImageFilename = try container.decodeIfPresent(String.self, forKey: .userImageFilename)
+        attachedDocumentFilenames = try container.decodeIfPresent([String].self, forKey: .attachedDocumentFilenames)
+        
+        // Handle backward compatibility with old URL properties
+        if imageFilename == nil && remoteImageURL == nil {
+            if let oldImageURL = try container.decodeIfPresent(URL.self, forKey: .imageURL) {
+                if oldImageURL.isFileURL {
+                    // Extract filename from old full path
+                    imageFilename = oldImageURL.lastPathComponent
+                } else {
+                    // It's a remote URL
+                    remoteImageURL = oldImageURL
+                }
+            }
+        }
+        
+        if userImageFilename == nil {
+            if let oldUserImageURL = try container.decodeIfPresent(URL.self, forKey: .userImageURL) {
+                if oldUserImageURL.isFileURL {
+                    // Extract filename from old full path
+                    userImageFilename = oldUserImageURL.lastPathComponent
+                }
+            }
+        }
+        
+        if attachedDocumentFilenames == nil {
+            if let oldDocumentURLs = try container.decodeIfPresent([URL].self, forKey: .attachedDocumentURLs) {
+                // Extract filenames from old full paths
+                attachedDocumentFilenames = oldDocumentURLs.map { $0.lastPathComponent }
+            }
+        }
+    }
+    
+    // Custom encoder
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        
+        // Encode all stored properties
+        try container.encode(id, forKey: .id)
+        try container.encode(content, forKey: .content)
+        try container.encode(isCurrentUser, forKey: .isCurrentUser)
+        try container.encodeIfPresent(imageFilename, forKey: .imageFilename)
+        try container.encodeIfPresent(remoteImageURL, forKey: .remoteImageURL)
+        try container.encodeIfPresent(userImageFilename, forKey: .userImageFilename)
+        try container.encodeIfPresent(attachedDocumentFilenames, forKey: .attachedDocumentFilenames)
+    }
+    
+    // Standard initializer
+    init(id: UUID = UUID(), content: String, isCurrentUser: Bool) {
+        self.id = id
+        self.content = content
+        self.isCurrentUser = isCurrentUser
+    }
+    
+    // Computed properties to get full URLs at runtime
+    var imageURL: URL? {
+        guard let filename = imageFilename else { return remoteImageURL }
+        return Self.getDocumentsDirectory()?.appendingPathComponent("GeneratedImages").appendingPathComponent(filename)
+    }
+    
+    var userImageURL: URL? {
+        guard let filename = userImageFilename else { return nil }
+        return Self.getDocumentsDirectory()?.appendingPathComponent("UserImages").appendingPathComponent(filename)
+    }
+    
+    var attachedDocumentURLs: [URL]? {
+        guard let filenames = attachedDocumentFilenames else { return nil }
+        guard let docsDir = Self.getDocumentsDirectory() else { return nil }
+        return filenames.map { docsDir.appendingPathComponent("AttachedDocuments").appendingPathComponent($0) }
+    }
+    
+    // Helper to get documents directory
+    private static func getDocumentsDirectory() -> URL? {
+        // Use iCloud Documents if available
+        if let iCloudURL = FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")?.appendingPathComponent("Documents") {
+            return iCloudURL
+        } else {
+            // Fall back to local documents
+            return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        }
+    }
+}
+
+let defaultMessage = Message(content: "How can I help?", isCurrentUser: false)
+
+struct SuggestedMessage: Hashable {
+    var id = UUID()
+    var header: String
+    var body: String
+    var category: PromptCategory = .general
+}
+
+enum PromptCategory {
+    case general
+    case coding
+    case research
+    case creative
+    case math
+    case vision
+    case data
+    case imageGeneration
+}
+
+// Basic prompts that work with any model
+let basicPrompts: [SuggestedMessage] = [
+    SuggestedMessage(header: "Create a workout plan", body: "for resistance training"),
+    SuggestedMessage(header: "Tell me a fun fact", body: "about the San Antonio Spurs"),
+    SuggestedMessage(header: "Write a thank-you note", body: "to my interviewer"),
+    SuggestedMessage(header: "Help me pick", body: "a gift for my dad who loves fishing"),
+    SuggestedMessage(header: "Plan a trip", body: "to explore the rock formations of Cappadocia, Turkey"),
+    SuggestedMessage(header: "Write a spreadsheet formula", body: "to convert a date to a weekday"),
+    SuggestedMessage(header: "Brainstorm names", body: "for my fantasy football team with a frog theme"),
+    SuggestedMessage(header: "Plan a trip", body: "to see the northern lights in Norway"),
+    SuggestedMessage(header: "Write an email", body: "to request a quote from local plumbers"),
+    SuggestedMessage(header: "Brainstorm names", body: "for a non-alcoholic cocktail with Coke and pomegranate"),
+    SuggestedMessage(header: "Suggest some codenames", body: "for a project introducing flexible work arrangements"),
+    SuggestedMessage(header: "Write a message", body: "that goes with a kitten gif for a friend on a rough day"),
+    SuggestedMessage(header: "Compare marketing strategies", body: "for sunglasses for Gen Z and Millennials"),
+    SuggestedMessage(header: "Make a content strategy", body: "for a newsletter featuring free local weekend events"),
+    SuggestedMessage(header: "Make a meal plan", body: "for someone who has a milk allergy"),
+    SuggestedMessage(header: "Explain like I'm 5", body: "how airplanes stay in the air"),
+    SuggestedMessage(header: "Draft a cover letter", body: "for a software engineering position"),
+    SuggestedMessage(header: "Create a study plan", body: "for learning Spanish in 3 months"),
+]
+
+// Coding and technical prompts (best with cloud models)
+let codingPrompts: [SuggestedMessage] = [
+    SuggestedMessage(header: "Debug this code", body: "and explain what was wrong", category: .coding),
+    SuggestedMessage(header: "Write a Python script", body: "to automate file organization by date", category: .coding),
+    SuggestedMessage(header: "Refactor this function", body: "to be more efficient and readable", category: .coding),
+    SuggestedMessage(header: "Create a React component", body: "for an animated loading spinner", category: .coding),
+    SuggestedMessage(header: "Explain this algorithm", body: "in simple terms with examples", category: .coding),
+    SuggestedMessage(header: "Write unit tests", body: "for this authentication service", category: .coding),
+    SuggestedMessage(header: "Convert SQL query", body: "to MongoDB aggregation pipeline", category: .coding),
+    SuggestedMessage(header: "Build a REST API", body: "endpoint for user registration", category: .coding),
+    SuggestedMessage(header: "Optimize this database", body: "query for better performance", category: .coding),
+    SuggestedMessage(header: "Create a Docker config", body: "for a Node.js microservice", category: .coding),
+    SuggestedMessage(header: "Write SwiftUI view", body: "for a custom tab bar", category: .coding),
+    SuggestedMessage(header: "Fix memory leak", body: "in this iOS application", category: .coding),
+    SuggestedMessage(header: "Implement dark mode", body: "support for this app", category: .coding),
+]
+
+// Research and analysis prompts
+let researchPrompts: [SuggestedMessage] = [
+    SuggestedMessage(header: "Analyze market trends", body: "in renewable energy for 2024", category: .research),
+    SuggestedMessage(header: "Research best practices", body: "for remote team management", category: .research),
+    SuggestedMessage(header: "Compare frameworks", body: "React vs Vue vs Angular for enterprise apps", category: .research),
+    SuggestedMessage(header: "Investigate causes", body: "of the 2008 financial crisis", category: .research),
+    SuggestedMessage(header: "Study the impact", body: "of AI on job markets", category: .research),
+    SuggestedMessage(header: "Review literature", body: "on quantum computing breakthroughs", category: .research),
+    SuggestedMessage(header: "Examine data", body: "on climate change effects in coastal cities", category: .research),
+    SuggestedMessage(header: "Analyze the pros/cons", body: "of different investment strategies", category: .research),
+    SuggestedMessage(header: "Research competitors", body: "in the electric vehicle market", category: .research),
+    SuggestedMessage(header: "Study user behavior", body: "patterns in mobile apps", category: .research),
+]
+
+// Creative and writing prompts
+let creativePrompts: [SuggestedMessage] = [
+    SuggestedMessage(header: "Write a short story", body: "about time travel gone wrong", category: .creative),
+    SuggestedMessage(header: "Create a poem", body: "inspired by morning coffee", category: .creative),
+    SuggestedMessage(header: "Design a character", body: "for a cyberpunk novel", category: .creative),
+    SuggestedMessage(header: "Draft a screenplay", body: "opening scene in a haunted library", category: .creative),
+    SuggestedMessage(header: "Compose lyrics", body: "for an upbeat summer song", category: .creative),
+    SuggestedMessage(header: "Write dialogue", body: "between two AIs discovering consciousness", category: .creative),
+    SuggestedMessage(header: "Create a plot twist", body: "for a mystery novel", category: .creative),
+    SuggestedMessage(header: "Design a world", body: "where gravity works differently", category: .creative),
+    SuggestedMessage(header: "Write a children's story", body: "about a brave little robot", category: .creative),
+    SuggestedMessage(header: "Create a villain", body: "with sympathetic motivations", category: .creative),
+]
+
+// Math and reasoning prompts (great for O1 models)
+let mathPrompts: [SuggestedMessage] = [
+    SuggestedMessage(header: "Solve this equation", body: "step by step with explanations", category: .math),
+    SuggestedMessage(header: "Calculate probability", body: "of winning this card game strategy", category: .math),
+    SuggestedMessage(header: "Prove this theorem", body: "using mathematical induction", category: .math),
+    SuggestedMessage(header: "Optimize this function", body: "to find minimum values", category: .math),
+    SuggestedMessage(header: "Explain calculus concept", body: "derivatives in real-world terms", category: .math),
+    SuggestedMessage(header: "Solve this logic puzzle", body: "with systematic reasoning", category: .math),
+    SuggestedMessage(header: "Create an algorithm", body: "to solve Sudoku puzzles", category: .math),
+    SuggestedMessage(header: "Analyze this paradox", body: "and explain the logical flaw", category: .math),
+    SuggestedMessage(header: "Calculate compound interest", body: "for different investment scenarios", category: .math),
+    SuggestedMessage(header: "Solve physics problem", body: "about projectile motion", category: .math),
+]
+
+// Image-related prompts (requires vision-capable models)
+let visionPrompts: [SuggestedMessage] = [
+    SuggestedMessage(header: "Analyze this image", body: "and describe what you see", category: .vision),
+    SuggestedMessage(header: "Extract text", body: "from this screenshot or photo", category: .vision),
+    SuggestedMessage(header: "Identify objects", body: "and their relationships in this scene", category: .vision),
+    SuggestedMessage(header: "Create alt text", body: "for accessibility purposes", category: .vision),
+    SuggestedMessage(header: "Explain this diagram", body: "in simple terms", category: .vision),
+    SuggestedMessage(header: "Compare these images", body: "and highlight differences", category: .vision),
+    SuggestedMessage(header: "Read this handwriting", body: "and transcribe the text", category: .vision),
+    SuggestedMessage(header: "Analyze the UI", body: "and suggest improvements", category: .vision),
+    SuggestedMessage(header: "Describe the mood", body: "and artistic style of this image", category: .vision),
+    SuggestedMessage(header: "Find text in image", body: "and translate it", category: .vision),
+]
+
+// Data analysis prompts
+let dataPrompts: [SuggestedMessage] = [
+    SuggestedMessage(header: "Create a chart", body: "to visualize this sales data", category: .data),
+    SuggestedMessage(header: "Find patterns", body: "in this customer behavior dataset", category: .data),
+    SuggestedMessage(header: "Calculate statistics", body: "mean, median, and standard deviation", category: .data),
+    SuggestedMessage(header: "Build a dashboard", body: "KPIs for monthly reporting", category: .data),
+    SuggestedMessage(header: "Clean this data", body: "remove duplicates and fix formatting", category: .data),
+    SuggestedMessage(header: "Predict trends", body: "based on historical data", category: .data),
+    SuggestedMessage(header: "Analyze CSV file", body: "and summarize key insights", category: .data),
+    SuggestedMessage(header: "Create pivot table", body: "for quarterly sales analysis", category: .data),
+]
+
+// Image generation prompts (for Draw Things)
+let imageGenerationPrompts: [SuggestedMessage] = [
+    SuggestedMessage(header: "Generate: Cyberpunk cityscape", body: "neon lights, flying cars, rain, night, ultra detailed", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Fantasy dragon", body: "majestic dragon, golden scales, mountain peak, sunset, epic fantasy art", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Underwater palace", body: "crystal palace underwater, bioluminescent fish, coral reef, rays of sunlight", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Space explorer", body: "astronaut on alien planet, two moons, purple sky, strange vegetation, cinematic", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Steampunk inventor", body: "Victorian era workshop, brass gears, steam pipes, goggles, intricate machinery", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Mystical forest", body: "enchanted forest, glowing mushrooms, fireflies, ancient trees, magical atmosphere", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Robot companion", body: "cute robot pet, friendly design, LED eyes, futuristic home, warm lighting", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Desert oasis", body: "hidden oasis, palm trees, crystal clear water, sand dunes, sunset golden hour", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Northern lights cabin", body: "cozy cabin, aurora borealis, snowy landscape, warm fireplace glow, starry night", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Floating islands", body: "sky islands connected by bridges, waterfalls, clouds, fantasy landscape, Studio Ghibli style", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Samurai warrior", body: "traditional samurai armor, cherry blossoms, Japanese temple, dramatic pose, cinematic lighting", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Crystal cave", body: "underground cave, glowing crystals, reflections, mysterious atmosphere, volumetric lighting", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Vintage spaceship", body: "1950s retro sci-fi rocket, chrome details, planets in background, pulp art style", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Magical library", body: "ancient library, floating books, spiral staircase, magical orbs, warm candlelight", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Neon arcade", body: "80s arcade, neon signs, arcade machines, synthwave aesthetic, purple and pink lighting", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Viking longship", body: "Norse longship, stormy sea, lightning, dramatic waves, epic maritime scene", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Art nouveau portrait", body: "elegant woman, Mucha style, floral patterns, gold accents, decorative frame", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Zen garden", body: "Japanese rock garden, raked sand patterns, bonsai tree, peaceful minimalist composition", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Cosmic whale", body: "celestial whale swimming through space, nebula colors, stars, ethereal and surreal", category: .imageGeneration),
+    SuggestedMessage(header: "Generate: Pirate treasure", body: "hidden treasure chest, tropical island beach, old map, golden coins, adventure scene", category: .imageGeneration),
+]
+
+// Default prompts for backward compatibility
+let randomPrompts = basicPrompts
+
+// Function to get appropriate prompts based on available APIs and selected model
+func getAvailablePrompts(useCloudModel: Bool, cloudProvider: ModelProvider?, hasVisionSupport: Bool = false, isNewConversation: Bool = true) -> [SuggestedMessage] {
+    // For Draw Things, show only image generation prompts for new conversations
+    if cloudProvider == .drawThings && isNewConversation {
+        // Return a selection of image generation prompts
+        return Array(imageGenerationPrompts.shuffled().prefix(8))
+    }
+    
+    var availablePrompts = basicPrompts
+    
+    // If using cloud models, add more sophisticated prompts
+    if useCloudModel {
+        // Check if any cloud API is configured
+        let hasOpenAI = UserDefaults.standard.string(forKey: "OpenAI_API_Key") != nil && !UserDefaults.standard.string(forKey: "OpenAI_API_Key")!.isEmpty
+        let hasGrok = UserDefaults.standard.string(forKey: "Grok_API_Key") != nil && !UserDefaults.standard.string(forKey: "Grok_API_Key")!.isEmpty
+        let hasAnthropic = UserDefaults.standard.string(forKey: "Anthropic_API_Key") != nil && !UserDefaults.standard.string(forKey: "Anthropic_API_Key")!.isEmpty
+        let hasOllama = true // Ollama doesn't require API key
+        
+        if hasOpenAI || hasGrok || hasAnthropic || hasOllama {
+            // Add coding prompts for all cloud providers
+            availablePrompts.append(contentsOf: codingPrompts.shuffled().prefix(3))
+            
+            // Add research and creative prompts
+            availablePrompts.append(contentsOf: researchPrompts.shuffled().prefix(2))
+            availablePrompts.append(contentsOf: creativePrompts.shuffled().prefix(2))
+            
+            // Add math prompts especially for O1 models
+            if cloudProvider == .openai && hasOpenAI {
+                availablePrompts.append(contentsOf: mathPrompts.shuffled().prefix(3))
+            } else {
+                availablePrompts.append(contentsOf: mathPrompts.shuffled().prefix(1))
+            }
+            
+            // Add data analysis prompts
+            availablePrompts.append(contentsOf: dataPrompts.shuffled().prefix(2))
+            
+            // Add vision prompts if the model supports it
+            if hasVisionSupport && (cloudProvider == .openai || cloudProvider == .anthropic || cloudProvider == .grok) {
+                availablePrompts.append(contentsOf: visionPrompts.shuffled().prefix(3))
+            }
+            
+            // Always include at least one image generation prompt for text models that support both
+            // This ensures users can discover image generation capabilities
+            if cloudProvider != .drawThings {
+                availablePrompts.append(contentsOf: imageGenerationPrompts.shuffled().prefix(1))
+            }
+        }
+    }
+    
+    // Shuffle and return a diverse set
+    return Array(availablePrompts.shuffled().prefix(15))
+}
+
+enum DataSource {
+    static let messages: [Message] = [
+        defaultMessage,
+    ]
+    static let AppStorePreviewMessages: [Message] = [
+        defaultMessage,
+        Message(content: "Who are you?", isCurrentUser: true),
+        Message(content: "I'm an Al language model called Ari, here to assist and answer your questions to the best of my abilities. I'm designed to provide helpful and informative responses based on the input that you provide. Feel free to ask me anything!", isCurrentUser: false),
+    ]
+}
