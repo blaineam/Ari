@@ -86,10 +86,11 @@ struct Message: Identifiable, Hashable, Codable {
     }
     
     // Standard initializer
-    init(id: UUID = UUID(), content: String, isCurrentUser: Bool) {
+    init(id: UUID = UUID(), content: String, isCurrentUser: Bool, remoteImageUrl: URL? = nil) {
         self.id = id
         self.content = content
         self.isCurrentUser = isCurrentUser
+        self.remoteImageURL = remoteImageUrl
     }
     
     // Computed properties to get full URLs at runtime
