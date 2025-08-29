@@ -5,6 +5,7 @@ import Splash
 struct MessageCell: View {
     var contentMessage: String
     var isCurrentUser: Bool
+    var onRetry: (() -> Void)? = nil
 
     @Environment(\.colorScheme) var colorScheme
     var body: some View {
@@ -33,6 +34,17 @@ struct MessageCell: View {
                     HStack {
                         Image(systemName: "doc.on.doc")
                         Text("Copy")
+                    }
+                }
+                
+                if isCurrentUser, let onRetry = onRetry {
+                    Button {
+                        onRetry()
+                    } label: {
+                        HStack {
+                            Image(systemName: "arrow.clockwise")
+                            Text("Retry Query")
+                        }
                     }
                 }
             }

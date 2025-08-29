@@ -6,5 +6,30 @@
 	<string>Ari</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ari uses the microphone for voice conversations and speech-to-text input.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Ari uses speech recognition to convert your voice into text for conversations with the AI assistant.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Ari uses the camera to capture images for visual analysis and conversation with the AI assistant.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Ari accesses your photo library to select images for visual analysis and conversation with the AI assistant.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.Ari</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>Ari</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

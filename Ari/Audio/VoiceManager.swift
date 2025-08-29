@@ -1,0 +1,356 @@
+//
+//  VoiceManager.swift
+//  Ari
+//
+//  Extracted from ChatView.swift
+//
+
+import Foundation
+import SwiftUI
+import Speech
+import AVFoundation
+
+class VoiceManager: NSObject, ObservableObject {
+    @Published var isListening = false
+    @Published var isRecording = false
+    @Published var transcribedText = ""
+    @Published var conversationMode = false
+    @Published var hasMicrophonePermission = false
+    private var hasCompletedFirstInteraction = false
+    
+    private var audioEngine = AVAudioEngine()
+    private var speechRecognizer = SFSpeechRecognizer()
+    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var recognitionTask: SFSpeechRecognitionTask?
+    
+    private var silenceTimer: Timer?
+    private var pauseThreshold: TimeInterval = 2.5  // 2-3 seconds as requested
+    private var conversationTimeoutThreshold: TimeInterval = 25.0  // 20-30 seconds as requested
+    private var conversationTimeoutTimer: Timer?
+    private var lastSpeechTime = Date()
+    
+    private var audioLevelTimer: Timer?
+    private var currentAudioLevel: Float = 0.0
+    private let silenceThreshold: Float = -40.0
+    
+    var onTranscriptionComplete: ((String) -> Void)?
+    var onConversationModeToggle: ((Bool) -> Void)?
+    var onRealTimeTranscription: ((String) -> Void)?
+    
+    override init() {
+        super.init()
+        setupAudioSession()
+        requestPermissions()
+    }
+    
+    private func setupAudioSession() {
+        #if os(iOS)
+        do {
+            let audioSession = AVAudioSession.sharedInstance()
+            try audioSession.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+            try audioSession.setActive(true)
+        } catch {
+            print("Failed to setup audio session: \(error)")
+        }
+        #else
+        // macOS doesn't need AVAudioSession setup
+        // Audio input/output is handled differently on macOS
+        #endif
+    }
+    
+    private func requestPermissions() {
+        SFSpeechRecognizer.requestAuthorization { status in
+            DispatchQueue.main.async {
+                switch status {
+                case .authorized:
+                    print("Speech recognition authorized")
+                case .denied, .restricted, .notDetermined:
+                    print("Speech recognition not authorized")
+                @unknown default:
+                    print("Unknown speech recognition authorization status")
+                }
+            }
+        }
+        
+        #if os(macOS)
+        // On macOS, request microphone permission using AVCaptureDevice
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            print("Microphone permission already granted")
+            DispatchQueue.main.async { [weak self] in
+                self?.hasMicrophonePermission = true
+            }
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                DispatchQueue.main.async {
+                    print("Microphone permission: \(granted ? "granted" : "denied")")
+                    self?.hasMicrophonePermission = granted
+                }
+            }
+        case .denied, .restricted:
+            print("Microphone permission denied or restricted")
+            DispatchQueue.main.async { [weak self] in
+                self?.hasMicrophonePermission = false
+            }
+        @unknown default:
+            print("Unknown microphone authorization status")
+        }
+        #else
+        if #available(iOS 17.0, *) {
+            AVAudioApplication.requestRecordPermission { [weak self] granted in
+                DispatchQueue.main.async {
+                    print("Microphone permission: \(granted ? "granted" : "denied")")
+                    self?.hasMicrophonePermission = granted
+                }
+            }
+        } else {
+            AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
+                DispatchQueue.main.async {
+                    print("Microphone permission: \(granted ? "granted" : "denied")")
+                    self?.hasMicrophonePermission = granted
+                }
+            }
+        }
+        #endif
+    }
+    
+    func startConversationMode() {
+        guard !conversationMode else { return }
+        
+        #if os(macOS)
+        // Check microphone permissions first on macOS
+        let authStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        if authStatus == .notDetermined {
+            // Request permission first
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                if granted {
+                    DispatchQueue.main.async {
+                        self?.startConversationMode()
+                    }
+                } else {
+                    print("Microphone permission denied - cannot start conversation mode")
+                }
+            }
+            return
+        } else if authStatus != .authorized {
+            print("Microphone permission not authorized - cannot start conversation mode")
+            return
+        }
+        #endif
+        
+        conversationMode = true
+        hasCompletedFirstInteraction = false
+        onConversationModeToggle?(conversationMode)
+        startListening()
+        // Don't start the timeout timer immediately - wait until after the first AI response
+    }
+    
+    func stopConversationMode() {
+        guard conversationMode else { return }
+        conversationMode = false
+        onConversationModeToggle?(conversationMode)
+        stopListening()
+        conversationTimeoutTimer?.invalidate()
+        conversationTimeoutTimer = nil
+    }
+    
+    private func startConversationTimeoutTimer() {
+        conversationTimeoutTimer?.invalidate()
+        conversationTimeoutTimer = Timer.scheduledTimer(withTimeInterval: conversationTimeoutThreshold, repeats: false) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.stopConversationMode()
+            }
+        }
+    }
+    
+    private func resetConversationTimeoutTimer() {
+        guard conversationMode else { return }
+        startConversationTimeoutTimer()
+    }
+    
+    func startSingleRecording() {
+        guard !conversationMode else { return }
+        startListening()
+    }
+    
+    func startListening() {
+        guard !isListening else { 
+            return 
+        }
+        
+        #if os(macOS)
+        // Check microphone permissions on macOS before starting
+        let authStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        guard authStatus == .authorized else {
+            print("Microphone permission not granted. Status: \(authStatus)")
+            if authStatus == .notDetermined {
+                // Request permission
+                AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                    if granted {
+                        DispatchQueue.main.async {
+                            self?.hasMicrophonePermission = true
+                            self?.startListening()
+                        }
+                    } else {
+                        DispatchQueue.main.async {
+                            self?.hasMicrophonePermission = false
+                            print("Microphone permission denied by user")
+                        }
+                    }
+                }
+            }
+            return
+        }
+        hasMicrophonePermission = true
+        #endif
+        
+        // Ensure audio engine is fully stopped before starting
+        if audioEngine.isRunning {
+            audioEngine.stop()
+            audioEngine.inputNode.removeTap(onBus: 0)
+        }
+        
+        transcribedText = ""
+        isListening = true
+        isRecording = true
+        
+        recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
+        guard let recognitionRequest = recognitionRequest else { return }
+        
+        recognitionRequest.shouldReportPartialResults = true
+        
+        let inputNode = audioEngine.inputNode
+        let recordingFormat = inputNode.outputFormat(forBus: 0)
+        
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
+            self?.recognitionRequest?.append(buffer)
+            self?.updateAudioLevel(buffer: buffer)
+        }
+        
+        audioEngine.prepare()
+        
+        do {
+            try audioEngine.start()
+            
+            recognitionTask = speechRecognizer?.recognitionTask(with: recognitionRequest) { [weak self] result, error in
+                guard let self = self else { return }
+                
+                if let result = result {
+                    self.transcribedText = result.bestTranscription.formattedString
+                    self.lastSpeechTime = Date()
+                    
+                    // Send real-time transcription to text field in conversation mode
+                    if self.conversationMode {
+                        DispatchQueue.main.async {
+                            self.onRealTimeTranscription?(self.transcribedText)
+                        }
+                        // Cancel the idle timeout since user is speaking
+                        self.conversationTimeoutTimer?.invalidate()
+                        self.conversationTimeoutTimer = nil
+                        self.resetSilenceTimer()  // Start pause timer in conversation mode too
+                    } else {
+                        self.resetSilenceTimer()
+                    }
+                }
+                
+                if error != nil || result?.isFinal == true {
+                    if !self.conversationMode {
+                        self.stopListening()
+                    }
+                }
+            }
+        } catch {
+            print("Failed to start audio engine: \(error)")
+            stopListening()
+        }
+    }
+    
+    private func updateAudioLevel(buffer: AVAudioPCMBuffer) {
+        guard let channelData = buffer.floatChannelData else { return }
+        
+        let channelDataValue = channelData.pointee
+        let channelDataValueArray = stride(from: 0, to: Int(buffer.frameLength), by: buffer.stride).map {
+            channelDataValue[$0]
+        }
+        
+        let rms = sqrt(channelDataValueArray.map { $0 * $0 }.reduce(0, +) / Float(buffer.frameLength))
+        let avgPower = 20 * log10(rms)
+        
+        DispatchQueue.main.async {
+            self.currentAudioLevel = avgPower
+        }
+    }
+    
+    private func resetSilenceTimer() {
+        silenceTimer?.invalidate()
+        silenceTimer = Timer.scheduledTimer(withTimeInterval: pauseThreshold, repeats: false) { [weak self] _ in
+            guard let self = self else { return }
+            if self.conversationMode {
+                self.pauseForAIResponse()
+            } else {
+                self.completeRecording()
+            }
+        }
+    }
+    
+    private func pauseForAIResponse() {
+        guard conversationMode && !transcribedText.isEmpty else { return }
+        conversationTimeoutTimer?.invalidate() // Stop timeout while AI is responding
+        conversationTimeoutTimer = nil // Make sure it's really gone
+        stopListening()
+        onTranscriptionComplete?(transcribedText)
+        transcribedText = ""
+    }
+    
+    func stopListening() {
+        guard isListening else { return }
+        
+        isListening = false
+        isRecording = false
+        
+        audioEngine.stop()
+        audioEngine.inputNode.removeTap(onBus: 0)
+        
+        recognitionRequest?.endAudio()
+        recognitionRequest = nil
+        
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        
+        silenceTimer?.invalidate()
+        silenceTimer = nil
+        
+        audioLevelTimer?.invalidate()
+        audioLevelTimer = nil
+    }
+    
+    private func completeRecording() {
+        stopListening()
+        if !transcribedText.isEmpty {
+            onTranscriptionComplete?(transcribedText)
+        }
+    }
+    
+    func resumeListeningInConversationMode() {
+        guard conversationMode else { 
+            return 
+        }
+        hasCompletedFirstInteraction = true // Mark that we've completed at least one interaction
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self = self else { 
+                return 
+            }
+            if self.conversationMode {
+                // Force stop first to ensure clean state
+                if self.isListening {
+                    self.stopListening()
+                }
+                // Now start fresh
+                self.startListening()
+                // Start the conversation timeout timer for idle detection
+                // This will be cancelled if user starts speaking
+                self.startConversationTimeoutTimer()
+            }
+        }
+    }
+}

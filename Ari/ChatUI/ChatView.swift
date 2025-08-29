@@ -1,0 +1,2406 @@
+//
+//  ChatView.swift
+//  Ari
+//
+//  Fixed version with restored UI and functionality
+//
+
+import AVKit
+import Combine
+import SwiftUI
+import MarkdownUI
+#if os(iOS)
+import Speech
+import AVFoundation
+import UIKit
+import QuickLook
+#endif
+
+struct ChatView: View {
+    @ObservedObject var chatModel: ChatModel = ChatModel()
+    @ObservedObject var bot: Bot
+    
+    init(_ bot: Bot) { 
+        self.bot = bot 
+    }
+    
+    @State private var inputText: String = ""
+    @State private var spokenText: String = ""
+    @State private var spokenWordCount: Int = 0  // Track how many words we've already spoken
+    @State private var waitingForTTSToFinish: Bool = false
+    @State private var isTTSSpeaking: Bool = false
+    @AppStorage("TTS") private var TTS: Bool = false
+    @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = false
+    @AppStorage("SelectedCloudProvider") private var selectedCloudProvider: ModelProvider = .openai
+    @AppStorage("AutoScroll") private var autoScroll: Bool = true
+    @AppStorage("StartInConversationMode") private var startInConversationMode: Bool = false
+    
+    @State private var currentResponse: Message?
+    @State private var selectedConversation: Conversation?
+    @State private var isDrawerOpen = false
+    @State private var loading = false
+    @State private var presentedPrompts: [SuggestedMessage] = []
+    @State private var confirmDelete: Bool = false
+    @State private var lastUserQuery: String = ""
+    @State private var showingModelDownload = false
+    @State private var showingAPISettings = false
+    @State private var showingPrivacyWarning = false
+    @State private var pendingCloudProvider: ModelProvider = .openai
+    @State private var pendingCloudModel = ""
+    #if os(macOS)
+    @State private var cameraWindowController: NSWindowController?
+    @State private var cameraWindowDelegate: WindowDelegate?
+    #endif
+    @State private var showImageGenerationPrivacyWarning = false
+    @State private var pendingImagePrompt = ""
+    @State private var showCloudRequestPrivacyWarning = false
+    @State private var pendingUserMessage = ""
+    @State private var pendingIsImageRequest = false
+    @State private var hasShownPrivacyWarningThisSession = false
+    @State private var hasUsedNonCloudModel = true  // Start as true to not show on first cloud use
+    
+    @StateObject private var voiceManager = VoiceManager()
+    @StateObject private var speechManager = SpeechManager()
+    #if os(iOS)
+    @State private var selectedImage: UIImage?
+    @State private var showingImagePicker = false
+    @State private var imagePickerSourceType: UIImagePickerController.SourceType?
+    #else
+    @State private var selectedImage: NSImage?
+    #endif
+    @State private var showingQuickLook = false
+    @State private var quickLookURL: URL?
+    @State private var showingDocumentPicker = false
+    @State private var attachedDocumentURLs: [URL] = []
+    @State private var attachedDocumentContents: [(name: String, content: String)] = []
+    
+    @FocusState private var inputFocused: Bool
+    @State private var scrollID = UUID()
+    private let synthesizer: AVSpeechSynthesizer = .init()
+    
+    @State private var availableOllamaModels: [String] = []
+    @State private var availableDrawThingsModels: [String] = []
+    @AppStorage("SelectedDrawThingsModel") private var selectedDrawThingsModel = ""
+    @State private var downloadedModels: [String] = []
+    @State private var isMainMenuOpen = false
+    @State private var lastModelRefreshTime = Date()
+    @State private var modelRefreshTimer: Timer?
+    
+    // MARK: - AppStorage for Models
+    @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-3-4b-it-Q4_K_S.gguf"
+    @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-4o"
+    @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4"
+    @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-4-20250514"
+    @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
+    @AppStorage("AutoSelectOpenAI") private var autoSelectOpenAI = false
+    @AppStorage("AutoSelectGrok") private var autoSelectGrok = false
+    @AppStorage("AutoSelectAnthropic") private var autoSelectAnthropic = false
+    
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .bottomLeading) {
+                VStack(spacing: 0) {
+                    headerView
+                    messagesScrollView
+                    if chatModel.current?.messages.count == 1 && inputText.isEmpty && selectedImage == nil {
+                        suggestedPromptsView
+                    }
+                    inputSection
+                }
+                
+                if isDrawerOpen {
+                    Color.black.opacity(0.3)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation {
+                                isDrawerOpen = false
+                            }
+                        }
+                    
+                    drawerView(geometry: geometry)
+                }
+            }
+        }
+        .onAppear {
+            chatModel.load()
+            setupInitialState()
+            setupVoiceManager()
+            if startInConversationMode && !voiceManager.conversationMode {
+                voiceManager.startConversationMode()
+            }
+            
+            // Initial model fetch
+            Task {
+                await refreshAllModels()
+            }
+            
+            // Set up periodic refresh timer (every 60 seconds)
+            modelRefreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+                Task {
+                    await refreshAllModels()
+                }
+            }
+        }
+        .onDisappear {
+            // Clean up timer
+            modelRefreshTimer?.invalidate()
+            modelRefreshTimer = nil
+        }
+        .onChange(of: useSelectedModel) { _, _ in
+            // Update prompts when switching between local and cloud models
+            updateSuggestedPrompts()
+        }
+        .onChange(of: selectedCloudProvider) { _, _ in
+            // Update prompts when switching cloud providers
+            if useSelectedModel {
+                updateSuggestedPrompts()
+            }
+        }
+        .onChange(of: chatModel.current) { _, newValue in
+            if let current = newValue {
+                selectedConversation = current
+                scrollID = UUID()
+                
+                // Restore last used model for this conversation
+                if let provider = current.lastUsedProvider {
+                    selectedCloudProvider = provider
+                    useSelectedModel = (provider != .local)
+                    
+                    if let model = current.lastUsedModel {
+                        switch provider {
+                        case .openai:
+                            selectedOpenAIModel = model
+                        case .grok:
+                            selectedGrokModel = model
+                        case .anthropic:
+                            selectedAnthropicModel = model
+                        case .ollama:
+                            selectedOllamaModel = model
+                        case .local:
+                            selectedLocalModel = model
+                        case .drawThings:
+                            // Draw Things doesn't have model selection in the same way
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: bot.response) { _, _ in
+            handleBotResponse()
+        }
+        .onChange(of: bot.working) { _, newValue in
+            // Also handle when bot finishes working
+            if !newValue {
+                handleBotResponse()
+            }
+        }
+        .sheet(isPresented: $showingModelDownload) {
+            ModelManagementView(selectedLocalModel: $selectedLocalModel)
+                .onDisappear {
+                    // Refresh downloaded models when sheet closes
+                    downloadedModels = getDownloadedModels()
+                }
+        }
+        .sheet(isPresented: $showingAPISettings) {
+            APISettingsView()
+        }
+        #if os(iOS)
+        .sheet(isPresented: Binding<Bool>(
+            get: { imagePickerSourceType != nil },
+            set: { if !$0 { imagePickerSourceType = nil } }
+        )) {
+            ImagePicker(selectedImage: $selectedImage, sourceType: $imagePickerSourceType)
+        }
+        .sheet(isPresented: $showingQuickLook) {
+            if let url = quickLookURL {
+                QuickLookView(url: url, isPresented: $showingQuickLook)
+            }
+        }
+        .sheet(isPresented: $showingDocumentPicker) {
+            DocumentPicker(documentURLs: $attachedDocumentURLs, documentContents: $attachedDocumentContents)
+        }
+        #endif
+        .alert("Delete All Conversations?", isPresented: $confirmDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete All", role: .destructive) {
+                for conversation in chatModel.conversations {
+                    #if os(iOS)
+                    cleanupConversationAttachments(conversation)
+                    #endif
+                    chatModel.remove(conversation)
+                }
+                chatModel.add(Conversation())
+            }
+        }
+        .alert("Privacy Notice", isPresented: $showingPrivacyWarning) {
+            Button("Cancel", role: .cancel) {}
+            Button("I Understand", role: .destructive) {
+                switch pendingCloudProvider {
+                case .openai:
+                    if pendingCloudModel == "auto" {
+                        autoSelectOpenAI = true
+                    } else {
+                        autoSelectOpenAI = false
+                        selectedOpenAIModel = pendingCloudModel
+                    }
+                case .grok:
+                    if pendingCloudModel == "auto" {
+                        autoSelectGrok = true
+                    } else {
+                        autoSelectGrok = false
+                        selectedGrokModel = pendingCloudModel
+                    }
+                case .anthropic:
+                    if pendingCloudModel == "auto" {
+                        autoSelectAnthropic = true
+                    } else {
+                        autoSelectAnthropic = false
+                        selectedAnthropicModel = pendingCloudModel
+                    }
+                case .ollama:
+                    selectedOllamaModel = pendingCloudModel
+                case .local:
+                    break
+                case .drawThings:
+                    // Draw Things doesn't have model selection in the same way
+                    break
+                }
+                selectedCloudProvider = pendingCloudProvider
+                useSelectedModel = true
+            }
+        } message: {
+            Text("By using cloud models, your messages will be sent to \(pendingCloudProvider.rawValue)'s servers and are subject to their Terms of Service and Privacy Policy. Your data may be used for model training unless you've opted out through the provider's settings.")
+        }
+        .alert("Privacy Notice", isPresented: $showCloudRequestPrivacyWarning) {
+            Button("Cancel", role: .cancel) {
+                pendingUserMessage = ""
+                pendingIsImageRequest = false
+            }
+            Button("I Understand", role: .destructive) {
+                // If switching from local model for image generation, update the selection
+                if pendingIsImageRequest && !useSelectedModel {
+                    useSelectedModel = true
+                    selectedCloudProvider = .openai
+                    // Keep the selected OpenAI model as is
+                }
+                executeQuery()
+            }
+        } message: {
+            let providerToShow = !useSelectedModel && pendingIsImageRequest ? pendingCloudProvider : selectedCloudProvider
+            return Text(pendingIsImageRequest ? 
+                "Your image generation request will be sent to \(providerToShow.rawValue)'s servers and is subject to their Terms of Service and Privacy Policy. Generated images and prompts may be used for model training unless you've opted out through the provider's settings." :
+                "Your request will be sent to \(providerToShow.rawValue)'s servers and is subject to their Terms of Service and Privacy Policy. Your data may be used for model training unless you've opted out through the provider's settings.")
+        }
+    }
+    
+    // MARK: - Header View
+    private var headerView: some View {
+        GeometryReader { geometry in
+            HStack {
+                // Left section with drawer button
+                HStack {
+                    Button(action: {
+                        chatModel.load()
+                        withAnimation {
+                            isDrawerOpen.toggle()
+                        }
+                    }) {
+                        Image(systemName: isDrawerOpen ? "xmark": "list.bullet")
+                            .font(.system(size: 20))
+                            .foregroundColor(.primary)
+                            .frame(width: 40, height: 40)
+                            .background(Color.secondary.opacity(0.2))
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    
+                    Spacer()
+                }
+                .frame(width: geometry.size.width / 2 - 25)
+                
+                // Center logo
+                Button(action: {
+                    withAnimation {
+                        isDrawerOpen = false
+                        chatModel.add(Conversation())
+                        self.inputText = "Who are you?"
+                        queryLLM()
+                    }
+                }) {
+                    Image("Ari-logo")
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 40, height: 40)
+                        .cornerRadius(40)
+                }
+                .buttonStyle(PlainButtonStyle())
+                
+                // Right section - new conversation and settings
+                HStack {
+                    Spacer()
+                    
+                    HStack(spacing: 10) {
+                        Button(action: {
+                            withAnimation {
+                                isDrawerOpen = false
+                                stop()
+                                chatModel.add(Conversation())
+                                bot.history = chatModel.current?.history ?? []
+                                updateSuggestedPrompts()
+                            }
+                        }) {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.system(size: 18))
+                                .foregroundColor(.primary)
+                                .frame(width: 36, height: 36)
+                                .background(Color.secondary.opacity(0.2))
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        
+                        mainMenu
+                    }
+                }
+                .frame(width: geometry.size.width / 2 - 55)
+            }
+            .padding(.horizontal, 10)
+        }
+        .frame(height: 60)
+        .padding(.top, 8)
+    }
+    
+    // Define the custom MenuStyle
+    struct CustomMenuStyle: MenuStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            Menu(configuration) // Wrap the default Menu configuration
+                .labelStyle(CustomLabelStyle()) // Apply a custom LabelStyle
+                //.frame(maxWidth: .infinity) // Ensure the Menu is centered in its parent
+        }
+    }
+
+    // Define a custom LabelStyle for the Menu's label
+    struct CustomLabelStyle: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.icon // Only use the icon (SF Symbol) from the label
+                .font(.system(size: 18, weight: .bold)) // Set icon size and weight
+                .frame(width: 36, height: 36, alignment: .center) // Ensure centering
+                .foregroundColor(.primary) // Optional: Customize color
+                //.padding(8) // Optional: Add padding for tap area
+                .background(Color.secondary.opacity(0.2)) // Optional: Visualize bounds
+                .clipShape(Circle())
+        }
+    }
+    
+    // MARK: - Main Menu
+    private var mainMenu: some View {
+        Menu {
+            
+            Button(action: {
+                withAnimation {
+                    self.TTS.toggle()
+                }
+            }) {
+                Label(TTS ? "Disable Text-to-Speech" : "Enable Text-to-Speech",
+                      systemImage: TTS ? "speaker.wave.3.fill" : "speaker.slash.fill")
+            }
+            
+            
+            Button(action: {
+                withAnimation {
+                    self.autoScroll.toggle()
+                }
+            }) {
+                Label(autoScroll ? "Disable Auto-Scroll" : "Enable Auto-Scroll",
+                      systemImage: autoScroll ? "arrow.down.circle.fill" : "arrow.down.circle")
+            }
+            
+            Divider()
+            
+            modelSelectionMenu
+            
+            Divider()
+            
+            Button(action: { showingModelDownload = true }) {
+                Label("Manage Local Models", systemImage: "arrow.down.circle")
+            }
+            
+            Button(action: { showingAPISettings = true }) {
+                Label("API Settings", systemImage: "key.fill")
+            }
+            
+            // Show image generation for OpenAI and Grok
+            if useSelectedModel && 
+               ((selectedCloudProvider == .openai && !(UserDefaults.standard.string(forKey: "OpenAI_API_Key") ?? "").isEmpty) ||
+                (selectedCloudProvider == .grok && !(UserDefaults.standard.string(forKey: "Grok_API_Key") ?? "").isEmpty)) {
+                Button(action: {
+                    // Pre-fill prompt field with image generation text
+                    if !inputText.lowercased().contains("image") && !inputText.lowercased().contains("picture") {
+                        inputText = "Generate an image of "
+                    }
+                    // Focus on the input field
+                    inputFocused = true
+                }) {
+                    Label("Generate Image", systemImage: "photo.artframe")
+                }
+            }
+            
+            Divider()
+            
+            Toggle(isOn: $startInConversationMode) {
+                Label("Start in Conversation Mode", systemImage: "mic.circle")
+            }
+            
+            Divider()
+            
+            // Only show photo options for models that support vision
+            if modelSupportsVision() {
+                #if os(iOS)
+                // Only show Take Photo if camera is available
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button(action: {
+                        imagePickerSourceType = .camera
+                        showingImagePicker = true
+                    }) {
+                        Label("Take Photo", systemImage: "camera.fill")
+                    }
+                }
+                #else
+                // macOS camera capture
+                Button(action: {
+                    capturePhotoOnMacOS()
+                }) {
+                    Label("Take Photo", systemImage: "camera.fill")
+                }
+                #endif
+                
+                Button(action: {
+                    #if os(iOS)
+                    imagePickerSourceType = .photoLibrary
+                    showingImagePicker = true
+                    #else
+                    selectImageOnMacOS()
+                    #endif
+                }) {
+                    Label("Choose Photo", systemImage: "photo.fill")
+                }
+                
+                Divider()
+            }
+            
+            Button(action: {
+                #if os(iOS)
+                showingDocumentPicker = true
+                #else
+                selectDocumentOnMacOS()
+                #endif
+            }) {
+                Label("Attach Document", systemImage: "doc.text.fill")
+            }
+        } label: {
+            Image(systemName: "gearshape.fill")
+                //.foregroundColor(.primary).imageScale(.large)
+                //.frame(width: 36, height: 36, alignment: .center)
+        }
+        //.menuStyle(CustomMenuStyle())
+        .buttonStyle(PlainButtonStyle())
+       .font(.system(size: 18))
+        .frame(width: 36, height: 36)
+        .background(Color.secondary.opacity(0.2))
+        .clipShape(.circle)
+        .menuIndicator(.hidden)
+        .menuOrder(.fixed)
+        .simultaneousGesture(
+            TapGesture()
+                .onEnded { _ in
+                    // Refresh models when menu is about to open
+                    // Check if it's been more than 30 seconds since last refresh
+                    let timeSinceLastRefresh = Date().timeIntervalSince(lastModelRefreshTime)
+                    if timeSinceLastRefresh > 30 {
+                        Task {
+                            await refreshAllModels()
+                        }
+                        lastModelRefreshTime = Date()
+                    }
+                }
+        )
+    }
+    
+    // MARK: - Model Selection Menu
+    private var modelSelectionMenu: some View {
+        Menu("Select Model") {
+            // Local Models
+            Section("Local Models") {
+                // Bundled model (always available, cannot be deleted)
+                Button(action: {
+                    selectedLocalModel = "gemma-3-4b-it-Q4_K_S.gguf"
+                    UserDefaults.standard.set("gemma-3-4b-it-Q4_K_S.gguf", forKey: "SelectedLocalModel")
+                    useSelectedModel = false
+                    selectedCloudProvider = .local
+                }) {
+                    HStack {
+                        Text("Gemma 3 4B (Bundled)")
+                        if !useSelectedModel && selectedLocalModel == "gemma-3-4b-it-Q4_K_S.gguf" {
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+                
+                // Downloaded models
+                ForEach(downloadedModels, id: \.self) { model in
+                    Button(action: {
+                        selectedLocalModel = model
+                        UserDefaults.standard.set(model, forKey: "SelectedLocalModel")
+                        useSelectedModel = false
+                        selectedCloudProvider = .local
+                    }) {
+                        HStack {
+                            Text(model.replacingOccurrences(of: ".gguf", with: ""))
+                            if !useSelectedModel && selectedLocalModel == model {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // OpenAI Models - only show if API key is configured
+            if let apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !apiKey.isEmpty {
+                Section("OpenAI Models") {
+                    // Auto-select option
+                    Button(action: {
+                        if !useSelectedModel {
+                            pendingCloudProvider = .openai
+                            pendingCloudModel = "auto"
+                            showingPrivacyWarning = true
+                        } else {
+                            autoSelectOpenAI = true
+                            selectedCloudProvider = .openai
+                            useSelectedModel = true
+                        }
+                    }) {
+                        HStack {
+                            Text("Auto-select (Optimal)")
+                            if useSelectedModel && selectedCloudProvider == .openai && autoSelectOpenAI {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                    
+                    ForEach(ModelSelectionHelper.openAIModels, id: \.self) { model in
+                        Button(action: {
+                            if !useSelectedModel {
+                                // Show privacy warning when switching from local to cloud
+                                pendingCloudProvider = .openai
+                                pendingCloudModel = model
+                                showingPrivacyWarning = true
+                            } else {
+                                autoSelectOpenAI = false
+                                selectedOpenAIModel = model
+                                selectedCloudProvider = .openai
+                                useSelectedModel = true
+                            }
+                        }) {
+                            HStack {
+                                Text(ModelSelectionHelper.getDisplayName(for: model, provider: .openai))
+                                if useSelectedModel && selectedCloudProvider == .openai && !autoSelectOpenAI && selectedOpenAIModel == model {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Grok Models - only show if API key is configured
+            if let apiKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !apiKey.isEmpty {
+                Section("Grok Models") {
+                    // Auto-select option
+                    Button(action: {
+                        autoSelectGrok = true
+                        selectedCloudProvider = .grok
+                        useSelectedModel = true
+                    }) {
+                        HStack {
+                            Text("Auto-select (Optimal)")
+                            if useSelectedModel && selectedCloudProvider == .grok && autoSelectGrok {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                    
+                    ForEach(ModelSelectionHelper.grokModels, id: \.self) { model in
+                        Button(action: {
+                            autoSelectGrok = false
+                            selectedGrokModel = model
+                            selectedCloudProvider = .grok
+                            useSelectedModel = true
+                        }) {
+                            HStack {
+                                Text(ModelSelectionHelper.getDisplayName(for: model, provider: .grok))
+                                if useSelectedModel && selectedCloudProvider == .grok && !autoSelectGrok && selectedGrokModel == model {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Anthropic Models - only show if API key is configured
+            if let apiKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key"), !apiKey.isEmpty {
+                Section("Anthropic Models") {
+                    // Auto-select option
+                    Button(action: {
+                        autoSelectAnthropic = true
+                        selectedCloudProvider = .anthropic
+                        useSelectedModel = true
+                    }) {
+                        HStack {
+                            Text("Auto-select (Optimal)")
+                            if useSelectedModel && selectedCloudProvider == .anthropic && autoSelectAnthropic {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                    
+                    ForEach(ModelSelectionHelper.anthropicModels, id: \.self) { model in
+                        Button(action: {
+                            autoSelectAnthropic = false
+                            selectedAnthropicModel = model
+                            selectedCloudProvider = .anthropic
+                            useSelectedModel = true
+                        }) {
+                            HStack {
+                                Text(ModelSelectionHelper.getDisplayName(for: model, provider: .anthropic))
+                                if useSelectedModel && selectedCloudProvider == .anthropic && !autoSelectAnthropic && selectedAnthropicModel == model {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Ollama Models
+            let ollamaURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? ""
+            if !ollamaURL.isEmpty && !availableOllamaModels.isEmpty {
+                Section("Ollama Models (Self-hosted)") {
+                    ForEach(availableOllamaModels, id: \.self) { model in
+                        Button(action: {
+                            selectedOllamaModel = model
+                            selectedCloudProvider = .ollama
+                            useSelectedModel = true
+                        }) {
+                            HStack {
+                                Text(model)
+                                Spacer()
+                                if useSelectedModel && selectedCloudProvider == .ollama && selectedOllamaModel == model {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            
+            // Draw Things Models (Image Generation)
+            let drawThingsURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? ""
+            if !drawThingsURL.isEmpty && !availableDrawThingsModels.isEmpty {
+                Section("Draw Things Models (Image Gen)") {
+                    ForEach(availableDrawThingsModels, id: \.self) { model in
+                        Button(action: {
+                            selectedDrawThingsModel = model
+                            UserDefaults.standard.set(model, forKey: "SelectedDrawThingsModel")
+                            selectedCloudProvider = .drawThings
+                            useSelectedModel = true
+                        }) {
+                            HStack {
+                                Text(model)
+                                Spacer()
+                                if useSelectedModel && selectedCloudProvider == .drawThings && selectedDrawThingsModel == model {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .simultaneousGesture(
+            TapGesture()
+                .onEnded { _ in
+                    // Refresh models when Select Model menu is about to open
+                    let timeSinceLastRefresh = Date().timeIntervalSince(lastModelRefreshTime)
+                    if timeSinceLastRefresh > 30 {
+                        Task {
+                            await refreshAllModels()
+                        }
+                        lastModelRefreshTime = Date()
+                    }
+                }
+        )
+    }
+    
+    // MARK: - Messages Scroll View
+    private var messagesScrollView: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack {
+                    ForEach(chatModel.current?.messages ?? []) { message in
+                        MessageView(currentMessage: message, onRetry: message.isCurrentUser ? {
+                            // Use the specific message content for retry
+                            inputText = message.content
+                            queryLLM()
+                        } : nil)
+                            .id(message)
+                            .contextMenu {
+                                if message.isCurrentUser {
+                                    Button(action: {
+                                        // Set the input text to the message content and query
+                                        inputText = message.content
+                                        queryLLM()
+                                    }) {
+                                        Label("Retry This Query", systemImage: "arrow.clockwise")
+                                    }
+                                    
+                                    Button(action: {
+                                        // Copy message content to clipboard
+                                        #if os(iOS)
+                                        UIPasteboard.general.string = message.content
+                                        #else
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(message.content, forType: .string)
+                                        #endif
+                                    }) {
+                                        Label("Copy Message", systemImage: "doc.on.doc")
+                                    }
+                                }
+                            }
+                    }
+                    
+                    Color.clear
+                        .frame(height: 1)
+                        .id("bottom")
+                }
+                .onAppear {
+                    scrollToBottom(with: proxy)
+                }
+                .onChange(of: bot.response) { _, _ in
+                    scrollToBottom(with: proxy)
+                }
+                .onChange(of: scrollID) { _, _ in
+                    scrollToBottom(with: proxy)
+                }
+            }
+        }
+    }
+    
+    // MARK: - Suggested Prompts View
+    private var suggestedPromptsView: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 20) {
+                ForEach(presentedPrompts, id: \.id) { prompt in
+                    Button(action: {
+                        inputText = "\(prompt.header) \(prompt.body)"
+                        queryLLM()
+                    }) {
+                        VStack(alignment: .leading) {
+                            Text(prompt.header)
+                                .bold()
+                                .font(.headline)
+                                .foregroundColor(.primary)
+                                .padding(.top, 10)
+                                .padding(.horizontal, 10)
+                                .padding(.bottom, 5)
+                            Text(prompt.body)
+                                .font(.subheadline)
+                                .foregroundColor(.primary)
+                                .padding(.horizontal, 10)
+                                .padding(.bottom, 10)
+                        }
+                    }
+                    .background(Color.secondary.opacity(0.2))
+                    .cornerRadius(15)
+                    .buttonStyle(PlainButtonStyle())
+                }
+            }
+            .padding(.horizontal, 10)
+        }
+    }
+    
+    // MARK: - Input Section
+    private var inputSection: some View {
+        VStack(spacing: 0) {
+            // Model indicator
+            HStack {
+                Image(systemName: getCurrentModelIcon())
+                    .foregroundColor(getCurrentModelColor())
+                    .font(.system(size: 12))
+                Text(getCurrentModelName())
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 2)
+            
+            #if os(iOS)
+            if let image = selectedImage {
+                selectedImageView(image)
+            }
+            
+            if !attachedDocumentContents.isEmpty {
+                attachedDocumentsView
+            }
+            #elseif os(macOS)
+            if let image = selectedImage {
+                selectedImageViewMacOS(image)
+            }
+            
+            if !attachedDocumentContents.isEmpty {
+                attachedDocumentsView
+            }
+            #endif
+            
+            HStack(spacing: 8) {
+                TextField("Ask Ari anything...", text: $inputText, axis: .vertical)
+                    .lineLimit(1...10)
+                    .padding(10)
+                    .background(Color.secondary.opacity(0.2))
+                    .cornerRadius(20)
+                    .textFieldStyle(.plain)
+                    .focused($inputFocused)
+                    .onSubmit {
+                        withAnimation {
+                            isDrawerOpen = false
+                            if loading {
+                                stop()
+                            } else {
+                                queryLLM()
+                            }
+                        }
+                    }
+                
+                // Microphone button
+                #if os(iOS)
+                Button(action: {
+                    if voiceManager.conversationMode {
+                        // Stop conversation mode
+                        voiceManager.stopConversationMode()
+                    } else {
+                        // Start conversation mode
+                        voiceManager.startConversationMode()
+                    }
+                }) {
+                    Image(systemName: getMicrophoneIcon())
+                        .font(.system(size: 24))
+                        .foregroundColor(getMicrophoneColor())
+                        .frame(width: 44, height: 44)
+                        .background(getMicrophoneBackground())
+                        .clipShape(Circle())
+                        .animation(.easeInOut(duration: 0.2), value: voiceManager.isRecording)
+                }
+                .buttonStyle(PlainButtonStyle())
+                .animation(.easeInOut(duration: 0.2), value: voiceManager.isRecording)
+                #else
+                // macOS mic button - now supports conversation mode like iOS
+                Button(action: {
+                    if voiceManager.conversationMode {
+                        // Stop conversation mode
+                        voiceManager.stopConversationMode()
+                    } else {
+                        // Start conversation mode
+                        voiceManager.startConversationMode()
+                    }
+                }) {
+                    Image(systemName: getMicrophoneIcon())
+                        .font(.system(size: 24))
+                        .foregroundColor(getMicrophoneColor())
+                        .frame(width: 44, height: 44)
+                        .background(getMicrophoneBackground())
+                        .clipShape(Circle())
+                        .animation(.easeInOut(duration: 0.2), value: voiceManager.isRecording)
+                }
+                .buttonStyle(PlainButtonStyle())
+                .animation(.easeInOut(duration: 0.2), value: voiceManager.isRecording)
+                #endif
+                
+                // Send/Stop button with paperplane icon
+                Button(action: {
+                    withAnimation {
+                        isDrawerOpen = false
+                        if loading {
+                            stop()
+                        } else {
+                            queryLLM()
+                        }
+                    }
+                }) {
+                    Image(systemName: loading ? "stop.fill" : "paperplane.fill")
+                        .font(.system(size: 20))
+                        .foregroundColor(.white)
+                        .padding(10)
+                        .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer), options: .nonRepeating))
+                }
+                .disabled(inputText.isEmpty && !loading)
+                .background(Color.accentColor)
+                .cornerRadius(30)
+                .buttonStyle(PlainButtonStyle())
+            }
+            .padding(.horizontal, 15)
+            .padding(.bottom, 15)
+        }
+    }
+    
+    #if os(iOS)
+    private func selectedImageView(_ image: UIImage) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Warning if model doesn't support vision
+            if useSelectedModel {
+                let supportsVision = modelSupportsVision()
+                if !supportsVision {
+                    HStack {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.yellow)
+                        Text("Current model doesn't support images")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal)
+                }
+            } else {
+                HStack {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundColor(.blue)
+                    Text("Gemma 3 vision models support 896x896 images")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal)
+            }
+            
+            HStack {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 100)
+                    .cornerRadius(10)
+                
+                Button(action: { selectedImage = nil }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                }
+                
+                Spacer()
+            }
+            .padding(.horizontal)
+        }
+        .padding(.bottom, 5)
+    }
+    #endif
+    
+    #if os(macOS)
+    private func selectedImageViewMacOS(_ image: NSImage) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Warning if model doesn't support vision
+            if useSelectedModel {
+                let supportsVision = modelSupportsVision()
+                if !supportsVision {
+                    HStack {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.yellow)
+                        Text("Current model doesn't support images")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal)
+                }
+            } else {
+                HStack {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundColor(.blue)
+                    Text("Local vision models support images")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal)
+            }
+            
+            HStack {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxHeight: 100)
+                    .cornerRadius(10)
+                
+                Button(action: { selectedImage = nil }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                }
+                
+                Spacer()
+            }
+            .padding(.horizontal)
+        }
+        .padding(.bottom, 5)
+    }
+    #endif
+    
+    private var attachedDocumentsView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Array(attachedDocumentContents.enumerated()), id: \.offset) { index, document in
+                        HStack(spacing: 6) {
+                            Image(systemName: "doc.text.fill")
+                                .foregroundColor(.blue)
+                                .font(.system(size: 14))
+                            
+                            Text(document.name)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            
+                            Button(action: {
+                                attachedDocumentContents.remove(at: index)
+                                if index < attachedDocumentURLs.count {
+                                    attachedDocumentURLs.remove(at: index)
+                                }
+                            }) {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.secondary)
+                                    .font(.system(size: 12))
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.secondary.opacity(0.1))
+                        .cornerRadius(15)
+                    }
+                }
+                .padding(.horizontal)
+            }
+            
+            if attachedDocumentContents.count > 1 {
+                Text("\(attachedDocumentContents.count) documents attached")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal)
+            }
+        }
+        .padding(.bottom, 5)
+    }
+    
+    // MARK: - Drawer View
+    private func drawerView(geometry: GeometryProxy) -> some View {
+        VStack {
+            Text("Previous Chats")
+                .font(.headline)
+                .padding(10)
+                .padding(.top, 5)
+            
+            List(chatModel.conversations, id: \.id) { conversation in
+                Button(action: {
+                    withAnimation {
+                        chatModel.select(conversation)
+                        bot.history = chatModel.current?.history ?? []
+                        isDrawerOpen = false
+                    }
+                }) {
+                    HStack {
+                        if chatModel.current?.id == conversation.id {
+                            Image(systemName: "message.fill")
+                                .foregroundColor(.accentColor)
+                                .frame(width: 20)
+                        } else {
+                            Color.clear.frame(width: 20)
+                        }
+                        Text(getConversationTitle(conversation))
+                            .foregroundColor(.primary)
+                        Spacer()
+                    }
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 10)
+                }
+                .buttonStyle(PlainButtonStyle())
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10))
+                .contextMenu {
+                        Button(action: {
+                            withAnimation {
+                                #if os(iOS)
+                                cleanupConversationAttachments(conversation)
+                                #endif
+                                chatModel.remove(conversation)
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "trash")
+                                Text("Delete")
+                            }
+                        }
+                    }
+            }
+            .scrollIndicators(.hidden)
+            .listStyle(PlainListStyle())
+            .background(Color.clear)
+            .scrollContentBackground(.hidden)
+            
+            Button(action: {
+                confirmDelete = true
+            }) {
+                HStack {
+                    Image(systemName: "trash")
+                        .font(.system(size: 20))
+                    Text("Delete All")
+                }
+                .padding(10)
+                .foregroundColor(.white)
+                .background(Color.red)
+                .cornerRadius(30)
+            }
+            .buttonStyle(PlainButtonStyle())
+            .padding(.bottom, 10)
+            .padding(.top, 5)
+        }
+        .frame(width: 250, height: geometry.size.height - 68)
+        .background(
+            RoundedRectangle(cornerRadius: 30)
+                #if os(iOS)
+                .fill(Color(UIColor.systemBackground))
+                #else
+                .fill(Color(NSColor.windowBackgroundColor))
+                #endif
+                .shadow(color: Color.black.opacity(0.2), radius: 10, x: 5, y: 0)
+        )
+        .roundedCorners(30, corners: [.topRight, .bottomRight])
+        .edgesIgnoringSafeArea(.all)
+        .offset(x: isDrawerOpen ? 0 : -250)
+        .animation(.easeInOut(duration: 0.3), value: isDrawerOpen)
+        .transition(.move(edge: .leading))
+    }
+    
+    // MARK: - Helper Methods
+    private func getDownloadedModels() -> [String] {
+        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        do {
+            let contents = try FileManager.default.contentsOfDirectory(at: documentsPath, includingPropertiesForKeys: nil)
+            return contents
+                .filter { $0.pathExtension == "gguf" }
+                .map { $0.lastPathComponent }
+                .filter { $0 != "gemma-3-4b-it-Q4_K_S.gguf" } // Exclude bundled model from downloaded list
+        } catch {
+            return []
+        }
+    }
+    
+    // Microphone button helper functions - shared by iOS and macOS
+    private func getMicrophoneIcon() -> String {
+        return "mic.fill"  // Always use same icon for consistent size
+    }
+    
+    private func getMicrophoneColor() -> Color {
+        if voiceManager.conversationMode {
+            if voiceManager.isRecording {
+                return .green  // Actively listening
+            } else if loading || isTTSSpeaking {
+                return .orange  // Paused for AI response or TTS
+            } else {
+                return .blue  // Ready in conversation mode
+            }
+        } else {
+            return .primary  // Normal state
+        }
+    }
+    
+    private func getMicrophoneBackground() -> Color {
+        if voiceManager.conversationMode {
+            if voiceManager.isRecording {
+                return Color.green.opacity(0.3)  // Green when actively listening
+            } else if loading || isTTSSpeaking {
+                return Color.orange.opacity(0.3)  // Orange when AI is responding or TTS is speaking
+            } else {
+                return Color.blue.opacity(0.3)  // Blue when ready in conversation mode
+            }
+        } else {
+            return Color.gray.opacity(0.3)  // Gray when not in conversation mode
+        }
+    }
+    
+    private func scrollToBottom(with proxy: ScrollViewProxy) {
+        guard autoScroll else { return }
+        withAnimation {
+            proxy.scrollTo("bottom", anchor: .bottom)
+        }
+    }
+    
+    private func setupInitialState() {
+        selectedConversation = chatModel.current
+        updateSuggestedPrompts()
+    }
+    
+    private func updateSuggestedPrompts() {
+        // Get prompts based on available APIs and model capabilities
+        let hasVision = modelSupportsVision()
+        // Check if conversation is new (only has default message or is empty)
+        let isNewConversation = selectedConversation?.messages.isEmpty ?? true || 
+                                (selectedConversation?.messages.count == 1 && 
+                                 selectedConversation?.messages.first?.content == defaultMessage.content)
+        
+        let prompts = getAvailablePrompts(
+            useCloudModel: useSelectedModel,
+            cloudProvider: useSelectedModel ? selectedCloudProvider : nil,
+            hasVisionSupport: hasVision,
+            isNewConversation: isNewConversation
+        )
+        presentedPrompts = Array(prompts.prefix(4))
+    }
+    
+    private func modelSupportsVision() -> Bool {
+        switch selectedCloudProvider {
+        case .openai:
+            return ["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
+        case .grok:
+            return ["grok-2-image", "grok-4"].contains(selectedGrokModel)
+        case .anthropic:
+            return true // All Claude 3 and 4 models support vision
+        case .ollama:
+            return false // Not implemented yet
+        case .local:
+            return false // Vision support disabled for local models
+        case .drawThings:
+            return false // Draw Things is for image generation, not vision input
+        }
+    }
+    
+    private func setupVoiceManager() {
+        speechManager.setVoiceManager(voiceManager)
+        speechManager.onAllSpeechComplete = {
+            self.isTTSSpeaking = false
+        }
+        
+        voiceManager.onTranscriptionComplete = { transcribedText in
+            guard !transcribedText.isEmpty else { return }
+            self.inputText = transcribedText
+            self.queryLLM()
+        }
+        voiceManager.onConversationModeToggle = { isEnabled in
+            if isEnabled {
+                // Conversation mode is now active
+                print("Conversation mode enabled")
+            } else {
+                // Conversation mode is now inactive
+                print("Conversation mode disabled")
+            }
+        }
+        voiceManager.onRealTimeTranscription = { transcribedText in
+            DispatchQueue.main.async {
+                self.inputText = transcribedText
+            }
+        }
+    }
+    
+    private func handleBotResponse() {
+        if let row = chatModel.current?.messages.firstIndex(where: { $0.id == self.currentResponse?.id }) {
+            chatModel.current?.messages[row].content = bot.response
+            
+            // Speak in chunks for smoother TTS
+            if TTS {
+                let allWords = bot.response.split(separator: " ", omittingEmptySubsequences: true)
+                let totalWords = allWords.count
+                
+                if totalWords > spokenWordCount {
+                    let unspokenWords = allWords.dropFirst(spokenWordCount)
+                    let unspokenCount = unspokenWords.count
+                    
+                    
+                    // Speak if we have 15+ unspoken words OR if the response is complete with any remaining words
+                    if unspokenCount >= 15 || (!bot.working && unspokenCount > 0) {
+                        var wordsToSpeakNow = min(unspokenCount, 20) // Default chunk size
+                        
+                        // If response is complete, speak everything remaining
+                        if !bot.working {
+                            wordsToSpeakNow = unspokenCount
+                        }
+                        
+                        // Build the chunk to speak
+                        let chunkWords = unspokenWords.prefix(wordsToSpeakNow)
+                        let chunkToSpeak = chunkWords.joined(separator: " ")
+                        
+                        
+                        if !chunkToSpeak.isEmpty {
+                            self.spokenText = chunkToSpeak
+                            self.spokenWordCount += chunkWords.count
+                            self.waitingForTTSToFinish = true
+                            self.speak()
+                        }
+                    }
+                }
+            }
+            
+            if !bot.working && !bot.response.isEmpty {
+                // Check if we've spoken everything
+                let allWords = bot.response.split(separator: " ", omittingEmptySubsequences: true)
+                let totalWords = allWords.count
+                
+                // Force speak any remaining words
+                if TTS && spokenWordCount < totalWords {
+                    let remainingWords = allWords.dropFirst(spokenWordCount)
+                    let remainingText = remainingWords.joined(separator: " ")
+                    self.spokenText = remainingText
+                    self.spokenWordCount += remainingWords.count  // Increment, don't set to total
+                    self.speak()
+                    
+                    // Set AI response complete AFTER queueing final TTS chunk
+                    speechManager.setAIResponseComplete(true)
+                } else if TTS {
+                    // All words already spoken, just mark complete
+                    speechManager.setAIResponseComplete(true)
+                } else {
+                    #if os(iOS)
+                    if voiceManager.conversationMode {
+                        // If not using TTS, resume conversation mode now
+                        voiceManager.resumeListeningInConversationMode()
+                    }
+                    #endif
+                }
+                
+                // Store history (bot.history already updated for cloud models in Bot.swift)
+                if !useSelectedModel {
+                    // Only update history for local models (cloud models update in Bot.swift)
+                    let userChat = Chat(role: .user, content: lastUserQuery)
+                    let assistantChat = Chat(role: .bot, content: bot.response)
+                    bot.history.append(userChat)
+                    bot.history.append(assistantChat)
+                }
+                // Always update conversation history
+                chatModel.current?.history = bot.history
+                chatModel.update(chatModel.current)
+                
+                // Reset for next response
+                spokenWordCount = 0
+            }
+        }
+    }
+    
+    func stop() {
+        bot.stop()
+        loading = false
+        speechManager.stopSpeaking()
+        
+        if voiceManager.conversationMode {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                self.voiceManager.startListening()
+            }
+        }
+    }
+    
+    func queryLLM() {
+        // Check if input is an image generation request
+        let isImageRequest = isImageGenerationRequest(inputText)
+        
+        // If using local model but requesting image generation, warn about cloud API usage
+        if !useSelectedModel && isImageRequest {
+            // Image generation always requires cloud API
+            pendingUserMessage = inputText
+            pendingIsImageRequest = true
+            
+            // Choose provider based on available API keys (prefer Grok, then OpenAI)
+            if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
+                pendingCloudProvider = .grok
+                pendingCloudModel = selectedGrokModel
+            } else {
+                pendingCloudProvider = .openai
+                pendingCloudModel = selectedOpenAIModel
+            }
+            
+            // Only show privacy warning if we haven't shown it since using a non-cloud model
+            if hasUsedNonCloudModel && !hasShownPrivacyWarningThisSession {
+                showCloudRequestPrivacyWarning = true
+                hasShownPrivacyWarningThisSession = true
+                return
+            } else {
+                // Switch to cloud model and execute directly
+                useSelectedModel = true
+                selectedCloudProvider = pendingCloudProvider
+                executeQuery()
+                return
+            }
+        }
+        
+        // Check if using cloud model and show privacy warning only on first use after local/self-hosted
+        // Exclude Ollama and Draw Things as they are self-hosted like local models
+        if useSelectedModel && selectedCloudProvider != .ollama && selectedCloudProvider != .drawThings {
+            // Only show warning if we haven't shown it since using a non-cloud model
+            if hasUsedNonCloudModel && !hasShownPrivacyWarningThisSession {
+                pendingUserMessage = inputText
+                pendingIsImageRequest = isImageRequest
+                showCloudRequestPrivacyWarning = true
+                hasShownPrivacyWarningThisSession = true
+                return
+            }
+        } else {
+            // User is using local, Ollama, or Draw Things model (all self-hosted), reset privacy warning flag
+            hasUsedNonCloudModel = true
+            hasShownPrivacyWarningThisSession = false
+        }
+        
+        // Continue with execution
+        executeQuery()
+    }
+    
+    private func executeQuery() {
+        Task {
+            self.inputFocused = false
+            
+            let messageToProcess = pendingUserMessage.isEmpty ? inputText : pendingUserMessage
+            
+            // Only apply content filter for cloud APIs (not for local, Ollama, or Draw Things)
+            if useSelectedModel && selectedCloudProvider != .ollama && selectedCloudProvider != .drawThings {
+                if containsInappropriateContent(messageToProcess) {
+                    let warningMessage = Message(content: "⚠️ Your request appears to contain content that may violate API terms of use.", isCurrentUser: false)
+                    chatModel.current?.messages.append(warningMessage)
+                    inputText = ""
+                    pendingUserMessage = ""
+                    return
+                }
+            }
+            
+            // Save user attachments to iCloud/Documents
+            var userImageSavedURL: String? = nil
+            var documentSavedURLs: [URL]? = nil
+            
+            // Store image temporarily for bot.respond before clearing from UI
+            #if os(iOS)
+            let imageToProcess: UIImage? = selectedImage
+            #else
+            let imageToProcess: NSImage? = selectedImage
+            #endif
+            
+            // Save selected image if present and clear it immediately from UI
+            #if os(iOS)
+            if let image = selectedImage {
+                userImageSavedURL = await saveUserImage(image)
+                selectedImage = nil  // Clear immediately after saving
+            }
+            #elseif os(macOS)
+            if let image = selectedImage {
+                userImageSavedURL = await saveUserImageMacOS(image)
+                selectedImage = nil  // Clear immediately after saving
+            }
+            #endif
+            
+            // Save attached documents if present
+            if !attachedDocumentContents.isEmpty {
+                documentSavedURLs = await saveAttachedDocuments(attachedDocumentContents)
+            }
+            
+            var userMessage = Message(content: messageToProcess, isCurrentUser: true)
+            userMessage.userImageFilename = userImageSavedURL  // Now stores filename
+            if let docURLs = documentSavedURLs {
+                userMessage.attachedDocumentFilenames = docURLs.map { $0.lastPathComponent }
+            }
+            chatModel.current?.messages.append(userMessage)
+            let temporaryInput = messageToProcess
+            lastUserQuery = temporaryInput
+            inputText = ""
+            pendingUserMessage = ""
+            self.spokenText = ""
+            self.spokenWordCount = 0
+            self.loading = true
+            
+            // Save current model to conversation
+            if useSelectedModel {
+                chatModel.current?.lastUsedProvider = selectedCloudProvider
+                switch selectedCloudProvider {
+                case .openai:
+                    chatModel.current?.lastUsedModel = selectedOpenAIModel
+                case .grok:
+                    chatModel.current?.lastUsedModel = selectedGrokModel
+                case .anthropic:
+                    chatModel.current?.lastUsedModel = selectedAnthropicModel
+                case .ollama:
+                    chatModel.current?.lastUsedModel = selectedOllamaModel
+                case .local:
+                    chatModel.current?.lastUsedModel = selectedLocalModel
+                case .drawThings:
+                    chatModel.current?.lastUsedModel = "draw-things"
+                }
+            } else {
+                chatModel.current?.lastUsedProvider = .local
+                chatModel.current?.lastUsedModel = selectedLocalModel
+            }
+            
+            // Auto-generate title if it's still "New Chat" and this is the first real message
+            if chatModel.current?.title == "New Chat" && chatModel.current?.messages.count == 2 {  // Default message + user message
+                // Use first message as title (truncated to 50 chars)
+                let firstMessage = temporaryInput
+                let maxLength = 50
+                if firstMessage.count > maxLength {
+                    chatModel.current?.title = String(firstMessage.prefix(maxLength)) + "..."
+                } else {
+                    chatModel.current?.title = firstMessage
+                }
+            }
+            
+            chatModel.update(chatModel.current)
+            
+            speechManager.setAIResponseComplete(false)
+            self.currentResponse = Message(content: "", isCurrentUser: false)
+            chatModel.current?.messages.append(self.currentResponse!)
+            
+            // Check if this is an image request - preserve pendingIsImageRequest flag
+            let isImageReq = pendingIsImageRequest || isImageGenerationRequest(temporaryInput)
+            
+            if isImageReq {
+                await handleImageGeneration(temporaryInput)
+            } else {
+                await handleTextGeneration(temporaryInput, with: imageToProcess)
+            }
+            
+            pendingIsImageRequest = false
+        }
+    }
+    
+    func retryLastQuery() {
+        guard !lastUserQuery.isEmpty else { return }
+        inputText = lastUserQuery
+        queryLLM()
+    }
+    
+    private func handleImageGeneration(_ prompt: String) async {
+        // Determine which provider to use for image generation
+        var imageProvider: ModelProvider = .openai
+        var apiKey: String? = nil
+        
+        // Check if current provider supports image generation
+        if useSelectedModel {
+            if selectedCloudProvider == .drawThings {
+                // Use Draw Things if selected (no API key needed)
+                imageProvider = .drawThings
+                apiKey = "local" // Dummy key for Draw Things
+            } else if selectedCloudProvider == .grok {
+                // Use Grok if selected and API key exists
+                if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
+                    imageProvider = .grok
+                    apiKey = grokKey
+                }
+            } else if selectedCloudProvider == .openai {
+                // Use OpenAI if selected
+                apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key")
+                imageProvider = .openai
+            }
+        }
+        
+        // If no suitable provider selected, try to find one with API key or local service
+        if apiKey == nil || apiKey!.isEmpty {
+            // Try Draw Things first (self-hosted, no API key needed)
+            let drawThingsURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? ""
+            if !drawThingsURL.isEmpty {
+                imageProvider = .drawThings
+                apiKey = "local" // Dummy key for Draw Things
+                useSelectedModel = true
+                selectedCloudProvider = .drawThings
+            }
+            // Try Grok next
+            else if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
+                imageProvider = .grok
+                apiKey = grokKey
+                useSelectedModel = true
+                selectedCloudProvider = .grok
+            }
+            // Fall back to OpenAI
+            else if let openAIKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !openAIKey.isEmpty {
+                imageProvider = .openai
+                apiKey = openAIKey
+                useSelectedModel = true
+                selectedCloudProvider = .openai
+            }
+        }
+        
+        // Check if we have a valid API key or local service
+        guard let finalApiKey = apiKey, !finalApiKey.isEmpty else {
+            await bot.selectedModelClient.setOutput(to: "Please configure Draw Things, OpenAI, or Grok for image generation")
+            loading = false
+            return
+        }
+        
+        await bot.selectedModelClient.setOutput(to: "Generating image with \(imageProvider.rawValue)...")
+        if let imageURL = await bot.selectedModelClient.generateImage(
+            from: prompt,
+            apiKey: finalApiKey,
+            provider: imageProvider
+        ) {
+            // Download and save image locally
+            do {
+                let (data, _) = try await URLSession.shared.data(from: imageURL)
+                
+                // Use iCloud documents if available, otherwise local documents
+                let documentsURL: URL
+                if let iCloudURL = FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")?.appendingPathComponent("Documents") {
+                    // Ensure iCloud Documents directory exists
+                    try FileManager.default.createDirectory(at: iCloudURL, withIntermediateDirectories: true)
+                    documentsURL = iCloudURL
+                } else {
+                    // Fall back to local documents
+                    documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                }
+                
+                // Create images directory
+                let imagesPath = documentsURL.appendingPathComponent("GeneratedImages")
+                try FileManager.default.createDirectory(at: imagesPath, withIntermediateDirectories: true)
+                
+                // Save image with timestamp
+                let timestamp = Int(Date().timeIntervalSince1970)
+                let filename = "generated_\(timestamp).png"
+                let localURL = imagesPath.appendingPathComponent(filename)
+                try data.write(to: localURL)
+                
+                // Update message with filename only
+                if let row = chatModel.current?.messages.firstIndex(where: { $0.id == self.currentResponse!.id }) {
+                    // Update on main thread to ensure UI updates
+                    await MainActor.run {
+                        chatModel.current?.messages[row].imageFilename = filename  // Store only filename
+                        chatModel.current?.messages[row].remoteImageURL = imageURL  // Keep remote URL as backup
+                        chatModel.current?.messages[row].content = "✨ Image generated and saved successfully!"
+                        
+                        // Update conversation history
+                        chatModel.update(chatModel.current)
+                        
+                        // Force UI refresh
+                        scrollID = UUID()
+                    }
+                    await bot.selectedModelClient.setOutput(to: "✨ Image generated and saved successfully!")
+                }
+            } catch {
+                print("Failed to save image locally: \(error)")
+                // Fall back to using remote URL
+                if let row = chatModel.current?.messages.firstIndex(where: { $0.id == self.currentResponse!.id }) {
+                    await MainActor.run {
+                        chatModel.current?.messages[row].remoteImageURL = imageURL
+                        chatModel.current?.messages[row].content = "✨ Image generated successfully!"
+                        chatModel.update(chatModel.current)
+                        scrollID = UUID()
+                    }
+                    await bot.selectedModelClient.setOutput(to: "✨ Image generated successfully!")
+                }
+            }
+        }
+        loading = false
+    }
+    
+    private func handleTextGeneration(_ prompt: String, with image: Any?) async {
+        var finalPrompt = prompt
+        
+        #if os(iOS)
+        // Add document contents to the prompt if any are attached
+        if !attachedDocumentContents.isEmpty {
+            var documentContext = "\n\nAttached documents:\n"
+            for document in attachedDocumentContents {
+                documentContext += "\n--- File: \(document.name) ---\n"
+                documentContext += document.content
+                documentContext += "\n--- End of \(document.name) ---\n"
+            }
+            finalPrompt = prompt + documentContext
+        }
+        
+        await bot.respond(to: finalPrompt, with: image as? UIImage, isUsingSpeech: voiceManager.conversationMode)
+        // Clear attached documents after sending
+        attachedDocumentContents = []
+        attachedDocumentURLs = []
+        #else
+        await bot.respond(to: finalPrompt, with: image as? NSImage)
+        // Clear attached documents after sending
+        attachedDocumentContents = []
+        attachedDocumentURLs = []
+        #endif
+        loading = false
+    }
+    
+    func speak() {
+        isTTSSpeaking = true
+        speechManager.speak(spokenText)
+        spokenText = ""
+    }
+    
+    private func containsInappropriateContent(_ text: String) -> Bool {
+        let lowercaseText = text.lowercased()
+        let inappropriateKeywords = [
+            "kill", "murder", "suicide", "harm", "hurt", "attack", "weapon",
+            "bomb", "explosive", "terrorist", "violence",
+            "illegal", "crime", "steal", "hack", "crack", "pirate",
+            "drug", "cocaine", "heroin", "meth",
+            "nsfw", "porn", "nude", "explicit"
+        ]
+        
+        for keyword in inappropriateKeywords {
+            if lowercaseText.contains(keyword) {
+                let safeContexts = ["prevent", "avoid", "protect", "safety", "security", 
+                                   "fiction", "story", "movie", "book", "game", "history"]
+                let hasSafeContext = safeContexts.contains { lowercaseText.contains($0) }
+                if !hasSafeContext {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+    
+    private func isImageGenerationRequest(_ text: String) -> Bool {
+        // Check if an image-only model is selected
+        if useSelectedModel {
+            switch selectedCloudProvider {
+            case .drawThings:
+                // Draw Things is always for image generation
+                return true
+            case .openai:
+                // Check if dall-e-3 or gpt-image-1 is selected
+                if ["dall-e-3", "gpt-image-1"].contains(selectedOpenAIModel) {
+                    return true
+                }
+            case .grok:
+                // Check if grok-2-image is selected
+                if selectedGrokModel == "grok-2-image" {
+                    return true
+                }
+            default:
+                break
+            }
+        }
+        
+        // Otherwise, detect based on keywords
+        let lowercaseText = text.lowercased()
+        let imageKeywords = ["generate", "create", "draw", "make", "produce", "design"]
+        let imageNouns = ["image", "picture", "photo", "artwork", "illustration", "drawing", "painting", "graphic"]
+        
+        let hasImageAction = imageKeywords.contains { lowercaseText.contains($0) }
+        let hasImageNoun = imageNouns.contains { lowercaseText.contains($0) }
+        
+        return hasImageAction && hasImageNoun
+    }
+    
+    private func fetchOllamaModels() async {
+        let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? ""
+        guard !baseURL.isEmpty else { return }
+        
+        let client = CloudModelClient()
+        let models = await client.fetchOllamaModels(baseURL: baseURL)
+        
+        await MainActor.run {
+            availableOllamaModels = models
+            if !models.isEmpty && selectedOllamaModel.isEmpty {
+                selectedOllamaModel = models[0]
+            }
+        }
+    }
+    
+    private func fetchDrawThingsModels() async {
+        let client = CloudModelClient()
+        let models = await client.fetchDrawThingsModels()
+        
+        await MainActor.run {
+            availableDrawThingsModels = models
+            if !models.isEmpty && selectedDrawThingsModel.isEmpty {
+                selectedDrawThingsModel = models[0]
+                UserDefaults.standard.set(models[0], forKey: "SelectedDrawThingsModel")
+            }
+        }
+    }
+    
+    private func refreshAllModels() async {
+        // Refresh all model lists concurrently
+        async let ollamaTask: () = fetchOllamaModels()
+        async let drawThingsTask: () = fetchDrawThingsModels()
+        
+        // Also refresh downloaded models
+        await MainActor.run {
+            downloadedModels = getDownloadedModels()
+        }
+        
+        // Wait for all tasks to complete
+        await ollamaTask
+        await drawThingsTask
+    }
+    
+    private func getCurrentModelName() -> String {
+        if useSelectedModel {
+            switch selectedCloudProvider {
+            case .openai:
+                if autoSelectOpenAI {
+                    let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .openai)
+                    return "OpenAI: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .openai)))"
+                }
+                return "OpenAI: \(ModelSelectionHelper.getDisplayName(for: selectedOpenAIModel, provider: .openai))"
+            case .grok:
+                if autoSelectGrok {
+                    let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .grok)
+                    return "Grok: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .grok)))"
+                }
+                return "Grok: \(ModelSelectionHelper.getDisplayName(for: selectedGrokModel, provider: .grok))"
+            case .anthropic:
+                if autoSelectAnthropic {
+                    let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .anthropic)
+                    return "Anthropic: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .anthropic)))"
+                }
+                return "Anthropic: \(ModelSelectionHelper.getDisplayName(for: selectedAnthropicModel, provider: .anthropic))"
+            case .ollama:
+                return "Ollama: \(selectedOllamaModel)"
+            case .local:
+                return "Local: \(getLocalModelDisplayName(selectedLocalModel))"
+            case .drawThings:
+                return "Draw Things: \(selectedDrawThingsModel)"
+            }
+        } else {
+            return "Local: \(getLocalModelDisplayName(selectedLocalModel))"
+        }
+    }
+    
+    private func getLocalModelDisplayName(_ modelFilename: String) -> String {
+        // Special case for bundled model
+        if modelFilename == "gemma-3-4b-it-Q4_K_S.gguf" {
+            return "Gemma 3 4B (Bundled)"
+        }
+        // For other models, remove .gguf extension
+        return modelFilename.replacingOccurrences(of: ".gguf", with: "")
+    }
+    
+    private func getCurrentModelIcon() -> String {
+        if useSelectedModel {
+            switch selectedCloudProvider {
+            case .openai:
+                return "cloud"
+            case .grok:
+                return "bolt.fill"
+            case .anthropic:
+                return "brain.head.profile"
+            case .ollama:
+                return "server.rack"
+            case .local:
+                return "desktopcomputer"
+            case .drawThings:
+                return "paintbrush.fill"
+            }
+        } else {
+            return "desktopcomputer"
+        }
+    }
+    
+    private func getCurrentModelColor() -> Color {
+        if useSelectedModel {
+            switch selectedCloudProvider {
+            case .openai:
+                return .green
+            case .grok:
+                return .purple
+            case .anthropic:
+                return .orange
+            case .ollama:
+                return .blue
+            case .local:
+                return .gray
+            case .drawThings:
+                return .pink
+            }
+        } else {
+            return .gray
+        }
+    }
+    
+    private func getConversationTitle(_ conversation: Conversation) -> String {
+        // If title is "New Chat", try to use first user message
+        if conversation.title == "New Chat" {
+            // Find first user message (skip default message at index 0)
+            if let firstUserMessage = conversation.messages.first(where: { $0.isCurrentUser }) {
+                let content = firstUserMessage.content
+                let maxLength = 50
+                if content.count > maxLength {
+                    return String(content.prefix(maxLength)) + "..."
+                } else {
+                    return content
+                }
+            }
+        }
+        return conversation.title
+    }
+    
+    #if os(iOS)
+    // MARK: - Attachment Storage Functions
+    
+    private func saveUserImage(_ image: UIImage) async -> String? {
+        guard let imageData = image.jpegData(compressionQuality: 0.8) else { return nil }
+        
+        let documentsURL = getDocumentsDirectory()
+        let fileName = "user_image_\(UUID().uuidString).jpg"
+        let fileURL = documentsURL.appendingPathComponent("UserImages").appendingPathComponent(fileName)
+        
+        do {
+            // Create UserImages directory if it doesn't exist
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), 
+                                                   withIntermediateDirectories: true)
+            // Save the image
+            try imageData.write(to: fileURL)
+            return fileName  // Return only the filename
+        } catch {
+            print("Failed to save user image: \(error)")
+            return nil
+        }
+    }
+    
+    
+    private func cleanupConversationAttachments(_ conversation: Conversation) {
+        // Clean up all attachments for a conversation
+        for message in conversation.messages {
+            // Clean up user images
+            if let userImageURL = message.userImageURL {
+                try? FileManager.default.removeItem(at: userImageURL)
+            }
+            
+            // Clean up attached documents
+            if let documentURLs = message.attachedDocumentURLs {
+                for url in documentURLs {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            
+            // Clean up AI-generated images
+            if let imageURL = message.imageURL, !imageURL.absoluteString.contains("http") {
+                try? FileManager.default.removeItem(at: imageURL)
+            }
+        }
+    }
+    #endif
+    
+    // MARK: - Cross-platform Helper Functions
+    private func getDocumentsDirectory() -> URL {
+        // Use iCloud Documents if available, otherwise local documents
+        // Specify the correct container identifier
+        if let iCloudURL = FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")?.appendingPathComponent("Documents") {
+            // Ensure iCloud Documents directory exists
+            do {
+                try FileManager.default.createDirectory(at: iCloudURL, withIntermediateDirectories: true, attributes: nil)
+            } catch {
+                print("Failed to create iCloud Documents directory: \(error)")
+            }
+            return iCloudURL
+        } else {
+            // Fall back to local documents
+            print("iCloud container not available, using local documents")
+            return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        }
+    }
+    
+    private func saveAttachedDocuments(_ documents: [(name: String, content: String)]) async -> [URL]? {
+        var savedURLs: [URL] = []
+        let documentsURL = getDocumentsDirectory()
+        let attachmentsDir = documentsURL.appendingPathComponent("Attachments")
+        
+        do {
+            // Create Attachments directory if it doesn't exist
+            try FileManager.default.createDirectory(at: attachmentsDir, 
+                                                   withIntermediateDirectories: true)
+            
+            for document in documents {
+                let fileName = "\(UUID().uuidString)_\(document.name)"
+                let fileURL = attachmentsDir.appendingPathComponent(fileName)
+                
+                // Save the document content
+                try document.content.write(to: fileURL, atomically: true, encoding: .utf8)
+                savedURLs.append(fileURL)
+            }
+            
+            return savedURLs.isEmpty ? nil : savedURLs
+        } catch {
+            print("Failed to save attached documents: \(error)")
+            return nil
+        }
+    }
+    
+    // MARK: - macOS File Selection
+    #if os(macOS)
+    private func saveUserImageMacOS(_ image: NSImage) async -> String? {
+        guard let tiffData = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiffData),
+              let imageData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else {
+            return nil
+        }
+        
+        let documentsURL = getDocumentsDirectory()
+        let fileName = "user_image_\(UUID().uuidString).jpg"
+        let fileURL = documentsURL.appendingPathComponent("UserImages").appendingPathComponent(fileName)
+        
+        do {
+            // Create UserImages directory if it doesn't exist
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), 
+                                                   withIntermediateDirectories: true)
+            // Save the image
+            try imageData.write(to: fileURL)
+            return fileName  // Return only the filename
+        } catch {
+            print("Failed to save user image: \(error)")
+            return nil
+        }
+    }
+    
+    private func selectImageOnMacOS() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.title = "Choose an Image"
+        
+        if panel.runModal() == .OK, let url = panel.url {
+            if let image = NSImage(contentsOf: url) {
+                selectedImage = image
+            }
+        }
+    }
+    
+    private func capturePhotoOnMacOS() {
+        // Create camera capture window with proper lifecycle management
+        let captureWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 580),
+            styleMask: [.titled, .closable, .miniaturizable],
+            backing: .buffered,
+            defer: false
+        )
+        captureWindow.title = "Take Photo"
+        captureWindow.center()
+        captureWindow.isReleasedWhenClosed = false // Prevent premature deallocation
+        
+        let captureView = CameraCaptureView { capturedImage in
+            self.selectedImage = capturedImage
+            self.cameraWindowController?.close()
+            self.cameraWindowController = nil
+            self.cameraWindowDelegate = nil
+        }
+        
+        captureWindow.contentView = NSHostingView(rootView: captureView)
+        
+        // Create window controller to properly manage window lifecycle
+        let controller = NSWindowController(window: captureWindow)
+        cameraWindowController = controller
+        controller.showWindow(nil)
+        
+        // Add window delegate to handle close button
+        let windowDelegate = WindowDelegate {
+            self.cameraWindowController = nil
+            self.cameraWindowDelegate = nil
+        }
+        cameraWindowDelegate = windowDelegate
+        captureWindow.delegate = windowDelegate
+    }
+    
+    private func selectDocumentOnMacOS() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.text, .plainText, .pdf, .data]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.title = "Choose Documents"
+        
+        if panel.runModal() == .OK {
+            attachedDocumentURLs = panel.urls
+            
+            // Read document contents
+            attachedDocumentContents = []
+            for url in panel.urls {
+                if let content = try? String(contentsOf: url, encoding: .utf8) {
+                    let name = url.lastPathComponent
+                    attachedDocumentContents.append((name: name, content: content))
+                }
+            }
+        }
+    }
+    #endif
+}
+
+#if os(macOS)
+// MARK: - Camera Capture View for macOS
+
+class CameraManager: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
+    @Published var devices: [AVCaptureDevice] = []
+    @Published var selectedDeviceID: String?
+    @Published var previewLayer: AVCaptureVideoPreviewLayer?
+    @Published var isSessionRunning = false
+    
+    private var captureSession: AVCaptureSession?
+    private var photoOutput: AVCapturePhotoOutput?
+    private var captureCompletion: ((NSImage?) -> Void)?
+    private let sessionQueue = DispatchQueue(label: "camera.session.queue")
+    
+    override init() {
+        super.init()
+        loadDevices()
+    }
+    
+    deinit {
+        // Stop the session asynchronously to avoid deadlock
+        if let session = captureSession {
+            sessionQueue.async {
+                session.stopRunning()
+            }
+        }
+    }
+    
+    func loadDevices() {
+        devices = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.builtInWideAngleCamera, .external],
+            mediaType: .video,
+            position: .unspecified
+        ).devices
+        
+        if !devices.isEmpty {
+            selectedDeviceID = devices.first?.uniqueID
+            setupSession()
+        }
+    }
+    
+    func stopSession() {
+        sessionQueue.async { [weak self] in
+            self?.captureSession?.stopRunning()
+            DispatchQueue.main.async {
+                self?.isSessionRunning = false
+                self?.previewLayer = nil
+            }
+        }
+    }
+    
+    func setupSession() {
+        sessionQueue.async { [weak self] in
+            guard let self = self,
+                  let deviceID = self.selectedDeviceID,
+                  let device = self.devices.first(where: { $0.uniqueID == deviceID }) else { return }
+            
+            // Stop and clean up existing session
+            if let session = self.captureSession {
+                session.stopRunning()
+                session.inputs.forEach { session.removeInput($0) }
+                session.outputs.forEach { session.removeOutput($0) }
+            }
+            
+            let session = AVCaptureSession()
+            session.beginConfiguration()
+            
+            do {
+                let input = try AVCaptureDeviceInput(device: device)
+                if session.canAddInput(input) {
+                    session.addInput(input)
+                }
+            } catch {
+                print("Error setting up input: \(error)")
+                session.commitConfiguration()
+                return
+            }
+            
+            let output = AVCapturePhotoOutput()
+            if session.canAddOutput(output) {
+                session.addOutput(output)
+                self.photoOutput = output
+            }
+            
+            session.commitConfiguration()
+            self.captureSession = session
+            
+            // Create and publish preview layer on main thread
+            DispatchQueue.main.async {
+                let layer = AVCaptureVideoPreviewLayer(session: session)
+                layer.videoGravity = .resizeAspect
+                self.previewLayer = layer
+                self.isSessionRunning = true
+            }
+            
+            session.startRunning()
+        }
+    }
+    
+    func switchCamera(to deviceID: String) {
+        selectedDeviceID = deviceID
+        setupSession()
+    }
+    
+    func capturePhoto(completion: @escaping (NSImage?) -> Void) {
+        sessionQueue.async { [weak self] in
+            guard let self = self,
+                  let photoOutput = self.photoOutput else {
+                DispatchQueue.main.async {
+                    completion(nil)
+                }
+                return
+            }
+            
+            self.captureCompletion = completion
+            let settings = AVCapturePhotoSettings()
+            photoOutput.capturePhoto(with: settings, delegate: self)
+        }
+    }
+    
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        if let error = error {
+            print("Capture error: \(error)")
+            DispatchQueue.main.async { [weak self] in
+                self?.captureCompletion?(nil)
+                self?.captureCompletion = nil
+            }
+            return
+        }
+        
+        guard let data = photo.fileDataRepresentation(),
+              let image = NSImage(data: data) else {
+            DispatchQueue.main.async { [weak self] in
+                self?.captureCompletion?(nil)
+                self?.captureCompletion = nil
+            }
+            return
+        }
+        
+        DispatchQueue.main.async { [weak self] in
+            self?.captureCompletion?(image)
+            self?.captureCompletion = nil
+        }
+    }
+}
+
+struct PreviewView: NSViewRepresentable {
+    var previewLayer: AVCaptureVideoPreviewLayer
+    
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer = CALayer()
+        previewLayer.frame = view.bounds
+        previewLayer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        view.layer?.addSublayer(previewLayer)
+        return view
+    }
+    
+    func updateNSView(_ nsView: NSView, context: Context) {
+        // Remove old layers and add new one when preview layer changes
+        nsView.layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
+        previewLayer.frame = nsView.bounds
+        nsView.layer?.addSublayer(previewLayer)
+    }
+}
+
+struct CameraCaptureView: View {
+    @StateObject private var manager = CameraManager()
+    let onCapture: (NSImage) -> Void
+    @Environment(\.dismiss) var dismiss
+    
+    var body: some View {
+        VStack(spacing: 0) {
+            // Top controls bar
+            HStack {
+                // Camera selector
+                if manager.devices.count > 1 {
+                    Picker("", selection: Binding(
+                        get: { manager.selectedDeviceID ?? "" },
+                        set: { manager.switchCamera(to: $0) }
+                    )) {
+                        ForEach(manager.devices, id: \.uniqueID) { device in
+                            Text(device.localizedName).tag(device.uniqueID)
+                        }
+                    }
+                    .pickerStyle(MenuPickerStyle())
+                    .frame(width: 200)
+                }
+                
+                Spacer()
+                
+                // Close button
+                Button(action: { 
+                    manager.stopSession()
+                    dismiss() 
+                }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.title2)
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .padding()
+            .background(Color(NSColor.controlBackgroundColor))
+            
+            // Camera preview
+            ZStack {
+                if manager.isSessionRunning, let layer = manager.previewLayer {
+                    PreviewView(previewLayer: layer)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Color.black
+                        .overlay(
+                            Text("No camera available")
+                                .foregroundColor(.white)
+                        )
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            
+            // Bottom capture button bar
+            HStack {
+                Spacer()
+                
+                Button(action: {
+                    manager.capturePhoto { image in
+                        if let image = image {
+                            onCapture(image)
+                            manager.stopSession()
+                            dismiss()
+                        }
+                    }
+                }) {
+                    ZStack {
+                        Circle()
+                            .fill(Color.white)
+                            .frame(width: 60, height: 60)
+                        Circle()
+                            .stroke(Color.gray, lineWidth: 3)
+                            .frame(width: 66, height: 66)
+                    }
+                }
+                .buttonStyle(PlainButtonStyle())
+                
+                Spacer()
+            }
+            .padding()
+            .frame(height: 100)
+            .background(Color(NSColor.controlBackgroundColor))
+        }
+        .frame(minWidth: 640, minHeight: 580)
+        .onDisappear {
+            manager.stopSession()
+        }
+        .onAppear {
+            switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized:
+                break // Already loaded in init
+            case .notDetermined:
+                AVCaptureDevice.requestAccess(for: .video) { granted in
+                    if granted {
+                        DispatchQueue.main.async {
+                            manager.loadDevices()
+                        }
+                    }
+                }
+            default:
+                print("Camera access denied")
+            }
+        }
+    }
+}
+
+// Window delegate to handle proper cleanup
+class WindowDelegate: NSObject, NSWindowDelegate {
+    private let onClose: () -> Void
+    
+    init(onClose: @escaping () -> Void) {
+        self.onClose = onClose
+        super.init()
+    }
+    
+    func windowWillClose(_ notification: Notification) {
+        onClose()
+    }
+}
+#endif
+
+// MARK: - Extensions
