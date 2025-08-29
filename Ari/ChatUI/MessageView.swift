@@ -24,22 +24,22 @@ struct LocalImageView: View {
                     .aspectRatio(contentMode: .fill)
                     .frame(width: width, height: height)
                     .clipped()
-                    .cornerRadius(12)
+                    .cornerRadius(20)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12)
+                        RoundedRectangle(cornerRadius: 20)
                             .stroke(strokeColor, lineWidth: 1)
                     )
             } else if isLoading {
                 ProgressView()
                     .frame(width: width, height: height)
                     .background(Color.secondary.opacity(0.1))
-                    .cornerRadius(12)
+                    .cornerRadius(20)
             } else {
                 Image(systemName: "photo")
                     .foregroundColor(.secondary)
                     .frame(width: width, height: height)
                     .background(Color.secondary.opacity(0.1))
-                    .cornerRadius(12)
+                    .cornerRadius(20)
             }
         }
         .onAppear {
@@ -216,16 +216,16 @@ struct MessageView: View {
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 200, height: 200)
                         .clipped()
-                        .cornerRadius(12)
+                        .cornerRadius(20)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12)
+                            RoundedRectangle(cornerRadius: 20)
                                 .stroke(Color.blue.opacity(0.3), lineWidth: 1)
                         )
                 } placeholder: {
                     ProgressView()
                         .frame(width: 200, height: 200)
                         .background(Color.secondary.opacity(0.1))
-                        .cornerRadius(12)
+                        .cornerRadius(20)
                     }
                     .onTapGesture {
                         #if os(iOS)
@@ -255,7 +255,7 @@ struct MessageView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(Color.blue.opacity(0.1))
-                        .cornerRadius(10)
+                        .cornerRadius(20)
                     }
                 }
                 .padding(.trailing, currentMessage.isCurrentUser ? 0 : 50)
@@ -278,7 +278,7 @@ struct MessageView: View {
                         NSWorkspace.shared.open(imageURL)
                         #endif
                     }
-                    .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
+                    .padding(.horizontal, !currentMessage.isCurrentUser ? 0 : 50)
                 } else {
                     // Remote URL - use AsyncImage
                     AsyncImage(url: imageURL) { image in
@@ -287,16 +287,16 @@ struct MessageView: View {
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 250, height: 250)
                         .clipped()
-                        .cornerRadius(12)
+                        .cornerRadius(20)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12)
+                            RoundedRectangle(cornerRadius: 20)
                                 .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
                         )
                 } placeholder: {
                     ProgressView()
                         .frame(width: 250, height: 250)
                         .background(Color.secondary.opacity(0.1))
-                        .cornerRadius(12)
+                        .cornerRadius(20)
                     }
                     .onTapGesture {
                         #if os(iOS)
@@ -306,7 +306,6 @@ struct MessageView: View {
                         NSWorkspace.shared.open(imageURL)
                         #endif
                     }
-                    .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
                 }
             }
         }
@@ -409,4 +408,7 @@ struct QuickLookImageView: UIViewControllerRepresentable {
 
 #Preview {
     MessageView(currentMessage: Message(content: "This is a single message cell with avatar. If user is current user, we won't display the avatar.", isCurrentUser: false))
+    MessageView(currentMessage: Message(content: "This is a single message cell with avatar. If user is current user, we won't display the avatar.", isCurrentUser: false, remoteImageUrl: URL(string: "https://wemiller.com/slides/bmp-115.jpg")!))
+    MessageView(currentMessage: Message(content: "This is a single message cell with avatar. If user is current user, we won't display the avatar.", isCurrentUser: true))
+    MessageView(currentMessage: Message(content: "This is a single message cell with avatar. If user is current user, we won't display the avatar.", isCurrentUser: true, remoteImageUrl: URL(string: "https://wemiller.com/slides/bmp-114.jpg")!))
 }

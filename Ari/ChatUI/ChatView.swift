@@ -1166,7 +1166,7 @@ struct ChatView: View {
         }
         .frame(width: 250, height: geometry.size.height - 68)
         .background(
-            RoundedRectangle(cornerRadius: 30)
+            RoundedRectangle(cornerRadius: 0)
                 #if os(iOS)
                 .fill(Color(UIColor.systemBackground))
                 #else

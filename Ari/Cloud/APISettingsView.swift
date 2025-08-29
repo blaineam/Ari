@@ -1095,27 +1095,6 @@ struct APISettingsViewMacOS: View {
                 }
             }
             
-            HStack {
-                Image(systemName: "lock.fill")
-                    .foregroundColor(.pink)
-                    .frame(width: 20)
-                
-                Group {
-                    if showDrawThingsSecret {
-                        TextField("Shared Secret (optional)", text: $drawThingsSecret)
-                    } else {
-                        SecureField("Shared Secret (optional)", text: $drawThingsSecret)
-                    }
-                }
-                .textFieldStyle(.roundedBorder)
-                
-                Button(action: { showDrawThingsSecret.toggle() }) {
-                    Image(systemName: showDrawThingsSecret ? "eye.slash.fill" : "eye.fill")
-                        .foregroundColor(.accentColor)
-                }
-                .buttonStyle(.plain)
-            }
-            
             if !availableDrawThingsModels.isEmpty {
                 HStack {
                     Text("Model:")
