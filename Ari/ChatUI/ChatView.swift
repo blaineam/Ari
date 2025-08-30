@@ -30,7 +30,7 @@ struct ChatView: View {
     @State private var waitingForTTSToFinish: Bool = false
     @State private var isTTSSpeaking: Bool = false
     @AppStorage("TTS") private var TTS: Bool = false
-    @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = false
+    @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = true
     @AppStorage("SelectedCloudProvider") private var selectedCloudProvider: ModelProvider = .openai
     @AppStorage("AutoScroll") private var autoScroll: Bool = true
     @AppStorage("StartInConversationMode") private var startInConversationMode: Bool = false
@@ -63,8 +63,7 @@ struct ChatView: View {
     @StateObject private var speechManager = SpeechManager()
     #if os(iOS)
     @State private var selectedImage: UIImage?
-    @State private var showingImagePicker = false
-    @State private var imagePickerSourceType: UIImagePickerController.SourceType?
+    @State private var imageSourceType: ImageSourceType?
     #else
     @State private var selectedImage: NSImage?
     #endif
@@ -207,10 +206,10 @@ struct ChatView: View {
         }
         #if os(iOS)
         .sheet(isPresented: Binding<Bool>(
-            get: { imagePickerSourceType != nil },
-            set: { if !$0 { imagePickerSourceType = nil } }
+            get: { imageSourceType != nil },
+            set: { if !$0 { imageSourceType = nil } }
         )) {
-            ImagePicker(selectedImage: $selectedImage, sourceType: $imagePickerSourceType)
+            ImagePicker(selectedImage: $selectedImage, sourceType: $imageSourceType)
         }
         .sheet(isPresented: $showingQuickLook) {
             if let url = quickLookURL {
@@ -317,7 +316,7 @@ struct ChatView: View {
                     
                     Spacer()
                 }
-                .frame(width: geometry.size.width / 2 - 25)
+                .frame(width: geometry.size.width / 2 - 40)
                 
                 // Center logo
                 Button(action: {
@@ -362,7 +361,7 @@ struct ChatView: View {
                         mainMenu
                     }
                 }
-                .frame(width: geometry.size.width / 2 - 55)
+                .frame(width: geometry.size.width / 2 - 40)
             }
             .padding(.horizontal, 10)
         }
@@ -459,8 +458,7 @@ struct ChatView: View {
                 // Only show Take Photo if camera is available
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
                     Button(action: {
-                        imagePickerSourceType = .camera
-                        showingImagePicker = true
+                        imageSourceType = .camera
                     }) {
                         Label("Take Photo", systemImage: "camera.fill")
                     }
@@ -476,8 +474,7 @@ struct ChatView: View {
                 
                 Button(action: {
                     #if os(iOS)
-                    imagePickerSourceType = .photoLibrary
-                    showingImagePicker = true
+                    imageSourceType = .photoLibrary
                     #else
                     selectImageOnMacOS()
                     #endif
@@ -749,17 +746,15 @@ struct ChatView: View {
                 LazyVStack {
                     ForEach(chatModel.current?.messages ?? []) { message in
                         MessageView(currentMessage: message, onRetry: message.isCurrentUser ? {
-                            // Use the specific message content for retry
-                            inputText = message.content
-                            queryLLM()
+                            // Retry with attachments restored
+                            retryMessage(message)
                         } : nil)
                             .id(message)
                             .contextMenu {
                                 if message.isCurrentUser {
                                     Button(action: {
-                                        // Set the input text to the message content and query
-                                        inputText = message.content
-                                        queryLLM()
+                                        // Retry with attachments restored
+                                        retryMessage(message)
                                     }) {
                                         Label("Retry This Query", systemImage: "arrow.clockwise")
                                     }
@@ -798,35 +793,39 @@ struct ChatView: View {
     
     // MARK: - Suggested Prompts View
     private var suggestedPromptsView: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 20) {
-                ForEach(presentedPrompts, id: \.id) { prompt in
-                    Button(action: {
-                        inputText = "\(prompt.header) \(prompt.body)"
-                        queryLLM()
-                    }) {
-                        VStack(alignment: .leading) {
-                            Text(prompt.header)
-                                .bold()
-                                .font(.headline)
-                                .foregroundColor(.primary)
-                                .padding(.top, 10)
-                                .padding(.horizontal, 10)
-                                .padding(.bottom, 5)
-                            Text(prompt.body)
-                                .font(.subheadline)
-                                .foregroundColor(.primary)
-                                .padding(.horizontal, 10)
-                                .padding(.bottom, 10)
+        GeometryReader { geometry in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(presentedPrompts, id: \.id) { prompt in
+                        Button(action: {
+                            inputText = "\(prompt.header) \(prompt.body)"
+                            queryLLM()
+                        }) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(prompt.header)
+                                    .bold()
+                                    .font(.headline)
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                Text(prompt.body.count > 50 ? String(prompt.body.prefix(50)) + "..." : prompt.body)
+                                    .font(.subheadline)
+                                    .foregroundColor(.primary)
+                                    .lineLimit(2)
+                                    .truncationMode(.tail)
+                            }
+                            .padding(10)
+                            .frame(width: min(geometry.size.width - 100, 280))
                         }
+                        .background(Color.secondary.opacity(0.2))
+                        .cornerRadius(15)
+                        .buttonStyle(PlainButtonStyle())
                     }
-                    .background(Color.secondary.opacity(0.2))
-                    .cornerRadius(15)
-                    .buttonStyle(PlainButtonStyle())
                 }
+                .padding(.horizontal, 10)
             }
-            .padding(.horizontal, 10)
         }
+        .frame(height: 80)
     }
     
     // MARK: - Input Section
@@ -1394,6 +1393,48 @@ struct ChatView: View {
                 self.voiceManager.startListening()
             }
         }
+    }
+    
+    func retryMessage(_ message: Message) {
+        // Set the prompt text
+        inputText = message.content
+        
+        // Restore user image if present
+        #if os(iOS)
+        if let userImageURL = message.userImageURL,
+           FileManager.default.fileExists(atPath: userImageURL.path) {
+            if let imageData = try? Data(contentsOf: userImageURL),
+               let image = UIImage(data: imageData) {
+                selectedImage = image
+            }
+        }
+        #else
+        if let userImageURL = message.userImageURL,
+           FileManager.default.fileExists(atPath: userImageURL.path) {
+            if let image = NSImage(contentsOf: userImageURL) {
+                selectedImage = image
+            }
+        }
+        #endif
+        
+        // Restore attached documents if present
+        if let documentURLs = message.attachedDocumentURLs {
+            attachedDocumentURLs = []
+            attachedDocumentContents = []
+            
+            for url in documentURLs {
+                if FileManager.default.fileExists(atPath: url.path) {
+                    attachedDocumentURLs.append(url)
+                    if let content = try? String(contentsOf: url, encoding: .utf8) {
+                        let name = url.lastPathComponent
+                        attachedDocumentContents.append((name: name, content: content))
+                    }
+                }
+            }
+        }
+        
+        // Execute the query with restored attachments
+        queryLLM()
     }
     
     func queryLLM() {

@@ -8,11 +8,12 @@
 import SwiftUI
 
 struct ContentView: View {
-    @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = false
+    @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = true
     @AppStorage("SelectedLocalModel") private var selectedLocalModel: String = "gemma-3-4b-it-Q4_K_S"
     @State private var bot: Bot? = nil
     @State private var previousLocalModel: String = ""
     @State private var isReloadingModel: Bool = false
+    @Environment(\.scenePhase) private var scenePhase
     
     private func getModelPath(for modelName: String) -> String {
         // First check if it's the bundled default model
@@ -51,9 +52,15 @@ struct ContentView: View {
         }
         .onAppear {
             if bot == nil {
-                let modelPath = getModelPath(for: selectedLocalModel)
-                bot = Bot(modelPath, false, nil, false)
-                previousLocalModel = selectedLocalModel
+                if useSelectedModel {
+                    // Cloud model - create bot without local model
+                    bot = Bot(nil, false, nil, false, forceCloudModel: true)
+                } else {
+                    // Local model - load the selected model
+                    let modelPath = getModelPath(for: selectedLocalModel)
+                    bot = Bot(modelPath, false, nil, false, forceCloudModel: false)
+                    previousLocalModel = selectedLocalModel
+                }
             }
         }
         .onChange(of: useSelectedModel) { oldValue, newValue in
@@ -75,7 +82,7 @@ struct ContentView: View {
                 
                 // Create new bot without local model
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    bot = Bot(nil, false, nil, false, history: history)
+                    bot = Bot(nil, false, nil, false, history: history, forceCloudModel: true)
                     isReloadingModel = false
                 }
             } else {
@@ -92,7 +99,7 @@ struct ContentView: View {
                     // Force a memory cleanup cycle
                     autoreleasepool {
                         let modelPath = getModelPath(for: selectedLocalModel)
-                        bot = Bot(modelPath, false, nil, false, history: history)
+                        bot = Bot(modelPath, false, nil, false, history: history, forceCloudModel: false)
                         isReloadingModel = false
                     }
                 }
@@ -129,7 +136,7 @@ struct ContentView: View {
                         
                         // Load new model
                         let modelPath = getModelPath(for: newValue)
-                        bot = Bot(modelPath, false, nil, false, history: history)
+                        bot = Bot(modelPath, false, nil, false, history: history, forceCloudModel: false)
                         isReloadingModel = false
                     }
                 }
@@ -138,11 +145,43 @@ struct ContentView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                     autoreleasepool {
                         let modelPath = getModelPath(for: newValue)
-                        bot = Bot(modelPath, false, nil, false, history: history)
+                        bot = Bot(modelPath, false, nil, false, history: history, forceCloudModel: false)
                         isReloadingModel = false
                     }
                 }
                 #endif
+            }
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            switch newPhase {
+            case .background:
+                // Unload local model when entering background to free memory
+                if !useSelectedModel && bot != nil {
+                    // Preserve history before cleanup
+                    let history = bot?.history ?? []
+                    
+                    // Stop and cleanup
+                    bot?.stop()
+                    bot?.cleanup()
+                    
+                    // Force deallocation
+                    autoreleasepool {
+                        bot = nil
+                    }
+                    
+                    // We'll recreate it when app becomes active again
+                }
+            case .active:
+                // Reload model if it was unloaded and we're using local models
+                if !useSelectedModel && bot == nil {
+                    let modelPath = getModelPath(for: selectedLocalModel)
+                    bot = Bot(modelPath, false, nil, false, forceCloudModel: false)
+                }
+            case .inactive:
+                // Do nothing during inactive state
+                break
+            @unknown default:
+                break
             }
         }
     }
