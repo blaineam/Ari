@@ -11,9 +11,7 @@ struct ModelManagementView: View {
     @Environment(\.dismiss) var dismiss
     @Binding var selectedLocalModel: String
     @State private var downloadedModels: [(name: String, size: String)] = []
-    @State private var isDownloading = false
-    @State private var downloadProgress: Float = 0
-    @State private var downloadingModelName = ""
+    @State private var activeDownloads: [String: Float] = [:] // Track multiple downloads
     @State private var showingDownloadAlert = false
     @State private var modelToDownload = ""
     @State private var showingCustomURLSheet = false
@@ -21,6 +19,7 @@ struct ModelManagementView: View {
     @State private var customModelName = ""
     @State private var showingTemplateCustomization = false
     @State private var templateModelToCustomize = ""
+    @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-Q4_K_S.gguf"
     
     // Popular models list
     let availableModels = [
@@ -59,9 +58,7 @@ struct ModelManagementView: View {
                     downloadedModelsSection
                     availableModelsSection
                     customModelSection
-                    if isDownloading {
-                        downloadProgressSection
-                    }
+                    // Download progress is shown inline with download buttons
                 }
                 .padding()
             }
@@ -92,11 +89,50 @@ struct ModelManagementView: View {
         NavigationView {
             List {
                 Section("Downloaded Models") {
+                    // Show bundled model first
+                    HStack {
+                        VStack(alignment: .leading) {
+                            HStack {
+                                Text("Gemma 3 4B")
+                                    .font(.headline)
+                                if appIntentsModel == "gemma-3-4b-it-Q4_K_S.gguf" {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(.purple)
+                                        .font(.caption)
+                                }
+                            }
+                            Text("~2.5 GB • Bundled")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 2)
+                    .contextMenu {
+                        Button {
+                            appIntentsModel = "gemma-3-4b-it-Q4_K_S.gguf"
+                            UserDefaults.standard.set("gemma-3-4b-it-Q4_K_S.gguf", forKey: "AppIntentsModel")
+                        } label: {
+                            if appIntentsModel == "gemma-3-4b-it-Q4_K_S.gguf" {
+                                Label("Using for Siri & Shortcuts", systemImage: "checkmark")
+                            } else {
+                                Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
+                            }
+                        }
+                    }
+                    
                     ForEach(downloadedModels, id: \.name) { model in
                         HStack {
                             VStack(alignment: .leading) {
-                                Text(model.name)
-                                    .font(.headline)
+                                HStack {
+                                    Text(model.name.replacingOccurrences(of: ".gguf", with: ""))
+                                        .font(.headline)
+                                    if appIntentsModel == model.name {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundColor(.purple)
+                                            .font(.caption)
+                                    }
+                                }
                                 Text(model.size)
                                     .font(.caption)
                                     .foregroundColor(.secondary)
@@ -105,6 +141,17 @@ struct ModelManagementView: View {
                         }
                         .contextMenu {
                             Button {
+                                appIntentsModel = model.name
+                                UserDefaults.standard.set(model.name, forKey: "AppIntentsModel")
+                            } label: {
+                                if appIntentsModel == model.name {
+                                    Label("Using for Siri & Shortcuts", systemImage: "checkmark")
+                                } else {
+                                    Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
+                                }
+                            }
+                            
+                            Button {
                                 // Store model name for template customization without changing selection
                                 templateModelToCustomize = model.name
                                 showingTemplateCustomization = true
@@ -112,21 +159,19 @@ struct ModelManagementView: View {
                                 Label("Customize Template", systemImage: "text.alignleft")
                             }
                             
-                            if model.name != "gemma-3-4b-it-Q4_K_S.gguf" {
-                                Button(role: .destructive) {
-                                    deleteModel(model.name)
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
+                            Divider()
+                            
+                            Button(role: .destructive) {
+                                deleteModel(model.name)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
                             }
                         }
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            if model.name != "gemma-3-4b-it-Q4_K_S.gguf" {
-                                Button(role: .destructive) {
-                                    deleteModel(model.name)
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
+                            Button(role: .destructive) {
+                                deleteModel(model.name)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
                             }
                         }
                     }
@@ -142,7 +187,18 @@ struct ModelManagementView: View {
                         HStack {
                             Text(model.0)
                             Spacer()
-                            if downloadedModels.contains(where: { $0.name == "\(model.0).gguf" }) {
+                            if let progress = activeDownloads["\(model.0).gguf"] {
+                                // Show download progress for this specific model
+                                HStack(spacing: 4) {
+                                    ProgressView(value: progress)
+                                        .progressViewStyle(LinearProgressViewStyle())
+                                        .frame(width: 60)
+                                    Text("\(Int(progress * 100))%")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                        .frame(width: 35)
+                                }
+                            } else if downloadedModels.contains(where: { $0.name == "\(model.0).gguf" }) {
                                 Text("Downloaded")
                                     .font(.caption)
                                     .foregroundColor(.green)
@@ -170,16 +226,7 @@ struct ModelManagementView: View {
                     }
                 }
                 
-                if isDownloading {
-                    Section("Download Progress") {
-                        VStack(alignment: .leading) {
-                            Text("Downloading \(downloadingModelName)...")
-                            ProgressView(value: downloadProgress)
-                            Text("\(Int(downloadProgress * 100))%")
-                                .font(.caption)
-                        }
-                    }
-                }
+                // Download progress is shown inline with the download buttons
             }
             .navigationTitle("Model Management")
             .navigationBarItems(trailing: Button("Done") {
@@ -217,6 +264,22 @@ struct ModelManagementView: View {
                                 .disableAutocorrection(true)
                         }
                         
+                        // Show download progress for custom URL downloads
+                        if let customDownloadName = activeDownloads.keys.first(where: { key in
+                            !availableModels.contains { "\($0.0).gguf" == key }
+                        }), let progress = activeDownloads[customDownloadName] {
+                            Section("Download Progress") {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("Downloading \(customDownloadName.replacingOccurrences(of: ".gguf", with: ""))...")
+                                        .font(.subheadline)
+                                    ProgressView(value: progress)
+                                    Text("\(Int(progress * 100))%")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                        
                         Section {
                             Text("Enter a direct download URL to a GGUF model file")
                                 .font(.caption)
@@ -233,15 +296,15 @@ struct ModelManagementView: View {
                         },
                         trailing: Button("Download") {
                             if !customModelURL.isEmpty && !customModelName.isEmpty {
-                                showingCustomURLSheet = false
                                 Task {
                                     await downloadModel(name: customModelName, url: customModelURL)
                                     customModelURL = ""
                                     customModelName = ""
+                                    showingCustomURLSheet = false
                                 }
                             }
                         }
-                        .disabled(customModelURL.isEmpty || customModelName.isEmpty)
+                        .disabled(customModelURL.isEmpty || customModelName.isEmpty || !activeDownloads.isEmpty)
                     )
                     #else
                     .toolbar {
@@ -255,15 +318,15 @@ struct ModelManagementView: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Download") {
                                 if !customModelURL.isEmpty && !customModelName.isEmpty {
-                                    showingCustomURLSheet = false
                                     Task {
                                         await downloadModel(name: customModelName, url: customModelURL)
                                         customModelURL = ""
                                         customModelName = ""
+                                        showingCustomURLSheet = false
                                     }
                                 }
                             }
-                            .disabled(customModelURL.isEmpty || customModelName.isEmpty)
+                            .disabled(customModelURL.isEmpty || customModelName.isEmpty || !activeDownloads.isEmpty)
                         }
                     }
                     #endif
@@ -285,11 +348,54 @@ struct ModelManagementView: View {
                 .font(.headline)
                 .padding(.horizontal)
             
+            // Show bundled model first
+            HStack {
+                VStack(alignment: .leading) {
+                    HStack {
+                        Text("Gemma 3 4B")
+                            .font(.system(.body, design: .default))
+                            .fontWeight(.medium)
+                        if appIntentsModel == "gemma-3-4b-it-Q4_K_S.gguf" {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.purple)
+                                .font(.caption)
+                        }
+                    }
+                    Text("~2.5 GB • Bundled")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(Color.secondary.opacity(0.1))
+            .cornerRadius(8)
+            .contextMenu {
+                Button {
+                    appIntentsModel = "gemma-3-4b-it-Q4_K_S.gguf"
+                    UserDefaults.standard.set("gemma-3-4b-it-Q4_K_S.gguf", forKey: "AppIntentsModel")
+                } label: {
+                    if appIntentsModel == "gemma-3-4b-it-Q4_K_S.gguf" {
+                        Label("Using for Siri & Shortcuts", systemImage: "checkmark")
+                    } else {
+                        Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
+                    }
+                }
+            }
+            
             ForEach(downloadedModels, id: \.name) { model in
                 HStack {
                     VStack(alignment: .leading) {
-                        Text(model.name)
-                            .font(.system(.body, design: .monospaced))
+                        HStack {
+                            Text(model.name.replacingOccurrences(of: ".gguf", with: ""))
+                                .font(.system(.body, design: .monospaced))
+                            if appIntentsModel == model.name {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.purple)
+                                    .font(.caption)
+                            }
+                        }
                         Text(model.size)
                             .font(.caption)
                             .foregroundColor(.secondary)
@@ -302,28 +408,34 @@ struct ModelManagementView: View {
                 .cornerRadius(8)
                 .contextMenu {
                     Button {
+                        appIntentsModel = model.name
+                        UserDefaults.standard.set(model.name, forKey: "AppIntentsModel")
+                    } label: {
+                        if appIntentsModel == model.name {
+                            Label("Using for Siri & Shortcuts", systemImage: "checkmark")
+                        } else {
+                            Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
+                        }
+                    }
+                    
+                    Button {
                         templateModelToCustomize = model.name
                         showingTemplateCustomization = true
                     } label: {
                         Label("Customize Template", systemImage: "text.alignleft")
                     }
                     
-                    if model.name != "gemma-3-4b-it-Q4_K_S.gguf" {
-                        Divider()
-                        Button(role: .destructive) {
-                            deleteModel(model.name)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
+                    Divider()
+                    
+                    Button(role: .destructive) {
+                        deleteModel(model.name)
+                    } label: {
+                        Label("Delete", systemImage: "trash")
                     }
                 }
             }
             
-            if downloadedModels.isEmpty {
-                Text("No additional models downloaded")
-                    .foregroundColor(.secondary)
-                    .padding(.horizontal)
-            }
+            // Don't show "No additional models" message since we always have the bundled model
         }
     }
     
@@ -338,7 +450,18 @@ struct ModelManagementView: View {
                     Text(model.0)
                         .font(.system(.body, design: .monospaced))
                     Spacer()
-                    if downloadedModels.contains(where: { $0.name == "\(model.0).gguf" }) {
+                    if let progress = activeDownloads["\(model.0).gguf"] {
+                        // Show download progress for this specific model
+                        HStack(spacing: 8) {
+                            ProgressView(value: progress)
+                                .progressViewStyle(LinearProgressViewStyle())
+                                .frame(width: 100)
+                            Text("\(Int(progress * 100))%")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .frame(width: 40)
+                        }
+                    } else if downloadedModels.contains(where: { $0.name == "\(model.0).gguf" }) {
                         Label("Downloaded", systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundColor(.green)
@@ -388,27 +511,6 @@ struct ModelManagementView: View {
         }
     }
     
-    private var downloadProgressSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Download Progress")
-                .font(.headline)
-                .padding(.horizontal)
-            
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Downloading \(downloadingModelName)...")
-                ProgressView(value: downloadProgress)
-                    .progressViewStyle(LinearProgressViewStyle())
-                Text("\(Int(downloadProgress * 100))%")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 12)
-            .background(Color.secondary.opacity(0.1))
-            .cornerRadius(8)
-        }
-    }
-    
     private var customModelSheet: some View {
         VStack(spacing: 0) {
             // Title bar
@@ -429,16 +531,16 @@ struct ModelManagementView: View {
                     
                     Button("Download") {
                         if !customModelURL.isEmpty && !customModelName.isEmpty {
-                            showingCustomURLSheet = false
                             Task {
                                 await downloadModel(name: customModelName, url: customModelURL)
                                 customModelURL = ""
                                 customModelName = ""
+                                showingCustomURLSheet = false
                             }
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(customModelURL.isEmpty || customModelName.isEmpty)
+                    .disabled(customModelURL.isEmpty || customModelName.isEmpty || !activeDownloads.isEmpty)
                 }
             }
             .padding()
@@ -456,6 +558,23 @@ struct ModelManagementView: View {
                     TextField("Download URL", text: $customModelURL)
                         .textFieldStyle(.roundedBorder)
                         .disableAutocorrection(true)
+                }
+                
+                // Show download progress for custom URL downloads
+                if let customDownloadName = activeDownloads.keys.first(where: { key in
+                    !availableModels.contains { "\($0.0).gguf" == key }
+                }), let progress = activeDownloads[customDownloadName] {
+                    Section("Download Progress") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Downloading \(customDownloadName.replacingOccurrences(of: ".gguf", with: ""))...")
+                                .font(.subheadline)
+                            ProgressView(value: progress)
+                                .progressViewStyle(LinearProgressViewStyle())
+                            Text("\(Int(progress * 100))%")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
                 }
                 
                 Section {
@@ -506,6 +625,12 @@ struct ModelManagementView: View {
                 selectedLocalModel = "gemma-3-4b-it-Q4_K_S.gguf"
                 UserDefaults.standard.set("gemma-3-4b-it-Q4_K_S.gguf", forKey: "SelectedLocalModel")
             }
+            
+            // If deleted model was the App Intents model, reset to bundled model
+            if name == appIntentsModel {
+                appIntentsModel = "gemma-3-4b-it-Q4_K_S.gguf"
+                UserDefaults.standard.set("gemma-3-4b-it-Q4_K_S.gguf", forKey: "AppIntentsModel")
+            }
         } catch {
             print("Error deleting model: \(error)")
         }
@@ -514,28 +639,38 @@ struct ModelManagementView: View {
     private func downloadModel(name: String, url: String) async {
         guard let downloadURL = URL(string: url) else { return }
         
+        let fileName = "\(name).gguf"
+        
+        // Check if already downloading this model
+        if activeDownloads[fileName] != nil {
+            print("Already downloading \(fileName)")
+            return
+        }
+        
+        // Add to active downloads
         await MainActor.run {
-            isDownloading = true
-            downloadingModelName = name
-            downloadProgress = 0
+            activeDownloads[fileName] = 0
         }
         
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let destinationURL = documentsPath.appendingPathComponent("\(name).gguf")
+        let destinationURL = documentsPath.appendingPathComponent(fileName)
         
         // Check if file already exists
         if FileManager.default.fileExists(atPath: destinationURL.path) {
             await MainActor.run {
-                self.isDownloading = false
+                self.activeDownloads.removeValue(forKey: fileName)
                 self.loadDownloadedModels()
             }
             return
         }
         
+        // Create a unique session for each download to prevent conflicts
+        // Each session with its own delegate is independent
+        
         // Create a completion handler for the download
         final class DownloadState: @unchecked Sendable {
             private var _completed = false
-            private let queue = DispatchQueue(label: "download.state")
+            private let queue = DispatchQueue(label: "download.state.\(UUID().uuidString)")
             
             var isCompleted: Bool {
                 queue.sync { _completed }
@@ -552,7 +687,7 @@ struct ModelManagementView: View {
         let delegate = DownloadDelegate(
             progressHandler: { progress in
                 Task { @MainActor in
-                    self.downloadProgress = progress
+                    self.activeDownloads[fileName] = progress
                 }
             },
             destinationURL: destinationURL
@@ -563,7 +698,12 @@ struct ModelManagementView: View {
             downloadState.setCompleted()
         }
         
-        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+        // Create a unique session configuration for this download
+        let configuration = URLSessionConfiguration.default
+        // Note: identifier is read-only, but we don't need it for uniqueness
+        // Each session with its own delegate is already independent
+        
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         
         // Start download task
         let downloadTask = session.downloadTask(with: downloadURL)
@@ -586,27 +726,27 @@ struct ModelManagementView: View {
         }
         
         if timeoutCounter >= 600 {
-            print("Download timed out")
+            print("Download timed out for \(fileName)")
             downloadTask.cancel()
         }
         
         // Check if file was successfully saved by the delegate
         if FileManager.default.fileExists(atPath: destinationURL.path) {
-            print("Model downloaded and verified at: \(destinationURL.path)")
+            print("Model \(fileName) downloaded and verified at: \(destinationURL.path)")
             
             // Verify file size
             if let attributes = try? FileManager.default.attributesOfItem(atPath: destinationURL.path),
                let fileSize = attributes[.size] as? Int64 {
                 let formatter = ByteCountFormatter()
                 formatter.countStyle = .binary
-                print("Downloaded file size: \(formatter.string(fromByteCount: fileSize))")
+                print("Downloaded file size for \(fileName): \(formatter.string(fromByteCount: fileSize))")
             }
         } else {
-            print("Model download failed - file not found at destination")
+            print("Model download failed for \(fileName) - file not found at destination")
         }
         
         await MainActor.run {
-            self.isDownloading = false
+            self.activeDownloads.removeValue(forKey: fileName)
             self.loadDownloadedModels()
         }
         

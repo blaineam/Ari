@@ -27,7 +27,7 @@ class DrawThingsGRPCClientV2 {
     init(baseURL: String = "http://127.0.0.1:7888", sharedSecret: String? = nil) {
         self.baseURL = baseURL
         self.sharedSecret = sharedSecret
-        print("DrawThingsGRPCClientV2: Initialized with baseURL: '\(baseURL)'")
+       // print("DrawThingsGRPCClientV2: Initialized with baseURL: '\(baseURL)'")
     }
     
     /// Fetch available models using the Echo endpoint
@@ -62,11 +62,11 @@ class DrawThingsGRPCClientV2 {
             
             let (data, response) = try await URLSession.shared.data(for: httpRequest)
             
-            if let httpResponse = response as? HTTPURLResponse {
-                print("DrawThingsGRPCClientV2: Echo response status: \(httpResponse.statusCode)")
-            }
+//            if let httpResponse = response as? HTTPURLResponse {
+//                //print("DrawThingsGRPCClientV2: Echo response status: \(httpResponse.statusCode)")
+//            }
             
-            print("DrawThingsGRPCClientV2: Echo response size: \(data.count) bytes")
+            //print("DrawThingsGRPCClientV2: Echo response size: \(data.count) bytes")
             
             // Parse models from response
             let models = parseModelsFromEchoResponse(data)
@@ -200,7 +200,7 @@ class DrawThingsGRPCClientV2 {
             clipSkip: clipSkip
         )
         
-        print("DrawThingsGRPCClientV2: FlatBuffer userData hex: \(flatBufferData.map { String(format: "%02x", $0) }.joined())")
+        //print("DrawThingsGRPCClientV2: FlatBuffer userData hex: \(flatBufferData.map { String(format: "%02x", $0) }.joined())")
         
         return flatBufferData
     }
@@ -269,7 +269,7 @@ class DrawThingsGRPCClientV2 {
         
         print("DrawThingsGRPCClientV2: FlatBuffer config size: \(config.count) bytes")
         print("DrawThingsGRPCClientV2: Request size: \(request.count) bytes")
-        print("DrawThingsGRPCClientV2: Using correct field numbers: 5 (prompt), 6 (negative), 7 (config), 10 (user)")
+        //print("DrawThingsGRPCClientV2: Using correct field numbers: 5 (prompt), 6 (negative), 7 (config), 10 (user)")
         
         // Create URL request
         guard let url = URL(string: "\(baseURL)/ImageGenerationService/GenerateImage") else {

@@ -13,7 +13,7 @@ class Bot: LLM {
     @Published var working = false
     var speechMode = false
     
-    @AppStorage("UseSelectedModel") var useSelectedModel: Bool = false
+    @AppStorage("UseSelectedModel") var useSelectedModel: Bool = true
     @AppStorage("SelectedCloudProvider") var selectedCloudProvider: ModelProvider = .openai
     @AppStorage("SelectedOpenAIModel") var selectedOpenAIModel: String = "gpt-4"
     @AppStorage("SelectedGrokModel") var selectedGrokModel: String = "grok-4"
@@ -25,10 +25,14 @@ class Bot: LLM {
     
     let selectedModelClient = CloudModelClient()
     
-    init(_ path: String?, _ isVerbose: Bool? = true, _ modelUrl: URL? = nil, _ isThinking: Bool? = false, history: [Chat] = []) {
+    init(_ path: String?, _ isVerbose: Bool? = true, _ modelUrl: URL? = nil, _ isThinking: Bool? = false, history: [Chat] = [], forceCloudModel: Bool? = nil) {
         super.init(from: path ?? "", history: history)
-        if path == "" || path == nil {
-            self.error = "No path given"
+        // Don't set an error for cloud models (path is nil/empty for cloud)
+        // The error property is only relevant for local model loading failures
+        
+        // If explicitly told to use cloud or local, override the AppStorage value
+        if let forceCloud = forceCloudModel {
+            self.useSelectedModel = forceCloud
         }
     }
     
@@ -134,7 +138,8 @@ class Bot: LLM {
                 history.append(Chat(role: .user, content: input))
                 history.append(Chat(role: .bot, content: response))
             } catch {
-                await selectedModelClient.setOutput(to: "Error: \(error.localizedDescription)")
+                let errorMessage = formatErrorMessage(error, provider: selectedCloudProvider)
+                await selectedModelClient.setOutput(to: errorMessage)
             }
         } else {
             // Use local model
@@ -243,7 +248,8 @@ class Bot: LLM {
                 history.append(Chat(role: .user, content: input))
                 history.append(Chat(role: .bot, content: response))
             } catch {
-                await selectedModelClient.setOutput(to: "Error: \(error.localizedDescription)")
+                let errorMessage = formatErrorMessage(error, provider: selectedCloudProvider)
+                await selectedModelClient.setOutput(to: errorMessage)
             }
         } else {
             // Use local model with image support
@@ -379,7 +385,8 @@ class Bot: LLM {
                 history.append(Chat(role: .user, content: input))
                 history.append(Chat(role: .bot, content: response))
             } catch {
-                await selectedModelClient.setOutput(to: "Error: \(error.localizedDescription)")
+                let errorMessage = formatErrorMessage(error, provider: selectedCloudProvider)
+                await selectedModelClient.setOutput(to: errorMessage)
             }
         } else {
             // Use local model with image support
@@ -392,5 +399,82 @@ class Bot: LLM {
     
     var response: String {
         useSelectedModel ? selectedModelClient.output : super.output
+    }
+    
+    private func formatErrorMessage(_ error: Error, provider: ModelProvider) -> String {
+        var message = "❌ An error occurred"
+        
+        // Add provider context
+        switch provider {
+        case .openai:
+            message += " with OpenAI"
+        case .grok:
+            message += " with Grok"
+        case .anthropic:
+            message += " with Anthropic"
+        case .ollama:
+            message += " with Ollama"
+        case .drawThings:
+            message += " with Draw Things"
+        case .local:
+            message += " with local model"
+        }
+        
+        message += ":\n\n"
+        
+        // Parse error for specific issues
+        let errorDesc = error.localizedDescription.lowercased()
+        let errorString = String(describing: error)
+        
+        // Check for common API errors
+        if errorDesc.contains("401") || errorDesc.contains("unauthorized") || errorDesc.contains("api key") {
+            message += "**Authentication Failed**\n"
+            message += "• Please check your API key in Settings (key icon)\n"
+            message += "• Ensure the key has not expired or been revoked"
+        } else if errorDesc.contains("429") || errorDesc.contains("rate limit") {
+            message += "**Rate Limit Exceeded**\n"
+            message += "• You've made too many requests\n"
+            message += "• Please wait a moment before trying again"
+        } else if errorDesc.contains("400") || errorDesc.contains("bad request") {
+            message += "**Invalid Request**\n"
+            if errorDesc.contains("max_tokens") || errorDesc.contains("max_completion_tokens") {
+                message += "• The model doesn't support the requested token limit\n"
+            } else if errorDesc.contains("model") {
+                message += "• The selected model may not be available\n"
+                message += "• Try selecting a different model"
+            } else {
+                message += "• The request format or parameters may be incorrect\n"
+            }
+        } else if errorDesc.contains("404") || errorDesc.contains("not found") {
+            message += "**Model or Endpoint Not Found**\n"
+            message += "• The selected model may not exist or be available\n"
+            message += "• Try selecting a different model"
+        } else if errorDesc.contains("500") || errorDesc.contains("502") || errorDesc.contains("503") {
+            message += "**Server Error**\n"
+            message += "• The API service is experiencing issues\n"
+            message += "• Please try again in a few moments"
+        } else if errorDesc.contains("timeout") || errorDesc.contains("timed out") {
+            message += "**Request Timeout**\n"
+            message += "• The request took too long to complete\n"
+            message += "• Try a shorter prompt or check your connection"
+        } else if errorDesc.contains("connection") || errorDesc.contains("network") {
+            message += "**Connection Error**\n"
+            message += "• Please check your internet connection\n"
+            message += "• The API server may be unreachable"
+        } else if errorDesc.contains("json") || errorDesc.contains("decode") {
+            message += "**Response Format Error**\n"
+            message += "• The API returned an unexpected response\n"
+            message += "• This may be a temporary issue"
+        } else {
+            // Generic error with details
+            message += error.localizedDescription
+        }
+        
+        // Add debug info for specific errors
+        if errorString.contains("ModelError") {
+            message += "\n\n**Debug:** \(errorString)"
+        }
+        
+        return message
     }
 }
