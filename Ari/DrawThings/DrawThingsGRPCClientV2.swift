@@ -60,7 +60,7 @@ class DrawThingsGRPCClientV2 {
             httpRequest.httpBody = grpcMessage
             httpRequest.timeoutInterval = 30
             
-            let (data, response) = try await URLSession.shared.data(for: httpRequest)
+            let (data, _) = try await URLSession.shared.data(for: httpRequest)
             
 //            if let httpResponse = response as? HTTPURLResponse {
 //                //print("DrawThingsGRPCClientV2: Echo response status: \(httpResponse.statusCode)")
