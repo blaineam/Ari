@@ -10,6 +10,7 @@ struct MessageCell: View {
     @Environment(\.colorScheme) var colorScheme
     var body: some View {
         Markdown(contentMessage)
+            .textSelection(.enabled)
             .padding(10)
             .markdownBlockStyle(\.codeBlock) {
                 codeBlock($0)
