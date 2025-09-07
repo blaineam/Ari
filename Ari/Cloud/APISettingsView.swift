@@ -531,22 +531,22 @@ struct APISettingsViewiOS: View {
             setupiCloudSync()
         }
         .onChange(of: openAIKey) { _, newValue in
-            saveToCombinedStorages("OpenAI_API_Key", newValue)
+            saveToCombinedStorages("OpenAI_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         .onChange(of: grokKey) { _, newValue in
-            saveToCombinedStorages("Grok_API_Key", newValue)
+            saveToCombinedStorages("Grok_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         .onChange(of: anthropicKey) { _, newValue in
-            saveToCombinedStorages("Anthropic_API_Key", newValue)
+            saveToCombinedStorages("Anthropic_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
     
     private func loadKeysFromiCloud() {
         // Load from iCloud or fall back to local storage
         if let iCloudKey = kvStore.string(forKey: "OpenAI_API_Key") {
-            openAIKey = iCloudKey
+            openAIKey = iCloudKey.trimmingCharacters(in: .whitespacesAndNewlines)
         } else if let localKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key") {
-            openAIKey = localKey
+            openAIKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
             // Migrate to iCloud
             kvStore.set(localKey, forKey: "OpenAI_API_Key")
         }
@@ -554,14 +554,14 @@ struct APISettingsViewiOS: View {
         if let iCloudKey = kvStore.string(forKey: "Grok_API_Key") {
             grokKey = iCloudKey
         } else if let localKey = UserDefaults.standard.string(forKey: "Grok_API_Key") {
-            grokKey = localKey
+            grokKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
             kvStore.set(localKey, forKey: "Grok_API_Key")
         }
         
         if let iCloudKey = kvStore.string(forKey: "Anthropic_API_Key") {
             anthropicKey = iCloudKey
         } else if let localKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key") {
-            anthropicKey = localKey
+            anthropicKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
             kvStore.set(localKey, forKey: "Anthropic_API_Key")
         }
     }
@@ -710,37 +710,37 @@ struct APISettingsViewMacOS: View {
             setupiCloudSync()
         }
         .onChange(of: openAIKey) { _, newValue in
-            saveToCombinedStorages("OpenAI_API_Key", newValue)
+            saveToCombinedStorages("OpenAI_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         .onChange(of: grokKey) { _, newValue in
-            saveToCombinedStorages("Grok_API_Key", newValue)
+            saveToCombinedStorages("Grok_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         .onChange(of: anthropicKey) { _, newValue in
-            saveToCombinedStorages("Anthropic_API_Key", newValue)
+            saveToCombinedStorages("Anthropic_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
     
     private func loadKeysFromiCloud() {
         // Load from iCloud or fall back to local storage
         if let iCloudKey = kvStore.string(forKey: "OpenAI_API_Key") {
-            openAIKey = iCloudKey
+            openAIKey = iCloudKey.trimmingCharacters(in: .whitespacesAndNewlines)
         } else if let localKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key") {
-            openAIKey = localKey
+            openAIKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
             // Migrate to iCloud
             kvStore.set(localKey, forKey: "OpenAI_API_Key")
         }
         
         if let iCloudKey = kvStore.string(forKey: "Grok_API_Key") {
-            grokKey = iCloudKey
+            grokKey = iCloudKey.trimmingCharacters(in: .whitespacesAndNewlines)
         } else if let localKey = UserDefaults.standard.string(forKey: "Grok_API_Key") {
-            grokKey = localKey
+            grokKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
             kvStore.set(localKey, forKey: "Grok_API_Key")
         }
         
         if let iCloudKey = kvStore.string(forKey: "Anthropic_API_Key") {
-            anthropicKey = iCloudKey
+            anthropicKey = iCloudKey.trimmingCharacters(in: .whitespacesAndNewlines)
         } else if let localKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key") {
-            anthropicKey = localKey
+            anthropicKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
             kvStore.set(localKey, forKey: "Anthropic_API_Key")
         }
     }
