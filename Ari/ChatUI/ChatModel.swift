@@ -43,17 +43,61 @@ class ChatModel: ObservableObject {
     }
     
     public func load() {
-        self.conversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) ?? []
+        // First try to load from the main file
+        var loadedConversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self)
+        
+        // If that fails or is empty, check for iCloud versioned files
+        if loadedConversations == nil || loadedConversations?.isEmpty == true {
+            loadedConversations = loadFromLatestVersion()
+        }
+        
+        self.conversations = loadedConversations ?? []
+        
         if conversations.isEmpty {
             self.conversations.insert(Conversation(), at: 0)
             self.current = self.conversations.first
             save()
-       }
+        } else if current == nil {
+            // Set current to first conversation if not set
+            current = self.conversations.first
+        }
+    }
+    
+    private func loadFromLatestVersion() -> [Conversation]? {
+        // Check for iCloud versioned files like "conversations 2.json", "conversations 3.json", etc.
+        let cloudURL = Storage.getCloudURL()
+        
+        do {
+            let contents = try FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: [.contentModificationDateKey], options: [])
+            
+            let conversationFiles = contents.filter { url in
+                let name = url.lastPathComponent
+                return name.hasPrefix("conversations") && name.hasSuffix(".json")
+            }
+            
+            // Sort by modification date to get the latest
+            let sortedFiles = try conversationFiles.sorted { url1, url2 in
+                let date1 = try url1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? Date.distantPast
+                let date2 = try url2.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? Date.distantPast
+                return date1 > date2
+            }
+            
+            // Try to load from the most recent file
+            for fileURL in sortedFiles {
+                if let data = try? Data(contentsOf: fileURL),
+                   let conversations = try? JSONDecoder().decode([Conversation].self, from: data) {
+                    print("Loaded conversations from: \(fileURL.lastPathComponent)")
+                    return conversations
+                }
+            }
+        } catch {
+            print("Error checking for versioned conversation files: \(error)")
+        }
+        
+        return nil
     }
     
     public func add(_ conversation: Conversation) {
-        load()
-        
         // Merge empty conversations - find existing empty conversation
         if let existingEmpty = self.conversations.first(where: { convo in
             // Consider a conversation empty if it only has the default message
@@ -71,8 +115,6 @@ class ChatModel: ObservableObject {
     }
     
     public func remove(_ conversation: Conversation) {
-        load()
-        
         // Clean up any associated images before removing conversation
         cleanupConversationImages(conversation)
         
@@ -81,6 +123,7 @@ class ChatModel: ObservableObject {
                current = conversations.first(where: { $0.id != conversation.id })
            } else {
                add(Conversation())
+               return // add() will save for us
            }
         }
         self.conversations.removeAll { $0.id == conversation.id }
@@ -117,10 +160,13 @@ class ChatModel: ObservableObject {
     }
     
     public func update(_ conversation: Conversation?) {
-        load()
         guard let convo = conversation else { return }
         if let index = self.conversations.firstIndex(where: { $0.id == convo.id}) {
             self.conversations[index] = convo
+            // Also update current if it's the same conversation
+            if let currentId = current?.id, currentId == convo.id {
+                current = convo
+            }
         }
 //        print("Conversation Title: \(convo.title)")
 //        print("Conversation History: \(convo.history.count)")
@@ -129,7 +175,6 @@ class ChatModel: ObservableObject {
     }
     
     public func select(_ conversation: Conversation) {
-        load()
         self.current = self.conversations.first(where: { $0.id == conversation.id})
 //        print("Conversation Title: \(String(describing: self.current?.title))")
 //        print("Conversation History: \(String(describing: self.current?.history.count))")
@@ -159,7 +204,9 @@ class ChatModel: ObservableObject {
         }
         
         Storage.store(conversations, to: .cloud, as: "conversations.json")
-        load()
+        
+        // Don't call load() here as it overwrites current in-memory changes
+        // Instead, let iCloud sync handle consistency in the background
     }
 }
 

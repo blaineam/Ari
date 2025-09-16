@@ -7,6 +7,7 @@
 
 import Foundation
 import SwiftUI
+import Combine
 
 class Bot: LLM {
     @Published var error: String? = nil
@@ -34,9 +35,22 @@ class Bot: LLM {
         if let forceCloud = forceCloudModel {
             self.useSelectedModel = forceCloud
         }
+        
+        // Set up response bindings after initialization
+        setupResponseBindings()
+        
+        // Initialize response from current model
+        DispatchQueue.main.async {
+            self.updateResponseFromCurrentModel()
+            print("🤖 Bot initialized with useSelectedModel: \(self.useSelectedModel)")
+        }
     }
     
     deinit {
+        // Cancel subscriptions
+        cloudOutputCancellable?.cancel()
+        localOutputCancellable?.cancel()
+        
         // Ensure cleanup happens before deallocation
         cleanup()
     }
@@ -397,8 +411,51 @@ class Bot: LLM {
     }
     #endif
     
-    var response: String {
-        useSelectedModel ? selectedModelClient.output : super.output
+    @Published private(set) var response: String = ""
+    
+    private var cloudOutputCancellable: AnyCancellable?
+    private var localOutputCancellable: AnyCancellable?
+    
+    private func setupResponseBindings() {
+        // Bind to cloud model output
+        cloudOutputCancellable = selectedModelClient.$output
+            .sink { [weak self] newOutput in
+                guard let self = self else { return }
+                DispatchQueue.main.async {
+                    if self.useSelectedModel {
+                        self.response = newOutput
+                        print("🤖 Updated Bot.response from cloud (\(self.selectedCloudProvider.rawValue)): '\(newOutput.prefix(50))...'")
+                    }
+                }
+            }
+        
+        // Bind to local model output  
+        localOutputCancellable = self.$output
+            .sink { [weak self] newOutput in
+                guard let self = self else { return }
+                DispatchQueue.main.async {
+                    if !self.useSelectedModel {
+                        self.response = newOutput
+                        print("🤖 Updated Bot.response from local: '\(newOutput.prefix(50))...'")
+                    }
+                }
+            }
+    }
+    
+    func updateResponseFromCurrentModel() {
+        DispatchQueue.main.async {
+            let newResponse: String
+            if self.useSelectedModel {
+                newResponse = self.selectedModelClient.output
+            } else {
+                newResponse = self.output
+            }
+            
+            if self.response != newResponse {
+                self.response = newResponse
+                print("🤖 Manually updated Bot.response: '\(self.response.prefix(50))...' (was: '\(self.response.prefix(50))...')")
+            }
+        }
     }
     
     private func formatErrorMessage(_ error: Error, provider: ModelProvider) -> String {

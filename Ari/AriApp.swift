@@ -12,7 +12,6 @@ struct AriApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .accentColor(.indigo)
         }
     }
 }

@@ -24,30 +24,33 @@ struct TextOutputFormat: OutputFormat {
 extension TextOutputFormat {
   struct Builder: OutputBuilder {
     private let theme: Theme
-    private var accumulatedText: [Text]
+    private var attributedString: AttributedString
 
     fileprivate init(theme: Theme) {
       self.theme = theme
-      self.accumulatedText = []
+      self.attributedString = AttributedString()
     }
 
     mutating func addToken(_ token: String, ofType type: TokenType) {
       let color = self.theme.tokenColors[type] ?? self.theme.plainTextColor
-        self.accumulatedText.append(Text(token).foregroundColor(.init(color)))
+      var tokenString = AttributedString(token)
+      tokenString.foregroundColor = .init(color)
+      self.attributedString.append(tokenString)
     }
 
     mutating func addPlainText(_ text: String) {
-      self.accumulatedText.append(
-        Text(text).foregroundColor(.init(self.theme.plainTextColor))
-      )
+      var textString = AttributedString(text)
+      textString.foregroundColor = .init(self.theme.plainTextColor)
+      self.attributedString.append(textString)
     }
 
     mutating func addWhitespace(_ whitespace: String) {
-      self.accumulatedText.append(Text(whitespace))
+      let whitespaceString = AttributedString(whitespace)
+      self.attributedString.append(whitespaceString)
     }
 
     func build() -> Text {
-      self.accumulatedText.reduce(Text(""), +)
+      return Text(self.attributedString)
     }
   }
 }

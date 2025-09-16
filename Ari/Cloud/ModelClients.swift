@@ -44,9 +44,11 @@ class CloudModelClient: ObservableObject {
     @Published private(set) var output = ""
     @Published var isLoading = false
     
-    @MainActor
     func setOutput(to newOutput: String) async {
-        output = newOutput
+        await MainActor.run {
+            self.output = newOutput
+            print("📡 CloudModelClient.setOutput: '\(newOutput.prefix(50))...'")
+        }
     }
     
     func clearOutput() async {
@@ -403,7 +405,7 @@ extension CloudModelClient {
                 return models.compactMap { $0["name"] as? String }
             }
         } catch {
-            print("Failed to fetch Ollama models: \(error)")
+            //print("Failed to fetch Ollama models: \(error)")
         }
         return []
     }
