@@ -24,7 +24,7 @@ public class Storage {
     }
     
     /// Returns URL constructed from specified directory
-    static fileprivate func getURL(for directory: Directory) -> URL {
+    static func getURL(for directory: Directory) -> URL {
         var targetUrl: URL?
         switch directory {
             case .documents:
@@ -118,6 +118,11 @@ public class Storage {
                 fatalError(error.localizedDescription)
             }
         }
+    }
+    
+    /// Returns iCloud Documents URL for conversation file version checking
+    static func getCloudURL() -> URL {
+        return getURL(for: .cloud)
     }
     
     /// Returns BOOL indicating whether file exists at specified directory with specified file name

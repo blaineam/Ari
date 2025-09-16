@@ -35,7 +35,7 @@ struct ChatView: View {
     @AppStorage("AutoScroll") private var autoScroll: Bool = true
     @AppStorage("StartInConversationMode") private var startInConversationMode: Bool = false
     
-    @State private var currentResponse: Message?
+    // Removed currentResponse and currentResponseID - using simple array-based approach
     @State private var selectedConversation: Conversation?
     @State private var isDrawerOpen = false
     @State private var loading = false
@@ -75,6 +75,7 @@ struct ChatView: View {
     
     @FocusState private var inputFocused: Bool
     @State private var scrollID = UUID()
+    @State private var isProcessingTranscription = false
     private let synthesizer: AVSpeechSynthesizer = .init()
     
     @State private var availableOllamaModels: [String] = []
@@ -99,16 +100,42 @@ struct ChatView: View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
                 VStack(spacing: 0) {
-                    headerView
-                    messagesScrollView
-                    if chatModel.current?.messages.count == 1 && inputText.isEmpty && selectedImage == nil {
-                        suggestedPromptsView
+                    headerView.zIndex(2.0)
+                    messagesScrollView.zIndex(1.0)
+                    // Only show suggested prompts if:
+                    // 1. Only default message exists (no user messages)
+                    // 2. No text in input field
+                    // 3. No image selected
+                    let hasUserMessages = chatModel.current?.messages.contains { $0.isCurrentUser } ?? false
+                    if chatModel.current?.messages.count == 1 && inputText.isEmpty && selectedImage == nil && !hasUserMessages {
+                        suggestedPromptsView.zIndex(1.0)
                     }
-                    inputSection
+                    inputSection.zIndex(2.0)
                 }
                 
+                // Status bar background fade for iOS only
+                #if os(iOS)
+                VStack {
+                    LinearGradient(
+                        gradient: Gradient(stops: [
+                            .init(color: Color(.systemBackground), location: 0.0),
+                            .init(color: Color(.systemBackground).opacity(0.8), location: 0.3),
+                            .init(color: Color.clear, location: 1.0)
+                        ]),
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 100)
+                    .ignoresSafeArea(.all, edges: .top)
+                    
+                    Spacer()
+                }
+                .zIndex(1.5)
+                .allowsHitTesting(false)
+                #endif
+                
                 if isDrawerOpen {
-                    Color.black.opacity(0.3)
+                    Color.black.opacity(0.3).zIndex(1.5)
                         .ignoresSafeArea()
                         .onTapGesture {
                             withAnimation {
@@ -116,12 +143,12 @@ struct ChatView: View {
                             }
                         }
                     
-                    drawerView(geometry: geometry)
+                    drawerView(geometry: geometry).zIndex(3.0)
                 }
             }
         }
         .onAppear {
-            chatModel.load()
+            // ChatModel loads automatically in init, don't reload here
             setupInitialState()
             setupVoiceManager()
             if startInConversationMode && !voiceManager.conversationMode {
@@ -148,11 +175,15 @@ struct ChatView: View {
         .onChange(of: useSelectedModel) { _, _ in
             // Update prompts when switching between local and cloud models
             updateSuggestedPrompts()
+            // Update bot response to use correct model source
+            bot.updateResponseFromCurrentModel()
         }
         .onChange(of: selectedCloudProvider) { _, _ in
             // Update prompts when switching cloud providers
             if useSelectedModel {
                 updateSuggestedPrompts()
+                // Update bot response to ensure it's using the correct provider
+                bot.updateResponseFromCurrentModel()
             }
         }
         .onChange(of: chatModel.current) { _, newValue in
@@ -185,13 +216,29 @@ struct ChatView: View {
                 }
             }
         }
-        .onChange(of: bot.response) { _, _ in
-            handleBotResponse()
-        }
-        .onChange(of: bot.working) { _, newValue in
-            // Also handle when bot finishes working
-            if !newValue {
+        .onChange(of: bot.response) { oldValue, newValue in
+            // Only handle if the response actually changed
+            if oldValue != newValue && !newValue.isEmpty {
+                // Bot response changed
                 handleBotResponse()
+            } else if oldValue != newValue && newValue.isEmpty {
+                print("🤖 Bot response cleared")
+            }
+        }
+        .onChange(of: bot.working) { oldValue, newValue in
+            print("🤖 Bot working state changed from \(oldValue) to \(newValue)")
+            // Handle when bot starts or stops working
+            if oldValue != newValue {
+                if !newValue {
+                    // Bot finished working - handle final response and reset state
+                    print("🤖 Bot finished working, handling final response and resetting state")
+                    handleBotResponse()
+                    // Reset state when bot finishes - moved from handleBotResponse
+                    resetStateAfterBotFinishes()
+                } else {
+                    // Bot started working
+                    print("🤖 Bot started working")
+                }
             }
         }
         .sheet(isPresented: $showingModelDownload) {
@@ -300,7 +347,6 @@ struct ChatView: View {
                 // Left section with drawer button
                 HStack {
                     Button(action: {
-                        chatModel.load()
                         withAnimation {
                             isDrawerOpen.toggle()
                         }
@@ -312,6 +358,7 @@ struct ChatView: View {
                             .background(Color.secondary.opacity(0.2))
                             .clipShape(Circle())
                     }
+                    .glassEffect(.regular, in: .circle)
                     .buttonStyle(PlainButtonStyle())
                     
                     Spacer()
@@ -333,6 +380,7 @@ struct ChatView: View {
                         .frame(width: 40, height: 40)
                         .cornerRadius(40)
                 }
+                .glassEffect(.regular, in: .circle)
                 .buttonStyle(PlainButtonStyle())
                 
                 // Right section - new conversation and settings
@@ -356,6 +404,7 @@ struct ChatView: View {
                                 .background(Color.secondary.opacity(0.2))
                                 .clipShape(Circle())
                         }
+                        .glassEffect(.regular, in: .circle)
                         .buttonStyle(PlainButtonStyle())
                         
                         mainMenu
@@ -503,6 +552,7 @@ struct ChatView: View {
         .buttonStyle(PlainButtonStyle())
        .font(.system(size: 18))
         .frame(width: 36, height: 36)
+        .glassEffect(.regular, in: .circle)
         .background(Color.secondary.opacity(0.2))
         .clipShape(.circle)
         .menuIndicator(.hidden)
@@ -744,7 +794,13 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack {
-                    ForEach(chatModel.current?.messages ?? []) { message in
+                    let messages = chatModel.current?.messages ?? []
+                    let _ = print("🔥 UI: Rendering \(messages.count) messages")
+                    let _ = messages.enumerated().map { index, msg in
+                        print("🔥 UI: [\(index)] \(msg.isCurrentUser ? "USER" : "AI"): '\(msg.content.prefix(30))...'")
+                    }
+                    
+                    ForEach(messages) { message in
                         MessageView(currentMessage: message, onRetry: message.isCurrentUser ? {
                             // Retry with attachments restored
                             retryMessage(message)
@@ -787,8 +843,17 @@ struct ChatView: View {
                 .onChange(of: scrollID) { _, _ in
                     scrollToBottom(with: proxy)
                 }
-            }
+                .onChange(of: chatModel.current?.messages.count) { oldValue, newValue in
+                    print("💬 Messages count changed from \(oldValue ?? 0) to \(newValue ?? 0)")
+                    // Force scroll when message count changes
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        scrollToBottom(with: proxy)
+                    }
+                }
+            }.scrollClipDisabled(true)
+                .ignoresSafeArea(edges: [.top, .bottom])
         }
+        .id(chatModel.current?.id) // Force recreation when conversation changes
     }
     
     // MARK: - Suggested Prompts View
@@ -836,9 +901,15 @@ struct ChatView: View {
                 Image(systemName: getCurrentModelIcon())
                     .foregroundColor(getCurrentModelColor())
                     .font(.system(size: 12))
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 5)
+                    .glassEffect(.regular, in: .circle)
                 Text(getCurrentModelName())
-                    .font(.caption)
+                    .font(.system(size: 12))
                     .foregroundColor(.secondary)
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, 8)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
                 Spacer()
             }
             .padding(.horizontal, 12)
@@ -866,7 +937,8 @@ struct ChatView: View {
                 TextField("Ask Ari anything...", text: $inputText, axis: .vertical)
                     .lineLimit(1...10)
                     .padding(10)
-                    .background(Color.secondary.opacity(0.2))
+                    //.background(Color.secondary.opacity(0.2))
+                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
                     .cornerRadius(20)
                     .textFieldStyle(.plain)
                     .focused($inputFocused)
@@ -900,6 +972,7 @@ struct ChatView: View {
                         .clipShape(Circle())
                         .animation(.easeInOut(duration: 0.2), value: voiceManager.isRecording)
                 }
+                .glassEffect(.regular, in: .circle)
                 .buttonStyle(PlainButtonStyle())
                 .animation(.easeInOut(duration: 0.2), value: voiceManager.isRecording)
                 #else
@@ -921,6 +994,7 @@ struct ChatView: View {
                         .clipShape(Circle())
                         .animation(.easeInOut(duration: 0.2), value: voiceManager.isRecording)
                 }
+                .glassEffect(.regular, in: .circle)
                 .buttonStyle(PlainButtonStyle())
                 .animation(.easeInOut(duration: 0.2), value: voiceManager.isRecording)
                 #endif
@@ -945,6 +1019,7 @@ struct ChatView: View {
                 .disabled(inputText.isEmpty && !loading)
                 .background(Color.accentColor)
                 .cornerRadius(30)
+                .glassEffect(.regular, in: .circle)
                 .buttonStyle(PlainButtonStyle())
             }
             .padding(.horizontal, 15)
@@ -1159,20 +1234,25 @@ struct ChatView: View {
                 .background(Color.red)
                 .cornerRadius(30)
             }
+            .glassEffect(.regular, in: .rect(cornerRadius: 30))
             .buttonStyle(PlainButtonStyle())
             .padding(.bottom, 10)
             .padding(.top, 5)
         }
         .frame(width: 250, height: geometry.size.height - 68)
-        .background(
-            RoundedRectangle(cornerRadius: 0)
-                #if os(iOS)
-                .fill(Color(UIColor.systemBackground))
-                #else
-                .fill(Color(NSColor.windowBackgroundColor))
-                #endif
-                .shadow(color: Color.black.opacity(0.2), radius: 10, x: 5, y: 0)
-        )
+//        .background(
+//            RoundedRectangle(cornerRadius: 0)
+//                #if os(iOS)
+//                .fill(Color(UIColor.systemBackground))
+//                #else
+//                .fill(Color(NSColor.windowBackgroundColor))
+//                #endif
+//                .shadow(color: Color.black.opacity(0.2), radius: 10, x: 5, y: 0)
+//        )
+        
+        .glassEffect(in: UnevenRoundedRectangle(cornerRadii: .init(
+            bottomTrailing: 30, topTrailing: 30
+                                )))
         .roundedCorners(30, corners: [.topRight, .bottomRight])
         .edgesIgnoringSafeArea(.all)
         .offset(x: isDrawerOpen ? 0 : -250)
@@ -1202,13 +1282,17 @@ struct ChatView: View {
     private func getMicrophoneColor() -> Color {
         if voiceManager.conversationMode {
             if voiceManager.isRecording {
+                print("🎯 MIC DEBUG: Green (actively listening)")
                 return .green  // Actively listening
             } else if loading || isTTSSpeaking {
+                print("🎯 MIC DEBUG: Orange (loading: \(loading), isTTSSpeaking: \(isTTSSpeaking))")
                 return .orange  // Paused for AI response or TTS
             } else {
+                print("🎯 MIC DEBUG: Blue (ready in conversation mode)")
                 return .blue  // Ready in conversation mode
             }
         } else {
+            print("🎯 MIC DEBUG: Primary (not in conversation mode)")
             return .primary  // Normal state
         }
     }
@@ -1281,114 +1365,305 @@ struct ChatView: View {
         
         voiceManager.onTranscriptionComplete = { transcribedText in
             guard !transcribedText.isEmpty else { return }
-            self.inputText = transcribedText
-            self.queryLLM()
+            print("🎤 Voice transcription completed: '\(transcribedText)'")
+
+            // Store the transcribed text and process it immediately to avoid race conditions
+            let finalText = transcribedText
+            DispatchQueue.main.async {
+                // Only process if we're not already loading a response
+                guard !self.loading else {
+                    print("🎤 Ignoring transcription - already processing a query")
+                    return
+                }
+
+                // Set flag to prevent real-time transcription from overwriting
+                self.isProcessingTranscription = true
+                self.inputText = finalText
+
+                print("🎤 VOICE: About to call queryLLM with: '\(finalText)'")
+                print("🎤 VOICE: Current messages before queryLLM: \(self.chatModel.current?.messages.count ?? 0)")
+
+                // Immediately process to avoid being overwritten by real-time transcription
+                self.queryLLM()
+
+                // Reset flag after a brief delay to allow processing to begin
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    self.isProcessingTranscription = false
+                }
+            }
         }
         voiceManager.onConversationModeToggle = { isEnabled in
-            if isEnabled {
-                // Conversation mode is now active
-                print("Conversation mode enabled")
-            } else {
-                // Conversation mode is now inactive
-                print("Conversation mode disabled")
+            DispatchQueue.main.async {
+                if isEnabled {
+                    // Conversation mode is now active
+                    print("🎤 Conversation mode enabled")
+                } else {
+                    // Conversation mode is now inactive
+                    print("🎤 Conversation mode disabled")
+                    // Clear any pending transcription when exiting conversation mode
+                    if !self.loading {
+                        self.inputText = ""
+                    }
+                }
             }
         }
         voiceManager.onRealTimeTranscription = { transcribedText in
             DispatchQueue.main.async {
-                self.inputText = transcribedText
+                // Only update during active listening, not when processing a completed transcription
+                if !self.loading && self.voiceManager.isListening && self.voiceManager.conversationMode && !self.isProcessingTranscription {
+                    self.inputText = transcribedText
+                    // Real-time transcription updated
+                }
             }
         }
     }
     
     private func handleBotResponse() {
-        if let row = chatModel.current?.messages.firstIndex(where: { $0.id == self.currentResponse?.id }) {
-            chatModel.current?.messages[row].content = bot.response
+        // SIMPLE RULE: Always find the last AI message and update it
+        // If there's no AI message after the last user message, create one
+
+        guard let conversation = chatModel.current else {
+            print("🤖 ERROR: No current conversation!")
+            return
+        }
+
+
+        // Find the last AI message to update (for streaming responses)
+        // Exclude the default "How can I help?" message
+        var lastAIMessageIndex: Int? = nil
+        for i in (0..<conversation.messages.count).reversed() {
+            if !conversation.messages[i].isCurrentUser &&
+               conversation.messages[i].content != defaultMessage.content {
+                lastAIMessageIndex = i
+                break
+            }
+        }
+
+        if let index = lastAIMessageIndex {
+            // Update existing AI message (streaming)
+            chatModel.current?.messages[index].content = bot.response
+        } else {
+            // No AI message found, create a new one
+            let newAIMessage = Message(content: bot.response, isCurrentUser: false)
+            chatModel.current?.messages.append(newAIMessage)
+        }
+
+        // Force UI update for streaming
+        DispatchQueue.main.async {
+            self.chatModel.objectWillChange.send()
+            self.scrollID = UUID()
+        }
+    }
+
+    private func resetStateAfterBotFinishes() {
+        let responseContent = bot.response
+
+        print("🤖 resetStateAfterBotFinishes called. Response length: \(responseContent.count)")
+
+        // Ensure we have a complete response before finishing
+        guard !responseContent.isEmpty else {
+            print("🤖 Warning: Bot finished with empty response")
+            loading = false
+            print("🎯 BUTTON DEBUG: Loading set to false (empty response)")
+            return
+        }
+
+        // Handle final TTS or conversation mode resumption
+        if TTS {
+            let allWords = responseContent.split(separator: " ", omittingEmptySubsequences: true)
+            let totalWords = allWords.count
+
+            // Force speak any remaining words
+            if spokenWordCount < totalWords {
+                let remainingWords = allWords.dropFirst(spokenWordCount)
+                let remainingText = remainingWords.joined(separator: " ")
+                if !remainingText.isEmpty {
+                    self.spokenText = remainingText
+                    self.spokenWordCount += remainingWords.count
+                    self.speak()
+                }
+            }
+
+            // Set AI response complete AFTER queueing final TTS chunk
+            speechManager.setAIResponseComplete(true)
+        }
+
+        // Store history (bot.history already updated for cloud models in Bot.swift)
+        if !useSelectedModel {
+            // Only update history for local models (cloud models update in Bot.swift)
+            let userChat = Chat(role: .user, content: lastUserQuery)
+            let assistantChat = Chat(role: .bot, content: responseContent)
+            bot.history.append(userChat)
+            bot.history.append(assistantChat)
+        }
+        // Always update conversation history
+        self.chatModel.current?.history = bot.history
+
+        // Final state reset on main thread
+        DispatchQueue.main.async {
+            // Update the conversation
+            self.chatModel.update(self.chatModel.current)
+
+            // Force UI refresh after AI response
+            self.scrollID = UUID()
+
+            // Reset loading state - this should be the ONLY place this happens when bot finishes
+            self.loading = false
+            print("🎯 BUTTON DEBUG: Loading set to false in resetStateAfterBotFinishes")
+
+            // Reset for next response
+            self.spokenWordCount = 0
+
+            // Reset TTS state
+            self.isTTSSpeaking = false
+
+            // Resume conversation mode if not using TTS
+            if !self.TTS && self.voiceManager.conversationMode {
+                print("🎯 BUTTON DEBUG: Resuming conversation mode (no TTS)")
+                self.voiceManager.resumeListeningInConversationMode()
+            } else {
+                print("🎯 BUTTON DEBUG: Not resuming - TTS: \(self.TTS), ConversationMode: \(self.voiceManager.conversationMode)")
+            }
+        }
+    }
+
+    private func updateMessageAtIndex(_ row: Int) {
+        guard let currentChat = self.chatModel.current,
+              row < currentChat.messages.count else {
+            print("🤖 Error: Invalid message index or no current chat")
+            return
+        }
+        
+        // Update the message content
+        let responseContent = bot.response
+        self.chatModel.current!.messages[row].content = responseContent
+
+        
+        // Force UI update for AI response - ensure it's on main thread
+        DispatchQueue.main.async {
+            self.chatModel.objectWillChange.send()
+        }
+        
+        // Handle TTS in chunks for smoother experience
+        if TTS && !responseContent.isEmpty {
+            let allWords = responseContent.split(separator: " ", omittingEmptySubsequences: true)
+            let totalWords = allWords.count
             
-            // Speak in chunks for smoother TTS
-            if TTS {
-                let allWords = bot.response.split(separator: " ", omittingEmptySubsequences: true)
-                let totalWords = allWords.count
+            if totalWords > spokenWordCount {
+                let unspokenWords = allWords.dropFirst(spokenWordCount)
+                let unspokenCount = unspokenWords.count
                 
-                if totalWords > spokenWordCount {
-                    let unspokenWords = allWords.dropFirst(spokenWordCount)
-                    let unspokenCount = unspokenWords.count
+                // Speak if we have 15+ unspoken words OR if the response is complete with any remaining words
+                if unspokenCount >= 15 || (!bot.working && unspokenCount > 0) {
+                    var wordsToSpeakNow = min(unspokenCount, 20) // Default chunk size
                     
+                    // If response is complete, speak everything remaining
+                    if !bot.working {
+                        wordsToSpeakNow = unspokenCount
+                    }
                     
-                    // Speak if we have 15+ unspoken words OR if the response is complete with any remaining words
-                    if unspokenCount >= 15 || (!bot.working && unspokenCount > 0) {
-                        var wordsToSpeakNow = min(unspokenCount, 20) // Default chunk size
-                        
-                        // If response is complete, speak everything remaining
-                        if !bot.working {
-                            wordsToSpeakNow = unspokenCount
-                        }
-                        
-                        // Build the chunk to speak
-                        let chunkWords = unspokenWords.prefix(wordsToSpeakNow)
-                        let chunkToSpeak = chunkWords.joined(separator: " ")
-                        
-                        
-                        if !chunkToSpeak.isEmpty {
-                            self.spokenText = chunkToSpeak
-                            self.spokenWordCount += chunkWords.count
-                            self.waitingForTTSToFinish = true
-                            self.speak()
-                        }
+                    // Build the chunk to speak
+                    let chunkWords = unspokenWords.prefix(wordsToSpeakNow)
+                    let chunkToSpeak = chunkWords.joined(separator: " ")
+                    
+                    if !chunkToSpeak.isEmpty {
+                        self.spokenText = chunkToSpeak
+                        self.spokenWordCount += chunkWords.count
+                        self.waitingForTTSToFinish = true
+                        self.speak()
                     }
                 }
             }
+        }
+        
+        // Handle completion
+        if !bot.working {
+            print("🤖 Bot finished working. Final response length: \(responseContent.count)")
             
-            if !bot.working && !bot.response.isEmpty {
-                // Check if we've spoken everything
-                let allWords = bot.response.split(separator: " ", omittingEmptySubsequences: true)
+            // Ensure we have a complete response before finishing
+            guard !responseContent.isEmpty else {
+                print("🤖 Warning: Bot finished with empty response")
+                loading = false
+                return
+            }
+            
+            // Handle final TTS or conversation mode resumption
+            if TTS {
+                let allWords = responseContent.split(separator: " ", omittingEmptySubsequences: true)
                 let totalWords = allWords.count
                 
                 // Force speak any remaining words
-                if TTS && spokenWordCount < totalWords {
+                if spokenWordCount < totalWords {
                     let remainingWords = allWords.dropFirst(spokenWordCount)
                     let remainingText = remainingWords.joined(separator: " ")
-                    self.spokenText = remainingText
-                    self.spokenWordCount += remainingWords.count  // Increment, don't set to total
-                    self.speak()
-                    
-                    // Set AI response complete AFTER queueing final TTS chunk
-                    speechManager.setAIResponseComplete(true)
-                } else if TTS {
-                    // All words already spoken, just mark complete
-                    speechManager.setAIResponseComplete(true)
-                } else {
-                    #if os(iOS)
-                    if voiceManager.conversationMode {
-                        // If not using TTS, resume conversation mode now
-                        voiceManager.resumeListeningInConversationMode()
+                    if !remainingText.isEmpty {
+                        self.spokenText = remainingText
+                        self.spokenWordCount += remainingWords.count
+                        self.speak()
                     }
-                    #endif
                 }
                 
-                // Store history (bot.history already updated for cloud models in Bot.swift)
-                if !useSelectedModel {
-                    // Only update history for local models (cloud models update in Bot.swift)
-                    let userChat = Chat(role: .user, content: lastUserQuery)
-                    let assistantChat = Chat(role: .bot, content: bot.response)
-                    bot.history.append(userChat)
-                    bot.history.append(assistantChat)
+                // Set AI response complete AFTER queueing final TTS chunk
+                speechManager.setAIResponseComplete(true)
+            } else {
+                // If not using TTS and in conversation mode, resume listening immediately
+                if voiceManager.conversationMode {
+                    voiceManager.resumeListeningInConversationMode()
                 }
-                // Always update conversation history
-                chatModel.current?.history = bot.history
-                chatModel.update(chatModel.current)
-                
+            }
+            
+            // Store history (bot.history already updated for cloud models in Bot.swift)
+            if !useSelectedModel {
+                // Only update history for local models (cloud models update in Bot.swift)
+                let userChat = Chat(role: .user, content: lastUserQuery)
+                let assistantChat = Chat(role: .bot, content: responseContent)
+                bot.history.append(userChat)
+                bot.history.append(assistantChat)
+            }
+            // Always update conversation history
+            self.chatModel.current?.history = bot.history
+            
+            // Update conversation and UI on main thread
+            DispatchQueue.main.async {
+                // Update the conversation
+                self.chatModel.update(self.chatModel.current)
+
+                // Force UI refresh after AI response
+                self.scrollID = UUID()
+
+                // Reset loading state FIRST
+                self.loading = false
+                print("🎯 BUTTON DEBUG: Loading set to false in handleBotResponse")
+
                 // Reset for next response
-                spokenWordCount = 0
+                self.spokenWordCount = 0
+
+                // Ensure conversation mode resumes if not using TTS
+                if !self.TTS && self.voiceManager.conversationMode {
+                    print("🎯 BUTTON DEBUG: Resuming conversation mode (no TTS)")
+                    self.voiceManager.resumeListeningInConversationMode()
+                } else {
+                    print("🎯 BUTTON DEBUG: Not resuming - TTS: \(self.TTS), ConversationMode: \(self.voiceManager.conversationMode)")
+                }
             }
         }
     }
     
     func stop() {
+        print("🛑 Stop called - cleaning up state")
         bot.stop()
         loading = false
+        print("🎯 BUTTON DEBUG: Loading set to false in stop()")
         speechManager.stopSpeaking()
-        
-        if voiceManager.conversationMode {
+
+        // Reset TTS state
+        spokenWordCount = 0
+        spokenText = ""
+        isTTSSpeaking = false
+        waitingForTTSToFinish = false
+
+        // Resume conversation mode if needed
+        if voiceManager.conversationMode && !bot.working {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                 self.voiceManager.startListening()
             }
@@ -1497,6 +1772,16 @@ struct ChatView: View {
             
             let messageToProcess = pendingUserMessage.isEmpty ? inputText : pendingUserMessage
             
+            print("💬 Processing message: '\(messageToProcess)'")
+            
+            // Guard against empty messages
+            guard !messageToProcess.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                print("💬 Error: Empty message, aborting")
+                inputText = ""
+                pendingUserMessage = ""
+                return
+            }
+            
             // Only apply content filter for cloud APIs (not for local, Ollama, or Draw Things)
             if useSelectedModel && selectedCloudProvider != .ollama && selectedCloudProvider != .drawThings {
                 if containsInappropriateContent(messageToProcess) {
@@ -1542,7 +1827,27 @@ struct ChatView: View {
             if let docURLs = documentSavedURLs {
                 userMessage.attachedDocumentFilenames = docURLs.map { $0.lastPathComponent }
             }
+            print("💬 Adding user message")
+            
+            guard chatModel.current != nil else {
+                print("💬 ERROR: No current conversation!")
+                return
+            }
+            
             chatModel.current?.messages.append(userMessage)
+            print("🎤 USER: Added user message '\(userMessage.content)'")
+            print("🎤 USER: Total messages after adding user: \(chatModel.current?.messages.count ?? 0)")
+            print("🎤 USER: All messages now: \(chatModel.current?.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" } ?? [])")
+
+            
+            // Force UI update immediately
+            await MainActor.run {
+                // This ensures SwiftUI detects the change to the messages array
+                
+                chatModel.objectWillChange.send()
+                // Force scroll to show the user's message immediately
+                self.scrollID = UUID()
+            }
             let temporaryInput = messageToProcess
             lastUserQuery = temporaryInput
             inputText = ""
@@ -1585,14 +1890,36 @@ struct ChatView: View {
                 }
             }
             
+            // Update the conversation
+            print("🎤 SAVE: Before chatModel.update - messages: \(chatModel.current?.messages.count ?? 0)")
+            print("🎤 SAVE: Before update messages: \(chatModel.current?.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" } ?? [])")
             chatModel.update(chatModel.current)
+            print("🎤 SAVE: After chatModel.update - messages: \(chatModel.current?.messages.count ?? 0)")
+            print("🎤 SAVE: After update messages: \(chatModel.current?.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" } ?? [])")
             
             speechManager.setAIResponseComplete(false)
-            self.currentResponse = Message(content: "", isCurrentUser: false)
-            chatModel.current?.messages.append(self.currentResponse!)
+            
+            // Add AI response message when bot starts responding
+            await MainActor.run {
+                guard chatModel.current != nil else {
+                    print("🤖 ERROR: No current conversation for AI message!")
+                    return
+                }
+
+                // Check if we need to add a new AI message
+                // Only add if the last message is from the user (we don't want to create duplicate AI messages)
+                if let lastMessage = chatModel.current?.messages.last, lastMessage.isCurrentUser {
+                    let aiMessage = Message(content: "", isCurrentUser: false)
+                    chatModel.current?.messages.append(aiMessage)
+                    self.chatModel.objectWillChange.send()
+                    self.scrollID = UUID()
+                }
+            }
             
             // Check if this is an image request - preserve pendingIsImageRequest flag
             let isImageReq = pendingIsImageRequest || isImageGenerationRequest(temporaryInput)
+            
+            print("🤖 About to process query - useSelectedModel: \(useSelectedModel), provider: \(selectedCloudProvider.rawValue)")
             
             if isImageReq {
                 await handleImageGeneration(temporaryInput)
@@ -1601,6 +1928,8 @@ struct ChatView: View {
             }
             
             pendingIsImageRequest = false
+            
+            // Note: loading = false is now handled in handleBotResponse when bot finishes
         }
     }
     
@@ -1663,7 +1992,9 @@ struct ChatView: View {
         // Check if we have a valid API key or local service
         guard let finalApiKey = apiKey, !finalApiKey.isEmpty else {
             await bot.selectedModelClient.setOutput(to: "Please configure Draw Things, OpenAI, or Grok for image generation")
-            loading = false
+            await MainActor.run {
+                self.loading = false
+            }
             return
         }
         
@@ -1698,17 +2029,18 @@ struct ChatView: View {
                 let localURL = imagesPath.appendingPathComponent(filename)
                 try data.write(to: localURL)
                 
-                // Update message with filename only
-                if let row = chatModel.current?.messages.firstIndex(where: { $0.id == self.currentResponse!.id }) {
+                // Update the last AI message with the image
+                if let lastMessage = chatModel.current?.messages.last, !lastMessage.isCurrentUser {
+                    let lastIndex = chatModel.current!.messages.count - 1
                     // Update on main thread to ensure UI updates
                     await MainActor.run {
-                        chatModel.current?.messages[row].imageFilename = filename  // Store only filename
-                        chatModel.current?.messages[row].remoteImageURL = imageURL  // Keep remote URL as backup
-                        chatModel.current?.messages[row].content = "✨ Image generated and saved successfully!"
-                        
+                        chatModel.current?.messages[lastIndex].imageFilename = filename  // Store only filename
+                        chatModel.current?.messages[lastIndex].remoteImageURL = imageURL  // Keep remote URL as backup
+                        chatModel.current?.messages[lastIndex].content = "✨ Image generated and saved successfully!"
+
                         // Update conversation history
                         chatModel.update(chatModel.current)
-                        
+
                         // Force UI refresh
                         scrollID = UUID()
                     }
@@ -1717,10 +2049,11 @@ struct ChatView: View {
             } catch {
                 print("Failed to save image locally: \(error)")
                 // Fall back to using remote URL
-                if let row = chatModel.current?.messages.firstIndex(where: { $0.id == self.currentResponse!.id }) {
+                if let lastMessage = chatModel.current?.messages.last, !lastMessage.isCurrentUser {
+                    let lastIndex = chatModel.current!.messages.count - 1
                     await MainActor.run {
-                        chatModel.current?.messages[row].remoteImageURL = imageURL
-                        chatModel.current?.messages[row].content = "✨ Image generated successfully!"
+                        chatModel.current?.messages[lastIndex].remoteImageURL = imageURL
+                        chatModel.current?.messages[lastIndex].content = "✨ Image generated successfully!"
                         chatModel.update(chatModel.current)
                         scrollID = UUID()
                     }
@@ -1728,13 +2061,21 @@ struct ChatView: View {
                 }
             }
         }
-        loading = false
+        
+        // Set loading to false and clean up
+        await MainActor.run {
+            self.loading = false
+            
+            // Resume conversation mode if needed
+            if self.voiceManager.conversationMode {
+                self.voiceManager.resumeListeningInConversationMode()
+            }
+        }
     }
     
     private func handleTextGeneration(_ prompt: String, with image: Any?) async {
         var finalPrompt = prompt
         
-        #if os(iOS)
         // Add document contents to the prompt if any are attached
         if !attachedDocumentContents.isEmpty {
             var documentContext = "\n\nAttached documents:\n"
@@ -1746,17 +2087,20 @@ struct ChatView: View {
             finalPrompt = prompt + documentContext
         }
         
+        #if os(iOS)
         await bot.respond(to: finalPrompt, with: image as? UIImage, isUsingSpeech: voiceManager.conversationMode)
-        // Clear attached documents after sending
-        attachedDocumentContents = []
-        attachedDocumentURLs = []
         #else
         await bot.respond(to: finalPrompt, with: image as? NSImage)
-        // Clear attached documents after sending
-        attachedDocumentContents = []
-        attachedDocumentURLs = []
         #endif
-        loading = false
+        
+        // Clear attached documents after sending
+        await MainActor.run {
+            self.attachedDocumentContents = []
+            self.attachedDocumentURLs = []
+        }
+        
+        // Note: loading = false is handled in handleBotResponse when bot finishes
+        // Don't set loading = false here as it might interfere with the response handling
     }
     
     func speak() {
@@ -2356,6 +2700,7 @@ struct CameraCaptureView: View {
                         .font(.title2)
                         .foregroundColor(.secondary)
                 }
+                .glassEffect(.regular, in: .circle)
                 .buttonStyle(PlainButtonStyle())
             }
             .padding()
