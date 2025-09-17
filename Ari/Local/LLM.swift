@@ -72,7 +72,29 @@ open class LLM: ObservableObject {
     
     @Published public private(set) var output = ""    
     @MainActor public func setOutput(to newOutput: consuming String) {
+        // Move the consuming operation first to avoid multiple uses
         var out = removeThinkText(from: newOutput)
+        print("🔧 RAW MODEL OUTPUT: '\(out.prefix(200))...'")
+
+        // Process the output copy
+
+        // CRITICAL FIX: Remove the user prompt that's being included in the response
+        // This happens when the model generates the entire conversation instead of just the response
+
+        // Look for patterns where the user input is being repeated in the output
+        // Common patterns:
+        // "<|im_start|>user\nUSER_INPUT<|im_end|>\n<|im_start|>assistant\nRESPONSE"
+        // "USER_INPUT\nRESPONSE"
+
+        // Try to extract just the assistant's response
+        if let assistantStart = out.range(of: "<|im_start|>assistant\n") {
+            out = String(out[assistantStart.upperBound...])
+            print("🔧 EXTRACTED AFTER ASSISTANT TAG: '\(out.prefix(100))...'")
+        } else if let assistantStart = out.range(of: "<|im_start|>assistant") {
+            out = String(out[assistantStart.upperBound...])
+            print("🔧 EXTRACTED AFTER ASSISTANT: '\(out.prefix(100))...'")
+        }
+
         for search in [
             "<</think>",
             "<<think>",
@@ -98,6 +120,8 @@ open class LLM: ObservableObject {
         ] {
             out = out.replacingOccurrences(of: search, with: "")
         }
+
+        print("🔧 FINAL CLEANED OUTPUT: '\(out.prefix(100))...'")
         output = out
     }
     
@@ -1052,7 +1076,19 @@ open class LLM: ObservableObject {
     private var multibyteCharacter: [CUnsignedChar] = []
     private func decode(_ token: Token) -> String {
         guard let model = model else { return "" }
-        return model.decode(token, with: &multibyteCharacter)
+
+        // Add bounds checking to prevent crashes
+        guard token >= 0 && token < llama_n_vocab(llama_model_get_vocab(model)) else {
+            print("⚠️ Invalid token ID: \(token). Skipping.")
+            return ""
+        }
+
+        do {
+            return model.decode(token, with: &multibyteCharacter)
+        } catch {
+            print("⚠️ Error decoding token \(token): \(error)")
+            return ""
+        }
     }
     
     public func decode(_ tokens: [Token]) -> String {
@@ -1085,6 +1121,12 @@ extension Model {
     }
     
     public func decode(_ token: Token, with multibyteCharacter: inout [CUnsignedChar]) -> String {
+        // Add bounds checking to prevent crashes
+        guard token >= 0 && token < llama_n_vocab(llama_model_get_vocab(self)) else {
+            print("⚠️ Invalid token ID in decode: \(token). Returning empty string.")
+            return ""
+        }
+
         var bufferLength = 16
         var buffer: [CChar] = .init(repeating: 0, count: bufferLength)
         let actualLength = Int(llama_token_to_piece(llama_model_get_vocab(self), token, &buffer, Int32(bufferLength), 0, false))

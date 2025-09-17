@@ -17,7 +17,7 @@ import QuickLook
 #endif
 
 struct ChatView: View {
-    @ObservedObject var chatModel: ChatModel = ChatModel()
+    @ObservedObject var chatModel: ChatModel = ChatModel.shared
     @ObservedObject var bot: Bot
     
     init(_ bot: Bot) { 
@@ -796,8 +796,9 @@ struct ChatView: View {
                 LazyVStack {
                     let messages = chatModel.current?.messages ?? []
                     let _ = print("🔥 UI: Rendering \(messages.count) messages")
+                    let _ = print("🔥 UI: Current conversation ID: \(chatModel.current?.id.uuidString ?? "nil")")
                     let _ = messages.enumerated().map { index, msg in
-                        print("🔥 UI: [\(index)] \(msg.isCurrentUser ? "USER" : "AI"): '\(msg.content.prefix(30))...'")
+                        print("🔥 UI: [\(index)] \(msg.isCurrentUser ? "USER" : "AI"): '\(msg.content.prefix(30))...' - ID: \(msg.id)")
                     }
                     
                     ForEach(messages) { message in
@@ -1382,6 +1383,7 @@ struct ChatView: View {
 
                 print("🎤 VOICE: About to call queryLLM with: '\(finalText)'")
                 print("🎤 VOICE: Current messages before queryLLM: \(self.chatModel.current?.messages.count ?? 0)")
+                print("🎤 VOICE: Current conversation ID before queryLLM: \(self.chatModel.current?.id.uuidString ?? "nil")")
 
                 // Immediately process to avoid being overwritten by real-time transcription
                 self.queryLLM()
@@ -1422,7 +1424,7 @@ struct ChatView: View {
         // SIMPLE RULE: Always find the last AI message and update it
         // If there's no AI message after the last user message, create one
 
-        guard let conversation = chatModel.current else {
+        guard var conversation = chatModel.current else {
             print("🤖 ERROR: No current conversation!")
             return
         }
@@ -1430,26 +1432,55 @@ struct ChatView: View {
 
         // Find the last AI message to update (for streaming responses)
         // Exclude the default "How can I help?" message
+        // IMPORTANT: Only update if there are no user messages after the last AI message
         var lastAIMessageIndex: Int? = nil
+        var hasUserMessageAfterLastAI = false
+
         for i in (0..<conversation.messages.count).reversed() {
             if !conversation.messages[i].isCurrentUser &&
                conversation.messages[i].content != defaultMessage.content {
                 lastAIMessageIndex = i
+
+                // Check if there are any user messages after this AI message
+                for j in (i+1)..<conversation.messages.count {
+                    if conversation.messages[j].isCurrentUser {
+                        hasUserMessageAfterLastAI = true
+                        break
+                    }
+                }
                 break
             }
         }
 
-        if let index = lastAIMessageIndex {
-            // Update existing AI message (streaming)
-            chatModel.current?.messages[index].content = bot.response
+        if let index = lastAIMessageIndex, !hasUserMessageAfterLastAI {
+            // Update existing AI message (streaming) - only if no user messages came after it
+            print("💾 PERSISTENCE: Updating existing AI message at index \(index) with content: '\(bot.response.prefix(50))...'")
+            conversation.messages[index].content = bot.response
+
+            // Force UI update for streaming message update
+            DispatchQueue.main.async {
+                // Force SwiftUI to detect the conversation change by reassigning current
+                let updatedConversation = conversation
+                self.chatModel.current = updatedConversation
+                self.chatModel.objectWillChange.send()
+            }
         } else {
-            // No AI message found, create a new one
+            // No AI message found OR there are user messages after the last AI message, create a new one
+            if hasUserMessageAfterLastAI {
+                print("💾 PERSISTENCE: Creating new AI message (user message found after last AI)")
+            } else {
+                print("💾 PERSISTENCE: Creating new AI message (no previous AI message found)")
+            }
             let newAIMessage = Message(content: bot.response, isCurrentUser: false)
-            chatModel.current?.messages.append(newAIMessage)
+            conversation.messages.append(newAIMessage)
+            print("💾 PERSISTENCE: Total messages after adding AI: \(conversation.messages.count)")
         }
 
         // Force UI update for streaming
         DispatchQueue.main.async {
+            // Force SwiftUI to detect the conversation change by reassigning current
+            let updatedConversation = conversation
+            self.chatModel.current = updatedConversation
             self.chatModel.objectWillChange.send()
             self.scrollID = UUID()
         }
@@ -1497,12 +1528,15 @@ struct ChatView: View {
             bot.history.append(assistantChat)
         }
         // Always update conversation history
-        self.chatModel.current?.history = bot.history
+        chatModel.current?.history = bot.history
 
         // Final state reset on main thread
         DispatchQueue.main.async {
             // Update the conversation
+            print("💾 PERSISTENCE: Final conversation update - message count: \(self.chatModel.current?.messages.count ?? 0)")
+            print("💾 PERSISTENCE: Final messages: \(self.chatModel.current?.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" } ?? [])")
             self.chatModel.update(self.chatModel.current)
+            print("💾 PERSISTENCE: Called final chatModel.update()")
 
             // Force UI refresh after AI response
             self.scrollID = UUID()
@@ -1829,22 +1863,29 @@ struct ChatView: View {
             }
             print("💬 Adding user message")
             
-            guard chatModel.current != nil else {
+            guard var currentConversation = chatModel.current else {
                 print("💬 ERROR: No current conversation!")
                 return
             }
-            
-            chatModel.current?.messages.append(userMessage)
-            print("🎤 USER: Added user message '\(userMessage.content)'")
-            print("🎤 USER: Total messages after adding user: \(chatModel.current?.messages.count ?? 0)")
-            print("🎤 USER: All messages now: \(chatModel.current?.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" } ?? [])")
+
+            // Capture conversation reference to ensure consistency throughout operation
+            print("💬 Using conversation ID: \(currentConversation.id) for message processing")
+
+            currentConversation.messages.append(userMessage)
+            print("💾 PERSISTENCE: Added user message '\(userMessage.content)'")
+            print("💾 PERSISTENCE: Total messages after adding user: \(currentConversation.messages.count)")
+            print("💾 PERSISTENCE: All messages now: \(currentConversation.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" })")
+
+            // IMMEDIATELY save after adding user message using the same conversation reference
+            chatModel.update(currentConversation)
+            print("💾 PERSISTENCE: Called chatModel.update after adding user message")
 
             
             // Force UI update immediately
             await MainActor.run {
-                // This ensures SwiftUI detects the change to the messages array
-                
-                chatModel.objectWillChange.send()
+                // Force SwiftUI to detect the conversation change by reassigning current
+                self.chatModel.current = currentConversation
+                self.chatModel.objectWillChange.send()
                 // Force scroll to show the user's message immediately
                 self.scrollID = UUID()
             }
@@ -1858,59 +1899,54 @@ struct ChatView: View {
             
             // Save current model to conversation
             if useSelectedModel {
-                chatModel.current?.lastUsedProvider = selectedCloudProvider
+                currentConversation.lastUsedProvider = selectedCloudProvider
                 switch selectedCloudProvider {
                 case .openai:
-                    chatModel.current?.lastUsedModel = selectedOpenAIModel
+                    currentConversation.lastUsedModel = selectedOpenAIModel
                 case .grok:
-                    chatModel.current?.lastUsedModel = selectedGrokModel
+                    currentConversation.lastUsedModel = selectedGrokModel
                 case .anthropic:
-                    chatModel.current?.lastUsedModel = selectedAnthropicModel
+                    currentConversation.lastUsedModel = selectedAnthropicModel
                 case .ollama:
-                    chatModel.current?.lastUsedModel = selectedOllamaModel
+                    currentConversation.lastUsedModel = selectedOllamaModel
                 case .local:
-                    chatModel.current?.lastUsedModel = selectedLocalModel
+                    currentConversation.lastUsedModel = selectedLocalModel
                 case .drawThings:
-                    chatModel.current?.lastUsedModel = "draw-things"
+                    currentConversation.lastUsedModel = "draw-things"
                 }
             } else {
-                chatModel.current?.lastUsedProvider = .local
-                chatModel.current?.lastUsedModel = selectedLocalModel
+                currentConversation.lastUsedProvider = .local
+                currentConversation.lastUsedModel = selectedLocalModel
             }
-            
+
             // Auto-generate title if it's still "New Chat" and this is the first real message
-            if chatModel.current?.title == "New Chat" && chatModel.current?.messages.count == 2 {  // Default message + user message
+            if currentConversation.title == "New Chat" && currentConversation.messages.count == 2 {  // Default message + user message
                 // Use first message as title (truncated to 50 chars)
                 let firstMessage = temporaryInput
                 let maxLength = 50
                 if firstMessage.count > maxLength {
-                    chatModel.current?.title = String(firstMessage.prefix(maxLength)) + "..."
+                    currentConversation.title = String(firstMessage.prefix(maxLength)) + "..."
                 } else {
-                    chatModel.current?.title = firstMessage
+                    currentConversation.title = firstMessage
                 }
             }
-            
+
             // Update the conversation
-            print("🎤 SAVE: Before chatModel.update - messages: \(chatModel.current?.messages.count ?? 0)")
-            print("🎤 SAVE: Before update messages: \(chatModel.current?.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" } ?? [])")
-            chatModel.update(chatModel.current)
-            print("🎤 SAVE: After chatModel.update - messages: \(chatModel.current?.messages.count ?? 0)")
-            print("🎤 SAVE: After update messages: \(chatModel.current?.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" } ?? [])")
+            print("🎤 SAVE: Before chatModel.update - messages: \(currentConversation.messages.count)")
+            print("🎤 SAVE: Before update messages: \(currentConversation.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" })")
+            chatModel.update(currentConversation)
+            print("🎤 SAVE: After chatModel.update - messages: \(currentConversation.messages.count)")
+            print("🎤 SAVE: After update messages: \(currentConversation.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" })")
             
             speechManager.setAIResponseComplete(false)
             
             // Add AI response message when bot starts responding
             await MainActor.run {
-                guard chatModel.current != nil else {
-                    print("🤖 ERROR: No current conversation for AI message!")
-                    return
-                }
-
                 // Check if we need to add a new AI message
                 // Only add if the last message is from the user (we don't want to create duplicate AI messages)
-                if let lastMessage = chatModel.current?.messages.last, lastMessage.isCurrentUser {
+                if let lastMessage = currentConversation.messages.last, lastMessage.isCurrentUser {
                     let aiMessage = Message(content: "", isCurrentUser: false)
-                    chatModel.current?.messages.append(aiMessage)
+                    currentConversation.messages.append(aiMessage)
                     self.chatModel.objectWillChange.send()
                     self.scrollID = UUID()
                 }

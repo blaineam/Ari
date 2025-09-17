@@ -27,9 +27,22 @@ struct Conversation: Identifiable, Hashable, Codable {
 }
 
 class ChatModel: ObservableObject {
+    static let shared = ChatModel()
+
     @Published var conversations: [Conversation] = []
-    @Published var current: Conversation?
-    init() {
+    @Published var current: Conversation? {
+        didSet {
+            if let newID = current?.id, let oldID = oldValue?.id, newID != oldID {
+                print("🔄 CHATMODEL: Current conversation changed from \(oldID) to \(newID)")
+                print("🔄 CHATMODEL: New conversation has \(current?.messages.count ?? 0) messages")
+            } else if current?.id != oldValue?.id {
+                print("🔄 CHATMODEL: Current conversation set to \(current?.id.uuidString ?? "nil")")
+                print("🔄 CHATMODEL: Conversation has \(current?.messages.count ?? 0) messages")
+            }
+        }
+    }
+
+    private init() {
         self.conversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) ?? []
         if self.conversations.isEmpty {
             add(Conversation())
@@ -98,19 +111,40 @@ class ChatModel: ObservableObject {
     }
     
     public func add(_ conversation: Conversation) {
-        // Merge empty conversations - find existing empty conversation
-        if let existingEmpty = self.conversations.first(where: { convo in
+        print("💾 CHATMODEL: add() called - new conversation ID: \(conversation.id)")
+        print("💾 CHATMODEL: Current conversation ID before add: \(current?.id.uuidString ?? "nil")")
+        print("💾 CHATMODEL: Current conversation has \(current?.messages.count ?? 0) messages")
+
+        // Check if current conversation has any user messages
+        let hasUserMessages = current?.messages.contains { $0.isCurrentUser } ?? false
+        print("💾 CHATMODEL: Current conversation has user messages: \(hasUserMessages)")
+
+        // Allow new conversation creation - this method is typically called by user actions
+        // The race condition protection is now handled at the message processing level
+
+        // Only merge empty conversations if the current conversation is also empty
+        // This prevents switching to an empty conversation while actively using another one
+        let currentIsEmpty = current?.messages.count == 1 &&
+                            current?.messages.first?.content == defaultMessage.content &&
+                            current?.history.isEmpty == true
+        print("💾 CHATMODEL: Current conversation is empty: \(currentIsEmpty)")
+
+        if currentIsEmpty,
+           let existingEmpty = self.conversations.first(where: { convo in
             // Consider a conversation empty if it only has the default message
             convo.messages.count == 1 && convo.messages.first?.content == defaultMessage.content && convo.history.isEmpty
         }) {
             // Use the existing empty conversation instead of creating new
+            print("💾 CHATMODEL: Using existing empty conversation: \(existingEmpty.id)")
             self.current = existingEmpty
         } else {
-            // No empty conversation exists, create new one
+            // No empty conversation exists, or current conversation has content - create new one
+            print("💾 CHATMODEL: Creating new conversation: \(conversation.id)")
             self.conversations.insert(conversation, at: 0)
             self.current = conversation
         }
-        
+
+        print("💾 CHATMODEL: After add - current conversation ID: \(current?.id.uuidString ?? "nil")")
         save()
     }
     
@@ -160,17 +194,27 @@ class ChatModel: ObservableObject {
     }
     
     public func update(_ conversation: Conversation?) {
-        guard let convo = conversation else { return }
+        guard let convo = conversation else {
+            print("💾 CHATMODEL: update() called with nil conversation!")
+            return
+        }
         if let index = self.conversations.firstIndex(where: { $0.id == convo.id}) {
+            print("💾 CHATMODEL: Updating conversation at index \(index), messages: \(convo.messages.count)")
+            print("💾 CHATMODEL: Conversation being updated ID: \(convo.id)")
+            print("💾 CHATMODEL: Current conversation ID: \(current?.id.uuidString ?? "nil")")
             self.conversations[index] = convo
             // Also update current if it's the same conversation
             if let currentId = current?.id, currentId == convo.id {
                 current = convo
+                print("💾 CHATMODEL: Updated current conversation - now has \(convo.messages.count) messages")
+            } else {
+                print("💾 CHATMODEL: WARNING - Updated conversation is not the current one!")
+                print("💾 CHATMODEL: Current has \(current?.messages.count ?? 0) messages")
             }
+        } else {
+            print("💾 CHATMODEL: WARNING - Could not find conversation to update!")
         }
-//        print("Conversation Title: \(convo.title)")
-//        print("Conversation History: \(convo.history.count)")
-//        print("Conversation Messages: \(convo.messages.count)")
+        print("💾 CHATMODEL: Calling save() from update()")
         save()
     }
     
@@ -184,13 +228,19 @@ class ChatModel: ObservableObject {
     }
     
     public func save(_ removal: Bool = false, _ addition: Bool = false, _ update: Bool = false) {
+        print("💾 CHATMODEL: save() called - total conversations: \(conversations.count)")
+        if let current = current {
+            print("💾 CHATMODEL: Current conversation has \(current.messages.count) messages")
+            print("💾 CHATMODEL: Current messages: \(current.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" })")
+        }
+
         // Clean up duplicate empty conversations before saving
         var seenEmptyConversation = false
         self.conversations = self.conversations.filter { convo in
-            let isEmpty = convo.messages.count == 1 && 
-                         convo.messages.first?.content == defaultMessage.content && 
+            let isEmpty = convo.messages.count == 1 &&
+                         convo.messages.first?.content == defaultMessage.content &&
                          convo.history.isEmpty
-            
+
             if isEmpty {
                 if seenEmptyConversation {
                     // Skip duplicate empty conversations
@@ -202,9 +252,11 @@ class ChatModel: ObservableObject {
             }
             return true
         }
-        
+
+        print("💾 CHATMODEL: Storing to conversations.json...")
         Storage.store(conversations, to: .cloud, as: "conversations.json")
-        
+        print("💾 CHATMODEL: Storage.store() completed")
+
         // Don't call load() here as it overwrites current in-memory changes
         // Instead, let iCloud sync handle consistency in the background
     }
