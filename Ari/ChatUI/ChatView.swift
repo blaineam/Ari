@@ -125,7 +125,7 @@ struct ChatView: View {
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                    .frame(height: 100)
+                    .frame(height: geometry.safeAreaInsets.top)
                     .ignoresSafeArea(.all, edges: .top)
                     
                     Spacer()
