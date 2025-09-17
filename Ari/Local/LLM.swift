@@ -1078,17 +1078,12 @@ open class LLM: ObservableObject {
         guard let model = model else { return "" }
 
         // Add bounds checking to prevent crashes
-        guard token >= 0 && token < llama_n_vocab(llama_model_get_vocab(model)) else {
+        guard token >= 0 && token < llama_vocab_n_tokens(llama_model_get_vocab(model)) else {
             print("⚠️ Invalid token ID: \(token). Skipping.")
             return ""
         }
 
-        do {
-            return model.decode(token, with: &multibyteCharacter)
-        } catch {
-            print("⚠️ Error decoding token \(token): \(error)")
-            return ""
-        }
+        return model.decode(token, with: &multibyteCharacter)
     }
     
     public func decode(_ tokens: [Token]) -> String {
@@ -1122,7 +1117,7 @@ extension Model {
     
     public func decode(_ token: Token, with multibyteCharacter: inout [CUnsignedChar]) -> String {
         // Add bounds checking to prevent crashes
-        guard token >= 0 && token < llama_n_vocab(llama_model_get_vocab(self)) else {
+        guard token >= 0 && token < llama_vocab_n_tokens(llama_model_get_vocab(self)) else {
             print("⚠️ Invalid token ID in decode: \(token). Returning empty string.")
             return ""
         }
@@ -1523,3 +1518,4 @@ private extension String {
         return String(content[Range(match.range, in: content)!])
     }
 }
+

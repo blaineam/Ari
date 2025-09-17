@@ -276,7 +276,7 @@ struct AskAri: AppIntent {
     }
 }
 
-class AppShortcuts: AppShortcutsProvider {
+final class AppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: AskAri(),
