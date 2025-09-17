@@ -28,8 +28,6 @@
 		0D685BFC2E5FDEA60073E9B5 /* configuration_generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */; };
 		0D685C072E6113420073E9B5 /* LLM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685C062E6113420073E9B5 /* LLM.swift */; };
 		0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = 0D72AB432E5F0A450009AC72 /* GRPCProtobuf */; };
-		0D9271AD2E6181330078C0BC /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0D9271AB2E6181280078C0BC /* llama.xcframework */; };
-		0D9271AE2E6181330078C0BC /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 0D9271AB2E6181280078C0BC /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		0D94C85D2E5E0D8E0029A9C6 /* gemma-3-4b-it-Q4_K_S.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0D94C85C2E5E0D8E0029A9C6 /* gemma-3-4b-it-Q4_K_S.gguf */; };
 		0D94C8662E5E25E30029A9C6 /* ImageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8612E5E25E30029A9C6 /* ImageViews.swift */; };
 		0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8622E5E25E30029A9C6 /* ModelClients.swift */; };
@@ -53,6 +51,8 @@
 		0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
 		0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
 		0DA924252E78C5B000912461 /* Ari.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0DA924242E78C5B000912461 /* Ari.icon */; };
+		0DFF79D62E7A3280001CD0C6 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0DFF79D42E7A3278001CD0C6 /* llama.xcframework */; };
+		0DFF79D72E7A3280001CD0C6 /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 0DFF79D42E7A3278001CD0C6 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -62,7 +62,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				0D9271AE2E6181330078C0BC /* llama.xcframework in Embed Frameworks */,
+				0DFF79D72E7A3280001CD0C6 /* llama.xcframework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -86,7 +86,6 @@
 		0D685BF32E5FB92D0073E9B5 /* ProperFlatBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProperFlatBuffer.swift; sourceTree = "<group>"; };
 		0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = configuration_generated.swift; sourceTree = "<group>"; };
 		0D685C062E6113420073E9B5 /* LLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLM.swift; sourceTree = "<group>"; };
-		0D9271AB2E6181280078C0BC /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = llama.xcframework; sourceTree = "<group>"; };
 		0D94C85C2E5E0D8E0029A9C6 /* gemma-3-4b-it-Q4_K_S.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "gemma-3-4b-it-Q4_K_S.gguf"; sourceTree = "<group>"; };
 		0D94C85E2E5E25E30029A9C6 /* APISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APISettingsView.swift; sourceTree = "<group>"; };
 		0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntents.swift; sourceTree = "<group>"; };
@@ -109,6 +108,7 @@
 		0DA924242E78C5B000912461 /* Ari.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Ari.icon; sourceTree = "<group>"; };
 		0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0DFACDC82BB2DD5C00257687 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		0DFF79D42E7A3278001CD0C6 /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = llama.xcframework; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -126,7 +126,7 @@
 				0D94C8822E5EDC830029A9C6 /* GRPCInProcessTransport in Frameworks */,
 				0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */,
 				0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */,
-				0D9271AD2E6181330078C0BC /* llama.xcframework in Frameworks */,
+				0DFF79D62E7A3280001CD0C6 /* llama.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -157,11 +157,11 @@
 				0D685C0B2E6169570073E9B5 /* DrawThings */,
 				0D685C0C2E6169A20073E9B5 /* Cloud */,
 				0D94C8762E5EB06E0029A9C6 /* DocumentPicker.swift */,
-				0D9271AB2E6181280078C0BC /* llama.xcframework */,
 				0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */,
 				0D685C0D2E6169D90073E9B5 /* ChatUI */,
 				0D685C0E2E616A080073E9B5 /* Audio */,
 				0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */,
+				0DFF79D42E7A3278001CD0C6 /* llama.xcframework */,
 				0DA924242E78C5B000912461 /* Ari.icon */,
 				0DFACDC82BB2DD5C00257687 /* Info.plist */,
 				0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */,
@@ -504,7 +504,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 43;
+				CURRENT_PROJECT_VERSION = 45;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -538,7 +538,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.1.1;
+				MARKETING_VERSION = 2.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -560,7 +560,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 43;
+				CURRENT_PROJECT_VERSION = 45;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -594,7 +594,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.1.1;
+				MARKETING_VERSION = 2.2.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
