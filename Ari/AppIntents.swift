@@ -110,12 +110,12 @@ struct AskAri: AppIntent {
                     
                 case .drawThings:
                     // Draw Things is image generation only, fallback to App Intents model
-                    let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-Q4_K_S.gguf"
+                    let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-Q4_K_M.gguf"
                     
                     // Get model path - check if it's bundled or downloaded
                     var modelPath: String
-                    if appIntentsModel == "gemma-3-4b-it-Q4_K_S.gguf" {
-                        modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_S", ofType: "gguf") ?? ""
+                    if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
+                        modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
                         modelDisplayName = "Gemma 3 4B (Fallback from Draw Things)"
                     } else {
                         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
@@ -124,7 +124,7 @@ struct AskAri: AppIntent {
                         // Check if the App Intents model exists
                         if !FileManager.default.fileExists(atPath: modelPath) {
                             // Fallback to bundled model if App Intents model doesn't exist
-                            modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_S", ofType: "gguf") ?? ""
+                            modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
                             modelDisplayName = "Gemma 3 4B (Fallback from Draw Things)"
                         } else {
                             let cleanName = appIntentsModel
@@ -150,19 +150,19 @@ struct AskAri: AppIntent {
         } else {
             // Local model - always use the App Intents model for Siri/Shortcuts
             let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-            let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-Q4_K_S.gguf"
+            let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-Q4_K_M.gguf"
             
             // Always use the App Intents model for consistency with Siri/Shortcuts
             var modelPath: String
-            if appIntentsModel == "gemma-3-4b-it-Q4_K_S.gguf" {
-                modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_S", ofType: "gguf") ?? ""
+            if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
+                modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
                 modelDisplayName = "Gemma 3 4B"
             } else {
                 modelPath = documentsPath.appendingPathComponent(appIntentsModel).path
                 // Check if the App Intents model file exists
                 if !FileManager.default.fileExists(atPath: modelPath) {
                     // Fallback to bundled model if App Intents model doesn't exist
-                    modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_S", ofType: "gguf") ?? ""
+                    modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
                     modelDisplayName = "Gemma 3 4B (Fallback)"
                 } else {
                     // Extract display name from model filename

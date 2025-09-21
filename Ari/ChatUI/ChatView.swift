@@ -87,7 +87,7 @@ struct ChatView: View {
     @State private var modelRefreshTimer: Timer?
     
     // MARK: - AppStorage for Models
-    @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-3-4b-it-Q4_K_S.gguf"
+    @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-3-4b-it-Q4_K_M.gguf"
     @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-4o"
     @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4"
     @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-4-20250514"
@@ -580,14 +580,14 @@ struct ChatView: View {
             Section("Local Models") {
                 // Bundled model (always available, cannot be deleted)
                 Button(action: {
-                    selectedLocalModel = "gemma-3-4b-it-Q4_K_S.gguf"
-                    UserDefaults.standard.set("gemma-3-4b-it-Q4_K_S.gguf", forKey: "SelectedLocalModel")
+                    selectedLocalModel = "gemma-3-4b-it-Q4_K_M.gguf"
+                    UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "SelectedLocalModel")
                     useSelectedModel = false
                     selectedCloudProvider = .local
                 }) {
                     HStack {
                         Text("Gemma 3 4B (Bundled)")
-                        if !useSelectedModel && selectedLocalModel == "gemma-3-4b-it-Q4_K_S.gguf" {
+                        if !useSelectedModel && selectedLocalModel == "gemma-3-4b-it-Q4_K_M.gguf" {
                             Image(systemName: "checkmark")
                         }
                     }
@@ -1263,7 +1263,7 @@ struct ChatView: View {
             return contents
                 .filter { $0.pathExtension == "gguf" }
                 .map { $0.lastPathComponent }
-                .filter { $0 != "gemma-3-4b-it-Q4_K_S.gguf" } // Exclude bundled model from downloaded list
+                .filter { $0 != "gemma-3-4b-it-Q4_K_M.gguf" } // Exclude bundled model from downloaded list
         } catch {
             return []
         }
@@ -2232,7 +2232,7 @@ struct ChatView: View {
     
     private func getLocalModelDisplayName(_ modelFilename: String) -> String {
         // Special case for bundled model
-        if modelFilename == "gemma-3-4b-it-Q4_K_S.gguf" {
+        if modelFilename == "gemma-3-4b-it-Q4_K_M.gguf" {
             return "Gemma 3 4B (Bundled)"
         }
         // For other models, remove .gguf extension

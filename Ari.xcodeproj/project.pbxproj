@@ -16,6 +16,7 @@
 		0D0ED0C92BB290FB009D69C2 /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C82BB290FB009D69C2 /* MessageView.swift */; };
 		0D2095DE2BB2A38E00DE8ED4 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */; };
 		0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */; };
+		0D5335042E80A5CA00D6C0C8 /* gemma-3-4b-it-Q4_K_M.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0D5335032E80A5CA00D6C0C8 /* gemma-3-4b-it-Q4_K_M.gguf */; };
 		0D685BCC2E5F0F090073E9B5 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BCB2E5F0F090073E9B5 /* MarkdownUI */; };
 		0D685BCF2E5F0F5C0073E9B5 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BCE2E5F0F5C0073E9B5 /* Splash */; };
 		0D685BE42E5FB8CE0073E9B5 /* GRPCCodeGen in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BE32E5FB8CE0073E9B5 /* GRPCCodeGen */; };
@@ -28,7 +29,6 @@
 		0D685BFC2E5FDEA60073E9B5 /* configuration_generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */; };
 		0D685C072E6113420073E9B5 /* LLM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685C062E6113420073E9B5 /* LLM.swift */; };
 		0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = 0D72AB432E5F0A450009AC72 /* GRPCProtobuf */; };
-		0D94C85D2E5E0D8E0029A9C6 /* gemma-3-4b-it-Q4_K_S.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0D94C85C2E5E0D8E0029A9C6 /* gemma-3-4b-it-Q4_K_S.gguf */; };
 		0D94C8662E5E25E30029A9C6 /* ImageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8612E5E25E30029A9C6 /* ImageViews.swift */; };
 		0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8622E5E25E30029A9C6 /* ModelClients.swift */; };
 		0D94C8682E5E25E30029A9C6 /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8652E5E25E30029A9C6 /* VoiceManager.swift */; };
@@ -81,12 +81,12 @@
 		0D0ED0C82BB290FB009D69C2 /* MessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageView.swift; sourceTree = "<group>"; };
 		0D18BD6B2D5B24A600C82812 /* Ari-Direct-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Ari-Direct-Info.plist"; path = "/Users/blainemiller/Documents/mine/Personal/Apps/Ari/Ari/Ari/Ari-Direct-Info.plist"; sourceTree = "<absolute>"; };
 		0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		0D5335032E80A5CA00D6C0C8 /* gemma-3-4b-it-Q4_K_M.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "gemma-3-4b-it-Q4_K_M.gguf"; sourceTree = "<group>"; };
 		0D685BF02E5FB92D0073E9B5 /* DrawThingsGRPCClientV2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawThingsGRPCClientV2.swift; sourceTree = "<group>"; };
 		0D685BF12E5FB92D0073E9B5 /* DrawThingsImageDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawThingsImageDecoder.swift; sourceTree = "<group>"; };
 		0D685BF32E5FB92D0073E9B5 /* ProperFlatBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProperFlatBuffer.swift; sourceTree = "<group>"; };
 		0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = configuration_generated.swift; sourceTree = "<group>"; };
 		0D685C062E6113420073E9B5 /* LLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLM.swift; sourceTree = "<group>"; };
-		0D94C85C2E5E0D8E0029A9C6 /* gemma-3-4b-it-Q4_K_S.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "gemma-3-4b-it-Q4_K_S.gguf"; sourceTree = "<group>"; };
 		0D94C85E2E5E25E30029A9C6 /* APISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APISettingsView.swift; sourceTree = "<group>"; };
 		0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntents.swift; sourceTree = "<group>"; };
 		0D94C8602E5E25E30029A9C6 /* Bot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bot.swift; sourceTree = "<group>"; };
@@ -194,7 +194,7 @@
 			isa = PBXGroup;
 			children = (
 				0D685C062E6113420073E9B5 /* LLM.swift */,
-				0D94C85C2E5E0D8E0029A9C6 /* gemma-3-4b-it-Q4_K_S.gguf */,
+				0D5335032E80A5CA00D6C0C8 /* gemma-3-4b-it-Q4_K_M.gguf */,
 				0D94C87A2E5EBBA50029A9C6 /* TemplateCustomizationView.swift */,
 				0D94C8632E5E25E30029A9C6 /* ModelManagementView.swift */,
 			);
@@ -331,7 +331,7 @@
 				0DA924252E78C5B000912461 /* Ari.icon in Resources */,
 				0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */,
 				0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */,
-				0D94C85D2E5E0D8E0029A9C6 /* gemma-3-4b-it-Q4_K_S.gguf in Resources */,
+				0D5335042E80A5CA00D6C0C8 /* gemma-3-4b-it-Q4_K_M.gguf in Resources */,
 				0D0ED0B42BB28950009D69C2 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -506,7 +506,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 47;
+				CURRENT_PROJECT_VERSION = 48;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -568,7 +568,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 47;
+				CURRENT_PROJECT_VERSION = 48;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;

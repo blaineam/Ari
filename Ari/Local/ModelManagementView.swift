@@ -19,12 +19,12 @@ struct ModelManagementView: View {
     @State private var customModelName = ""
     @State private var showingTemplateCustomization = false
     @State private var templateModelToCustomize = ""
-    @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-Q4_K_S.gguf"
+    @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-Q4_K_M.gguf"
     
     // Popular models list
     let availableModels = [
         ("phi-4-mini", "https://huggingface.co/unsloth/Phi-4-mini-reasoning-GGUF/resolve/main/Phi-4-mini-reasoning-Q5_K_M.gguf?download=true"),
-        //("gemma-3-4b", "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_S.gguf?download=true"),
+        //("gemma-3-4b", "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf?download=true"),
         ("qwen-3-4b", "https://huggingface.co/mradermacher/Huihui-Qwen3-4B-Thinking-2507-abliterated-GGUF/resolve/main/Huihui-Qwen3-4B-Thinking-2507-abliterated.Q5_K_S.gguf?download=true"),
         ("deepseek-r1-1.5b", "https://huggingface.co/mradermacher/DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q5_K_S.gguf?download=true"),
         ("rocket-3b", "https://huggingface.co/TheBloke/rocket-3B-GGUF/resolve/main/rocket-3b.Q5_K_S.gguf?download=true")
@@ -95,7 +95,7 @@ struct ModelManagementView: View {
                             HStack {
                                 Text("Gemma 3 4B")
                                     .font(.headline)
-                                if appIntentsModel == "gemma-3-4b-it-Q4_K_S.gguf" {
+                                if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundColor(.purple)
                                         .font(.caption)
@@ -110,10 +110,10 @@ struct ModelManagementView: View {
                     .padding(.vertical, 2)
                     .contextMenu {
                         Button {
-                            appIntentsModel = "gemma-3-4b-it-Q4_K_S.gguf"
-                            UserDefaults.standard.set("gemma-3-4b-it-Q4_K_S.gguf", forKey: "AppIntentsModel")
+                            appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
+                            UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
                         } label: {
-                            if appIntentsModel == "gemma-3-4b-it-Q4_K_S.gguf" {
+                            if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
                                 Label("Using for Siri & Shortcuts", systemImage: "checkmark")
                             } else {
                                 Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
@@ -355,7 +355,7 @@ struct ModelManagementView: View {
                         Text("Gemma 3 4B")
                             .font(.system(.body, design: .default))
                             .fontWeight(.medium)
-                        if appIntentsModel == "gemma-3-4b-it-Q4_K_S.gguf" {
+                        if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.purple)
                                 .font(.caption)
@@ -373,10 +373,10 @@ struct ModelManagementView: View {
             .cornerRadius(8)
             .contextMenu {
                 Button {
-                    appIntentsModel = "gemma-3-4b-it-Q4_K_S.gguf"
-                    UserDefaults.standard.set("gemma-3-4b-it-Q4_K_S.gguf", forKey: "AppIntentsModel")
+                    appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
+                    UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
                 } label: {
-                    if appIntentsModel == "gemma-3-4b-it-Q4_K_S.gguf" {
+                    if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
                         Label("Using for Siri & Shortcuts", systemImage: "checkmark")
                     } else {
                         Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
@@ -622,14 +622,14 @@ struct ModelManagementView: View {
             
             // If deleted model was selected, switch to default
             if name == selectedLocalModel {
-                selectedLocalModel = "gemma-3-4b-it-Q4_K_S.gguf"
-                UserDefaults.standard.set("gemma-3-4b-it-Q4_K_S.gguf", forKey: "SelectedLocalModel")
+                selectedLocalModel = "gemma-3-4b-it-Q4_K_M.gguf"
+                UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "SelectedLocalModel")
             }
             
             // If deleted model was the App Intents model, reset to bundled model
             if name == appIntentsModel {
-                appIntentsModel = "gemma-3-4b-it-Q4_K_S.gguf"
-                UserDefaults.standard.set("gemma-3-4b-it-Q4_K_S.gguf", forKey: "AppIntentsModel")
+                appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
+                UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
             }
         } catch {
             print("Error deleting model: \(error)")
