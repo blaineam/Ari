@@ -9,7 +9,7 @@ import SwiftUI
 
 struct ContentView: View {
     @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = true
-    @AppStorage("SelectedLocalModel") private var selectedLocalModel: String = "gemma-3-4b-it-Q4_K_S"
+    @AppStorage("SelectedLocalModel") private var selectedLocalModel: String = "gemma-3-4b-it-Q4_K_M"
     @State private var bot: Bot? = nil
     @State private var previousLocalModel: String = ""
     @State private var isReloadingModel: Bool = false
@@ -17,8 +17,8 @@ struct ContentView: View {
     
     private func getModelPath(for modelName: String) -> String {
         // First check if it's the bundled default model
-        if modelName == "gemma-3-4b-it-Q4_K_S.gguf" {
-            return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_S", ofType: "gguf") ?? ""
+        if modelName == "gemma-3-4b-it-Q4_K_M.gguf" {
+            return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
         }
         
         // Otherwise check in documents directory
@@ -31,7 +31,7 @@ struct ContentView: View {
         }
         
         // If model not found, return path to default bundled model
-        return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_S", ofType: "gguf") ?? ""
+        return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
     }
     
     var body: some View {
