@@ -424,7 +424,6 @@ class Bot: LLM {
                 DispatchQueue.main.async {
                     if self.useSelectedModel {
                         self.response = newOutput
-                        print("🤖 Updated Bot.response from cloud (\(self.selectedCloudProvider.rawValue)): '\(newOutput.prefix(50))...'")
                     }
                 }
             }
@@ -436,7 +435,6 @@ class Bot: LLM {
                 DispatchQueue.main.async {
                     if !self.useSelectedModel {
                         self.response = newOutput
-                        print("🤖 Updated Bot.response from local: '\(newOutput.prefix(50))...'")
                     }
                 }
             }

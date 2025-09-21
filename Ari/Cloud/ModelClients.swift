@@ -47,7 +47,6 @@ class CloudModelClient: ObservableObject {
     func setOutput(to newOutput: String) async {
         await MainActor.run {
             self.output = newOutput
-            print("📡 CloudModelClient.setOutput: '\(newOutput.prefix(50))...'")
         }
     }
     
@@ -102,12 +101,10 @@ extension CloudModelClient {
         ]
         
         if ["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
-            // GPT-5 models use max_completion_tokens and only support temperature=1
-            requestBody["max_completion_tokens"] = 2000
+            // GPT-5 models only support temperature=1
             requestBody["temperature"] = 1.0
         } else {
-            // Other models use max_tokens and support custom temperature
-            requestBody["max_tokens"] = 2000
+            // Other models support custom temperature
             requestBody["temperature"] = 0.7
         }
         
@@ -133,15 +130,44 @@ extension CloudModelClient {
             throw ModelError.httpError(httpResponse.statusCode)
         }
         
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = json["choices"] as? [[String: Any]],
-              let firstChoice = choices.first,
-              let message = firstChoice["message"] as? [String: Any],
-              let content = message["content"] as? String else {
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            print("🚨 OpenAI API Error: Failed to parse JSON response for model \(model)")
             throw ModelError.invalidResponse
         }
-        
-        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+
+
+        guard let choices = json["choices"] as? [[String: Any]] else {
+            print("🚨 OpenAI API Error: No 'choices' array found for model \(model)")
+            throw ModelError.invalidResponse
+        }
+
+        guard let firstChoice = choices.first else {
+            print("🚨 OpenAI API Error: Empty 'choices' array for model \(model)")
+            throw ModelError.invalidResponse
+        }
+
+        guard let message = firstChoice["message"] as? [String: Any] else {
+            print("🚨 OpenAI API Error: No 'message' object in first choice for model \(model)")
+            print("🚨 First choice structure: \(firstChoice)")
+            throw ModelError.invalidResponse
+        }
+
+        guard let content = message["content"] as? String else {
+            print("🚨 OpenAI API Error: No 'content' string in message for model \(model)")
+            print("🚨 Message structure: \(message)")
+            // Check if content is null
+            if message["content"] == nil {
+                print("🚨 Content is null for model \(model)")
+            } else {
+                print("🚨 Content exists but is not a string: \(String(describing: message["content"]))")
+            }
+            throw ModelError.invalidResponse
+        }
+
+        let trimmedContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
+
+
+        return trimmedContent
     }
 }
 
@@ -189,7 +215,6 @@ extension CloudModelClient {
         let requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
-            "max_tokens": 2000,
             "temperature": 0.7
         ]
         
@@ -242,7 +267,7 @@ extension CloudModelClient {
         
         // Add current prompt with optional image for vision models
         if let imageData = imageData,
-           ["grok-2-image", "grok-4"].contains(model) {
+           ["grok-2-image", "grok-4", "grok-4-fast"].contains(model) {
             let base64Image = imageData.base64EncodedString()
             messages.append(["role": "user", "content": [
                 ["type": "text", "text": prompt],
@@ -255,7 +280,6 @@ extension CloudModelClient {
         var requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
-            "max_tokens": 2000,
             "temperature": 0.7
         ]
         
