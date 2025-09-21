@@ -74,7 +74,6 @@ open class LLM: ObservableObject {
     @MainActor public func setOutput(to newOutput: consuming String) {
         // Move the consuming operation first to avoid multiple uses
         var out = removeThinkText(from: newOutput)
-        print("🔧 RAW MODEL OUTPUT: '\(out.prefix(200))...'")
 
         // Process the output copy
 
@@ -89,10 +88,8 @@ open class LLM: ObservableObject {
         // Try to extract just the assistant's response
         if let assistantStart = out.range(of: "<|im_start|>assistant\n") {
             out = String(out[assistantStart.upperBound...])
-            print("🔧 EXTRACTED AFTER ASSISTANT TAG: '\(out.prefix(100))...'")
         } else if let assistantStart = out.range(of: "<|im_start|>assistant") {
             out = String(out[assistantStart.upperBound...])
-            print("🔧 EXTRACTED AFTER ASSISTANT: '\(out.prefix(100))...'")
         }
 
         for search in [
@@ -121,7 +118,6 @@ open class LLM: ObservableObject {
             out = out.replacingOccurrences(of: search, with: "")
         }
 
-        print("🔧 FINAL CLEANED OUTPUT: '\(out.prefix(100))...'")
         output = out
     }
     
@@ -263,15 +259,10 @@ open class LLM: ObservableObject {
         params = llama_context_default_params()
         let processorCount = Int32(ProcessInfo().processorCount)
         
-        // Set maxTokenCount based on model context limits
+        // Set maxTokenCount based on model context limits and runtime environment
         let modelContextLimit = Int(llama_model_n_ctx_train(model))
-        #if os(macOS)
-        // Use reasonable context on macOS for conversation history
-        self.maxTokenCount = min(Int(maxTokenCount), min(4096, modelContextLimit))
-        #else
-        // Use moderate context on iOS for conversation history
-        self.maxTokenCount = min(Int(maxTokenCount), min(2048, modelContextLimit))
-        #endif
+        let platformContextLimit = LLM.getPlatformContextLimit()
+        self.maxTokenCount = min(Int(maxTokenCount), min(platformContextLimit, modelContextLimit))
         
         params.n_ctx = UInt32(self.maxTokenCount)
         // Use smaller batch size to reduce memory usage
@@ -1095,6 +1086,25 @@ open class LLM: ObservableObject {
     public func encode(_ text: borrowing String) -> [Token] {
         guard let model = model else { return [] }
         return model.encode(text)
+    }
+
+    private static func getPlatformContextLimit() -> Int {
+        #if os(macOS)
+        return 20000  // 20k tokens on macOS
+        #else
+        if isRunningInAppIntent() {
+            return 2048   // 2k tokens for Siri
+        } else {
+            return 5120   // 5k tokens for iOS app
+        }
+        #endif
+    }
+
+    private static func isRunningInAppIntent() -> Bool {
+        return Bundle.main.bundleIdentifier?.contains("Intents") == true ||
+               Bundle.main.bundleIdentifier?.contains("SiriExtension") == true ||
+               ProcessInfo.processInfo.processName.contains("Intent") ||
+               ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"]?.contains("Intents") == true
     }
 }
 

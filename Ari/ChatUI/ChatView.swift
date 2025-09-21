@@ -795,11 +795,6 @@ struct ChatView: View {
             ScrollView {
                 LazyVStack {
                     let messages = chatModel.current?.messages ?? []
-                    let _ = print("🔥 UI: Rendering \(messages.count) messages")
-                    let _ = print("🔥 UI: Current conversation ID: \(chatModel.current?.id.uuidString ?? "nil")")
-                    let _ = messages.enumerated().map { index, msg in
-                        print("🔥 UI: [\(index)] \(msg.isCurrentUser ? "USER" : "AI"): '\(msg.content.prefix(30))...' - ID: \(msg.id)")
-                    }
                     
                     ForEach(messages) { message in
                         MessageView(currentMessage: message, onRetry: message.isCurrentUser ? {
@@ -845,7 +840,6 @@ struct ChatView: View {
                     scrollToBottom(with: proxy)
                 }
                 .onChange(of: chatModel.current?.messages.count) { oldValue, newValue in
-                    print("💬 Messages count changed from \(oldValue ?? 0) to \(newValue ?? 0)")
                     // Force scroll when message count changes
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                         scrollToBottom(with: proxy)
@@ -1283,17 +1277,13 @@ struct ChatView: View {
     private func getMicrophoneColor() -> Color {
         if voiceManager.conversationMode {
             if voiceManager.isRecording {
-                print("🎯 MIC DEBUG: Green (actively listening)")
                 return .green  // Actively listening
             } else if loading || isTTSSpeaking {
-                print("🎯 MIC DEBUG: Orange (loading: \(loading), isTTSSpeaking: \(isTTSSpeaking))")
                 return .orange  // Paused for AI response or TTS
             } else {
-                print("🎯 MIC DEBUG: Blue (ready in conversation mode)")
                 return .blue  // Ready in conversation mode
             }
         } else {
-            print("🎯 MIC DEBUG: Primary (not in conversation mode)")
             return .primary  // Normal state
         }
     }
@@ -1346,7 +1336,7 @@ struct ChatView: View {
         case .openai:
             return ["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
         case .grok:
-            return ["grok-2-image", "grok-4"].contains(selectedGrokModel)
+            return ["grok-2-image", "grok-4", "grok-4-fast"].contains(selectedGrokModel)
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
         case .ollama:
@@ -1366,14 +1356,12 @@ struct ChatView: View {
         
         voiceManager.onTranscriptionComplete = { transcribedText in
             guard !transcribedText.isEmpty else { return }
-            print("🎤 Voice transcription completed: '\(transcribedText)'")
 
             // Store the transcribed text and process it immediately to avoid race conditions
             let finalText = transcribedText
             DispatchQueue.main.async {
                 // Only process if we're not already loading a response
                 guard !self.loading else {
-                    print("🎤 Ignoring transcription - already processing a query")
                     return
                 }
 
@@ -1381,9 +1369,6 @@ struct ChatView: View {
                 self.isProcessingTranscription = true
                 self.inputText = finalText
 
-                print("🎤 VOICE: About to call queryLLM with: '\(finalText)'")
-                print("🎤 VOICE: Current messages before queryLLM: \(self.chatModel.current?.messages.count ?? 0)")
-                print("🎤 VOICE: Current conversation ID before queryLLM: \(self.chatModel.current?.id.uuidString ?? "nil")")
 
                 // Immediately process to avoid being overwritten by real-time transcription
                 self.queryLLM()
@@ -1398,10 +1383,8 @@ struct ChatView: View {
             DispatchQueue.main.async {
                 if isEnabled {
                     // Conversation mode is now active
-                    print("🎤 Conversation mode enabled")
                 } else {
                     // Conversation mode is now inactive
-                    print("🎤 Conversation mode disabled")
                     // Clear any pending transcription when exiting conversation mode
                     if !self.loading {
                         self.inputText = ""
@@ -1454,7 +1437,6 @@ struct ChatView: View {
 
         if let index = lastAIMessageIndex, !hasUserMessageAfterLastAI {
             // Update existing AI message (streaming) - only if no user messages came after it
-            print("💾 PERSISTENCE: Updating existing AI message at index \(index) with content: '\(bot.response.prefix(50))...'")
             conversation.messages[index].content = bot.response
 
             // Force UI update for streaming message update
@@ -1466,14 +1448,8 @@ struct ChatView: View {
             }
         } else {
             // No AI message found OR there are user messages after the last AI message, create a new one
-            if hasUserMessageAfterLastAI {
-                print("💾 PERSISTENCE: Creating new AI message (user message found after last AI)")
-            } else {
-                print("💾 PERSISTENCE: Creating new AI message (no previous AI message found)")
-            }
             let newAIMessage = Message(content: bot.response, isCurrentUser: false)
             conversation.messages.append(newAIMessage)
-            print("💾 PERSISTENCE: Total messages after adding AI: \(conversation.messages.count)")
         }
 
         // Force UI update for streaming
@@ -1495,7 +1471,6 @@ struct ChatView: View {
         guard !responseContent.isEmpty else {
             print("🤖 Warning: Bot finished with empty response")
             loading = false
-            print("🎯 BUTTON DEBUG: Loading set to false (empty response)")
             return
         }
 
@@ -1533,17 +1508,13 @@ struct ChatView: View {
         // Final state reset on main thread
         DispatchQueue.main.async {
             // Update the conversation
-            print("💾 PERSISTENCE: Final conversation update - message count: \(self.chatModel.current?.messages.count ?? 0)")
-            print("💾 PERSISTENCE: Final messages: \(self.chatModel.current?.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" } ?? [])")
             self.chatModel.update(self.chatModel.current)
-            print("💾 PERSISTENCE: Called final chatModel.update()")
 
             // Force UI refresh after AI response
             self.scrollID = UUID()
 
             // Reset loading state - this should be the ONLY place this happens when bot finishes
             self.loading = false
-            print("🎯 BUTTON DEBUG: Loading set to false in resetStateAfterBotFinishes")
 
             // Reset for next response
             self.spokenWordCount = 0
@@ -1553,10 +1524,8 @@ struct ChatView: View {
 
             // Resume conversation mode if not using TTS
             if !self.TTS && self.voiceManager.conversationMode {
-                print("🎯 BUTTON DEBUG: Resuming conversation mode (no TTS)")
                 self.voiceManager.resumeListeningInConversationMode()
             } else {
-                print("🎯 BUTTON DEBUG: Not resuming - TTS: \(self.TTS), ConversationMode: \(self.voiceManager.conversationMode)")
             }
         }
     }
@@ -1667,18 +1636,15 @@ struct ChatView: View {
 
                 // Reset loading state FIRST
                 self.loading = false
-                print("🎯 BUTTON DEBUG: Loading set to false in handleBotResponse")
 
                 // Reset for next response
                 self.spokenWordCount = 0
 
                 // Ensure conversation mode resumes if not using TTS
                 if !self.TTS && self.voiceManager.conversationMode {
-                    print("🎯 BUTTON DEBUG: Resuming conversation mode (no TTS)")
-                    self.voiceManager.resumeListeningInConversationMode()
+                        self.voiceManager.resumeListeningInConversationMode()
                 } else {
-                    print("🎯 BUTTON DEBUG: Not resuming - TTS: \(self.TTS), ConversationMode: \(self.voiceManager.conversationMode)")
-                }
+                    }
             }
         }
     }
@@ -1687,7 +1653,6 @@ struct ChatView: View {
         print("🛑 Stop called - cleaning up state")
         bot.stop()
         loading = false
-        print("🎯 BUTTON DEBUG: Loading set to false in stop()")
         speechManager.stopSpeaking()
 
         // Reset TTS state
@@ -1806,11 +1771,9 @@ struct ChatView: View {
             
             let messageToProcess = pendingUserMessage.isEmpty ? inputText : pendingUserMessage
             
-            print("💬 Processing message: '\(messageToProcess)'")
             
             // Guard against empty messages
             guard !messageToProcess.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                print("💬 Error: Empty message, aborting")
                 inputText = ""
                 pendingUserMessage = ""
                 return
@@ -1861,7 +1824,6 @@ struct ChatView: View {
             if let docURLs = documentSavedURLs {
                 userMessage.attachedDocumentFilenames = docURLs.map { $0.lastPathComponent }
             }
-            print("💬 Adding user message")
             
             guard var currentConversation = chatModel.current else {
                 print("💬 ERROR: No current conversation!")
@@ -1869,16 +1831,11 @@ struct ChatView: View {
             }
 
             // Capture conversation reference to ensure consistency throughout operation
-            print("💬 Using conversation ID: \(currentConversation.id) for message processing")
 
             currentConversation.messages.append(userMessage)
-            print("💾 PERSISTENCE: Added user message '\(userMessage.content)'")
-            print("💾 PERSISTENCE: Total messages after adding user: \(currentConversation.messages.count)")
-            print("💾 PERSISTENCE: All messages now: \(currentConversation.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" })")
 
             // IMMEDIATELY save after adding user message using the same conversation reference
             chatModel.update(currentConversation)
-            print("💾 PERSISTENCE: Called chatModel.update after adding user message")
 
             
             // Force UI update immediately
@@ -1932,11 +1889,7 @@ struct ChatView: View {
             }
 
             // Update the conversation
-            print("🎤 SAVE: Before chatModel.update - messages: \(currentConversation.messages.count)")
-            print("🎤 SAVE: Before update messages: \(currentConversation.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" })")
             chatModel.update(currentConversation)
-            print("🎤 SAVE: After chatModel.update - messages: \(currentConversation.messages.count)")
-            print("🎤 SAVE: After update messages: \(currentConversation.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" })")
             
             speechManager.setAIResponseComplete(false)
             

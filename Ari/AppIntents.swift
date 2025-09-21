@@ -251,6 +251,7 @@ struct AskAri: AppIntent {
     private func getGrokDisplayName(_ modelId: String) -> String {
         switch modelId {
         case "grok-4": return "Grok 4"
+        case "grok-4-fast": return "Grok 4 Fast"
         case "grok-4-heavy": return "Grok 4 Heavy"
         case "grok-3": return "Grok 3"
         case "grok-3-mini": return "Grok 3 Mini"

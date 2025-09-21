@@ -194,27 +194,13 @@ class ChatModel: ObservableObject {
     }
     
     public func update(_ conversation: Conversation?) {
-        guard let convo = conversation else {
-            print("💾 CHATMODEL: update() called with nil conversation!")
-            return
-        }
+        guard let convo = conversation else { return }
         if let index = self.conversations.firstIndex(where: { $0.id == convo.id}) {
-            print("💾 CHATMODEL: Updating conversation at index \(index), messages: \(convo.messages.count)")
-            print("💾 CHATMODEL: Conversation being updated ID: \(convo.id)")
-            print("💾 CHATMODEL: Current conversation ID: \(current?.id.uuidString ?? "nil")")
             self.conversations[index] = convo
-            // Also update current if it's the same conversation
             if let currentId = current?.id, currentId == convo.id {
                 current = convo
-                print("💾 CHATMODEL: Updated current conversation - now has \(convo.messages.count) messages")
-            } else {
-                print("💾 CHATMODEL: WARNING - Updated conversation is not the current one!")
-                print("💾 CHATMODEL: Current has \(current?.messages.count ?? 0) messages")
             }
-        } else {
-            print("💾 CHATMODEL: WARNING - Could not find conversation to update!")
         }
-        print("💾 CHATMODEL: Calling save() from update()")
         save()
     }
     
@@ -228,11 +214,6 @@ class ChatModel: ObservableObject {
     }
     
     public func save(_ removal: Bool = false, _ addition: Bool = false, _ update: Bool = false) {
-        print("💾 CHATMODEL: save() called - total conversations: \(conversations.count)")
-        if let current = current {
-            print("💾 CHATMODEL: Current conversation has \(current.messages.count) messages")
-            print("💾 CHATMODEL: Current messages: \(current.messages.map { "\($0.isCurrentUser ? "USER" : "AI"): '\($0.content.prefix(15))...'" })")
-        }
 
         // Clean up duplicate empty conversations before saving
         var seenEmptyConversation = false
