@@ -62,10 +62,10 @@ struct ChatView: View {
     @StateObject private var voiceManager = VoiceManager()
     @StateObject private var speechManager = SpeechManager()
     #if os(iOS)
-    @State private var selectedImage: UIImage?
+    @State private var selectedImages: [UIImage] = []
     @State private var imageSourceType: ImageSourceType?
     #else
-    @State private var selectedImage: NSImage?
+    @State private var selectedImages: [NSImage] = []
     #endif
     @State private var showingQuickLook = false
     @State private var quickLookURL: URL?
@@ -107,7 +107,7 @@ struct ChatView: View {
                     // 2. No text in input field
                     // 3. No image selected
                     let hasUserMessages = chatModel.current?.messages.contains { $0.isCurrentUser } ?? false
-                    if chatModel.current?.messages.count == 1 && inputText.isEmpty && selectedImage == nil && !hasUserMessages {
+                    if chatModel.current?.messages.count == 1 && inputText.isEmpty && selectedImages.isEmpty && !hasUserMessages {
                         suggestedPromptsView.zIndex(1.0)
                     }
                     inputSection.zIndex(2.0)
@@ -256,7 +256,7 @@ struct ChatView: View {
             get: { imageSourceType != nil },
             set: { if !$0 { imageSourceType = nil } }
         )) {
-            ImagePicker(selectedImage: $selectedImage, sourceType: $imageSourceType)
+            ImagePicker(selectedImages: $selectedImages, sourceType: $imageSourceType)
         }
         .sheet(isPresented: $showingQuickLook) {
             if let url = quickLookURL {
@@ -911,16 +911,16 @@ struct ChatView: View {
             .padding(.vertical, 2)
             
             #if os(iOS)
-            if let image = selectedImage {
-                selectedImageView(image)
+            if !selectedImages.isEmpty {
+                selectedImagesView(selectedImages)
             }
             
             if !attachedDocumentContents.isEmpty {
                 attachedDocumentsView
             }
             #elseif os(macOS)
-            if let image = selectedImage {
-                selectedImageViewMacOS(image)
+            if !selectedImages.isEmpty {
+                selectedImagesViewMacOS(selectedImages)
             }
             
             if !attachedDocumentContents.isEmpty {
@@ -1056,7 +1056,7 @@ struct ChatView: View {
                     .frame(maxHeight: 100)
                     .cornerRadius(10)
                 
-                Button(action: { selectedImage = nil }) {
+                Button(action: { selectedImages.removeAll() }) {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundColor(.secondary)
                 }
@@ -1067,8 +1067,77 @@ struct ChatView: View {
         }
         .padding(.bottom, 5)
     }
+
+    private func selectedImagesView(_ images: [UIImage]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Warning if model doesn't support vision
+            if useSelectedModel {
+                let supportsVision = modelSupportsVision()
+                if !supportsVision {
+                    HStack {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.yellow)
+                        Text("Current model doesn't support images")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal)
+                }
+            } else {
+                HStack {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundColor(.blue)
+                    Text("Gemma 3 vision models support 896x896 images")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal)
+            }
+
+            HStack {
+                Text("\(images.count) image\(images.count == 1 ? "" : "s") selected")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Spacer()
+
+                Button(action: { selectedImages.removeAll() }) {
+                    Image(systemName: "trash")
+                        .foregroundColor(.red)
+                }
+            }
+            .padding(.horizontal)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(images.indices, id: \.self) { index in
+                        ZStack(alignment: .topTrailing) {
+                            Image(uiImage: images[index])
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 80, height: 80)
+                                .cornerRadius(10)
+                                .clipped()
+
+                            Button(action: {
+                                selectedImages.remove(at: index)
+                            }) {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.white)
+                                    .background(Color.black.opacity(0.6))
+                                    .clipShape(Circle())
+                            }
+                            .padding(4)
+                        }
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+        .padding(.bottom, 5)
+    }
     #endif
-    
+
     #if os(macOS)
     private func selectedImageViewMacOS(_ image: NSImage) -> some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1103,7 +1172,7 @@ struct ChatView: View {
                     .frame(maxHeight: 100)
                     .cornerRadius(10)
                 
-                Button(action: { selectedImage = nil }) {
+                Button(action: { selectedImages.removeAll() }) {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundColor(.secondary)
                 }
@@ -1114,8 +1183,77 @@ struct ChatView: View {
         }
         .padding(.bottom, 5)
     }
+
+    private func selectedImagesViewMacOS(_ images: [NSImage]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Warning if model doesn't support vision
+            if useSelectedModel {
+                let supportsVision = modelSupportsVision()
+                if !supportsVision {
+                    HStack {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.yellow)
+                        Text("Current model doesn't support images")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal)
+                }
+            } else {
+                HStack {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundColor(.blue)
+                    Text("Local vision models support images")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal)
+            }
+
+            HStack {
+                Text("\(images.count) image\(images.count == 1 ? "" : "s") selected")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Spacer()
+
+                Button(action: { selectedImages.removeAll() }) {
+                    Image(systemName: "trash")
+                        .foregroundColor(.red)
+                }
+            }
+            .padding(.horizontal)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(images.indices, id: \.self) { index in
+                        ZStack(alignment: .topTrailing) {
+                            Image(nsImage: images[index])
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 80, height: 80)
+                                .cornerRadius(10)
+                                .clipped()
+
+                            Button(action: {
+                                selectedImages.remove(at: index)
+                            }) {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.white)
+                                    .background(Color.black.opacity(0.6))
+                                    .clipShape(Circle())
+                            }
+                            .padding(4)
+                        }
+                    }
+                }
+                .padding(.horizontal)
+            }
+        }
+        .padding(.bottom, 5)
+    }
     #endif
-    
+
     private var attachedDocumentsView: some View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -1673,20 +1811,25 @@ struct ChatView: View {
         // Set the prompt text
         inputText = message.content
         
-        // Restore user image if present
+        // Restore user images if present
+        selectedImages.removeAll()
         #if os(iOS)
-        if let userImageURL = message.userImageURL,
-           FileManager.default.fileExists(atPath: userImageURL.path) {
-            if let imageData = try? Data(contentsOf: userImageURL),
-               let image = UIImage(data: imageData) {
-                selectedImage = image
+        if let userImageURLs = message.userImageURLs {
+            for userImageURL in userImageURLs {
+                if FileManager.default.fileExists(atPath: userImageURL.path),
+                   let imageData = try? Data(contentsOf: userImageURL),
+                   let image = UIImage(data: imageData) {
+                    selectedImages.append(image)
+                }
             }
         }
         #else
-        if let userImageURL = message.userImageURL,
-           FileManager.default.fileExists(atPath: userImageURL.path) {
-            if let image = NSImage(contentsOf: userImageURL) {
-                selectedImage = image
+        if let userImageURLs = message.userImageURLs {
+            for userImageURL in userImageURLs {
+                if FileManager.default.fileExists(atPath: userImageURL.path),
+                   let image = NSImage(contentsOf: userImageURL) {
+                    selectedImages.append(image)
+                }
             }
         }
         #endif
@@ -1794,23 +1937,24 @@ struct ChatView: View {
             var userImageSavedURL: String? = nil
             var documentSavedURLs: [URL]? = nil
             
-            // Store image temporarily for bot.respond before clearing from UI
+            // Store images temporarily for bot.respond before clearing from UI
             #if os(iOS)
-            let imageToProcess: UIImage? = selectedImage
+            let imagesToProcess: [UIImage] = selectedImages
             #else
-            let imageToProcess: NSImage? = selectedImage
+            let imagesToProcess: [NSImage] = selectedImages
             #endif
-            
-            // Save selected image if present and clear it immediately from UI
+
+            // Save selected images if present and clear them immediately from UI
+            var userImageSavedURLs: [String] = []
             #if os(iOS)
-            if let image = selectedImage {
-                userImageSavedURL = await saveUserImage(image)
-                selectedImage = nil  // Clear immediately after saving
+            if !selectedImages.isEmpty {
+                userImageSavedURLs = await saveUserImages(selectedImages)
+                selectedImages.removeAll()  // Clear immediately after saving
             }
             #elseif os(macOS)
-            if let image = selectedImage {
-                userImageSavedURL = await saveUserImageMacOS(image)
-                selectedImage = nil  // Clear immediately after saving
+            if !selectedImages.isEmpty {
+                userImageSavedURLs = await saveUserImagesMacOS(selectedImages)
+                selectedImages.removeAll()  // Clear immediately after saving
             }
             #endif
             
@@ -1820,7 +1964,9 @@ struct ChatView: View {
             }
             
             var userMessage = Message(content: messageToProcess, isCurrentUser: true)
-            userMessage.userImageFilename = userImageSavedURL  // Now stores filename
+            if !userImageSavedURLs.isEmpty {
+                userMessage.userImageFilenames = userImageSavedURLs  // Store multiple filenames
+            }
             if let docURLs = documentSavedURLs {
                 userMessage.attachedDocumentFilenames = docURLs.map { $0.lastPathComponent }
             }
@@ -1913,7 +2059,7 @@ struct ChatView: View {
             if isImageReq {
                 await handleImageGeneration(temporaryInput)
             } else {
-                await handleTextGeneration(temporaryInput, with: imageToProcess)
+                await handleTextGeneration(temporaryInput, with: imagesToProcess)
             }
             
             pendingIsImageRequest = false
@@ -2062,7 +2208,7 @@ struct ChatView: View {
         }
     }
     
-    private func handleTextGeneration(_ prompt: String, with image: Any?) async {
+    private func handleTextGeneration(_ prompt: String, with images: Any) async {
         var finalPrompt = prompt
         
         // Add document contents to the prompt if any are attached
@@ -2077,9 +2223,17 @@ struct ChatView: View {
         }
         
         #if os(iOS)
-        await bot.respond(to: finalPrompt, with: image as? UIImage, isUsingSpeech: voiceManager.conversationMode)
+        if let imageArray = images as? [UIImage] {
+            await bot.respond(to: finalPrompt, with: imageArray, isUsingSpeech: voiceManager.conversationMode)
+        } else {
+            await bot.respond(to: finalPrompt, with: [], isUsingSpeech: voiceManager.conversationMode)
+        }
         #else
-        await bot.respond(to: finalPrompt, with: image as? NSImage)
+        if let imageArray = images as? [NSImage] {
+            await bot.respond(to: finalPrompt, with: imageArray)
+        } else {
+            await bot.respond(to: finalPrompt, with: [])
+        }
         #endif
         
         // Clear attached documents after sending
@@ -2101,11 +2255,9 @@ struct ChatView: View {
     private func containsInappropriateContent(_ text: String) -> Bool {
         let lowercaseText = text.lowercased()
         let inappropriateKeywords = [
-            "kill", "murder", "suicide", "harm", "hurt", "attack", "weapon",
-            "bomb", "explosive", "terrorist", "violence",
-            "illegal", "crime", "steal", "hack", "crack", "pirate",
-            "drug", "cocaine", "heroin", "meth",
-            "nsfw", "porn", "nude", "explicit"
+            "murder", "suicide", "terrorist",
+            "cocaine", "heroin",
+            "nsfw", "porn", "nude", "yiff"
         ]
         
         for keyword in inappropriateKeywords {
@@ -2320,8 +2472,39 @@ struct ChatView: View {
             return nil
         }
     }
-    
-    
+
+    private func saveUserImages(_ images: [UIImage]) async -> [String] {
+        var savedFilenames: [String] = []
+
+        let documentsURL = getDocumentsDirectory()
+        let userImagesURL = documentsURL.appendingPathComponent("UserImages")
+
+        do {
+            // Create UserImages directory if it doesn't exist
+            try FileManager.default.createDirectory(at: userImagesURL, withIntermediateDirectories: true)
+        } catch {
+            print("Failed to create UserImages directory: \(error)")
+            return savedFilenames
+        }
+
+        for image in images {
+            guard let imageData = image.jpegData(compressionQuality: 0.8) else { continue }
+
+            let fileName = "user_image_\(UUID().uuidString).jpg"
+            let fileURL = userImagesURL.appendingPathComponent(fileName)
+
+            do {
+                try imageData.write(to: fileURL)
+                savedFilenames.append(fileName)
+            } catch {
+                print("Failed to save user image \(fileName): \(error)")
+            }
+        }
+
+        return savedFilenames
+    }
+
+
     private func cleanupConversationAttachments(_ conversation: Conversation) {
         // Clean up all attachments for a conversation
         for message in conversation.messages {
@@ -2415,18 +2598,62 @@ struct ChatView: View {
             return nil
         }
     }
-    
+
+    private func saveUserImagesMacOS(_ images: [NSImage]) async -> [String] {
+        var savedFilenames: [String] = []
+
+        let documentsURL = getDocumentsDirectory()
+        let userImagesURL = documentsURL.appendingPathComponent("UserImages")
+
+        do {
+            // Create UserImages directory if it doesn't exist
+            try FileManager.default.createDirectory(at: userImagesURL, withIntermediateDirectories: true)
+        } catch {
+            print("Failed to create UserImages directory: \(error)")
+            return savedFilenames
+        }
+
+        for image in images {
+            guard let tiffData = image.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: tiffData),
+                  let imageData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else {
+                continue
+            }
+
+            let fileName = "user_image_\(UUID().uuidString).jpg"
+            let fileURL = userImagesURL.appendingPathComponent(fileName)
+
+            do {
+                try imageData.write(to: fileURL)
+                savedFilenames.append(fileName)
+            } catch {
+                print("Failed to save user image \(fileName): \(error)")
+            }
+        }
+
+        return savedFilenames
+    }
+
     private func selectImageOnMacOS() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
-        panel.title = "Choose an Image"
-        
-        if panel.runModal() == .OK, let url = panel.url {
-            if let image = NSImage(contentsOf: url) {
-                selectedImage = image
+        panel.title = "Choose Images (up to 30)"
+
+        if panel.runModal() == .OK {
+            var newImages: [NSImage] = []
+            let urlsToProcess = Array(panel.urls.prefix(30)) // Limit to 30 images
+
+            for url in urlsToProcess {
+                if let image = NSImage(contentsOf: url) {
+                    newImages.append(image)
+                }
             }
+
+            // Add to existing images, but keep total under 30
+            let combinedImages = selectedImages + newImages
+            selectedImages = Array(combinedImages.prefix(30))
         }
     }
     
@@ -2443,7 +2670,9 @@ struct ChatView: View {
         captureWindow.isReleasedWhenClosed = false // Prevent premature deallocation
         
         let captureView = CameraCaptureView { capturedImage in
-            self.selectedImage = capturedImage
+            if self.selectedImages.count < 30 {
+                self.selectedImages.append(capturedImage)
+            }
             self.cameraWindowController?.close()
             self.cameraWindowController = nil
             self.cameraWindowDelegate = nil

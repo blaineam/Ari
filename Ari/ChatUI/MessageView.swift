@@ -190,49 +190,103 @@ struct MessageView: View {
                             onRetry: currentMessage.isCurrentUser ? onRetry : nil)
             }
             
-            // Display user-provided image if present
-            if currentMessage.isCurrentUser, let userImageURL = currentMessage.userImageURL {
-                // For local files, use LocalImageView for proper iCloud handling
-                if userImageURL.isFileURL {
-                    LocalImageView(
-                        url: userImageURL,
-                        width: 200,
-                        height: 200,
-                        strokeColor: Color.blue.opacity(0.3)
-                    )
-                    .onTapGesture {
-                        #if os(iOS)
-                        showingQuickLook = true
-                        #else
-                        NSWorkspace.shared.open(userImageURL)
-                        #endif
-                    }
-                    .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
-                } else {
-                    // Remote URL - use AsyncImage
-                    AsyncImage(url: userImageURL) { image in
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: 200, height: 200)
-                        .clipped()
-                        .cornerRadius(20)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20)
-                                .stroke(Color.blue.opacity(0.3), lineWidth: 1)
+            // Display user-provided images if present
+            if currentMessage.isCurrentUser, let userImageURLs = currentMessage.userImageURLs, !userImageURLs.isEmpty {
+                if userImageURLs.count == 1 {
+                    // Single image - use existing layout
+                    let userImageURL = userImageURLs[0]
+                    if userImageURL.isFileURL {
+                        LocalImageView(
+                            url: userImageURL,
+                            width: 200,
+                            height: 200,
+                            strokeColor: Color.blue.opacity(0.3)
                         )
-                } placeholder: {
-                    ProgressView()
-                        .frame(width: 200, height: 200)
-                        .background(Color.secondary.opacity(0.1))
-                        .cornerRadius(20)
+                        .onTapGesture {
+                            #if os(iOS)
+                            showingQuickLook = true
+                            #else
+                            NSWorkspace.shared.open(userImageURL)
+                            #endif
+                        }
+                        .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
+                    } else {
+                        // Remote URL - use AsyncImage
+                        AsyncImage(url: userImageURL) { image in
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 200, height: 200)
+                            .clipped()
+                            .cornerRadius(20)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 20)
+                                    .stroke(Color.blue.opacity(0.3), lineWidth: 1)
+                            )
+                    } placeholder: {
+                        ProgressView()
+                            .frame(width: 200, height: 200)
+                            .background(Color.secondary.opacity(0.1))
+                            .cornerRadius(20)
+                        }
+                        .onTapGesture {
+                            #if os(iOS)
+                            showingQuickLook = true
+                            #else
+                            NSWorkspace.shared.open(userImageURL)
+                            #endif
+                        }
+                        .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
                     }
-                    .onTapGesture {
-                        #if os(iOS)
-                        showingQuickLook = true
-                        #else
-                        NSWorkspace.shared.open(userImageURL)
-                        #endif
+                } else {
+                    // Multiple images - use horizontal scroll
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(userImageURLs.enumerated()), id: \.offset) { index, userImageURL in
+                                if userImageURL.isFileURL {
+                                    LocalImageView(
+                                        url: userImageURL,
+                                        width: 120,
+                                        height: 120,
+                                        strokeColor: Color.blue.opacity(0.3)
+                                    )
+                                    .onTapGesture {
+                                        #if os(iOS)
+                                        showingQuickLook = true
+                                        #else
+                                        NSWorkspace.shared.open(userImageURL)
+                                        #endif
+                                    }
+                                } else {
+                                    // Remote URL - use AsyncImage
+                                    AsyncImage(url: userImageURL) { image in
+                                    image
+                                        .resizable()
+                                        .aspectRatio(contentMode: .fill)
+                                        .frame(width: 120, height: 120)
+                                        .clipped()
+                                        .cornerRadius(15)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 15)
+                                                .stroke(Color.blue.opacity(0.3), lineWidth: 1)
+                                        )
+                                } placeholder: {
+                                    ProgressView()
+                                        .frame(width: 120, height: 120)
+                                        .background(Color.secondary.opacity(0.1))
+                                        .cornerRadius(15)
+                                    }
+                                    .onTapGesture {
+                                        #if os(iOS)
+                                        showingQuickLook = true
+                                        #else
+                                        NSWorkspace.shared.open(userImageURL)
+                                        #endif
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal)
                     }
                     .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
                 }
@@ -313,11 +367,12 @@ struct MessageView: View {
         .padding()
         #if os(iOS)
         .sheet(isPresented: $showingQuickLook) {
-            // Show either AI-generated image or user-provided image
+            // Show either AI-generated image or user-provided image(s)
             if let imageURL = currentMessage.imageURL {
                 QuickLookImageView(url: imageURL)
-            } else if let userImageURL = currentMessage.userImageURL {
-                QuickLookImageView(url: userImageURL)
+            } else if let userImageURLs = currentMessage.userImageURLs, let firstImageURL = userImageURLs.first {
+                // For now, show first image. TODO: Could enhance to show all images
+                QuickLookImageView(url: firstImageURL)
             }
         }
         #endif

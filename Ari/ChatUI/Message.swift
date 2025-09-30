@@ -8,7 +8,8 @@ struct Message: Identifiable, Hashable, Codable {
     // Store relative paths/filenames for local files
     var imageFilename: String? = nil  // Filename for AI-generated image
     var remoteImageURL: URL? = nil  // Keep remote URL as backup
-    var userImageFilename: String? = nil  // Filename for user-provided image
+    var userImageFilename: String? = nil  // Filename for user-provided image (backward compatibility)
+    var userImageFilenames: [String]? = nil  // Filenames for multiple user-provided images
     var attachedDocumentFilenames: [String]? = nil  // Document filenames
     
     // CodingKeys for custom encoding/decoding
@@ -19,6 +20,7 @@ struct Message: Identifiable, Hashable, Codable {
         case imageFilename
         case remoteImageURL
         case userImageFilename
+        case userImageFilenames
         case attachedDocumentFilenames
         // Legacy keys for backward compatibility
         case imageURL
@@ -39,6 +41,7 @@ struct Message: Identifiable, Hashable, Codable {
         imageFilename = try container.decodeIfPresent(String.self, forKey: .imageFilename)
         remoteImageURL = try container.decodeIfPresent(URL.self, forKey: .remoteImageURL)
         userImageFilename = try container.decodeIfPresent(String.self, forKey: .userImageFilename)
+        userImageFilenames = try container.decodeIfPresent([String].self, forKey: .userImageFilenames)
         attachedDocumentFilenames = try container.decodeIfPresent([String].self, forKey: .attachedDocumentFilenames)
         
         // Handle backward compatibility with old URL properties
@@ -82,6 +85,7 @@ struct Message: Identifiable, Hashable, Codable {
         try container.encodeIfPresent(imageFilename, forKey: .imageFilename)
         try container.encodeIfPresent(remoteImageURL, forKey: .remoteImageURL)
         try container.encodeIfPresent(userImageFilename, forKey: .userImageFilename)
+        try container.encodeIfPresent(userImageFilenames, forKey: .userImageFilenames)
         try container.encodeIfPresent(attachedDocumentFilenames, forKey: .attachedDocumentFilenames)
     }
     
@@ -102,6 +106,19 @@ struct Message: Identifiable, Hashable, Codable {
     var userImageURL: URL? {
         guard let filename = userImageFilename else { return nil }
         return Self.getDocumentsDirectory()?.appendingPathComponent("UserImages").appendingPathComponent(filename)
+    }
+
+    var userImageURLs: [URL]? {
+        // First check for multiple images
+        if let filenames = userImageFilenames, !filenames.isEmpty {
+            guard let docsDir = Self.getDocumentsDirectory() else { return nil }
+            return filenames.map { docsDir.appendingPathComponent("UserImages").appendingPathComponent($0) }
+        }
+        // Fall back to single image for backward compatibility
+        else if let singleURL = userImageURL {
+            return [singleURL]
+        }
+        return nil
     }
     
     var attachedDocumentURLs: [URL]? {

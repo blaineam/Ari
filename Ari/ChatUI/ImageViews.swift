@@ -14,16 +14,16 @@ import SwiftUI
 
 // Modern photo picker using PHPicker
 struct PhotoPicker: UIViewControllerRepresentable {
-    @Binding var selectedImage: UIImage?
+    @Binding var selectedImages: [UIImage]
     @Binding var sourceType: ImageSourceType?
     @Environment(\.dismiss) var dismiss
-    
+
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var config = PHPickerConfiguration(photoLibrary: .shared())
         config.filter = .images
-        config.selectionLimit = 1
+        config.selectionLimit = 30  // Support up to 30 images
         config.preferredAssetRepresentationMode = .current
-        
+
         let picker = PHPickerViewController(configuration: config)
         picker.delegate = context.coordinator
         return picker
@@ -45,23 +45,41 @@ struct PhotoPicker: UIViewControllerRepresentable {
         func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
             parent.dismiss()
             parent.sourceType = nil
-            guard let result = results.first else { return }
-            
-            // Load the image
-            if result.itemProvider.canLoadObject(ofClass: UIImage.self) {
-                result.itemProvider.loadObject(ofClass: UIImage.self) { [weak self] image, error in
-                    if let image = image as? UIImage {
-                        DispatchQueue.main.async {
-                            // Convert to JPEG for consistent handling
-                            if let jpegData = image.jpegData(compressionQuality: 0.9),
-                               let jpegImage = UIImage(data: jpegData) {
-                                self?.parent.selectedImage = jpegImage
-                            } else {
-                                self?.parent.selectedImage = image
+
+            let dispatchGroup = DispatchGroup()
+            var newImages: [UIImage] = []
+            let queue = DispatchQueue(label: "imageProcessing", qos: .userInitiated)
+
+            for result in results {
+                if result.itemProvider.canLoadObject(ofClass: UIImage.self) {
+                    dispatchGroup.enter()
+                    result.itemProvider.loadObject(ofClass: UIImage.self) { image, error in
+                        defer { dispatchGroup.leave() }
+
+                        if let image = image as? UIImage {
+                            queue.async {
+                                // Convert to JPEG for consistent handling
+                                let processedImage: UIImage
+                                if let jpegData = image.jpegData(compressionQuality: 0.9),
+                                   let jpegImage = UIImage(data: jpegData) {
+                                    processedImage = jpegImage
+                                } else {
+                                    processedImage = image
+                                }
+
+                                DispatchQueue.main.async {
+                                    newImages.append(processedImage)
+                                }
                             }
                         }
                     }
                 }
+            }
+
+            dispatchGroup.notify(queue: .main) {
+                // Add new images to existing selection, but limit to 30 total
+                let combinedImages = self.parent.selectedImages + newImages
+                self.parent.selectedImages = Array(combinedImages.prefix(30))
             }
         }
     }
@@ -69,13 +87,13 @@ struct PhotoPicker: UIViewControllerRepresentable {
 
 // Camera capture view using a wrapper to fix presentation issues
 struct CameraView: View {
-    @Binding var selectedImage: UIImage?
+    @Binding var selectedImages: [UIImage]
     @Binding var sourceType: ImageSourceType?
     @State private var isPresented = true
     @Environment(\.dismiss) var dismiss
     
     var body: some View {
-        CameraPickerWrapper(selectedImage: $selectedImage, isPresented: $isPresented)
+        CameraPickerWrapper(selectedImages: $selectedImages, isPresented: $isPresented)
             .ignoresSafeArea()
             .onChange(of: isPresented) { _, newValue in
                 if !newValue {
@@ -87,7 +105,7 @@ struct CameraView: View {
 }
 
 struct CameraPickerWrapper: UIViewControllerRepresentable {
-    @Binding var selectedImage: UIImage?
+    @Binding var selectedImages: [UIImage]
     @Binding var isPresented: Bool
     
     func makeUIViewController(context: Context) -> UIViewController {
@@ -125,14 +143,20 @@ struct CameraPickerWrapper: UIViewControllerRepresentable {
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey : Any]) {
             if let image = info[.originalImage] as? UIImage {
                 // Convert to JPEG for consistent handling
+                let processedImage: UIImage
                 if let jpegData = image.jpegData(compressionQuality: 0.9),
                    let jpegImage = UIImage(data: jpegData) {
-                    parent.selectedImage = jpegImage
+                    processedImage = jpegImage
                 } else {
-                    parent.selectedImage = image
+                    processedImage = image
+                }
+
+                // Add to array if we haven't reached the limit
+                if parent.selectedImages.count < 30 {
+                    parent.selectedImages.append(processedImage)
                 }
             }
-            
+
             picker.dismiss(animated: false) {
                 self.parent.isPresented = false
             }
@@ -153,17 +177,17 @@ enum ImageSourceType {
 }
 
 struct ImagePicker: View {
-    @Binding var selectedImage: UIImage?
+    @Binding var selectedImages: [UIImage]
     @Binding var sourceType: ImageSourceType?
     @Environment(\.dismiss) var dismiss
-    
+
     var body: some View {
         Group {
             switch sourceType {
             case .camera:
-                CameraView(selectedImage: $selectedImage, sourceType: $sourceType)
+                CameraView(selectedImages: $selectedImages, sourceType: $sourceType)
             case .photoLibrary:
-                PhotoPicker(selectedImage: $selectedImage, sourceType: $sourceType)
+                PhotoPicker(selectedImages: $selectedImages, sourceType: $sourceType)
             default:
                 Text("Media Source Not Specified")
             }

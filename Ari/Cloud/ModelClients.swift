@@ -62,7 +62,8 @@ extension CloudModelClient {
         model: String,
         apiKey: String,
         history: [Chat] = [],
-        imageData: Data? = nil
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
     ) async throws -> String {
         guard let url = URL(string: "https://api.openai.com/v1/chat/completions") else {
             throw ModelError.invalidURL
@@ -72,6 +73,7 @@ extension CloudModelClient {
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
         
         var messages: [[String: Any]] = [
             ["role": "system", "content": "You are a helpful assistant named Ari."]
@@ -82,14 +84,19 @@ extension CloudModelClient {
             messages.append(["role": role, "content": chat.content])
         }
         
-        // Add current prompt with optional image
-        if let imageData = imageData,
+        // Add current prompt with optional images
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        if !imagesToProcess.isEmpty &&
            ["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
-            let base64Image = imageData.base64EncodedString()
-            messages.append(["role": "user", "content": [
-                ["type": "text", "text": prompt],
-                ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(base64Image)"]]
-            ]])
+            var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
+
+            for imageData in imagesToProcess {
+                let base64Image = imageData.base64EncodedString()
+                contentArray.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(base64Image)"]])
+            }
+
+            messages.append(["role": "user", "content": contentArray])
         } else {
             messages.append(["role": "user", "content": prompt])
         }
@@ -178,7 +185,8 @@ extension CloudModelClient {
         model: String,
         apiKey: String,
         history: [Chat] = [],
-        imageData: Data? = nil
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
     ) async throws -> String {
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else {
             throw ModelError.invalidURL
@@ -189,6 +197,7 @@ extension CloudModelClient {
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        request.timeoutInterval = 600  // 10 minutes timeout
         
         var messages: [[String: Any]] = []
         
@@ -197,17 +206,22 @@ extension CloudModelClient {
             messages.append(["role": role, "content": chat.content])
         }
         
-        // Add current prompt with optional image
-        if let imageData = imageData {
-            let base64Image = imageData.base64EncodedString()
-            messages.append(["role": "user", "content": [
-                ["type": "text", "text": prompt],
-                ["type": "image", "source": [
+        // Add current prompt with optional images
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        if !imagesToProcess.isEmpty {
+            var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
+
+            for imageData in imagesToProcess {
+                let base64Image = imageData.base64EncodedString()
+                contentArray.append(["type": "image", "source": [
                     "type": "base64",
                     "media_type": "image/jpeg",
                     "data": base64Image
-                ]]
-            ]])
+                ]])
+            }
+
+            messages.append(["role": "user", "content": contentArray])
         } else {
             messages.append(["role": "user", "content": prompt])
         }
@@ -244,6 +258,7 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
+        imageDataArray: [Data] = [],
         enableWebSearch: Bool = false,
         maxSearchResults: Int = 10
     ) async throws -> (content: String, citations: [String]?) {
@@ -255,6 +270,7 @@ extension CloudModelClient {
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
         
         var messages: [[String: Any]] = [
             ["role": "system", "content": "You are Grok, a helpful AI assistant."]
@@ -265,14 +281,19 @@ extension CloudModelClient {
             messages.append(["role": role, "content": chat.content])
         }
         
-        // Add current prompt with optional image for vision models
-        if let imageData = imageData,
+        // Add current prompt with optional images for vision models
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        if !imagesToProcess.isEmpty &&
            ["grok-2-image", "grok-4", "grok-4-fast"].contains(model) {
-            let base64Image = imageData.base64EncodedString()
-            messages.append(["role": "user", "content": [
-                ["type": "text", "text": prompt],
-                ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(base64Image)"]]
-            ]])
+            var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
+
+            for imageData in imagesToProcess {
+                let base64Image = imageData.base64EncodedString()
+                contentArray.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(base64Image)"]])
+            }
+
+            messages.append(["role": "user", "content": contentArray])
         } else {
             messages.append(["role": "user", "content": prompt])
         }
@@ -339,6 +360,7 @@ extension CloudModelClient {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
         
         // Build messages array for chat endpoint
         var messages: [[String: String]] = []
@@ -389,6 +411,7 @@ extension CloudModelClient {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
         
         // Build conversation context
         var contextPrompt = ""
@@ -452,6 +475,7 @@ extension CloudModelClient {
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
         
         let requestBody: [String: Any] = [
             "model": "gen-3-turbo",  // Using Gen-3 Turbo for faster generation
@@ -495,6 +519,7 @@ extension CloudModelClient {
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            request.timeoutInterval = 600  // 10 minutes timeout
             
             do {
                 let (data, response) = try await URLSession.shared.data(for: request)
@@ -569,6 +594,7 @@ extension CloudModelClient {
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
         
         // Different parameters based on provider
         var requestBody: [String: Any] = [
