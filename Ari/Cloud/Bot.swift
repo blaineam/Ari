@@ -8,6 +8,80 @@
 import Foundation
 import SwiftUI
 import Combine
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
+
+// MARK: - Image Compression Utilities
+#if os(iOS)
+extension UIImage {
+    func compressedForAPI() -> Data? {
+        // Resize to max 2048x2048 while maintaining aspect ratio
+        let resized = self.resized(to: CGSize(width: 2048, height: 2048))
+        // Compress to JPEG with 0.7 quality
+        return resized.jpegData(compressionQuality: 0.7)
+    }
+
+    func resized(to targetSize: CGSize) -> UIImage {
+        let size = self.size
+
+        let widthRatio  = targetSize.width  / size.width
+        let heightRatio = targetSize.height / size.height
+
+        // Use the smaller ratio to maintain aspect ratio
+        let scaleFactor = min(widthRatio, heightRatio)
+
+        // Don't upscale images
+        let finalScale = min(scaleFactor, 1.0)
+
+        let scaledSize = CGSize(width: size.width * finalScale, height: size.height * finalScale)
+
+        let renderer = UIGraphicsImageRenderer(size: scaledSize)
+        return renderer.image { _ in
+            self.draw(in: CGRect(origin: .zero, size: scaledSize))
+        }
+    }
+}
+#else
+extension NSImage {
+    func compressedForAPI() -> Data? {
+        // Resize to max 2048x2048 while maintaining aspect ratio
+        let resized = self.resized(to: CGSize(width: 2048, height: 2048))
+
+        // Convert to JPEG with 0.7 quality
+        guard let tiffData = resized.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiffData) else { return nil }
+
+        return bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
+    }
+
+    func resized(to targetSize: CGSize) -> NSImage {
+        let size = self.size
+
+        let widthRatio  = targetSize.width  / size.width
+        let heightRatio = targetSize.height / size.height
+
+        // Use the smaller ratio to maintain aspect ratio
+        let scaleFactor = min(widthRatio, heightRatio)
+
+        // Don't upscale images
+        let finalScale = min(scaleFactor, 1.0)
+
+        let scaledSize = CGSize(width: size.width * finalScale, height: size.height * finalScale)
+
+        let resizedImage = NSImage(size: scaledSize)
+        resizedImage.lockFocus()
+
+        NSGraphicsContext.current?.imageInterpolation = .high
+        self.draw(in: CGRect(origin: .zero, size: scaledSize))
+
+        resizedImage.unlockFocus()
+        return resizedImage
+    }
+}
+#endif
 
 class Bot: LLM {
     @Published var error: String? = nil
@@ -166,6 +240,11 @@ class Bot: LLM {
     #if os(iOS)
     @MainActor
     func respond(to input: String, with image: UIImage?, isUsingSpeech: Bool = false) async {
+        await respond(to: input, with: image != nil ? [image!] : [], isUsingSpeech: isUsingSpeech)
+    }
+
+    @MainActor
+    func respond(to input: String, with images: [UIImage], isUsingSpeech: Bool = false) async {
         await selectedModelClient.clearOutput()
         working = true
         speechMode = isUsingSpeech
@@ -174,7 +253,10 @@ class Bot: LLM {
             do {
                 let apiKey: String
                 var response: String
-                
+
+                // Convert images to compressed data array (max 2048x2048, quality 0.7)
+                let imageDataArray = images.compactMap { $0.compressedForAPI() }
+
                 switch selectedCloudProvider {
                 case .openai:
                     guard let key = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !key.isEmpty else {
@@ -188,7 +270,7 @@ class Bot: LLM {
                         model: selectedOpenAIModel,
                         apiKey: apiKey,
                         history: history,
-                        imageData: image?.jpegData(compressionQuality: 0.8)
+                        imageDataArray: imageDataArray
                     )
                     
                 case .grok:
@@ -205,7 +287,7 @@ class Bot: LLM {
                         model: selectedGrokModel,
                         apiKey: apiKey,
                         history: history,
-                        imageData: image?.jpegData(compressionQuality: 0.8),
+                        imageDataArray: imageDataArray,
                         enableWebSearch: webSearchEnabled,
                         maxSearchResults: maxSearchResults > 0 ? maxSearchResults : 10
                     )
@@ -230,7 +312,7 @@ class Bot: LLM {
                         model: selectedAnthropicModel,
                         apiKey: apiKey,
                         history: history,
-                        imageData: image?.jpegData(compressionQuality: 0.8)
+                        imageDataArray: imageDataArray
                     )
                     
                 case .ollama:
@@ -267,7 +349,7 @@ class Bot: LLM {
             }
         } else {
             // Use local model with image support
-            await super.respond(to: input, with: image)
+            await super.respond(to: input, with: images.first)
         }
         
         working = false
@@ -277,6 +359,11 @@ class Bot: LLM {
     #if os(macOS)
     @MainActor
     override func respond(to input: String, with image: NSImage?) async {
+        await respond(to: input, with: image != nil ? [image!] : [])
+    }
+
+    @MainActor
+    func respond(to input: String, with images: [NSImage]) async {
         await selectedModelClient.clearOutput()
         working = true
         
@@ -284,7 +371,10 @@ class Bot: LLM {
             do {
                 let apiKey: String
                 var response: String
-                
+
+                // Convert NSImages to compressed data array (max 2048x2048, quality 0.7)
+                let imageDataArray = images.compactMap { $0.compressedForAPI() }
+
                 switch selectedCloudProvider {
                 case .openai:
                     guard let key = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !key.isEmpty else {
@@ -293,21 +383,13 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
-                    
-                    // Convert NSImage to Data
-                    var imageData: Data? = nil
-                    if let image = image,
-                       let tiffData = image.tiffRepresentation,
-                       let bitmap = NSBitmapImageRep(data: tiffData) {
-                        imageData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8])
-                    }
-                    
+
                     response = try await selectedModelClient.makeOpenAIRequest(
                         prompt: input,
                         model: selectedOpenAIModel,
                         apiKey: apiKey,
                         history: history,
-                        imageData: imageData
+                        imageDataArray: imageDataArray
                     )
                     
                 case .grok:
@@ -318,14 +400,6 @@ class Bot: LLM {
                     }
                     apiKey = key
                     
-                    // Convert NSImage to Data
-                    var imageData: Data? = nil
-                    if let image = image,
-                       let tiffData = image.tiffRepresentation,
-                       let bitmap = NSBitmapImageRep(data: tiffData) {
-                        imageData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8])
-                    }
-                    
                     let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
                     let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
                     let grokResponse = try await selectedModelClient.makeGrokRequest(
@@ -333,7 +407,7 @@ class Bot: LLM {
                         model: selectedGrokModel,
                         apiKey: apiKey,
                         history: history,
-                        imageData: imageData,
+                        imageDataArray: imageDataArray,
                         enableWebSearch: webSearchEnabled,
                         maxSearchResults: maxSearchResults > 0 ? maxSearchResults : 10
                     )
@@ -354,20 +428,12 @@ class Bot: LLM {
                     }
                     apiKey = key
                     
-                    // Convert NSImage to Data
-                    var imageData: Data? = nil
-                    if let image = image,
-                       let tiffData = image.tiffRepresentation,
-                       let bitmap = NSBitmapImageRep(data: tiffData) {
-                        imageData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8])
-                    }
-                    
                     response = try await selectedModelClient.makeAnthropicRequest(
                         prompt: input,
                         model: selectedAnthropicModel,
                         apiKey: apiKey,
                         history: history,
-                        imageData: imageData
+                        imageDataArray: imageDataArray
                     )
                     
                 case .ollama:
@@ -404,7 +470,7 @@ class Bot: LLM {
             }
         } else {
             // Use local model with image support
-            await super.respond(to: input, with: image)
+            await super.respond(to: input, with: images.first)
         }
         
         working = false
