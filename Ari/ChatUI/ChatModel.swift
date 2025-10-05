@@ -55,26 +55,94 @@ class ChatModel: ObservableObject {
         save()
     }
     
-    public func load() {
-        // First try to load from the main file
-        var loadedConversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self)
+public func load() {
+    var allConversations: [Conversation] = []
+    
+    // Load from main file
+    if let mainConvos = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) {
+        allConversations.append(contentsOf: mainConvos)
+    }
+    
+    // Load from versioned files
+    let cloudURL = Storage.getCloudURL()
+    do {
+        let contents = try FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: [.contentModificationDateKey], options: [])
         
-        // If that fails or is empty, check for iCloud versioned files
-        if loadedConversations == nil || loadedConversations?.isEmpty == true {
-            loadedConversations = loadFromLatestVersion()
+        let versionedFiles = contents.filter { url in
+            let name = url.lastPathComponent
+            return name.hasPrefix("conversations ") && name.hasSuffix(".json")  // Note the space before number
         }
         
-        self.conversations = loadedConversations ?? []
-        
-        if conversations.isEmpty {
-            self.conversations.insert(Conversation(), at: 0)
-            self.current = self.conversations.first
-            save()
-        } else if current == nil {
-            // Set current to first conversation if not set
-            current = self.conversations.first
+        for fileURL in versionedFiles {
+            if let data = try? Data(contentsOf: fileURL),
+               let convos = try? JSONDecoder().decode([Conversation].self, from: data) {
+                allConversations.append(contentsOf: convos)
+                print("Loaded \(convos.count) conversations from versioned file: \(fileURL.lastPathComponent)")
+            }
+        }
+    } catch {
+        print("Error loading versioned files: \(error)")
+    }
+    
+    // Merge unique conversations by ID, keeping the one with most recent last message
+    var uniqueConversations: [UUID: Conversation] = [:]
+    for convo in allConversations {
+        if let existing = uniqueConversations[convo.id],
+           let existingLastMsgDate = existing.messages.last?.id.uuidString,
+           let newLastMsgDate = convo.messages.last?.id.uuidString,
+           existingLastMsgDate > newLastMsgDate {  // Keep the one with "later" ID (approximate recency)
+            continue
+        }
+        uniqueConversations[convo.id] = convo
+    }
+    
+    self.conversations = Array(uniqueConversations.values)
+        .sorted { ($0.messages.last?.id ?? UUID()) > ($1.messages.last?.id ?? UUID()) }  // Sort by approximate recency
+    
+    print("Merged \(allConversations.count) conversations into \(self.conversations.count) unique ones")
+    
+    // Save merged to main file
+    save()
+    
+// Clean up versioned files with retry logic
+let contents = try? FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: nil, options: [])
+if let contents = contents {
+    let versionedFiles = contents.filter { url in
+        let name = url.lastPathComponent
+        return name.hasPrefix("conversations ") && name.hasSuffix(".json")
+    }
+    
+    for fileURL in versionedFiles {
+        var attempts = 0
+        var deleted = false
+        while attempts < 3 && !deleted {
+            do {
+                try FileManager.default.removeItem(at: fileURL)
+                print("Deleted versioned file: \(fileURL.lastPathComponent)")
+                deleted = true
+            } catch {
+                attempts += 1
+                if attempts < 3 {
+                    print("Retry \(attempts) deleting \(fileURL.lastPathComponent): \(error)")
+                    Thread.sleep(forTimeInterval: 1.0) // 1 second delay
+                } else {
+                    print("Failed to delete versioned file after 3 attempts: \(fileURL.lastPathComponent) - \(error)")
+                }
+            }
         }
     }
+} else {
+    print("Could not list iCloud directory for cleanup")
+}
+    
+    if self.conversations.isEmpty {
+        self.conversations.insert(Conversation(), at: 0)
+        self.current = self.conversations.first
+        save()
+    } else if current == nil {
+        current = self.conversations.first
+    }
+}
     
     private func loadFromLatestVersion() -> [Conversation]? {
         // Check for iCloud versioned files like "conversations 2.json", "conversations 3.json", etc.
