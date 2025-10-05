@@ -64,6 +64,7 @@ struct ChatView: View {
     #if os(iOS)
     @State private var selectedImages: [UIImage] = []
     @State private var imageSourceType: ImageSourceType?
+    @State private var showingImagePicker = false
     #else
     @State private var selectedImages: [NSImage] = []
     #endif
@@ -252,11 +253,11 @@ struct ChatView: View {
             APISettingsView()
         }
         #if os(iOS)
-        .sheet(isPresented: Binding<Bool>(
-            get: { imageSourceType != nil },
-            set: { if !$0 { imageSourceType = nil } }
-        )) {
+        .sheet(isPresented: $showingImagePicker) {
             ImagePicker(selectedImages: $selectedImages, sourceType: $imageSourceType)
+                .onDisappear {
+                    imageSourceType = nil
+                }
         }
         .sheet(isPresented: $showingQuickLook) {
             if let url = quickLookURL {
@@ -508,6 +509,7 @@ struct ChatView: View {
                 if UIImagePickerController.isSourceTypeAvailable(.camera) {
                     Button(action: {
                         imageSourceType = .camera
+                        showingImagePicker = true
                     }) {
                         Label("Take Photo", systemImage: "camera.fill")
                     }
@@ -524,6 +526,7 @@ struct ChatView: View {
                 Button(action: {
                     #if os(iOS)
                     imageSourceType = .photoLibrary
+                    showingImagePicker = true
                     #else
                     selectImageOnMacOS()
                     #endif
@@ -913,6 +916,9 @@ struct ChatView: View {
             #if os(iOS)
             if !selectedImages.isEmpty {
                 selectedImagesView(selectedImages)
+                    .onAppear {
+                        print("DEBUG: Displaying \(selectedImages.count) selected images in UI")
+                    }
             }
             
             if !attachedDocumentContents.isEmpty {

@@ -10,6 +10,7 @@ import SwiftUI
 import UIKit
 import QuickLook
 import PhotosUI
+import UniformTypeIdentifiers
 import SwiftUI
 
 // Modern photo picker using PHPicker
@@ -36,52 +37,109 @@ struct PhotoPicker: UIViewControllerRepresentable {
     }
     
     class Coordinator: NSObject, PHPickerViewControllerDelegate {
+    private func createCGImageFromData(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        
+        let options: [CFString: Any] = [
+            kCGImageSourceShouldCache: false,
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 1024 * 2  // Higher res for LLM
+        ]
+        
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return cgImage
+    }
         let parent: PhotoPicker
         
         init(_ parent: PhotoPicker) {
             self.parent = parent
         }
-        
-        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-            parent.dismiss()
-            parent.sourceType = nil
+func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+    print("DEBUG: PhotoPicker didFinishPicking called with \(results.count) results")
+    picker.dismiss(animated: true)
 
-            let dispatchGroup = DispatchGroup()
-            var newImages: [UIImage] = []
-            let queue = DispatchQueue(label: "imageProcessing", qos: .userInitiated)
+    let dispatchGroup = DispatchGroup()
+    var newImages: [UIImage] = []
+    let queue = DispatchQueue(label: "imageProcessing", qos: .userInitiated)
 
-            for result in results {
-                if result.itemProvider.canLoadObject(ofClass: UIImage.self) {
-                    dispatchGroup.enter()
-                    result.itemProvider.loadObject(ofClass: UIImage.self) { image, error in
-                        defer { dispatchGroup.leave() }
+    for (index, result) in results.enumerated() {
+        dispatchGroup.enter()
+        print("DEBUG: Processing result \(index)")
 
-                        if let image = image as? UIImage {
-                            queue.async {
-                                // Convert to JPEG for consistent handling
-                                let processedImage: UIImage
-                                if let jpegData = image.jpegData(compressionQuality: 0.9),
-                                   let jpegImage = UIImage(data: jpegData) {
-                                    processedImage = jpegImage
-                                } else {
-                                    processedImage = image
-                                }
+        // Load image data using loadDataRepresentation for broad compatibility including RAW
+        result.itemProvider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
+            guard let data = data else {
+                print("DEBUG: Failed to load image data for result \(index): \(error?.localizedDescription ?? "Unknown error")")
+                dispatchGroup.leave()
+                return
+            }
 
-                                DispatchQueue.main.async {
-                                    newImages.append(processedImage)
-                                }
-                            }
+            print("DEBUG: Loaded \(data.count) bytes of image data for result \(index)")
+
+            queue.async {
+                var processedImage: UIImage? = nil
+
+                // Try to create UIImage directly from data
+                if let tempImage = UIImage(data: data) {
+                    print("DEBUG: Created UIImage directly from data for result \(index)")
+                    // Process to JPEG for consistent handling
+                    if let jpegData = tempImage.jpegData(compressionQuality: 0.9),
+                       let jpegImage = UIImage(data: jpegData) {
+                        processedImage = jpegImage
+                        print("DEBUG: Compressed to JPEG for result \(index)")
+                    } else {
+                        processedImage = tempImage
+                        print("DEBUG: Using original image for result \(index)")
+                    }
+                } else {
+                    print("DEBUG: Direct UIImage creation failed, trying CGImage fallback for result \(index)")
+                    // Fallback for RAW or other formats: use CGImageSource
+                    if let cgImage = self.createCGImageFromData(data) {
+                        processedImage = UIImage(cgImage: cgImage)
+                        print("DEBUG: Created UIImage from CGImage for result \(index)")
+
+                        // If successful, compress to JPEG
+                        if let jpegData = processedImage?.jpegData(compressionQuality: 0.9),
+                           let jpegImage = UIImage(data: jpegData) {
+                            processedImage = jpegImage
+                            print("DEBUG: Compressed CGImage to JPEG for result \(index)")
                         }
+                    } else {
+                        print("DEBUG: CGImage creation failed for result \(index)")
                     }
                 }
-            }
 
-            dispatchGroup.notify(queue: .main) {
-                // Add new images to existing selection, but limit to 30 total
-                let combinedImages = self.parent.selectedImages + newImages
-                self.parent.selectedImages = Array(combinedImages.prefix(30))
+
+                DispatchQueue.main.async {
+                    if let processedImage = processedImage {
+                        newImages.append(processedImage)
+                        print("DEBUG: Added processed image to newImages array (now \(newImages.count) images)")
+                    } else {
+                        print("DEBUG: Failed to create UIImage from image data for result \(index)")
+                    }
+                    dispatchGroup.leave()
+                }
             }
         }
+    }
+
+    dispatchGroup.notify(queue: .main) {
+        print("DEBUG: All image processing complete. newImages count: \(newImages.count)")
+        print("DEBUG: Current selectedImages count before update: \(self.parent.selectedImages.count)")
+
+        // Add new images to existing selection, but limit to 30 total
+        let combinedImages = self.parent.selectedImages + newImages
+        self.parent.selectedImages = Array(combinedImages.prefix(30))
+
+        print("DEBUG: Updated selectedImages count: \(self.parent.selectedImages.count)")
+
+        // Dismiss the sheet after a brief delay to ensure UI updates
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            print("DEBUG: Dismissing sheet")
+            self.parent.dismiss()
+        }
+    }
+}
     }
 }
 
