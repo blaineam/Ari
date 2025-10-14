@@ -2332,10 +2332,10 @@ struct ChatView: View {
         let models = await client.fetchDrawThingsModels()
         
         await MainActor.run {
-            availableDrawThingsModels = models
+            availableDrawThingsModels = models.values.sorted()
             if !models.isEmpty && selectedDrawThingsModel.isEmpty {
-                selectedDrawThingsModel = models[0]
-                UserDefaults.standard.set(models[0], forKey: "SelectedDrawThingsModel")
+                selectedDrawThingsModel = models.values.sorted()[0]
+                UserDefaults.standard.set(models.values.sorted()[0], forKey: "SelectedDrawThingsModel")
             }
         }
     }

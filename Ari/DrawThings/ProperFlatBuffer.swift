@@ -16,7 +16,7 @@ class ProperFlatBufferBuilder {
         width: Int = 1024,
         height: Int = 1024,
         seed: Int? = nil,
-        steps: Int = 20,
+        steps: Int = 16,
         guidanceScale: Float = 7.0,
         strength: Float = 1.0,
         model: String = "",

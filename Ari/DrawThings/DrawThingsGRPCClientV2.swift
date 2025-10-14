@@ -31,7 +31,7 @@ class DrawThingsGRPCClientV2 {
     }
     
     /// Fetch available models using the Echo endpoint
-    func fetchModels() async -> [String] {
+    func fetchModels() async -> [String:String] {
         // print("DrawThingsGRPCClientV2: Fetching models via Echo endpoint")
         
         // Create Echo request
@@ -70,18 +70,20 @@ class DrawThingsGRPCClientV2 {
             
             // Parse models from response
             let models = parseModelsFromEchoResponse(data)
+            UserDefaults.standard.set(models, forKey: "availableDrawThingsModels")
             // print("DrawThingsGRPCClientV2: Found \(models.count) models")
             return models
             
         } catch {
+            UserDefaults.standard.set([:], forKey: "availableDrawThingsModels")
             // print("DrawThingsGRPCClientV2: Error fetching models: \(error)")
-            return [] // Return empty array if Echo fails
+            return [:] // Return empty array if Echo fails
         }
     }
     
     /// Parse models from Echo response
-    private func parseModelsFromEchoResponse(_ data: Data) -> [String] {
-        var models: [String] = []
+    private func parseModelsFromEchoResponse(_ data: Data) -> [String:String] {
+        var models: [String:String] = [:]
         var uniqueModels = Set<String>()
         var offset = 5 // Skip gRPC frame header
         
@@ -102,7 +104,7 @@ class DrawThingsGRPCClientV2 {
                             // Clean up and format the model name
                             let cleanedName = formatModelName(modelName)
                             if !cleanedName.isEmpty && uniqueModels.insert(cleanedName).inserted {
-                                models.append(cleanedName)
+                                models[modelName] = cleanedName
                                 // print("DrawThingsGRPCClientV2: Found model: \(cleanedName)")
                             }
                         }
@@ -126,7 +128,7 @@ class DrawThingsGRPCClientV2 {
         }
         
         // Sort models alphabetically for better organization
-        return models.sorted()
+        return models
     }
     
     /// Format model name to be more human-readable and remove duplicates
@@ -184,8 +186,10 @@ class DrawThingsGRPCClientV2 {
         model: String?
     ) -> Data {
         print("DrawThingsGRPCClientV2: Creating config for \(width)x\(height), \(steps) steps, clip skip \(clipSkip)")
-        if let modelName = model {
-            print("  Using model: \(modelName)")
+        
+        let modelName = UserDefaults.standard.dictionary(forKey: "availableDrawThingsModels")?.first(where: { $0.value as? String == model })?.key as? String
+        if modelName != nil {
+            print("  Using model: \(String(describing: modelName))")
         }
         
         // Use ProperFlatBufferBuilder to create the configuration
@@ -196,7 +200,7 @@ class DrawThingsGRPCClientV2 {
             seed: seed,
             steps: steps,
             guidanceScale: guidanceScale,
-            model: model ?? "",
+            model: modelName ?? "",
             clipSkip: clipSkip
         )
         
@@ -247,7 +251,7 @@ class DrawThingsGRPCClientV2 {
             guidanceScale: guidanceScale,
             clipSkip: 2,  // As requested
             seed: seed ?? Int.random(in: 0...Int(UInt32.max)),  // Generate random seed if not provided
-            model: model  // Use the selected model from the UI
+            model: model // Use the selected model from the UI
         )
         request.append(0x3A) // (7 << 3) | 2 = field 7, wire type 2 (length-delimited)
         

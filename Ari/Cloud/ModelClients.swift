@@ -676,7 +676,7 @@ extension CloudModelClient {
     }
     
     // MARK: - Draw Things Support
-    func fetchDrawThingsModels() async -> [String] {
+    func fetchDrawThingsModels() async -> [String:String] {
         let serverURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888"
         let sharedSecret = UserDefaults.standard.string(forKey: "DrawThings_SharedSecret")
         
