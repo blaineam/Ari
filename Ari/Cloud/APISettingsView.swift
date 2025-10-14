@@ -619,11 +619,11 @@ struct APISettingsViewiOS: View {
         let models = await client.fetchDrawThingsModels()
         
         await MainActor.run {
-            availableDrawThingsModels = models
+            availableDrawThingsModels = models.values.sorted()
             if !models.isEmpty {
                 let currentModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
-                if currentModel.isEmpty || !models.contains(currentModel) {
-                    UserDefaults.standard.set(models[0], forKey: "DrawThings_Model")
+                if currentModel.isEmpty || !models.values.sorted().contains(currentModel) {
+                    UserDefaults.standard.set(models.values.sorted()[0], forKey: "DrawThings_Model")
                 }
             }
             isLoadingDrawThingsModels = false
@@ -1183,12 +1183,12 @@ struct APISettingsViewMacOS: View {
         let models = await client.fetchDrawThingsModels()
         
         await MainActor.run {
-            availableDrawThingsModels = models
+            availableDrawThingsModels = models.values.sorted()
             if !models.isEmpty {
                 let currentModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
-                if currentModel.isEmpty || !models.contains(currentModel) {
-                    selectedDrawThingsModel = models[0]
-                    UserDefaults.standard.set(models[0], forKey: "DrawThings_Model")
+                if currentModel.isEmpty || !models.values.sorted().contains(currentModel) {
+                    selectedDrawThingsModel = models.values.sorted()[0]
+                    UserDefaults.standard.set(models.values.sorted()[0], forKey: "DrawThings_Model")
                 } else {
                     selectedDrawThingsModel = currentModel
                 }
