@@ -14,6 +14,8 @@
 	<string>Ari uses the camera to capture images for visual analysis and conversation with the AI assistant.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Ari accesses your photo library to select images for visual analysis and conversation with the AI assistant.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Ari uses Face ID to securely access and protect your private conversations with end-to-end encryption.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

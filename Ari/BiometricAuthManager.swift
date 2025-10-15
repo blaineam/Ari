@@ -1,0 +1,145 @@
+//
+//  BiometricAuthManager.swift
+//  Ari
+//
+//  Handles biometric authentication for private conversations
+//  Supports Face ID, Touch ID on iOS and Touch ID on macOS
+//
+
+import Foundation
+import LocalAuthentication
+
+class BiometricAuthManager {
+    static let shared = BiometricAuthManager()
+
+    private init() {}
+
+    // MARK: - Public Methods
+
+    /// Requests biometric authentication from the user
+    /// - Parameter reason: The reason shown to the user for authentication
+    /// - Returns: True if authentication succeeded, false otherwise
+    func authenticate(reason: String = "Access private conversations") async -> Bool {
+        let context = LAContext()
+        var error: NSError?
+
+        // Check if biometric authentication is available
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+            // Biometrics not available, fall back to passcode
+            return await authenticateWithPasscode(reason: reason)
+        }
+
+        do {
+            let success = try await context.evaluatePolicy(
+                .deviceOwnerAuthenticationWithBiometrics,
+                localizedReason: reason
+            )
+            return success
+        } catch let error {
+            print("Biometric authentication failed: \(error.localizedDescription)")
+
+            // If biometrics failed, offer passcode as fallback
+            if let laError = error as? LAError {
+                switch laError.code {
+                case .userFallback, .biometryNotAvailable, .biometryNotEnrolled:
+                    return await authenticateWithPasscode(reason: reason)
+                case .userCancel:
+                    return false
+                default:
+                    return await authenticateWithPasscode(reason: reason)
+                }
+            }
+
+            return false
+        }
+    }
+
+    /// Checks if biometric authentication is available on this device
+    func isBiometricAvailable() -> Bool {
+        let context = LAContext()
+        var error: NSError?
+        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+    }
+
+    /// Returns the type of biometric authentication available
+    func biometricType() -> BiometricType {
+        let context = LAContext()
+        var error: NSError?
+
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+            return .none
+        }
+
+        switch context.biometryType {
+        case .faceID:
+            return .faceID
+        case .touchID:
+            return .touchID
+        case .opticID:
+            return .opticID
+        case .none:
+            return .none
+        @unknown default:
+            return .none
+        }
+    }
+
+    // MARK: - Private Methods
+
+    /// Authenticates using device passcode as fallback
+    private func authenticateWithPasscode(reason: String) async -> Bool {
+        let context = LAContext()
+        var error: NSError?
+
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            print("Device passcode not available: \(error?.localizedDescription ?? "unknown error")")
+            return false
+        }
+
+        do {
+            let success = try await context.evaluatePolicy(
+                .deviceOwnerAuthentication,
+                localizedReason: reason
+            )
+            return success
+        } catch {
+            print("Passcode authentication failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+}
+
+// MARK: - Biometric Type
+
+enum BiometricType {
+    case faceID
+    case touchID
+    case opticID
+    case none
+
+    var displayName: String {
+        switch self {
+        case .faceID:
+            return "Face ID"
+        case .touchID:
+            return "Touch ID"
+        case .opticID:
+            return "Optic ID"
+        case .none:
+            return "Passcode"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .faceID:
+            return "faceid"
+        case .touchID:
+            return "touchid"
+        case .opticID:
+            return "opticid"
+        case .none:
+            return "lock.fill"
+        }
+    }
+}

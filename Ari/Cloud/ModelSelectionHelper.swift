@@ -33,6 +33,7 @@ struct ModelSelectionHelper {
     static let anthropicModels = [
         "claude-opus-4-1-20250805",
         "claude-opus-4-20250514",
+        "claude-sonnet-4-5-20250929",
         "claude-sonnet-4-20250514",
         "claude-3-5-sonnet-20241022",
         "claude-3-5-haiku-20241022",
@@ -165,25 +166,29 @@ struct ModelSelectionHelper {
             }
             
         case .anthropic:
-            // Claude Opus 4.1 is the most capable for complex reasoning and analysis
-            if (analysis.isCoding || analysis.isAnalysis || analysis.isReasoning) && isComplex {
+            // Claude Opus 4.1 is the most capable for complex reasoning and deep analysis
+            if (analysis.isReasoning || analysis.isResearch) && isComplex {
                 return "claude-opus-4-1-20250805"
             }
-            // Claude Sonnet 4 excels at general tasks with improved reasoning
-            else if analysis.isCoding || analysis.isAnalysis {
-                return "claude-sonnet-4-20250514"
+            // Claude Sonnet 4.5 excels at coding with superior performance
+            else if analysis.isCoding {
+                return "claude-sonnet-4-5-20250929"
             }
-            // Claude Opus 4 for creative and research tasks requiring deep analysis
-            else if analysis.isCreative || analysis.isResearch {
+            // Claude Sonnet 4.5 for analysis tasks
+            else if analysis.isAnalysis {
+                return "claude-sonnet-4-5-20250929"
+            }
+            // Claude Opus 4 for creative tasks requiring deep analysis
+            else if analysis.isCreative || (analysis.isResearch && !isComplex) {
                 return "claude-opus-4-20250514"
             }
             // Claude 3.5 Haiku for quick responses and simple tasks
             else if analysis.isQuick || wordCount < 30 {
                 return "claude-3-5-haiku-20241022"
             }
-            // Default to Claude Sonnet 4 for general tasks
+            // Default to Claude Sonnet 4.5 for general tasks
             else {
-                return "claude-sonnet-4-20250514"
+                return "claude-sonnet-4-5-20250929"
             }
             
         case .ollama, .local, .drawThings:
@@ -223,6 +228,7 @@ struct ModelSelectionHelper {
             switch model {
             case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
             case "claude-opus-4-20250514": return "Claude Opus 4"
+            case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
             case "claude-sonnet-4-20250514": return "Claude Sonnet 4"
             case "claude-3-5-sonnet-20241022": return "Claude 3.5 Sonnet"
             case "claude-3-5-haiku-20241022": return "Claude 3.5 Haiku"

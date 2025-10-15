@@ -226,11 +226,17 @@ extension CloudModelClient {
             messages.append(["role": "user", "content": prompt])
         }
         
-        let requestBody: [String: Any] = [
+        // Sonnet 4.5 requires using EITHER temperature OR top_p, not both
+        // We'll use temperature for all models
+        var requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
-            "temperature": 0.7
+            "max_tokens": 4096  // Add reasonable default for all models
         ]
+
+        // Only add temperature for Sonnet 4.5 and other newer models
+        // Sonnet 4.5 uses temperature, not top_p
+        requestBody["temperature"] = 0.7
         
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -351,49 +357,68 @@ extension CloudModelClient {
         prompt: String,
         model: String,
         baseURL: String,
-        history: [Chat] = []
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
     ) async throws -> String {
         guard let url = URL(string: "\(baseURL)/api/chat") else {
             throw ModelError.invalidURL
         }
-        
+
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 600  // 10 minutes timeout
-        
+
         // Build messages array for chat endpoint
-        var messages: [[String: String]] = []
-        
+        var messages: [[String: Any]] = []
+
         // Add conversation history
         for chat in history.suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
-        
-        // Add current user message
-        messages.append(["role": "user", "content": prompt])
-        
+
+        // Add current user message with optional images
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        var userMessage: [String: Any] = ["role": "user", "content": prompt]
+
+        // Add images as base64-encoded strings if provided
+        if !imagesToProcess.isEmpty {
+            let base64Images = imagesToProcess.map { $0.base64EncodedString() }
+            userMessage["images"] = base64Images
+        }
+
+        messages.append(userMessage)
+
         let requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
             "stream": false
         ]
-        
+
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         let (data, response) = try await URLSession.shared.data(for: request)
-        
+
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             // If chat endpoint fails, try the older generate endpoint
-            return try await makeOllamaGenerateRequest(prompt: prompt, model: model, baseURL: baseURL, history: history)
+            return try await makeOllamaGenerateRequest(
+                prompt: prompt,
+                model: model,
+                baseURL: baseURL,
+                history: history,
+                imageData: imageData,
+                imageDataArray: imageDataArray
+            )
         }
-        
+
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let message = json["message"] as? [String: Any],
               let content = message["content"] as? String else {
             throw ModelError.invalidResponse
         }
-        
+
         return content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     
@@ -402,17 +427,19 @@ extension CloudModelClient {
         prompt: String,
         model: String,
         baseURL: String,
-        history: [Chat] = []
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
     ) async throws -> String {
         guard let url = URL(string: "\(baseURL)/api/generate") else {
             throw ModelError.invalidURL
         }
-        
+
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 600  // 10 minutes timeout
-        
+
         // Build conversation context
         var contextPrompt = ""
         for chat in history.suffix(20) {
@@ -420,25 +447,32 @@ extension CloudModelClient {
             contextPrompt += "\(role): \(chat.content)\n"
         }
         contextPrompt += "User: \(prompt)\nAssistant: "
-        
-        let requestBody: [String: Any] = [
+
+        var requestBody: [String: Any] = [
             "model": model,
             "prompt": contextPrompt,
             "stream": false
         ]
-        
+
+        // Add images as base64-encoded strings if provided
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        if !imagesToProcess.isEmpty {
+            let base64Images = imagesToProcess.map { $0.base64EncodedString() }
+            requestBody["images"] = base64Images
+        }
+
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         let (data, response) = try await URLSession.shared.data(for: request)
-        
+
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             throw ModelError.httpError(httpResponse.statusCode)
         }
-        
+
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let responseText = json["response"] as? String else {
             throw ModelError.invalidResponse
         }
-        
+
         return responseText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     

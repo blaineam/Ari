@@ -98,11 +98,16 @@ struct Message: Identifiable, Hashable, Codable {
     }
     
     // Computed properties to get full URLs at runtime
+    // Note: For private conversations, these URLs point to encrypted files
+    // The ImageEncryptionHelper should be used to decrypt them when loading
     var imageURL: URL? {
         guard let filename = imageFilename else { return remoteImageURL }
+        // Check if this is from a private conversation by looking at parent conversation
+        // For now, return the appropriate subdirectory URL
+        // The actual decryption happens in ImageEncryptionHelper.loadGeneratedImage
         return Self.getDocumentsDirectory()?.appendingPathComponent("GeneratedImages").appendingPathComponent(filename)
     }
-    
+
     var userImageURL: URL? {
         guard let filename = userImageFilename else { return nil }
         return Self.getDocumentsDirectory()?.appendingPathComponent("UserImages").appendingPathComponent(filename)
@@ -117,6 +122,34 @@ struct Message: Identifiable, Hashable, Codable {
         // Fall back to single image for backward compatibility
         else if let singleURL = userImageURL {
             return [singleURL]
+        }
+        return nil
+    }
+
+    // Helper method to get the correct subdirectory based on privacy flag
+    func getImageURL(isPrivate: Bool) -> URL? {
+        guard let filename = imageFilename else { return remoteImageURL }
+        guard let docsDir = Self.getDocumentsDirectory() else { return nil }
+        let subdirectory = isPrivate ? "PrivateGeneratedImages" : "GeneratedImages"
+        return docsDir.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+    }
+
+    func getUserImageURL(isPrivate: Bool) -> URL? {
+        guard let filename = userImageFilename else { return nil }
+        guard let docsDir = Self.getDocumentsDirectory() else { return nil }
+        let subdirectory = isPrivate ? "PrivateUserImages" : "UserImages"
+        return docsDir.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+    }
+
+    func getUserImageURLs(isPrivate: Bool) -> [URL]? {
+        if let filenames = userImageFilenames, !filenames.isEmpty {
+            guard let docsDir = Self.getDocumentsDirectory() else { return nil }
+            let subdirectory = isPrivate ? "PrivateUserImages" : "UserImages"
+            return filenames.map { docsDir.appendingPathComponent(subdirectory).appendingPathComponent($0) }
+        } else if let filename = userImageFilename {
+            guard let docsDir = Self.getDocumentsDirectory() else { return nil }
+            let subdirectory = isPrivate ? "PrivateUserImages" : "UserImages"
+            return [docsDir.appendingPathComponent(subdirectory).appendingPathComponent(filename)]
         }
         return nil
     }

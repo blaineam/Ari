@@ -316,13 +316,13 @@ class Bot: LLM {
                     )
                     
                 case .ollama:
-                    // Ollama doesn't support images yet in our implementation
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     response = try await selectedModelClient.makeOllamaRequest(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,
-                        history: history
+                        history: history,
+                        imageDataArray: imageDataArray
                     )
                     
                 case .local:
@@ -437,13 +437,13 @@ class Bot: LLM {
                     )
                     
                 case .ollama:
-                    // Ollama doesn't support images yet in our implementation
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     response = try await selectedModelClient.makeOllamaRequest(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,
-                        history: history
+                        history: history,
+                        imageDataArray: imageDataArray
                     )
                     
                 case .local:

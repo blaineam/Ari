@@ -11,17 +11,30 @@ struct Conversation: Identifiable, Hashable, Codable {
     static func == (lhs: Conversation, rhs: Conversation) -> Bool {
         lhs.id == rhs.id
     }
-    
+
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
     }
-    
+
     var id: UUID = UUID()
     var title: String = "New Chat"
     var messages: [Message] = [defaultMessage]
     var history: [Chat] = []
-    
+
     // Store last used model for this conversation
+    var lastUsedProvider: ModelProvider?
+    var lastUsedModel: String?
+
+    // Privacy flag for encrypted conversations
+    var isPrivate: Bool = false
+}
+
+// V1 format (before isPrivate field was added) - for migration
+struct ConversationV1: Codable {
+    var id: UUID
+    var title: String
+    var messages: [Message]
+    var history: [Chat]
     var lastUsedProvider: ModelProvider?
     var lastUsedModel: String?
 }
@@ -30,6 +43,7 @@ class ChatModel: ObservableObject {
     static let shared = ChatModel()
 
     @Published var conversations: [Conversation] = []
+    @Published var privateConversations: [Conversation] = []
     @Published var current: Conversation? {
         didSet {
             if let newID = current?.id, let oldID = oldValue?.id, newID != oldID {
@@ -41,14 +55,175 @@ class ChatModel: ObservableObject {
             }
         }
     }
+    @Published var isPrivateSectionUnlocked: Bool = false
 
     private init() {
-        self.conversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) ?? []
-        if self.conversations.isEmpty {
+        // Try to load existing conversations with migration support
+        self.conversations = loadConversationsWithMigration()
+
+        // Load private conversations (will be decrypted on demand)
+        self.privateConversations = loadPrivateConversations()
+
+        if self.conversations.isEmpty && self.privateConversations.isEmpty {
             add(Conversation())
         } else {
             current = self.conversations.first
         }
+    }
+
+    /// Loads conversations with automatic migration from old formats
+    private func loadConversationsWithMigration() -> [Conversation] {
+        let cloudURL = Storage.getCloudURL()
+        let conversationsURL = cloudURL.appendingPathComponent("conversations.json")
+
+        print("🔍 MIGRATION: Starting migration check...")
+        print("🔍 MIGRATION: iCloud directory: \(cloudURL.path)")
+
+        // Check if conversations.json already exists and has data
+        if FileManager.default.fileExists(atPath: conversationsURL.path) {
+            print("🔍 MIGRATION: conversations.json exists at: \(conversationsURL.path)")
+
+            // Try to load existing conversations with current format
+            if let conversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) {
+                print("🔍 MIGRATION: Successfully decoded conversations.json with \(conversations.count) conversations")
+                if !conversations.isEmpty {
+                    print("✅ Loaded \(conversations.count) conversations from conversations.json")
+                    return conversations
+                } else {
+                    print("⚠️ conversations.json exists but is empty - will attempt migration")
+                }
+            } else {
+                print("⚠️ conversations.json exists but failed to decode with current format")
+
+                // Try to decode with old format (before isPrivate field was added)
+                if let data = try? Data(contentsOf: conversationsURL),
+                   let oldConversations = try? JSONDecoder().decode([ConversationV1].self, from: data) {
+                    print("✅ MIGRATION: Successfully decoded with old format (V1) - found \(oldConversations.count) conversations")
+
+                    // Convert old format to new format
+                    let migratedConversations = oldConversations.map { oldConvo -> Conversation in
+                        return Conversation(
+                            id: oldConvo.id,
+                            title: oldConvo.title,
+                            messages: oldConvo.messages,
+                            history: oldConvo.history,
+                            lastUsedProvider: oldConvo.lastUsedProvider,
+                            lastUsedModel: oldConvo.lastUsedModel,
+                            isPrivate: false  // Old conversations were not private
+                        )
+                    }
+
+                    // Save in new format
+                    print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
+                    Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
+
+                    return migratedConversations
+                } else {
+                    print("❌ MIGRATION: Failed to decode with old format too - will attempt backup/versioned file migration")
+                }
+            }
+        } else {
+            print("🔍 MIGRATION: conversations.json does not exist")
+        }
+
+        // No valid conversations.json found or it's empty - attempt migration from backup or versioned files
+        print("⚠️ No conversations.json found or empty - attempting migration...")
+
+        // List ALL files in iCloud directory for debugging
+        do {
+            let allFiles = try FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: [.contentModificationDateKey], options: [])
+            print("🔍 MIGRATION: Found \(allFiles.count) total files in iCloud directory:")
+            for fileURL in allFiles {
+                print("   - \(fileURL.lastPathComponent)")
+            }
+        } catch {
+            print("❌ MIGRATION: Error listing iCloud directory: \(error)")
+        }
+
+        var allConversations: [Conversation] = []
+
+        // Try to load from backup if it exists
+        let backupURL = cloudURL.appendingPathComponent("conversations.json.backup")
+        print("🔍 MIGRATION: Checking for backup at: \(backupURL.path)")
+        if FileManager.default.fileExists(atPath: backupURL.path) {
+            print("🔍 MIGRATION: Backup file exists, attempting to load...")
+            if let data = try? Data(contentsOf: backupURL) {
+                print("🔍 MIGRATION: Read \(data.count) bytes from backup")
+                if let backupConversations = try? JSONDecoder().decode([Conversation].self, from: data) {
+                    print("📦 Found backup with \(backupConversations.count) conversations")
+                    allConversations.append(contentsOf: backupConversations)
+                } else {
+                    print("❌ MIGRATION: Failed to decode backup file")
+                }
+            } else {
+                print("❌ MIGRATION: Failed to read backup file data")
+            }
+        } else {
+            print("🔍 MIGRATION: No backup file found")
+        }
+
+        // Try to load from versioned files (conversations 2.json, conversations 3.json, etc.)
+        do {
+            let contents = try FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: [.contentModificationDateKey], options: [])
+
+            let versionedFiles = contents.filter { url in
+                let name = url.lastPathComponent
+                let isVersioned = (name.hasPrefix("conversations ") || name.hasPrefix("conversations-")) && name.hasSuffix(".json")
+                if isVersioned {
+                    print("🔍 MIGRATION: Found versioned file: \(name)")
+                }
+                return isVersioned
+            }
+
+            print("📁 Found \(versionedFiles.count) versioned conversation files")
+
+            for fileURL in versionedFiles {
+                print("🔍 MIGRATION: Attempting to load: \(fileURL.lastPathComponent)")
+                if let data = try? Data(contentsOf: fileURL) {
+                    print("🔍 MIGRATION: Read \(data.count) bytes from \(fileURL.lastPathComponent)")
+                    if let convos = try? JSONDecoder().decode([Conversation].self, from: data) {
+                        print("📄 Loaded \(convos.count) conversations from \(fileURL.lastPathComponent)")
+                        allConversations.append(contentsOf: convos)
+                    } else {
+                        print("❌ MIGRATION: Failed to decode \(fileURL.lastPathComponent)")
+                    }
+                } else {
+                    print("❌ MIGRATION: Failed to read data from \(fileURL.lastPathComponent)")
+                }
+            }
+        } catch {
+            print("❌ Error scanning for versioned files: \(error)")
+        }
+
+        print("🔍 MIGRATION: Total conversations collected: \(allConversations.count)")
+
+        // Deduplicate conversations by ID, keeping most recent
+        var uniqueConversations: [UUID: Conversation] = [:]
+        for convo in allConversations {
+            if let existing = uniqueConversations[convo.id] {
+                // Keep the one with more messages (likely more recent)
+                if convo.messages.count > existing.messages.count {
+                    print("🔍 MIGRATION: Replacing conversation \(convo.id) (had \(existing.messages.count) messages, now has \(convo.messages.count))")
+                    uniqueConversations[convo.id] = convo
+                }
+            } else {
+                uniqueConversations[convo.id] = convo
+            }
+        }
+
+        let migratedConversations = Array(uniqueConversations.values)
+        print("🔍 MIGRATION: After deduplication: \(migratedConversations.count) unique conversations")
+
+        if !migratedConversations.isEmpty {
+            print("✅ Migration successful! Recovered \(migratedConversations.count) unique conversations")
+            // Save migrated conversations to conversations.json
+            Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
+            print("💾 MIGRATION: Saved migrated conversations to conversations.json")
+        } else {
+            print("⚠️ No conversations found to migrate")
+        }
+
+        return migratedConversations
     }
     
     deinit {
@@ -197,19 +372,34 @@ if let contents = contents {
                             current?.history.isEmpty == true
         print("💾 CHATMODEL: Current conversation is empty: \(currentIsEmpty)")
 
-        if currentIsEmpty,
-           let existingEmpty = self.conversations.first(where: { convo in
-            // Consider a conversation empty if it only has the default message
-            convo.messages.count == 1 && convo.messages.first?.content == defaultMessage.content && convo.history.isEmpty
-        }) {
-            // Use the existing empty conversation instead of creating new
-            print("💾 CHATMODEL: Using existing empty conversation: \(existingEmpty.id)")
-            self.current = existingEmpty
+        // Handle private conversations separately
+        if conversation.isPrivate {
+            if currentIsEmpty,
+               let existingEmpty = self.privateConversations.first(where: { convo in
+                convo.messages.count == 1 && convo.messages.first?.content == defaultMessage.content && convo.history.isEmpty
+            }) {
+                print("💾 CHATMODEL: Using existing empty private conversation: \(existingEmpty.id)")
+                self.current = existingEmpty
+            } else {
+                print("💾 CHATMODEL: Creating new private conversation: \(conversation.id)")
+                self.privateConversations.insert(conversation, at: 0)
+                self.current = conversation
+            }
         } else {
-            // No empty conversation exists, or current conversation has content - create new one
-            print("💾 CHATMODEL: Creating new conversation: \(conversation.id)")
-            self.conversations.insert(conversation, at: 0)
-            self.current = conversation
+            if currentIsEmpty,
+               let existingEmpty = self.conversations.first(where: { convo in
+                // Consider a conversation empty if it only has the default message
+                convo.messages.count == 1 && convo.messages.first?.content == defaultMessage.content && convo.history.isEmpty
+            }) {
+                // Use the existing empty conversation instead of creating new
+                print("💾 CHATMODEL: Using existing empty conversation: \(existingEmpty.id)")
+                self.current = existingEmpty
+            } else {
+                // No empty conversation exists, or current conversation has content - create new one
+                print("💾 CHATMODEL: Creating new conversation: \(conversation.id)")
+                self.conversations.insert(conversation, at: 0)
+                self.current = conversation
+            }
         }
 
         print("💾 CHATMODEL: After add - current conversation ID: \(current?.id.uuidString ?? "nil")")
@@ -219,7 +409,13 @@ if let contents = contents {
     public func remove(_ conversation: Conversation) {
         // Clean up any associated images before removing conversation
         cleanupConversationImages(conversation)
-        
+
+        // Handle private conversations separately
+        if conversation.isPrivate {
+            removePrivateConversation(conversation)
+            return
+        }
+
         if let cid = current?.id, cid == conversation.id {
            if conversations.count > 1 {
                current = conversations.first(where: { $0.id != conversation.id })
@@ -235,50 +431,41 @@ if let contents = contents {
     private func cleanupConversationImages(_ conversation: Conversation) {
         // Clean up images for all messages in the conversation
         for message in conversation.messages {
-            // Clean up AI-generated images
-            if let imageURL = message.imageURL,
-               imageURL.isFileURL,
-               FileManager.default.fileExists(atPath: imageURL.path) {
-                do {
-                    try FileManager.default.removeItem(at: imageURL)
-                    print("Deleted AI-generated image: \(imageURL.lastPathComponent)")
-                } catch {
-                    print("Error deleting AI-generated image: \(error)")
-                }
-            }
-            
-            // Clean up user-provided images
-            if let userImageURL = message.userImageURL,
-               userImageURL.isFileURL,
-               FileManager.default.fileExists(atPath: userImageURL.path) {
-                do {
-                    try FileManager.default.removeItem(at: userImageURL)
-                    print("Deleted user image: \(userImageURL.lastPathComponent)")
-                } catch {
-                    print("Error deleting user image: \(error)")
-                }
-            }
+            ImageEncryptionHelper.shared.cleanupMessageImages(message: message, isPrivate: conversation.isPrivate)
         }
     }
     
     public func update(_ conversation: Conversation?) {
         guard let convo = conversation else { return }
-        if let index = self.conversations.firstIndex(where: { $0.id == convo.id}) {
-            self.conversations[index] = convo
-            if let currentId = current?.id, currentId == convo.id {
-                current = convo
+
+        // Update private conversation
+        if convo.isPrivate {
+            if let index = self.privateConversations.firstIndex(where: { $0.id == convo.id }) {
+                self.privateConversations[index] = convo
+                if let currentId = current?.id, currentId == convo.id {
+                    current = convo
+                }
+            }
+        } else {
+            // Update regular conversation
+            if let index = self.conversations.firstIndex(where: { $0.id == convo.id}) {
+                self.conversations[index] = convo
+                if let currentId = current?.id, currentId == convo.id {
+                    current = convo
+                }
             }
         }
         save()
     }
-    
+
     public func select(_ conversation: Conversation) {
-        self.current = self.conversations.first(where: { $0.id == conversation.id})
-//        print("Conversation Title: \(String(describing: self.current?.title))")
-//        print("Conversation History: \(String(describing: self.current?.history.count))")
-//        print("Conversation Messages: \(String(describing: self.current?.messages.count))")
-        self.conversations.move(conversation, to: 0)
-        save()
+        if conversation.isPrivate {
+            selectPrivateConversation(conversation)
+        } else {
+            self.current = self.conversations.first(where: { $0.id == conversation.id})
+            self.conversations.move(conversation, to: 0)
+            save()
+        }
     }
     
     public func save(_ removal: Bool = false, _ addition: Bool = false, _ update: Bool = false) {
@@ -302,12 +489,143 @@ if let contents = contents {
             return true
         }
 
+        // Create backup before saving (for migration safety)
+        createBackupBeforeSaving()
+
         print("💾 CHATMODEL: Storing to conversations.json...")
         Storage.store(conversations, to: .cloud, as: "conversations.json")
         print("💾 CHATMODEL: Storage.store() completed")
 
+        // Save private conversations encrypted
+        savePrivateConversations()
+
         // Don't call load() here as it overwrites current in-memory changes
         // Instead, let iCloud sync handle consistency in the background
+    }
+
+    /// Creates a backup of conversations.json before overwriting
+    private func createBackupBeforeSaving() {
+        let cloudURL = Storage.getCloudURL()
+        let conversationsURL = cloudURL.appendingPathComponent("conversations.json")
+        let backupURL = cloudURL.appendingPathComponent("conversations.json.backup")
+
+        // Only create backup if conversations.json exists
+        if FileManager.default.fileExists(atPath: conversationsURL.path) {
+            do {
+                // Remove old backup if it exists
+                if FileManager.default.fileExists(atPath: backupURL.path) {
+                    try FileManager.default.removeItem(at: backupURL)
+                }
+                // Copy current file to backup
+                try FileManager.default.copyItem(at: conversationsURL, to: backupURL)
+                print("💾 Created backup: conversations.json.backup")
+            } catch {
+                print("⚠️ Failed to create backup: \(error)")
+            }
+        }
+    }
+
+    // MARK: - Private Conversations Management
+
+    private func loadPrivateConversations() -> [Conversation] {
+        let cloudURL = Storage.getCloudURL()
+        let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
+
+        guard FileManager.default.fileExists(atPath: privateConversationsURL.path) else {
+            print("No private conversations file found")
+            return []
+        }
+
+        do {
+            let encryptedData = try Data(contentsOf: privateConversationsURL)
+            let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
+            let conversations = try JSONDecoder().decode([Conversation].self, from: decryptedData)
+            print("Loaded \(conversations.count) private conversations")
+            return conversations
+        } catch {
+            print("Error loading private conversations: \(error)")
+            return []
+        }
+    }
+
+    private func savePrivateConversations() {
+        let cloudURL = Storage.getCloudURL()
+        let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
+
+        // Filter out empty private conversations
+        let nonEmptyPrivateConversations = privateConversations.filter { convo in
+            !(convo.messages.count == 1 &&
+              convo.messages.first?.content == defaultMessage.content &&
+              convo.history.isEmpty)
+        }
+
+        guard !nonEmptyPrivateConversations.isEmpty else {
+            // If no private conversations, remove the file
+            try? FileManager.default.removeItem(at: privateConversationsURL)
+            return
+        }
+
+        do {
+            let jsonData = try JSONEncoder().encode(nonEmptyPrivateConversations)
+            let encryptedData = try EncryptionManager.shared.encrypt(jsonData)
+            try encryptedData.write(to: privateConversationsURL)
+            print("💾 Saved \(nonEmptyPrivateConversations.count) private conversations (encrypted)")
+        } catch {
+            print("Error saving private conversations: \(error)")
+        }
+    }
+
+    public func addPrivateConversation() {
+        var newConversation = Conversation()
+        newConversation.isPrivate = true
+        privateConversations.insert(newConversation, at: 0)
+        current = newConversation
+        save()
+    }
+
+    public func removePrivateConversation(_ conversation: Conversation) {
+        cleanupConversationImages(conversation)
+
+        if let cid = current?.id, cid == conversation.id {
+            if !privateConversations.isEmpty && privateConversations.count > 1 {
+                current = privateConversations.first(where: { $0.id != conversation.id })
+            } else if !conversations.isEmpty {
+                current = conversations.first
+            } else {
+                add(Conversation())
+                return
+            }
+        }
+
+        privateConversations.removeAll { $0.id == conversation.id }
+        save()
+    }
+
+    public func selectPrivateConversation(_ conversation: Conversation) {
+        self.current = privateConversations.first(where: { $0.id == conversation.id })
+        self.privateConversations.move(conversation, to: 0)
+        save()
+    }
+
+    public func unlockPrivateSection() async -> Bool {
+        let authenticated = await BiometricAuthManager.shared.authenticate(reason: "Access private conversations")
+
+        // Ensure UI update happens on main thread
+        await MainActor.run {
+            if authenticated {
+                isPrivateSectionUnlocked = true
+            }
+        }
+
+        return authenticated
+    }
+
+    public func lockPrivateSection() {
+        isPrivateSectionUnlocked = false
+        // If currently viewing a private conversation, switch to regular conversation
+        if let current = current, current.isPrivate {
+            self.current = conversations.first
+        }
     }
 }
 
