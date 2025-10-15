@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{CONVERSATION_TITLE}}</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: #f5f5f7;
+            color: #1d1d1f;
+            line-height: 1.6;
+            padding: 20px;
+        }
+        
+        @media (prefers-color-scheme: dark) {
+            body {
+                background-color: #000000;
+                color: #f5f5f7;
+            }
+        }
+        
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+        }
+        
+        @media (prefers-color-scheme: dark) {
+            .container {
+                background: #1c1c1e;
+                box-shadow: 0 4px 20px rgba(255, 255, 255, 0.05);
+            }
+        }
+        
+        .header {
+            text-align: center;
+            margin-bottom: 40px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid #e5e5e7;
+        }
+        
+        @media (prefers-color-scheme: dark) {
+            .header {
+                border-bottom-color: #38383a;
+            }
+        }
+        
+        .header h1 {
+            font-size: 28px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #1d1d1f;
+        }
+        
+        @media (prefers-color-scheme: dark) {
+            .header h1 {
+                color: #f5f5f7;
+            }
+        }
+        
+        .header .date {
+            font-size: 14px;
+            color: #86868b;
+        }
+        
+        .conversation {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        
+        .message {
+            display: flex;
+            width: 100%;
+        }
+        
+        .user-bubble, .assistant-bubble {
+            max-width: 75%;
+            padding: 16px 20px;
+            border-radius: 20px;
+            word-wrap: break-word;
+        }
+        
+        .user-bubble {
+            background: linear-gradient(135deg, #ff6b35 0%, #ff8c42 100%);
+            color: white;
+            border-bottom-right-radius: 4px;
+        }
+        
+        .assistant-bubble {
+            background: #e5e5e7;
+            color: #1d1d1f;
+            border-bottom-left-radius: 4px;
+        }
+        
+        @media (prefers-color-scheme: dark) {
+            .assistant-bubble {
+                background: #2c2c2e;
+                color: #f5f5f7;
+            }
+        }
+        
+        .message-content {
+            font-size: 16px;
+            line-height: 1.5;
+        }
+        
+        .images-container {
+            margin-top: 12px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        
+        .message-image {
+            max-width: 100%;
+            max-height: 300px;
+            border-radius: 12px;
+            object-fit: cover;
+        }
+        
+        .generated-image {
+            max-height: 400px;
+        }
+        
+        .footer {
+            text-align: center;
+            margin-top: 40px;
+            padding-top: 20px;
+            border-top: 1px solid #e5e5e7;
+            font-size: 12px;
+            color: #86868b;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        
+        @media (prefers-color-scheme: dark) {
+            .footer {
+                border-top-color: #38383a;
+            }
+        }
+        
+        .footer-logo {
+            width: 20px;
+            height: 20px;
+            border-radius: 4px;
+        }
+        
+        .footer a {
+            color: #ff6b35;
+            text-decoration: none;
+            transition: opacity 0.2s;
+        }
+        
+        .footer a:hover {
+            opacity: 0.7;
+            text-decoration: underline;
+        }
+        
+        /* Prism.js code styling */
+        pre[class*="language-"] {
+            background: #f5f5f7;
+            border-radius: 8px;
+            padding: 12px;
+            overflow-x: auto;
+            margin: 12px 0;
+        }
+        
+        @media (prefers-color-scheme: dark) {
+            pre[class*="language-"] {
+                background: #1c1c1e;
+            }
+        }
+        
+        code[class*="language-"] {
+            font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace;
+            font-size: 13px;
+        }
+        
+        /* Inline code */
+        :not(pre) > code {
+            background: #f5f5f7;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Roboto Mono', Consolas, 'Courier New', monospace;
+            font-size: 13px;
+        }
+        
+        @media (prefers-color-scheme: dark) {
+            :not(pre) > code {
+                background: #2c2c2e;
+            }
+        }
+        
+        @media (max-width: 600px) {
+            .container {
+                padding: 20px;
+            }
+        
+            .user-bubble, .assistant-bubble {
+                max-width: 85%;
+            }
+        
+            .header h1 {
+                font-size: 24px;
+            }
+        }
+        
+        ol, ul {
+            padding-inline-start: 2em;
+        }
+        
+        .message-content * {
+            text-shadow: none !important;
+        }
+
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>{{CONVERSATION_TITLE}}</h1>
+        {{MESSAGES}}
+        <div class="footer">
+            <img src="Assets.xcassets/Ari-logo.imageset/Ari-watchOS-Default-1088x1088@1x.png" alt="Ari" class="footer-logo">
+            <span>Generated by <a href="https://apps.apple.com/us/app/ari-helper/id6480045555" target="_blank">Ari</a></span>
+        </div>
+    </div>
+    
+    <!-- Marked.js for Markdown rendering -->
+    <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/marked.min.js"></script>
+    <!-- Prism.js for code syntax highlighting -->
+    <link href="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/themes/prism.min.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" media="(prefers-color-scheme: dark)" />
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/prism.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-javascript.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-python.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-java.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-c.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-cpp.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-csharp.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-go.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-rust.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-swift.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-typescript.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-bash.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-json.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-sql.min.js"></script>
+    <script>
+        // Render markdown in assistant messages after page loads
+        document.addEventListener('DOMContentLoaded', function() {
+            // Check if already rendered
+            if (document.querySelector('.token')) {
+                return;
+            }
+            marked.setOptions({
+                breaks: true,
+                gfm: true,
+                highlight: function(code, lang) {
+                    if (lang && Prism.languages[lang]) {
+                        return Prism.highlight(code, Prism.languages[lang], lang);
+                    }
+                    return code;
+                }
+            });
+
+            // Find all assistant message content divs and render markdown
+            const assistantMessages = document.querySelectorAll('.assistant-bubble .message-content');
+            assistantMessages.forEach(function(element) {
+                const markdown = element.textContent;
+                element.innerHTML = marked.parse(markdown);
+
+                // Apply Prism highlighting to code blocks
+                element.querySelectorAll('pre code').forEach(function(block) {
+                    Prism.highlightElement(block);
+                });
+            });
+        });
+    </script>
+</body>
+</html>

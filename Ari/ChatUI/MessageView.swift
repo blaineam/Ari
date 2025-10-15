@@ -12,10 +12,11 @@ struct LocalImageView: View {
     let width: CGFloat
     let height: CGFloat
     let strokeColor: Color
-    
+    let isPrivate: Bool
+
     @State private var loadedImage: Image?
     @State private var isLoading = true
-    
+
     var body: some View {
         Group {
             if let image = loadedImage {
@@ -46,13 +47,13 @@ struct LocalImageView: View {
             loadImage()
         }
     }
-    
+
     private func loadImage() {
         Task {
             await loadImageAsync()
         }
     }
-    
+
     private func loadImageAsync() async {
         // First check if file exists
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -62,15 +63,26 @@ struct LocalImageView: View {
             }
             return
         }
-        
+
         // Try to load the file with proper coordination
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordinatorError: NSError?
         var loadSucceeded = false
-        
+
         coordinator.coordinate(readingItemAt: url, options: [.withoutChanges, .immediatelyAvailableMetadataOnly], error: &coordinatorError) { (coordURL) in
             do {
-                let data = try Data(contentsOf: coordURL)
+                var data = try Data(contentsOf: coordURL)
+
+                // Decrypt if this is a private conversation image
+                if isPrivate {
+                    do {
+                        data = try EncryptionManager.shared.decrypt(data)
+                    } catch {
+                        print("Failed to decrypt image: \(error)")
+                        return
+                    }
+                }
+
                 #if os(macOS)
                 if let nsImage = NSImage(data: data) {
                     DispatchQueue.main.async {
@@ -130,7 +142,21 @@ struct LocalImageView: View {
             // Final fallback: try direct load
             DispatchQueue.global().async {
                 do {
-                    let data = try Data(contentsOf: self.url)
+                    var data = try Data(contentsOf: self.url)
+
+                    // Decrypt if this is a private conversation image
+                    if self.isPrivate {
+                        do {
+                            data = try EncryptionManager.shared.decrypt(data)
+                        } catch {
+                            print("Failed to decrypt image in fallback: \(error)")
+                            DispatchQueue.main.async {
+                                self.isLoading = false
+                            }
+                            return
+                        }
+                    }
+
                     #if os(macOS)
                     if let nsImage = NSImage(data: data) {
                         DispatchQueue.main.async {
@@ -167,11 +193,13 @@ struct LocalImageView: View {
 
 struct MessageView: View {
     var currentMessage: Message
+    var isPrivate: Bool = false
     var onRetry: (() -> Void)? = nil
     #if os(iOS)
     @State private var showingQuickLook = false
+    @State private var previewURL: URL?
     #endif
-    
+
     // Note: downloadFromiCloudIfNeeded is no longer needed as LocalImageView handles this
 
     var body: some View {
@@ -191,7 +219,7 @@ struct MessageView: View {
             }
             
             // Display user-provided images if present
-            if currentMessage.isCurrentUser, let userImageURLs = currentMessage.userImageURLs, !userImageURLs.isEmpty {
+            if currentMessage.isCurrentUser, let userImageURLs = currentMessage.getUserImageURLs(isPrivate: isPrivate), !userImageURLs.isEmpty {
                 if userImageURLs.count == 1 {
                     // Single image - use existing layout
                     let userImageURL = userImageURLs[0]
@@ -200,14 +228,13 @@ struct MessageView: View {
                             url: userImageURL,
                             width: 200,
                             height: 200,
-                            strokeColor: Color.blue.opacity(0.3)
+                            strokeColor: Color.blue.opacity(0.3),
+                            isPrivate: isPrivate
                         )
                         .onTapGesture {
-                            #if os(iOS)
-                            showingQuickLook = true
-                            #else
-                            NSWorkspace.shared.open(userImageURL)
-                            #endif
+                            Task {
+                                await openImagePreview(url: userImageURL)
+                            }
                         }
                         .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
                     } else {
@@ -248,14 +275,13 @@ struct MessageView: View {
                                         url: userImageURL,
                                         width: 120,
                                         height: 120,
-                                        strokeColor: Color.blue.opacity(0.3)
+                                        strokeColor: Color.blue.opacity(0.3),
+                                        isPrivate: isPrivate
                                     )
                                     .onTapGesture {
-                                        #if os(iOS)
-                                        showingQuickLook = true
-                                        #else
-                                        NSWorkspace.shared.open(userImageURL)
-                                        #endif
+                                        Task {
+                                            await openImagePreview(url: userImageURL)
+                                        }
                                     }
                                 } else {
                                     // Remote URL - use AsyncImage
@@ -316,21 +342,20 @@ struct MessageView: View {
             }
             
             // Display AI-generated image if present
-            if let imageURL = currentMessage.imageURL {
+            if let imageURL = currentMessage.getImageURL(isPrivate: isPrivate) {
                 // For local files, use LocalImageView for proper iCloud handling
                 if imageURL.isFileURL {
                     LocalImageView(
                         url: imageURL,
                         width: 250,
                         height: 250,
-                        strokeColor: Color.secondary.opacity(0.2)
+                        strokeColor: Color.secondary.opacity(0.2),
+                        isPrivate: isPrivate
                     )
                     .onTapGesture {
-                        #if os(iOS)
-                        showingQuickLook = true
-                        #else
-                        NSWorkspace.shared.open(imageURL)
-                        #endif
+                        Task {
+                            await openImagePreview(url: imageURL)
+                        }
                     }
                     .padding(.horizontal, !currentMessage.isCurrentUser ? 0 : 50)
                 } else {
@@ -367,15 +392,49 @@ struct MessageView: View {
         .padding()
         #if os(iOS)
         .sheet(isPresented: $showingQuickLook) {
-            // Show either AI-generated image or user-provided image(s)
-            if let imageURL = currentMessage.imageURL {
-                QuickLookImageView(url: imageURL)
-            } else if let userImageURLs = currentMessage.userImageURLs, let firstImageURL = userImageURLs.first {
-                // For now, show first image. TODO: Could enhance to show all images
-                QuickLookImageView(url: firstImageURL)
+            if let url = previewURL {
+                QuickLookImageView(url: url)
             }
         }
         #endif
+    }
+
+    // Helper function to prepare image for preview (with decryption if needed)
+    private func openImagePreview(url: URL) async {
+        if isPrivate {
+            // Decrypt and save to temporary file for preview
+            do {
+                let encryptedData = try Data(contentsOf: url)
+                let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
+
+                // Save to temporary file
+                let tempDir = FileManager.default.temporaryDirectory
+                let tempURL = tempDir.appendingPathComponent("preview_\(UUID().uuidString).png")
+                try decryptedData.write(to: tempURL)
+
+                DispatchQueue.main.async {
+                    #if os(iOS)
+                    self.previewURL = tempURL
+                    self.showingQuickLook = true
+                    #else
+                    // For macOS, open with NSWorkspace
+                    NSWorkspace.shared.open(tempURL)
+                    #endif
+                }
+            } catch {
+                print("Failed to decrypt image for preview: \(error)")
+            }
+        } else {
+            // Not encrypted, use directly
+            DispatchQueue.main.async {
+                #if os(iOS)
+                self.previewURL = url
+                self.showingQuickLook = true
+                #else
+                NSWorkspace.shared.open(url)
+                #endif
+            }
+        }
     }
 }
 

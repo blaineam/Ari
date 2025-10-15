@@ -65,7 +65,12 @@
       "Bash(./test_corrected_request.sh:*)",
       "Bash(sed:*)",
       "Bash(nm:*)",
-      "Bash(otool:*)"
+      "Bash(otool:*)",
+      "Bash(awk:*)",
+      "Read(//Users/blainemiller/Library/Mobile Documents/iCloud~Ari/Documents/**)",
+      "Bash(log show:*)",
+      "Read(//Users/blainemiller/Library/Logs/**)",
+      "Bash(log stream:*)"
     ],
     "deny": [],
     "ask": [],

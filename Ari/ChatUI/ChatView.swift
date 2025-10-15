@@ -9,6 +9,7 @@ import AVKit
 import Combine
 import SwiftUI
 import MarkdownUI
+import WebKit
 #if os(iOS)
 import Speech
 import AVFoundation
@@ -73,7 +74,11 @@ struct ChatView: View {
     @State private var showingDocumentPicker = false
     @State private var attachedDocumentURLs: [URL] = []
     @State private var attachedDocumentContents: [(name: String, content: String)] = []
-    
+    @State private var showingExportFolderPicker = false
+    @State private var isExportingImages = false
+    @State private var showingShareSheet = false
+    @State private var shareItemURL: URL?
+
     @FocusState private var inputFocused: Bool
     @State private var scrollID = UUID()
     @State private var isProcessingTranscription = false
@@ -267,6 +272,31 @@ struct ChatView: View {
         .sheet(isPresented: $showingDocumentPicker) {
             DocumentPicker(documentURLs: $attachedDocumentURLs, documentContents: $attachedDocumentContents)
         }
+        .sheet(isPresented: $showingExportFolderPicker) {
+            ExportFolderPicker(isPresented: $showingExportFolderPicker) { url in
+                Task {
+                    await exportGeneratedImages(to: url)
+                }
+            }
+        }
+        #endif
+        #if os(macOS)
+        .onChange(of: showingExportFolderPicker) { _, newValue in
+            if newValue {
+                selectExportFolderOnMacOS()
+            }
+        }
+        .onChange(of: showingShareSheet) { _, newValue in
+            if newValue, let url = shareItemURL {
+                presentShareSheetMacOS(url: url)
+            }
+        }
+        #else
+        .sheet(isPresented: $showingShareSheet) {
+            if let url = shareItemURL {
+                ShareSheet(activityItems: [url])
+            }
+        }
         #endif
         .alert("Delete All Conversations?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
@@ -366,38 +396,66 @@ struct ChatView: View {
                 }
                 .frame(width: geometry.size.width / 2 - 40)
                 
-                // Center logo
-                Button(action: {
-                    withAnimation {
-                        isDrawerOpen = false
-                        chatModel.add(Conversation())
-                        self.inputText = "Who are you?"
-                        queryLLM()
+                // Center section with logo and lock indicator
+                HStack(spacing: 8) {
+                    Button(action: {
+                        withAnimation {
+                            isDrawerOpen = false
+                            chatModel.add(Conversation())
+                            self.inputText = "Who are you?"
+                            queryLLM()
+                        }
+                    }) {
+                        Image("Ari-logo")
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 40, height: 40)
+                            .cornerRadius(40)
                     }
-                }) {
-                    Image("Ari-logo")
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 40, height: 40)
-                        .cornerRadius(40)
+                    .glassEffect(.regular, in: .circle)
+                    .buttonStyle(PlainButtonStyle())
                 }
-                .glassEffect(.regular, in: .circle)
-                .buttonStyle(PlainButtonStyle())
                 
                 // Right section - new conversation and settings
                 HStack {
                     Spacer()
                     
                     HStack(spacing: 10) {
-                        Button(action: {
-                            withAnimation {
-                                isDrawerOpen = false
-                                stop()
-                                chatModel.add(Conversation())
-                                bot.history = chatModel.current?.history ?? []
-                                updateSuggestedPrompts()
+                        Menu {
+                            Button(action: {
+                                withAnimation {
+                                    isDrawerOpen = false
+                                    stop()
+                                    chatModel.add(Conversation())
+                                    bot.history = chatModel.current?.history ?? []
+                                    updateSuggestedPrompts()
+                                }
+                            }) {
+                                Label("New Conversation", systemImage: "message")
                             }
-                        }) {
+
+                            Button(action: {
+                                Task {
+                                    // Request authentication before creating private conversation
+                                    let authenticated = await BiometricAuthManager.shared.authenticate(
+                                        reason: "Create a private conversation"
+                                    )
+                                    if authenticated {
+                                        await MainActor.run {
+                                            withAnimation {
+                                                isDrawerOpen = false
+                                                stop()
+                                                chatModel.addPrivateConversation()
+                                                bot.history = chatModel.current?.history ?? []
+                                                updateSuggestedPrompts()
+                                            }
+                                        }
+                                    }
+                                }
+                            }) {
+                                Label("New Private Conversation", systemImage: "lock.fill")
+                            }
+                        } label: {
                             Image(systemName: "plus.circle.fill")
                                 .font(.system(size: 18))
                                 .foregroundColor(.primary)
@@ -407,7 +465,7 @@ struct ChatView: View {
                         }
                         .glassEffect(.regular, in: .circle)
                         .buttonStyle(PlainButtonStyle())
-                        
+
                         mainMenu
                     }
                 }
@@ -545,6 +603,28 @@ struct ChatView: View {
                 #endif
             }) {
                 Label("Attach Document", systemImage: "doc.text.fill")
+            }
+
+            // Check if conversation has messages to share
+            if let messages = chatModel.current?.messages, messages.count > 1 {
+                Divider()
+
+                Button(action: {
+                    Task {
+                        await shareConversation()
+                    }
+                }) {
+                    Label("Share Conversation", systemImage: "square.and.arrow.up")
+                }
+
+                // Check if there are any generated images in the current conversation
+                if messages.contains(where: { $0.imageFilename != nil }) {
+                    Button(action: {
+                        showingExportFolderPicker = true
+                    }) {
+                        Label("Export Generated Images", systemImage: "square.and.arrow.up.on.square")
+                    }
+                }
             }
         } label: {
             Image(systemName: "gearshape.fill")
@@ -800,11 +880,15 @@ struct ChatView: View {
                     let messages = chatModel.current?.messages ?? []
                     
                     ForEach(messages) { message in
-                        MessageView(currentMessage: message, onRetry: message.isCurrentUser ? {
-                            // Retry with attachments restored
-                            retryMessage(message)
-                        } : nil)
-                            .id(message)
+                        MessageView(
+                            currentMessage: message,
+                            isPrivate: chatModel.current?.isPrivate ?? false,
+                            onRetry: message.isCurrentUser ? {
+                                // Retry with attachments restored
+                                retryMessage(message)
+                            } : nil
+                        )
+                        .id(message)
                             .contextMenu {
                                 if message.isCurrentUser {
                                     Button(action: {
@@ -908,6 +992,20 @@ struct ChatView: View {
                     .padding(.vertical, 5)
                     .padding(.horizontal, 8)
                     .glassEffect(.regular, in: .rect(cornerRadius: 20))
+
+                // Show lock icon for private conversations
+                if chatModel.current?.isPrivate == true {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 12))
+                        .foregroundColor(.blue)
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 5)
+                        .glassEffect(.regular, in: .circle)
+                        #if os(macOS)
+                        .help("Private Conversation - End-to-end encrypted")
+                        #endif
+                }
+
                 Spacer()
             }
             .padding(.horizontal, 12)
@@ -1312,54 +1410,78 @@ struct ChatView: View {
                 .font(.headline)
                 .padding(10)
                 .padding(.top, 5)
-            
-            List(chatModel.conversations, id: \.id) { conversation in
-                Button(action: {
-                    withAnimation {
-                        chatModel.select(conversation)
-                        bot.history = chatModel.current?.history ?? []
-                        isDrawerOpen = false
+
+            ScrollView {
+                VStack(spacing: 0) {
+                    // Regular Conversations Section
+                    if !chatModel.conversations.isEmpty {
+                        Text("Conversations")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .padding(.top, 8)
+                            .padding(.bottom, 4)
+
+                        ForEach(chatModel.conversations, id: \.id) { conversation in
+                            conversationRow(conversation: conversation)
+                        }
                     }
-                }) {
-                    HStack {
-                        if chatModel.current?.id == conversation.id {
-                            Image(systemName: "message.fill")
-                                .foregroundColor(.accentColor)
-                                .frame(width: 20)
+
+                    // Private Conversations Section
+                    if !chatModel.privateConversations.isEmpty {
+                        Divider()
+                            .padding(.vertical, 8)
+
+                        HStack {
+                            Image(systemName: "lock.fill")
+                                .font(.caption)
+                            Text("Private Conversations")
+                                .font(.subheadline)
+                            Spacer()
+                            if chatModel.isPrivateSectionUnlocked {
+                                Button(action: {
+                                    chatModel.lockPrivateSection()
+                                }) {
+                                    Image(systemName: "lock.open.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.accentColor)
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+                        }
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 4)
+
+                        if chatModel.isPrivateSectionUnlocked {
+                            ForEach(chatModel.privateConversations, id: \.id) { conversation in
+                                conversationRow(conversation: conversation)
+                            }
                         } else {
-                            Color.clear.frame(width: 20)
+                            Button(action: {
+                                Task {
+                                    await unlockPrivateConversations()
+                                }
+                            }) {
+                                HStack {
+                                    Image(systemName: BiometricAuthManager.shared.biometricType().iconName)
+                                        .font(.system(size: 16))
+                                    Text("Unlock with \(BiometricAuthManager.shared.biometricType().displayName)")
+                                        .font(.subheadline)
+                                }
+                                .padding(.vertical, 12)
+                                .padding(.horizontal, 16)
+                                .frame(maxWidth: .infinity)
+                                .background(Color.accentColor.opacity(0.1))
+                                .cornerRadius(8)
+                                .padding(.horizontal, 12)
+                            }
+                            .buttonStyle(PlainButtonStyle())
                         }
-                        Text(getConversationTitle(conversation))
-                            .foregroundColor(.primary)
-                        Spacer()
                     }
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 10)
                 }
-                .buttonStyle(PlainButtonStyle())
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets(top: 2, leading: 10, bottom: 2, trailing: 10))
-                .contextMenu {
-                        Button(action: {
-                            withAnimation {
-                                #if os(iOS)
-                                cleanupConversationAttachments(conversation)
-                                #endif
-                                chatModel.remove(conversation)
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "trash")
-                                Text("Delete")
-                            }
-                        }
-                    }
             }
             .scrollIndicators(.hidden)
-            .listStyle(PlainListStyle())
-            .background(Color.clear)
-            .scrollContentBackground(.hidden)
-            
+
             Button(action: {
                 confirmDelete = true
             }) {
@@ -1398,7 +1520,62 @@ struct ChatView: View {
         .animation(.easeInOut(duration: 0.3), value: isDrawerOpen)
         .transition(.move(edge: .leading))
     }
-    
+
+    private func conversationRow(conversation: Conversation) -> some View {
+        Button(action: {
+            withAnimation {
+                chatModel.select(conversation)
+                bot.history = chatModel.current?.history ?? []
+                isDrawerOpen = false
+            }
+        }) {
+            HStack {
+                if chatModel.current?.id == conversation.id {
+                    Image(systemName: "message.fill")
+                        .foregroundColor(.accentColor)
+                        .frame(width: 20)
+                } else {
+                    Color.clear.frame(width: 20)
+                }
+                if conversation.isPrivate {
+                    Image(systemName: "lock.fill")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                Text(getConversationTitle(conversation))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                Spacer()
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 10)
+        }
+        .buttonStyle(PlainButtonStyle())
+        .background(Color.clear)
+        .contextMenu {
+            Button(action: {
+                withAnimation {
+                    #if os(iOS)
+                    cleanupConversationAttachments(conversation)
+                    #endif
+                    chatModel.remove(conversation)
+                }
+            }) {
+                HStack {
+                    Image(systemName: "trash")
+                    Text("Delete")
+                }
+            }
+        }
+    }
+
+    private func unlockPrivateConversations() async {
+        let success = await chatModel.unlockPrivateSection()
+        if !success {
+            print("Failed to authenticate for private conversations")
+        }
+    }
+
     // MARK: - Helper Methods
     private func getDownloadedModels() -> [String] {
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
@@ -1484,7 +1661,7 @@ struct ChatView: View {
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
         case .ollama:
-            return false // Not implemented yet
+            return true // Ollama supports vision with multimodal models like llava, llava-phi3, bakllava, etc.
         case .local:
             return false // Vision support disabled for local models
         case .drawThings:
@@ -1940,7 +2117,7 @@ struct ChatView: View {
             }
             
             // Save user attachments to iCloud/Documents
-            var userImageSavedURL: String? = nil
+            var _: String? = nil
             var documentSavedURLs: [URL]? = nil
             
             // Store images temporarily for bot.respond before clearing from UI
@@ -2150,25 +2327,14 @@ struct ChatView: View {
                 let (data, _) = try await URLSession.shared.data(from: imageURL)
                 
                 // Use iCloud documents if available, otherwise local documents
-                let documentsURL: URL
                 if let iCloudURL = FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")?.appendingPathComponent("Documents") {
                     // Ensure iCloud Documents directory exists
                     try FileManager.default.createDirectory(at: iCloudURL, withIntermediateDirectories: true)
-                    documentsURL = iCloudURL
-                } else {
-                    // Fall back to local documents
-                    documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                 }
                 
-                // Create images directory
-                let imagesPath = documentsURL.appendingPathComponent("GeneratedImages")
-                try FileManager.default.createDirectory(at: imagesPath, withIntermediateDirectories: true)
-                
-                // Save image with timestamp
-                let timestamp = Int(Date().timeIntervalSince1970)
-                let filename = "generated_\(timestamp).png"
-                let localURL = imagesPath.appendingPathComponent(filename)
-                try data.write(to: localURL)
+                // Save image with encryption if private conversation
+                let isPrivate = chatModel.current?.isPrivate ?? false
+                let filename = try ImageEncryptionHelper.shared.saveGeneratedImage(data: data, isPrivate: isPrivate)
                 
                 // Update the last AI message with the image
                 if let lastMessage = chatModel.current?.messages.last, !lastMessage.isCurrentUser {
@@ -2460,19 +2626,9 @@ struct ChatView: View {
     // MARK: - Attachment Storage Functions
     
     private func saveUserImage(_ image: UIImage) async -> String? {
-        guard let imageData = image.jpegData(compressionQuality: 0.8) else { return nil }
-        
-        let documentsURL = getDocumentsDirectory()
-        let fileName = "user_image_\(UUID().uuidString).jpg"
-        let fileURL = documentsURL.appendingPathComponent("UserImages").appendingPathComponent(fileName)
-        
+        let isPrivate = chatModel.current?.isPrivate ?? false
         do {
-            // Create UserImages directory if it doesn't exist
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), 
-                                                   withIntermediateDirectories: true)
-            // Save the image
-            try imageData.write(to: fileURL)
-            return fileName  // Return only the filename
+            return try await ImageEncryptionHelper.shared.saveUserImage(image, isPrivate: isPrivate)
         } catch {
             print("Failed to save user image: \(error)")
             return nil
@@ -2480,34 +2636,13 @@ struct ChatView: View {
     }
 
     private func saveUserImages(_ images: [UIImage]) async -> [String] {
-        var savedFilenames: [String] = []
-
-        let documentsURL = getDocumentsDirectory()
-        let userImagesURL = documentsURL.appendingPathComponent("UserImages")
-
+        let isPrivate = chatModel.current?.isPrivate ?? false
         do {
-            // Create UserImages directory if it doesn't exist
-            try FileManager.default.createDirectory(at: userImagesURL, withIntermediateDirectories: true)
+            return try await ImageEncryptionHelper.shared.saveUserImages(images, isPrivate: isPrivate)
         } catch {
-            print("Failed to create UserImages directory: \(error)")
-            return savedFilenames
+            print("Failed to save user images: \(error)")
+            return []
         }
-
-        for image in images {
-            guard let imageData = image.jpegData(compressionQuality: 0.8) else { continue }
-
-            let fileName = "user_image_\(UUID().uuidString).jpg"
-            let fileURL = userImagesURL.appendingPathComponent(fileName)
-
-            do {
-                try imageData.write(to: fileURL)
-                savedFilenames.append(fileName)
-            } catch {
-                print("Failed to save user image \(fileName): \(error)")
-            }
-        }
-
-        return savedFilenames
     }
 
 
@@ -2582,23 +2717,9 @@ struct ChatView: View {
     // MARK: - macOS File Selection
     #if os(macOS)
     private func saveUserImageMacOS(_ image: NSImage) async -> String? {
-        guard let tiffData = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiffData),
-              let imageData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else {
-            return nil
-        }
-        
-        let documentsURL = getDocumentsDirectory()
-        let fileName = "user_image_\(UUID().uuidString).jpg"
-        let fileURL = documentsURL.appendingPathComponent("UserImages").appendingPathComponent(fileName)
-        
+        let isPrivate = chatModel.current?.isPrivate ?? false
         do {
-            // Create UserImages directory if it doesn't exist
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), 
-                                                   withIntermediateDirectories: true)
-            // Save the image
-            try imageData.write(to: fileURL)
-            return fileName  // Return only the filename
+            return try await ImageEncryptionHelper.shared.saveUserImage(image, isPrivate: isPrivate)
         } catch {
             print("Failed to save user image: \(error)")
             return nil
@@ -2606,38 +2727,13 @@ struct ChatView: View {
     }
 
     private func saveUserImagesMacOS(_ images: [NSImage]) async -> [String] {
-        var savedFilenames: [String] = []
-
-        let documentsURL = getDocumentsDirectory()
-        let userImagesURL = documentsURL.appendingPathComponent("UserImages")
-
+        let isPrivate = chatModel.current?.isPrivate ?? false
         do {
-            // Create UserImages directory if it doesn't exist
-            try FileManager.default.createDirectory(at: userImagesURL, withIntermediateDirectories: true)
+            return try await ImageEncryptionHelper.shared.saveUserImages(images, isPrivate: isPrivate)
         } catch {
-            print("Failed to create UserImages directory: \(error)")
-            return savedFilenames
+            print("Failed to save user images: \(error)")
+            return []
         }
-
-        for image in images {
-            guard let tiffData = image.tiffRepresentation,
-                  let bitmap = NSBitmapImageRep(data: tiffData),
-                  let imageData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else {
-                continue
-            }
-
-            let fileName = "user_image_\(UUID().uuidString).jpg"
-            let fileURL = userImagesURL.appendingPathComponent(fileName)
-
-            do {
-                try imageData.write(to: fileURL)
-                savedFilenames.append(fileName)
-            } catch {
-                print("Failed to save user image \(fileName): \(error)")
-            }
-        }
-
-        return savedFilenames
     }
 
     private func selectImageOnMacOS() {
@@ -2706,10 +2802,10 @@ struct ChatView: View {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.title = "Choose Documents"
-        
+
         if panel.runModal() == .OK {
             attachedDocumentURLs = panel.urls
-            
+
             // Read document contents
             attachedDocumentContents = []
             for url in panel.urls {
@@ -2720,8 +2816,388 @@ struct ChatView: View {
             }
         }
     }
+
+    private func selectExportFolderOnMacOS() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.title = "Choose Export Folder"
+        panel.prompt = "Export"
+
+        if panel.runModal() == .OK, let url = panel.url {
+            Task {
+                await exportGeneratedImages(to: url)
+            }
+        }
+        showingExportFolderPicker = false
+    }
+    #endif
+
+    // MARK: - Export Functions
+
+    private func exportGeneratedImages(to folderURL: URL) async {
+        guard let currentConversation = chatModel.current else { return }
+        let isPrivate = currentConversation.isPrivate
+
+        // Get all messages with generated images
+        let messagesWithImages = currentConversation.messages.filter { $0.imageFilename != nil }
+
+        guard !messagesWithImages.isEmpty else { return }
+
+        isExportingImages = true
+        var exportedCount = 0
+        var errors: [String] = []
+
+        // Start accessing security-scoped resource
+        let didStartAccessing = folderURL.startAccessingSecurityScopedResource()
+        defer {
+            if didStartAccessing {
+                folderURL.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        // Perform all file operations within the security scope
+        for (index, message) in messagesWithImages.enumerated() {
+            guard let imageURL = message.getImageURL(isPrivate: isPrivate) else {
+                errors.append("Failed to get URL for image \(index + 1)")
+                continue
+            }
+
+            do {
+                var imageData: Data
+
+                // Load and decrypt if private
+                if isPrivate {
+                    // Read encrypted file
+                    let encryptedData = try Data(contentsOf: imageURL)
+                    // Decrypt
+                    imageData = try EncryptionManager.shared.decrypt(encryptedData)
+                } else {
+                    // Read directly for non-private conversations
+                    imageData = try Data(contentsOf: imageURL)
+                }
+
+                // Generate unique filename
+                let originalFilename = message.imageFilename ?? "image_\(index + 1).png"
+                let exportURL = folderURL.appendingPathComponent("exported_\(exportedCount + 1)_\(originalFilename)")
+
+                // Write data directly to URL (respects security-scoped access)
+                try imageData.write(to: exportURL, options: [.atomic])
+                exportedCount += 1
+                print("Exported image \(exportedCount) to: \(exportURL.path)")
+
+            } catch {
+                errors.append("Failed to export image \(index + 1): \(error.localizedDescription)")
+                print("Error exporting image: \(error)")
+            }
+        }
+
+        isExportingImages = false
+
+        // Show result alert
+        await MainActor.run {
+            let message: String
+            if errors.isEmpty {
+                message = "Successfully exported \(exportedCount) image(s)"
+            } else {
+                message = "Exported \(exportedCount) of \(messagesWithImages.count) images\n\nErrors:\n" + errors.joined(separator: "\n")
+            }
+
+            #if os(iOS)
+            // Show alert for iOS
+            let alert = UIAlertController(title: "Export Complete", message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+               let rootViewController = windowScene.windows.first?.rootViewController {
+                rootViewController.present(alert, animated: true)
+            }
+            #else
+            // Show alert for macOS
+            let alert = NSAlert()
+            alert.messageText = "Export Complete"
+            alert.informativeText = message
+            alert.alertStyle = .informational
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+            #endif
+        }
+    }
+
+    // MARK: - Share Conversation Functions
+
+    private func shareConversation() async {
+        guard let currentConversation = chatModel.current else { return }
+        let isPrivate = currentConversation.isPrivate
+
+        // Generate HTML content
+        let html = await generateConversationHTML(conversation: currentConversation, isPrivate: isPrivate)
+
+        // Generate filename from first user message
+        var fileName = "conversation"
+        if let firstUserMessage = currentConversation.messages.first(where: { $0.isCurrentUser }) {
+            // Truncate and sanitize the message content for filename
+            let sanitized = firstUserMessage.content
+                .prefix(50)
+                .replacingOccurrences(of: "[^a-zA-Z0-9 ]", with: "", options: .regularExpression)
+                .replacingOccurrences(of: " ", with: "_")
+                .lowercased()
+            if !sanitized.isEmpty {
+                fileName = sanitized
+            }
+        }
+        fileName += ".html"
+
+        // Save to temporary file
+        let tempDir = FileManager.default.temporaryDirectory
+        let fileURL = tempDir.appendingPathComponent(fileName)
+
+        do {
+            try html.write(to: fileURL, atomically: true, encoding: .utf8)
+
+            // Present share sheet
+            DispatchQueue.main.async {
+                self.shareItemURL = fileURL
+                self.showingShareSheet = true
+            }
+        } catch {
+            print("Failed to save HTML file: \(error)")
+        }
+    }
+
+    private func generateConversationHTML(conversation: Conversation, isPrivate: Bool) async -> String {
+        // Load template from bundle
+        guard let templatePath = Bundle.main.path(forResource: "template", ofType: "html"),
+              let template = try? String(contentsOfFile: templatePath, encoding: .utf8) else {
+            print("ERROR: Could not load template.html from Resources folder")
+            return "<html><body><h1>Error: Template not found</h1></body></html>"
+        }
+        
+        // Generate conversation title
+        let conversationTitle = conversation.title
+        
+        // Load Ari logo as data URI
+        var ariLogoDataURI = ""
+        #if os(iOS)
+        if let logoImage = UIImage(named: "Ari-logo"),
+           let pngData = logoImage.pngData() {
+            ariLogoDataURI = "data:image/png;base64,\(pngData.base64EncodedString())"
+        }
+        #else
+        if let logoImage = NSImage(named: "Ari-logo"),
+           let tiffData = logoImage.tiffRepresentation,
+           let bitmap = NSBitmapImageRep(data: tiffData),
+           let pngData = bitmap.representation(using: .png, properties: [:]) {
+            ariLogoDataURI = "data:image/png;base64,\(pngData.base64EncodedString())"
+        }
+        #endif
+        
+        // Generate messages HTML
+        var messagesHTML = ""
+        for message in conversation.messages {
+            let isUser = message.isCurrentUser
+            let bubbleClass = isUser ? "user-bubble" : "assistant-bubble"
+            let messageAlignment = isUser ? "end": "start";
+            
+            // For user messages, escape HTML and convert newlines
+            // For assistant messages, keep raw content for markdown processing
+            let messageContent: String
+            if isUser {
+                messageContent = message.content
+                    .replacingOccurrences(of: "&", with: "&amp;")
+                    .replacingOccurrences(of: "<", with: "&lt;")
+                    .replacingOccurrences(of: ">", with: "&gt;")
+                    .replacingOccurrences(of: "\"", with: "&quot;")
+                    .replacingOccurrences(of: "\n", with: "<br>")
+            } else {
+                // For assistant messages, escape only the bare minimum to prevent XSS
+                // Markdown rendering will handle the rest
+                messageContent = message.content
+                    .replacingOccurrences(of: "&", with: "&amp;")
+                    .replacingOccurrences(of: "<script", with: "&lt;script", options: .caseInsensitive)
+            }
+            
+            messagesHTML += """
+                <div class="message" style="justify-content: flex-\(messageAlignment);">
+                    <div class="\(bubbleClass)">
+                        <div class="message-content">\(messageContent)</div>
+            """
+            
+            // Add user images if present
+            if isUser, let userImageURLs = message.getUserImageURLs(isPrivate: isPrivate), !userImageURLs.isEmpty {
+                for imageURL in userImageURLs {
+                    if let imageDataURI = await loadImageAsDataURI(url: imageURL, isPrivate: isPrivate) {
+                        messagesHTML += "<img src=\"\(imageDataURI)\" class=\"message-image\">"
+                    }
+                }
+            }
+            
+            // Add AI-generated image if present
+            if let imageURL = message.getImageURL(isPrivate: isPrivate) {
+                if let imageDataURI = await loadImageAsDataURI(url: imageURL, isPrivate: isPrivate) {
+                    messagesHTML += "<img src=\"\(imageDataURI)\" class=\"message-image\">"
+                }
+            }
+            
+            messagesHTML += """
+                    </div>
+                </div>
+            """
+        }
+        
+        // Replace placeholders in template
+        let initialHTML = template
+            .replacingOccurrences(of: "{{CONVERSATION_TITLE}}", with: conversationTitle)
+            .replacingOccurrences(of: "{{LOGO_DATA_URI}}", with: ariLogoDataURI)
+            .replacingOccurrences(of: "{{MESSAGES}}", with: messagesHTML)
+
+        // Pre-render HTML in WKWebView so JavaScript executes
+        // This allows QuickLook previews to show rendered markdown and syntax highlighting
+        let renderedHTML = await renderHTMLInWebView(initialHTML)
+        return renderedHTML
+    }
+
+    @MainActor
+    private func renderHTMLInWebView(_ html: String) async -> String {
+        // Use a helper class to maintain strong references to webview and delegate
+        let renderer = HTMLRenderer()
+        return await renderer.render(html: html)
+    }
+
+    // Helper class to manage WKWebView lifecycle and rendering
+    @MainActor
+    private class HTMLRenderer: NSObject, WKNavigationDelegate {
+        private var webView: WKWebView?
+        private var continuation: CheckedContinuation<String, Never>?
+        private var htmlToReturn: String = ""
+
+        func render(html: String) async -> String {
+            return await withCheckedContinuation { continuation in
+                self.continuation = continuation
+                self.htmlToReturn = html
+
+                // Create WKWebView with configuration
+                let configuration = WKWebViewConfiguration()
+                let preferences = WKWebpagePreferences()
+                preferences.allowsContentJavaScript = true
+                configuration.defaultWebpagePreferences = preferences
+
+                let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
+                webView.navigationDelegate = self
+                self.webView = webView
+
+                // Load HTML
+                webView.loadHTMLString(html, baseURL: nil)
+            }
+        }
+
+        nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            Task { @MainActor in
+                // Wait for JavaScript to execute
+                try? await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
+
+                // Extract rendered HTML
+                do {
+                    if let renderedHTML = try await webView.evaluateJavaScript("document.documentElement.outerHTML") as? String {
+                        self.continuation?.resume(returning: renderedHTML)
+                    } else {
+                        print("WARNING: Could not extract HTML, returning original")
+                        self.continuation?.resume(returning: self.htmlToReturn)
+                    }
+                } catch {
+                    print("ERROR: Failed to evaluate JavaScript: \(error)")
+                    self.continuation?.resume(returning: self.htmlToReturn)
+                }
+
+                // Cleanup
+                self.continuation = nil
+                self.webView = nil
+            }
+        }
+
+        nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            Task { @MainActor in
+                print("ERROR: WKWebView navigation failed: \(error)")
+                self.continuation?.resume(returning: self.htmlToReturn)
+                self.continuation = nil
+                self.webView = nil
+            }
+        }
+    }
+
+
+    private func loadImageAsDataURI(url: URL, isPrivate: Bool) async -> String? {
+        do {
+            var imageData: Data
+
+            // Load and decrypt if private
+            if isPrivate {
+                let encryptedData = try Data(contentsOf: url)
+                imageData = try EncryptionManager.shared.decrypt(encryptedData)
+            } else {
+                imageData = try Data(contentsOf: url)
+            }
+
+            // Determine MIME type from image data
+            let mimeType: String
+            if imageData.count >= 8 {
+                let bytes = [UInt8](imageData.prefix(8))
+                if bytes[0] == 0xFF && bytes[1] == 0xD8 {
+                    mimeType = "image/jpeg"
+                } else if bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47 {
+                    mimeType = "image/png"
+                } else if bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 {
+                    mimeType = "image/gif"
+                } else if bytes[0] == 0x52 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x46 {
+                    mimeType = "image/webp"
+                } else {
+                    mimeType = "image/png" // Default
+                }
+            } else {
+                mimeType = "image/png"
+            }
+
+            let base64String = imageData.base64EncodedString()
+            return "data:\(mimeType);base64,\(base64String)"
+
+        } catch {
+            print("Failed to load image as data URI: \(error)")
+            return nil
+        }
+    }
+
+    #if os(macOS)
+    private func presentShareSheetMacOS(url: URL) {
+        let picker = NSSharingServicePicker(items: [url])
+
+        // Find the main window
+        if let window = NSApplication.shared.windows.first(where: { $0.isKeyWindow }) {
+            // Get the view's bounds for positioning
+            if let contentView = window.contentView {
+                let rect = NSRect(x: contentView.bounds.midX, y: contentView.bounds.maxY - 50, width: 1, height: 1)
+                picker.show(relativeTo: rect, of: contentView, preferredEdge: .minY)
+            }
+        }
+
+        showingShareSheet = false
+    }
     #endif
 }
+
+#if os(iOS)
+// MARK: - iOS Share Sheet
+struct ShareSheet: UIViewControllerRepresentable {
+    let activityItems: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+#endif
 
 #if os(macOS)
 // MARK: - Camera Capture View for macOS

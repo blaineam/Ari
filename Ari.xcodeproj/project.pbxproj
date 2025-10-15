@@ -29,6 +29,11 @@
 		0D685BFC2E5FDEA60073E9B5 /* configuration_generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */; };
 		0D685C072E6113420073E9B5 /* LLM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685C062E6113420073E9B5 /* LLM.swift */; };
 		0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = 0D72AB432E5F0A450009AC72 /* GRPCProtobuf */; };
+		0D85A6752EA00C13004AD636 /* ImageEncryptionHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A6742EA00C13004AD636 /* ImageEncryptionHelper.swift */; };
+		0D85A6762EA00C13004AD636 /* EncryptionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A6732EA00C13004AD636 /* EncryptionManager.swift */; };
+		0D85A6772EA00C13004AD636 /* BiometricAuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A6722EA00C13004AD636 /* BiometricAuthManager.swift */; };
+		0D85A6792EA020EB004AD636 /* template.html in Resources */ = {isa = PBXBuildFile; fileRef = 0D85A6782EA020EB004AD636 /* template.html */; };
+		0D85A67D2EA03671004AD636 /* ExportFolderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A67C2EA03671004AD636 /* ExportFolderPicker.swift */; };
 		0D94C8662E5E25E30029A9C6 /* ImageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8612E5E25E30029A9C6 /* ImageViews.swift */; };
 		0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8622E5E25E30029A9C6 /* ModelClients.swift */; };
 		0D94C8682E5E25E30029A9C6 /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8652E5E25E30029A9C6 /* VoiceManager.swift */; };
@@ -87,6 +92,11 @@
 		0D685BF32E5FB92D0073E9B5 /* ProperFlatBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProperFlatBuffer.swift; sourceTree = "<group>"; };
 		0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = configuration_generated.swift; sourceTree = "<group>"; };
 		0D685C062E6113420073E9B5 /* LLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLM.swift; sourceTree = "<group>"; };
+		0D85A6722EA00C13004AD636 /* BiometricAuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricAuthManager.swift; sourceTree = "<group>"; };
+		0D85A6732EA00C13004AD636 /* EncryptionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncryptionManager.swift; sourceTree = "<group>"; };
+		0D85A6742EA00C13004AD636 /* ImageEncryptionHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageEncryptionHelper.swift; sourceTree = "<group>"; };
+		0D85A6782EA020EB004AD636 /* template.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = template.html; sourceTree = "<group>"; };
+		0D85A67C2EA03671004AD636 /* ExportFolderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportFolderPicker.swift; sourceTree = "<group>"; };
 		0D94C85E2E5E25E30029A9C6 /* APISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APISettingsView.swift; sourceTree = "<group>"; };
 		0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntents.swift; sourceTree = "<group>"; };
 		0D94C8602E5E25E30029A9C6 /* Bot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bot.swift; sourceTree = "<group>"; };
@@ -153,6 +163,11 @@
 		0D0ED0AE2BB2894F009D69C2 /* Ari */ = {
 			isa = PBXGroup;
 			children = (
+				0D85A67C2EA03671004AD636 /* ExportFolderPicker.swift */,
+				0D85A6782EA020EB004AD636 /* template.html */,
+				0D85A6722EA00C13004AD636 /* BiometricAuthManager.swift */,
+				0D85A6732EA00C13004AD636 /* EncryptionManager.swift */,
+				0D85A6742EA00C13004AD636 /* ImageEncryptionHelper.swift */,
 				0D685C0A2E6169420073E9B5 /* Local */,
 				0D685C0B2E6169570073E9B5 /* DrawThings */,
 				0D685C0C2E6169A20073E9B5 /* Cloud */,
@@ -332,6 +347,7 @@
 				0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */,
 				0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */,
 				0D5335042E80A5CA00D6C0C8 /* gemma-3-4b-it-Q4_K_M.gguf in Resources */,
+				0D85A6792EA020EB004AD636 /* template.html in Resources */,
 				0D0ED0B42BB28950009D69C2 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -347,6 +363,9 @@
 				0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */,
 				0D685C072E6113420073E9B5 /* LLM.swift in Sources */,
 				0D94C87B2E5EBBA50029A9C6 /* TemplateCustomizationView.swift in Sources */,
+				0D85A6752EA00C13004AD636 /* ImageEncryptionHelper.swift in Sources */,
+				0D85A6762EA00C13004AD636 /* EncryptionManager.swift in Sources */,
+				0D85A6772EA00C13004AD636 /* BiometricAuthManager.swift in Sources */,
 				0D9BDEC32D584D0F008DB7C4 /* RoundedCorner.swift in Sources */,
 				0D94C8662E5E25E30029A9C6 /* ImageViews.swift in Sources */,
 				0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */,
@@ -366,6 +385,7 @@
 				0D0ED0C92BB290FB009D69C2 /* MessageView.swift in Sources */,
 				0D9BDEBF2D58357F008DB7C4 /* TextOutputFormat.swift in Sources */,
 				0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */,
+				0D85A67D2EA03671004AD636 /* ExportFolderPicker.swift in Sources */,
 				0D685BFC2E5FDEA60073E9B5 /* configuration_generated.swift in Sources */,
 				0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */,
 				0D685BF52E5FB92D0073E9B5 /* DrawThingsImageDecoder.swift in Sources */,
@@ -506,16 +526,23 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 52;
+				CURRENT_PROJECT_VERSION = 54;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
-				ENABLE_USER_SELECTED_FILES = readonly;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = "";
 				INFOPLIST_FILE = Ari/Info.plist;
@@ -545,7 +572,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.2.5;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -568,16 +595,23 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 52;
+				CURRENT_PROJECT_VERSION = 54;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
+				ENABLE_RESOURCE_ACCESS_BLUETOOTH = NO;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
 				ENABLE_RESOURCE_ACCESS_CAMERA = YES;
-				ENABLE_USER_SELECTED_FILES = readonly;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PRINTING = NO;
+				ENABLE_RESOURCE_ACCESS_USB = NO;
+				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = "";
 				INFOPLIST_FILE = Ari/Info.plist;
@@ -607,7 +641,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.2.5;
+				MARKETING_VERSION = 2.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
