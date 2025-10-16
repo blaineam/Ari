@@ -76,7 +76,6 @@ struct ChatView: View {
     @State private var attachedDocumentContents: [(name: String, content: String)] = []
     @State private var showingExportFolderPicker = false
     @State private var isExportingImages = false
-    @State private var showingShareSheet = false
     @State private var shareItemURL: URL?
 
     @FocusState private var inputFocused: Bool
@@ -286,16 +285,14 @@ struct ChatView: View {
                 selectExportFolderOnMacOS()
             }
         }
-        .onChange(of: showingShareSheet) { _, newValue in
-            if newValue, let url = shareItemURL {
+        .onChange(of: shareItemURL) { _, newValue in
+            if let url = newValue {
                 presentShareSheetMacOS(url: url)
             }
         }
         #else
-        .sheet(isPresented: $showingShareSheet) {
-            if let url = shareItemURL {
-                ShareSheet(activityItems: [url])
-            }
+        .sheet(item: $shareItemURL) { url in
+            ShareSheet(activityItems: [url])
         }
         #endif
         .alert("Delete All Conversations?", isPresented: $confirmDelete) {
@@ -2995,11 +2992,11 @@ struct ChatView: View {
 
         do {
             try html.write(to: fileURL, atomically: true, encoding: .utf8)
+            print("📄 Saved conversation HTML to: \(fileURL.path)")
 
-            // Present share sheet
-            DispatchQueue.main.async {
+            // Present share sheet by setting shareItemURL
+            await MainActor.run {
                 self.shareItemURL = fileURL
-                self.showingShareSheet = true
             }
         } catch {
             print("Failed to save HTML file: \(error)")
@@ -3220,7 +3217,8 @@ struct ChatView: View {
             }
         }
 
-        showingShareSheet = false
+        // Clear the URL to allow sharing again
+        shareItemURL = nil
     }
     #endif
 }
