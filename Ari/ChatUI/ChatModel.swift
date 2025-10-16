@@ -197,14 +197,16 @@ class ChatModel: ObservableObject {
 
         print("🔍 MIGRATION: Total conversations collected: \(allConversations.count)")
 
-        // Deduplicate conversations by ID, keeping most recent
+        // Deduplicate conversations by ID, keeping the one with most content
         var uniqueConversations: [UUID: Conversation] = [:]
         for convo in allConversations {
             if let existing = uniqueConversations[convo.id] {
-                // Keep the one with more messages (likely more recent)
-                if convo.messages.count > existing.messages.count {
-                    print("🔍 MIGRATION: Replacing conversation \(convo.id) (had \(existing.messages.count) messages, now has \(convo.messages.count))")
+                // Always prefer the version with more content (messages, text, images)
+                if hasMoreContent(convo, existing) {
+                    print("🔍 MIGRATION: Replacing conversation \(convo.id) (had \(existing.messages.count) messages, now has \(convo.messages.count) messages)")
                     uniqueConversations[convo.id] = convo
+                } else {
+                    print("🔍 MIGRATION: Keeping existing conversation \(convo.id) with \(existing.messages.count) messages (incoming had \(convo.messages.count))")
                 }
             } else {
                 uniqueConversations[convo.id] = convo
@@ -228,6 +230,38 @@ class ChatModel: ObservableObject {
     
     deinit {
         save()
+    }
+
+    /// Compares two conversations and returns true if `convo1` has more content than `convo2`
+    /// This is used during merge to always prefer the version with more data (append-only safety)
+    private func hasMoreContent(_ convo1: Conversation, _ convo2: Conversation) -> Bool {
+        // First, compare message count - more messages always wins
+        if convo1.messages.count != convo2.messages.count {
+            return convo1.messages.count > convo2.messages.count
+        }
+
+        // If same message count, compare total content length
+        let convo1ContentLength = convo1.messages.reduce(0) { $0 + $1.content.count }
+        let convo2ContentLength = convo2.messages.reduce(0) { $0 + $1.content.count }
+
+        if convo1ContentLength != convo2ContentLength {
+            return convo1ContentLength > convo2ContentLength
+        }
+
+        // If same content length, compare number of images
+        let convo1ImageCount = convo1.messages.reduce(0) { count, msg in
+            count + (msg.imageFilename != nil ? 1 : 0) + (msg.userImageFilenames?.count ?? 0)
+        }
+        let convo2ImageCount = convo2.messages.reduce(0) { count, msg in
+            count + (msg.imageFilename != nil ? 1 : 0) + (msg.userImageFilenames?.count ?? 0)
+        }
+
+        if convo1ImageCount != convo2ImageCount {
+            return convo1ImageCount > convo2ImageCount
+        }
+
+        // If everything is equal, keep convo1 (arbitrary but consistent)
+        return true
     }
     
 public func load() {
@@ -259,16 +293,20 @@ public func load() {
         print("Error loading versioned files: \(error)")
     }
     
-    // Merge unique conversations by ID, keeping the one with most recent last message
+    // Merge unique conversations by ID, keeping the one with most content
     var uniqueConversations: [UUID: Conversation] = [:]
     for convo in allConversations {
-        if let existing = uniqueConversations[convo.id],
-           let existingLastMsgDate = existing.messages.last?.id.uuidString,
-           let newLastMsgDate = convo.messages.last?.id.uuidString,
-           existingLastMsgDate > newLastMsgDate {  // Keep the one with "later" ID (approximate recency)
-            continue
+        if let existing = uniqueConversations[convo.id] {
+            // Always prefer the version with more content (messages, text, images)
+            if hasMoreContent(convo, existing) {
+                print("📝 MERGE: Replacing conversation \(convo.id) (had \(existing.messages.count) messages, now has \(convo.messages.count) messages)")
+                uniqueConversations[convo.id] = convo
+            } else {
+                print("📝 MERGE: Keeping existing conversation \(convo.id) with \(existing.messages.count) messages (incoming had \(convo.messages.count))")
+            }
+        } else {
+            uniqueConversations[convo.id] = convo
         }
-        uniqueConversations[convo.id] = convo
     }
     
     self.conversations = Array(uniqueConversations.values)

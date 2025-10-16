@@ -1,4 +1,4 @@
-<!-- Saved from local source at 2025-10-15T21:52:32Z using monolith v2.10.1 -->
+<!-- Saved from local source at 2025-10-16T04:39:14Z using monolith v2.10.1 -->
 <!DOCTYPE html><html lang="en"><head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -225,8 +225,26 @@
             padding-inline-start: 2em;
         }
         
+        .user-bubble {
+            columns: 3;
+            column-gap: 1em;
+        }
+        
+        .message-content {
+            column-span: all;
+            margin-bottom: 1em;
+        }
+        
         .message-content * {
             text-shadow: none !important;
+        }
+        
+        .message-image {
+            break-inside: avoid;
+            margin-bottom: 1em;
+            width: 100%;
+            height: auto;
+            display: block;
         }
 
     </style>
