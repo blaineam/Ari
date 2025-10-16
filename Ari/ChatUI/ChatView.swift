@@ -2219,9 +2219,9 @@ struct ChatView: View {
 
             // Update the conversation
             chatModel.update(currentConversation)
-            
+
             speechManager.setAIResponseComplete(false)
-            
+
             // Add AI response message when bot starts responding
             await MainActor.run {
                 // Check if we need to add a new AI message
@@ -2233,12 +2233,16 @@ struct ChatView: View {
                     self.scrollID = UUID()
                 }
             }
-            
+
+            // IMPORTANT: Save the AI message to chatModel before proceeding
+            // This ensures handleImageGeneration can find and update the AI message
+            chatModel.update(currentConversation)
+
             // Check if this is an image request - preserve pendingIsImageRequest flag
             let isImageReq = pendingIsImageRequest || isImageGenerationRequest(temporaryInput)
-            
+
             print("🤖 About to process query - useSelectedModel: \(useSelectedModel), provider: \(selectedCloudProvider.rawValue)")
-            
+
             if isImageReq {
                 await handleImageGeneration(temporaryInput)
             } else {
@@ -2316,6 +2320,19 @@ struct ChatView: View {
             return
         }
         
+        // Update AI message with generation status
+        if var currentConversation = chatModel.current,
+           let lastMessage = currentConversation.messages.last,
+           !lastMessage.isCurrentUser {
+            let lastIndex = currentConversation.messages.count - 1
+            currentConversation.messages[lastIndex].content = "Generating image with \(imageProvider.rawValue)..."
+
+            await MainActor.run {
+                chatModel.update(currentConversation)
+                scrollID = UUID()
+            }
+        }
+
         await bot.selectedModelClient.setOutput(to: "Generating image with \(imageProvider.rawValue)...")
         if let imageURL = await bot.selectedModelClient.generateImage(
             from: prompt,
@@ -2335,36 +2352,59 @@ struct ChatView: View {
                 // Save image with encryption if private conversation
                 let isPrivate = chatModel.current?.isPrivate ?? false
                 let filename = try ImageEncryptionHelper.shared.saveGeneratedImage(data: data, isPrivate: isPrivate)
-                
-                // Update the last AI message with the image
-                if let lastMessage = chatModel.current?.messages.last, !lastMessage.isCurrentUser {
-                    let lastIndex = chatModel.current!.messages.count - 1
-                    // Update on main thread to ensure UI updates
-                    await MainActor.run {
-                        chatModel.current?.messages[lastIndex].imageFilename = filename  // Store only filename
-                        chatModel.current?.messages[lastIndex].remoteImageURL = imageURL  // Keep remote URL as backup
-                        chatModel.current?.messages[lastIndex].content = "✨ Image generated and saved successfully!"
 
-                        // Update conversation history
-                        chatModel.update(chatModel.current)
+                // Update the last AI message with the image
+                // Capture conversation reference to ensure consistency
+                if var currentConversation = chatModel.current,
+                   let lastMessage = currentConversation.messages.last,
+                   !lastMessage.isCurrentUser {
+
+                    let lastIndex = currentConversation.messages.count - 1
+
+                    // Update the message in the captured conversation
+                    currentConversation.messages[lastIndex].imageFilename = filename
+                    currentConversation.messages[lastIndex].remoteImageURL = imageURL
+                    currentConversation.messages[lastIndex].content = "✨ Image generated and saved successfully!"
+
+                    // Update on main thread to ensure UI updates and save
+                    await MainActor.run {
+                        // Update conversation in ChatModel using the captured reference
+                        chatModel.update(currentConversation)
 
                         // Force UI refresh
                         scrollID = UUID()
                     }
                     await bot.selectedModelClient.setOutput(to: "✨ Image generated and saved successfully!")
+                } else {
+                    print("⚠️ Cannot update message: no current conversation or last message is user message")
+                    print("⚠️ Image saved to: \(filename) but cannot be linked to conversation")
+                    await bot.selectedModelClient.setOutput(to: "⚠️ Image generated but conversation state error")
+                    // Note: Orphaned image file at: \(filename)
+                    // Cleanup will happen when loading = false triggers at end of function
                 }
             } catch {
                 print("Failed to save image locally: \(error)")
                 // Fall back to using remote URL
-                if let lastMessage = chatModel.current?.messages.last, !lastMessage.isCurrentUser {
-                    let lastIndex = chatModel.current!.messages.count - 1
+                // Capture conversation reference to ensure consistency
+                if var currentConversation = chatModel.current,
+                   let lastMessage = currentConversation.messages.last,
+                   !lastMessage.isCurrentUser {
+
+                    let lastIndex = currentConversation.messages.count - 1
+
+                    // Update the message in the captured conversation with remote URL
+                    currentConversation.messages[lastIndex].remoteImageURL = imageURL
+                    currentConversation.messages[lastIndex].content = "✨ Image generated successfully!"
+
                     await MainActor.run {
-                        chatModel.current?.messages[lastIndex].remoteImageURL = imageURL
-                        chatModel.current?.messages[lastIndex].content = "✨ Image generated successfully!"
-                        chatModel.update(chatModel.current)
+                        chatModel.update(currentConversation)
                         scrollID = UUID()
                     }
                     await bot.selectedModelClient.setOutput(to: "✨ Image generated successfully!")
+                } else {
+                    print("⚠️ Cannot update message with remote URL: no current conversation or last message is user message")
+                    await bot.selectedModelClient.setOutput(to: "⚠️ Image generated but conversation state error")
+                    // Cleanup will happen when loading = false triggers at end of function
                 }
             }
         }
