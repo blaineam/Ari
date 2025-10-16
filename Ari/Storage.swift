@@ -52,14 +52,23 @@ public class Storage {
     ///   - fileName: what to name the file where the struct data will be stored
     static func store<T: Encodable>(_ object: T, to directory: Directory, as fileName: String) {
         let url = getURL(for: directory).appendingPathComponent(fileName, isDirectory: false)
-        
+
         let encoder = JSONEncoder()
         do {
             let data = try encoder.encode(object)
             if FileManager.default.fileExists(atPath: url.path) {
                 try FileManager.default.removeItem(at: url)
             }
-            FileManager.default.createFile(atPath: url.path, contents: data, attributes: nil)
+
+            // Write data using FileHandle to ensure proper synchronization
+            FileManager.default.createFile(atPath: url.path, contents: nil, attributes: nil)
+            let fileHandle = try FileHandle(forWritingTo: url)
+            defer {
+                try? fileHandle.close()
+            }
+            try fileHandle.write(contentsOf: data)
+            try fileHandle.synchronize() // Force flush to disk
+
         } catch {
             fatalError(error.localizedDescription)
         }

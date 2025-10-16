@@ -27,6 +27,9 @@ struct Conversation: Identifiable, Hashable, Codable {
 
     // Privacy flag for encrypted conversations
     var isPrivate: Bool = false
+
+    // Timestamp for multi-device sync conflict resolution
+    var lastModified: Date = Date()
 }
 
 // V1 format (before isPrivate field was added) - for migration
@@ -474,7 +477,10 @@ if let contents = contents {
     }
     
     public func update(_ conversation: Conversation?) {
-        guard let convo = conversation else { return }
+        guard var convo = conversation else { return }
+
+        // Update timestamp to track modification
+        convo.lastModified = Date()
 
         // Update private conversation
         if convo.isPrivate {
@@ -507,6 +513,50 @@ if let contents = contents {
     }
     
     public func save(_ removal: Bool = false, _ addition: Bool = false, _ update: Bool = false) {
+        print("💾 SAVE: Starting save operation...")
+
+        // CRITICAL: Load latest from disk first to avoid overwriting changes from other devices
+        let diskConversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) ?? []
+        print("💾 SAVE: Loaded \(diskConversations.count) conversations from disk")
+        print("💾 SAVE: Current in-memory has \(conversations.count) conversations")
+
+        // Merge disk and in-memory conversations
+        var mergedConversations: [UUID: Conversation] = [:]
+
+        // First, add all disk conversations
+        for diskConvo in diskConversations {
+            mergedConversations[diskConvo.id] = diskConvo
+        }
+
+        // Then merge in-memory conversations, preferring newer versions
+        for memConvo in self.conversations {
+            if let diskConvo = mergedConversations[memConvo.id] {
+                // Conversation exists in both - use timestamp and content to decide
+                if memConvo.lastModified > diskConvo.lastModified {
+                    print("💾 SAVE: In-memory version of \(memConvo.id) is newer (\(memConvo.lastModified) > \(diskConvo.lastModified))")
+                    mergedConversations[memConvo.id] = memConvo
+                } else if memConvo.lastModified < diskConvo.lastModified {
+                    print("💾 SAVE: Disk version of \(diskConvo.id) is newer (\(diskConvo.lastModified) > \(memConvo.lastModified))")
+                    // Keep disk version
+                } else {
+                    // Same timestamp - prefer the one with more content
+                    if hasMoreContent(memConvo, diskConvo) {
+                        print("💾 SAVE: Same timestamp, in-memory has more content for \(memConvo.id)")
+                        mergedConversations[memConvo.id] = memConvo
+                    } else {
+                        print("💾 SAVE: Same timestamp, disk has more content for \(diskConvo.id)")
+                    }
+                }
+            } else {
+                // New conversation only in memory
+                print("💾 SAVE: New conversation from memory: \(memConvo.id)")
+                mergedConversations[memConvo.id] = memConvo
+            }
+        }
+
+        // Update in-memory conversations with merged result
+        self.conversations = Array(mergedConversations.values)
+        print("💾 SAVE: After merge, have \(self.conversations.count) total conversations")
 
         // Clean up duplicate empty conversations before saving
         var seenEmptyConversation = false
@@ -530,15 +580,12 @@ if let contents = contents {
         // Create backup before saving (for migration safety)
         createBackupBeforeSaving()
 
-        print("💾 CHATMODEL: Storing to conversations.json...")
+        print("💾 CHATMODEL: Storing \(conversations.count) conversations to conversations.json...")
         Storage.store(conversations, to: .cloud, as: "conversations.json")
         print("💾 CHATMODEL: Storage.store() completed")
 
-        // Save private conversations encrypted
-        savePrivateConversations()
-
-        // Don't call load() here as it overwrites current in-memory changes
-        // Instead, let iCloud sync handle consistency in the background
+        // Save private conversations encrypted (with same merge logic)
+        savePrivateConversationsWithMerge()
     }
 
     /// Creates a backup of conversations.json before overwriting
@@ -606,7 +653,101 @@ if let contents = contents {
         do {
             let jsonData = try JSONEncoder().encode(nonEmptyPrivateConversations)
             let encryptedData = try EncryptionManager.shared.encrypt(jsonData)
-            try encryptedData.write(to: privateConversationsURL)
+
+            // Write with FileHandle to ensure proper synchronization
+            FileManager.default.createFile(atPath: privateConversationsURL.path, contents: nil, attributes: nil)
+            let fileHandle = try FileHandle(forWritingTo: privateConversationsURL)
+            defer {
+                try? fileHandle.close()
+            }
+            try fileHandle.write(contentsOf: encryptedData)
+            try fileHandle.synchronize() // Force flush to disk
+
+            print("💾 Saved \(nonEmptyPrivateConversations.count) private conversations (encrypted)")
+        } catch {
+            print("Error saving private conversations: \(error)")
+        }
+    }
+
+    private func savePrivateConversationsWithMerge() {
+        print("💾 SAVE PRIVATE: Starting save operation for private conversations...")
+        let cloudURL = Storage.getCloudURL()
+        let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
+
+        // Load existing private conversations from disk
+        var diskPrivateConversations: [Conversation] = []
+        if FileManager.default.fileExists(atPath: privateConversationsURL.path) {
+            do {
+                let encryptedData = try Data(contentsOf: privateConversationsURL)
+                let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
+                diskPrivateConversations = try JSONDecoder().decode([Conversation].self, from: decryptedData)
+                print("💾 SAVE PRIVATE: Loaded \(diskPrivateConversations.count) private conversations from disk")
+            } catch {
+                print("💾 SAVE PRIVATE: Error loading private conversations: \(error)")
+            }
+        }
+
+        // Merge disk and in-memory private conversations
+        var mergedPrivateConversations: [UUID: Conversation] = [:]
+
+        // First, add all disk conversations
+        for diskConvo in diskPrivateConversations {
+            mergedPrivateConversations[diskConvo.id] = diskConvo
+        }
+
+        // Then merge in-memory conversations, preferring newer versions
+        for memConvo in self.privateConversations {
+            if let diskConvo = mergedPrivateConversations[memConvo.id] {
+                // Conversation exists in both - use timestamp and content to decide
+                if memConvo.lastModified > diskConvo.lastModified {
+                    print("💾 SAVE PRIVATE: In-memory version of \(memConvo.id) is newer")
+                    mergedPrivateConversations[memConvo.id] = memConvo
+                } else if memConvo.lastModified < diskConvo.lastModified {
+                    print("💾 SAVE PRIVATE: Disk version of \(diskConvo.id) is newer")
+                    // Keep disk version
+                } else {
+                    // Same timestamp - prefer the one with more content
+                    if hasMoreContent(memConvo, diskConvo) {
+                        mergedPrivateConversations[memConvo.id] = memConvo
+                    }
+                }
+            } else {
+                // New conversation only in memory
+                print("💾 SAVE PRIVATE: New private conversation from memory: \(memConvo.id)")
+                mergedPrivateConversations[memConvo.id] = memConvo
+            }
+        }
+
+        // Update in-memory private conversations with merged result
+        self.privateConversations = Array(mergedPrivateConversations.values)
+        print("💾 SAVE PRIVATE: After merge, have \(self.privateConversations.count) total private conversations")
+
+        // Filter out empty private conversations
+        let nonEmptyPrivateConversations = privateConversations.filter { convo in
+            !(convo.messages.count == 1 &&
+              convo.messages.first?.content == defaultMessage.content &&
+              convo.history.isEmpty)
+        }
+
+        guard !nonEmptyPrivateConversations.isEmpty else {
+            // If no private conversations, remove the file
+            try? FileManager.default.removeItem(at: privateConversationsURL)
+            return
+        }
+
+        do {
+            let jsonData = try JSONEncoder().encode(nonEmptyPrivateConversations)
+            let encryptedData = try EncryptionManager.shared.encrypt(jsonData)
+
+            // Write with FileHandle to ensure proper synchronization
+            FileManager.default.createFile(atPath: privateConversationsURL.path, contents: nil, attributes: nil)
+            let fileHandle = try FileHandle(forWritingTo: privateConversationsURL)
+            defer {
+                try? fileHandle.close()
+            }
+            try fileHandle.write(contentsOf: encryptedData)
+            try fileHandle.synchronize() // Force flush to disk
+
             print("💾 Saved \(nonEmptyPrivateConversations.count) private conversations (encrypted)")
         } catch {
             print("Error saving private conversations: \(error)")

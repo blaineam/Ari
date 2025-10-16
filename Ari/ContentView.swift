@@ -155,20 +155,23 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background:
+                // Save conversations before going to background
+                ChatModel.shared.save()
+
                 // Unload local model when entering background to free memory
                 if !useSelectedModel && bot != nil {
                     // Preserve history before cleanup
                     let history = bot?.history ?? []
-                    
+
                     // Stop and cleanup
                     bot?.stop()
                     bot?.cleanup()
-                    
+
                     // Force deallocation
                     autoreleasepool {
                         bot = nil
                     }
-                    
+
                     // We'll recreate it when app becomes active again
                 }
             case .active:
@@ -178,8 +181,9 @@ struct ContentView: View {
                     bot = Bot(modelPath, false, nil, false, forceCloudModel: false)
                 }
             case .inactive:
-                // Do nothing during inactive state
-                break
+                // Save conversations when app is about to terminate
+                // This is critical for preserving the most recent messages
+                ChatModel.shared.save()
             @unknown default:
                 break
             }
