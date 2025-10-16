@@ -1792,6 +1792,9 @@ struct ChatView: View {
                 let updatedConversation = conversation
                 self.chatModel.current = updatedConversation
                 self.chatModel.objectWillChange.send()
+
+                // Immediately save to disk to prevent data loss
+                self.chatModel.update(updatedConversation)
             }
         } else {
             // No AI message found OR there are user messages after the last AI message, create a new one
@@ -1806,6 +1809,9 @@ struct ChatView: View {
             self.chatModel.current = updatedConversation
             self.chatModel.objectWillChange.send()
             self.scrollID = UUID()
+
+            // Immediately save to disk to prevent data loss
+            self.chatModel.update(updatedConversation)
         }
     }
 
