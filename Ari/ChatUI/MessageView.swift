@@ -6,6 +6,11 @@ import QuickLook
 import AppKit
 #endif
 
+// Make URL Identifiable for sheet(item:) usage
+extension URL: Identifiable {
+    public var id: String { self.absoluteString }
+}
+
 // Helper view for loading images from local files (including iCloud)
 struct LocalImageView: View {
     let url: URL
@@ -196,7 +201,6 @@ struct MessageView: View {
     var isPrivate: Bool = false
     var onRetry: (() -> Void)? = nil
     #if os(iOS)
-    @State private var showingQuickLook = false
     @State private var previewURL: URL?
     #endif
 
@@ -258,7 +262,7 @@ struct MessageView: View {
                         }
                         .onTapGesture {
                             #if os(iOS)
-                            showingQuickLook = true
+                            previewURL = userImageURL
                             #else
                             NSWorkspace.shared.open(userImageURL)
                             #endif
@@ -304,7 +308,7 @@ struct MessageView: View {
                                     }
                                     .onTapGesture {
                                         #if os(iOS)
-                                        showingQuickLook = true
+                                        previewURL = userImageURL
                                         #else
                                         NSWorkspace.shared.open(userImageURL)
                                         #endif
@@ -379,7 +383,7 @@ struct MessageView: View {
                     }
                     .onTapGesture {
                         #if os(iOS)
-                        showingQuickLook = true
+                        previewURL = imageURL
                         #else
                         // Open image directly with the default image viewer on macOS
                         NSWorkspace.shared.open(imageURL)
@@ -391,15 +395,17 @@ struct MessageView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
         #if os(iOS)
-        .sheet(isPresented: $showingQuickLook) {
-            if let url = previewURL {
-                QuickLookImageView(url: url)
-            }
+        .sheet(item: $previewURL) { url in
+            QuickLookImageView(url: url)
+                .onAppear {
+                    print("📱 Sheet: Creating QuickLookImageView with URL: \(url.path)")
+                }
         }
         #endif
     }
 
     // Helper function to prepare image for preview (with decryption if needed)
+    @MainActor
     private func openImagePreview(url: URL) async {
         if isPrivate {
             // Decrypt and save to temporary file for preview
@@ -412,28 +418,38 @@ struct MessageView: View {
                 let tempURL = tempDir.appendingPathComponent("preview_\(UUID().uuidString).png")
                 try decryptedData.write(to: tempURL)
 
-                DispatchQueue.main.async {
-                    #if os(iOS)
-                    self.previewURL = tempURL
-                    self.showingQuickLook = true
-                    #else
-                    // For macOS, open with NSWorkspace
-                    NSWorkspace.shared.open(tempURL)
-                    #endif
-                }
+                #if os(iOS)
+                print("📸 Setting previewURL (private) to show QuickLook sheet")
+                self.previewURL = tempURL
+                #else
+                // For macOS, open with NSWorkspace
+                NSWorkspace.shared.open(tempURL)
+                #endif
             } catch {
                 print("Failed to decrypt image for preview: \(error)")
             }
         } else {
             // Not encrypted, use directly
-            DispatchQueue.main.async {
-                #if os(iOS)
-                self.previewURL = url
-                self.showingQuickLook = true
-                #else
-                NSWorkspace.shared.open(url)
-                #endif
+            print("📸 Opening preview for non-private image at: \(url.path)")
+
+            // Check if file exists
+            if !FileManager.default.fileExists(atPath: url.path) {
+                print("⚠️ Image file does not exist at path: \(url.path)")
+                // Try to download from iCloud
+                do {
+                    try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                    print("📥 Started iCloud download for image")
+                } catch {
+                    print("❌ Failed to start iCloud download: \(error)")
+                }
             }
+
+            #if os(iOS)
+            print("📸 Setting previewURL to: \(url.path)")
+            self.previewURL = url
+            #else
+            NSWorkspace.shared.open(url)
+            #endif
         }
     }
 }
@@ -442,31 +458,76 @@ struct MessageView: View {
 struct QuickLookImageView: UIViewControllerRepresentable {
     let url: URL
     @Environment(\.dismiss) private var dismiss
-    @State private var localURL: URL?
-    
+
     func makeUIViewController(context: Context) -> UINavigationController {
+        print("🎬 QuickLookImageView: makeUIViewController called for URL: \(url.path)")
         let controller = QLPreviewController()
         controller.dataSource = context.coordinator
         controller.delegate = context.coordinator
-        
+
         // Wrap in navigation controller to ensure share button is visible
         let navController = UINavigationController(rootViewController: controller)
         navController.navigationBar.isTranslucent = true
-        
+
         // Check if file exists for local URLs
         if url.isFileURL {
-            if FileManager.default.fileExists(atPath: url.path) {
-                context.coordinator.localURL = url
-            } else {
-                print("File not found at path: \(url.path)")
-                // Try to find in documents
-                let filename = url.lastPathComponent
-                if let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-                    let possibleURL = documentsURL.appendingPathComponent("images").appendingPathComponent(filename)
-                    if FileManager.default.fileExists(atPath: possibleURL.path) {
-                        context.coordinator.localURL = possibleURL
+            print("🔍 QuickLook: Checking file at path: \(url.path)")
+
+            // Use NSFileCoordinator for iCloud files
+            let coordinator = NSFileCoordinator(filePresenter: nil)
+            var coordinatorError: NSError?
+
+            coordinator.coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinatorError) { coordURL in
+                print("🔍 QuickLook: Coordinated URL: \(coordURL.path)")
+
+                // Check if file is actually available
+                if FileManager.default.fileExists(atPath: coordURL.path) {
+                    print("✅ QuickLook: File exists and is ready")
+                    context.coordinator.localURL = coordURL
+                    DispatchQueue.main.async {
+                        controller.reloadData()
+                    }
+                } else {
+                    print("⚠️ QuickLook: File not available, checking iCloud status")
+
+                    // Check if it's an iCloud file that needs downloading
+                    do {
+                        let resourceValues = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+
+                        if resourceValues.isUbiquitousItem == true {
+                            print("☁️ QuickLook: File is in iCloud")
+                            let status = resourceValues.ubiquitousItemDownloadingStatus
+                            print("☁️ QuickLook: Download status: \(String(describing: status))")
+
+                            if status != .current && status != .downloaded {
+                                // Start downloading
+                                do {
+                                    try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                                    print("📥 QuickLook: Started downloading from iCloud")
+
+                                    // Wait and retry
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                                        if FileManager.default.fileExists(atPath: url.path) {
+                                            print("✅ QuickLook: File downloaded successfully")
+                                            context.coordinator.localURL = url
+                                            controller.reloadData()
+                                        } else {
+                                            print("⚠️ QuickLook: File still not available after download attempt")
+                                        }
+                                    }
+                                } catch {
+                                    print("❌ QuickLook: Failed to start download: \(error)")
+                                }
+                            }
+                        }
+                    } catch {
+                        print("❌ QuickLook: Failed to check iCloud status: \(error)")
                     }
                 }
+            }
+
+            if let error = coordinatorError {
+                print("❌ QuickLook: Coordinator error: \(error)")
             }
         } else if url.scheme == "http" || url.scheme == "https" {
             // Download remote image
@@ -486,7 +547,7 @@ struct QuickLookImageView: UIViewControllerRepresentable {
         } else {
             context.coordinator.localURL = url
         }
-        
+
         return navController
     }
     
