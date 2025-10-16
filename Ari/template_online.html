@@ -226,8 +226,26 @@
             padding-inline-start: 2em;
         }
         
+        .user-bubble {
+            columns: 3;
+            column-gap: 1em;
+        }
+        
+        .message-content {
+            column-span: all;
+            margin-bottom: 1em;
+        }
+        
         .message-content * {
             text-shadow: none !important;
+        }
+        
+        .message-image {
+            break-inside: avoid;
+            margin-bottom: 1em;
+            width: 100%;
+            height: auto;
+            display: block;
         }
 
     </style>

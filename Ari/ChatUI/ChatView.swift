@@ -77,6 +77,8 @@ struct ChatView: View {
     @State private var showingExportFolderPicker = false
     @State private var isExportingImages = false
     @State private var shareItemURL: URL?
+    @State private var showingShareFormatDialog = false
+    @State private var imageGenerationHelper: ImageGenerationHelper?
 
     @FocusState private var inputFocused: Bool
     @State private var scrollID = UUID()
@@ -90,6 +92,7 @@ struct ChatView: View {
     @State private var isMainMenuOpen = false
     @State private var lastModelRefreshTime = Date()
     @State private var modelRefreshTimer: Timer?
+    @State private var isRefreshingModels = false
     
     // MARK: - AppStorage for Models
     @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-3-4b-it-Q4_K_M.gguf"
@@ -285,16 +288,44 @@ struct ChatView: View {
                 selectExportFolderOnMacOS()
             }
         }
-        .onChange(of: shareItemURL) { _, newValue in
+        .onChange(of: shareItemURL) { oldValue, newValue in
             if let url = newValue {
+                // If switching between different files, clear helper
+                if oldValue != nil {
+                    imageGenerationHelper = nil
+                }
                 presentShareSheetMacOS(url: url)
+            } else {
+                // Share sheet dismissed, clear helper
+                imageGenerationHelper = nil
             }
         }
         #else
         .sheet(item: $shareItemURL) { url in
             ShareSheet(activityItems: [url])
         }
+        .onChange(of: shareItemURL) { _, newValue in
+            if newValue == nil {
+                // Share sheet dismissed, clear helper
+                imageGenerationHelper = nil
+            }
+        }
         #endif
+        .confirmationDialog("Choose Share Format", isPresented: $showingShareFormatDialog, titleVisibility: .visible) {
+            Button("HTML File") {
+                Task {
+                    await shareConversation(asImage: false)
+                }
+            }
+            Button("Image") {
+                Task {
+                    await shareConversation(asImage: true)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("HTML is better for copying text. Images are more compatible for sharing through various apps.")
+        }
         .alert("Delete All Conversations?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
             Button("Delete All", role: .destructive) {
@@ -607,9 +638,7 @@ struct ChatView: View {
                 Divider()
 
                 Button(action: {
-                    Task {
-                        await shareConversation()
-                    }
+                    showingShareFormatDialog = true
                 }) {
                     Label("Share Conversation", systemImage: "square.and.arrow.up")
                 }
@@ -641,10 +670,10 @@ struct ChatView: View {
             TapGesture()
                 .onEnded { _ in
                     // Refresh models when menu is about to open
-                    // Check if it's been more than 30 seconds since last refresh
+                    // Check if it's been more than 30 seconds since last refresh and not already refreshing
                     let timeSinceLastRefresh = Date().timeIntervalSince(lastModelRefreshTime)
-                    if timeSinceLastRefresh > 30 {
-                        Task {
+                    if timeSinceLastRefresh > 30 && !isRefreshingModels {
+                        Task { @MainActor in
                             await refreshAllModels()
                         }
                         lastModelRefreshTime = Date()
@@ -2544,15 +2573,28 @@ struct ChatView: View {
     }
     
     private func refreshAllModels() async {
+        // Prevent concurrent refreshes
+        guard !isRefreshingModels else { return }
+
+        await MainActor.run {
+            isRefreshingModels = true
+        }
+
+        defer {
+            Task { @MainActor in
+                isRefreshingModels = false
+            }
+        }
+
         // Refresh all model lists concurrently
         async let ollamaTask: () = fetchOllamaModels()
         async let drawThingsTask: () = fetchDrawThingsModels()
-        
+
         // Also refresh downloaded models
         await MainActor.run {
             downloadedModels = getDownloadedModels()
         }
-        
+
         // Wait for all tasks to complete
         await ollamaTask
         await drawThingsTask
@@ -2964,12 +3006,9 @@ struct ChatView: View {
 
     // MARK: - Share Conversation Functions
 
-    private func shareConversation() async {
+    private func shareConversation(asImage: Bool) async {
         guard let currentConversation = chatModel.current else { return }
         let isPrivate = currentConversation.isPrivate
-
-        // Generate HTML content
-        let html = await generateConversationHTML(conversation: currentConversation, isPrivate: isPrivate)
 
         // Generate filename from first user message
         var fileName = "conversation"
@@ -2984,22 +3023,57 @@ struct ChatView: View {
                 fileName = sanitized
             }
         }
-        fileName += ".html"
 
-        // Save to temporary file
         let tempDir = FileManager.default.temporaryDirectory
-        let fileURL = tempDir.appendingPathComponent(fileName)
 
-        do {
-            try html.write(to: fileURL, atomically: true, encoding: .utf8)
-            print("📄 Saved conversation HTML to: \(fileURL.path)")
+        if asImage {
+            // Generate and share image
+            fileName += ".png"
+            let fileURL = tempDir.appendingPathComponent(fileName)
 
-            // Present share sheet by setting shareItemURL
-            await MainActor.run {
-                self.shareItemURL = fileURL
+            if let image = await generateConversationImage(conversation: currentConversation, isPrivate: isPrivate) {
+                do {
+                    #if os(iOS)
+                    if let pngData = image.pngData() {
+                        try pngData.write(to: fileURL)
+                        print("📷 Saved conversation image to: \(fileURL.path)")
+                        await MainActor.run {
+                            self.shareItemURL = fileURL
+                        }
+                    }
+                    #else
+                    if let tiffData = image.tiffRepresentation,
+                       let bitmap = NSBitmapImageRep(data: tiffData),
+                       let pngData = bitmap.representation(using: .png, properties: [:]) {
+                        try pngData.write(to: fileURL)
+                        print("📷 Saved conversation image to: \(fileURL.path)")
+                        await MainActor.run {
+                            self.shareItemURL = fileURL
+                        }
+                    }
+                    #endif
+                } catch {
+                    print("Failed to save image file: \(error)")
+                }
             }
-        } catch {
-            print("Failed to save HTML file: \(error)")
+        } else {
+            // Generate and share HTML
+            fileName += ".html"
+            let fileURL = tempDir.appendingPathComponent(fileName)
+
+            let html = await generateConversationHTML(conversation: currentConversation, isPrivate: isPrivate)
+
+            do {
+                try html.write(to: fileURL, atomically: true, encoding: .utf8)
+                print("📄 Saved conversation HTML to: \(fileURL.path)")
+
+                // Present share sheet by setting shareItemURL
+                await MainActor.run {
+                    self.shareItemURL = fileURL
+                }
+            } catch {
+                print("Failed to save HTML file: \(error)")
+            }
         }
     }
 
@@ -3163,6 +3237,137 @@ struct ChatView: View {
         }
     }
 
+    // MARK: - Image Generation
+
+    #if os(iOS)
+    @MainActor
+    private func generateConversationImage(conversation: Conversation, isPrivate: Bool) async -> UIImage? {
+        // Clear any existing helper first - let it deallocate naturally
+        imageGenerationHelper = nil
+
+        // Brief wait to allow previous helper to deallocate
+        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+
+        // Use the existing HTML generation that already works perfectly
+        let html = await generateConversationHTML(conversation: conversation, isPrivate: isPrivate)
+
+        // Create a helper and store it to keep it alive during share operation
+        // It will be cleared when shareItemURL is set to nil (share sheet dismisses)
+        let helper = ImageGenerationHelper()
+        self.imageGenerationHelper = helper
+
+        return await helper.generateImage(from: html)
+    }
+    #else
+    @MainActor
+    private func generateConversationImage(conversation: Conversation, isPrivate: Bool) async -> NSImage? {
+        // Clear any existing helper first - let it deallocate naturally
+        imageGenerationHelper = nil
+
+        // Brief wait to allow previous helper to deallocate
+        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+
+        // Use the existing HTML generation that already works perfectly
+        let html = await generateConversationHTML(conversation: conversation, isPrivate: isPrivate)
+
+        // Create a helper and store it to keep it alive during share operation
+        // It will be cleared when shareItemURL is set to nil (share sheet dismisses)
+        let helper = ImageGenerationHelper()
+        self.imageGenerationHelper = helper
+
+        return await helper.generateImage(from: html)
+    }
+    #endif
+
+    // Helper class to properly wait for WKWebView to finish loading before capturing
+    @MainActor
+    private class ImageGenerationHelper: NSObject, WKNavigationDelegate {
+        private var webView: WKWebView?
+        private var continuation: CheckedContinuation<PlatformImage?, Never>?
+        #if os(macOS)
+        private var offscreenWindow: NSWindow?
+        #endif
+
+        #if os(iOS)
+        typealias PlatformImage = UIImage
+        #else
+        typealias PlatformImage = NSImage
+        #endif
+
+        func generateImage(from html: String) async -> PlatformImage? {
+            return await withCheckedContinuation { continuation in
+                self.continuation = continuation
+
+                // Create and configure web view
+                let webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 1))
+                webView.navigationDelegate = self
+
+                #if os(iOS)
+                webView.isOpaque = true
+                webView.backgroundColor = .white
+                #else
+                // On macOS, we need to add the webView to an off-screen window for proper rendering
+                let window = NSWindow(
+                    contentRect: NSRect(x: 0, y: 0, width: 800, height: 1),
+                    styleMask: [.borderless],
+                    backing: .buffered,
+                    defer: false
+                )
+                window.contentView = webView
+                window.setIsVisible(false)
+                self.offscreenWindow = window
+
+                webView.setValue(true, forKey: "drawsBackground")
+                #endif
+
+                self.webView = webView
+
+                // Load the HTML
+                webView.loadHTMLString(html, baseURL: nil)
+            }
+        }
+
+        nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            Task { @MainActor in
+                // Wait a bit for JavaScript to execute
+                try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 second
+
+                // Get the content height
+                let contentHeight = try? await webView.evaluateJavaScript("document.documentElement.scrollHeight") as? CGFloat ?? 2000
+
+                // Resize to fit content
+                webView.frame = CGRect(x: 0, y: 0, width: 800, height: contentHeight ?? 2000)
+
+                // Wait a bit more for layout
+                try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+
+                // Capture the image - use takeSnapshot on both platforms
+                webView.takeSnapshot(with: nil) { [weak self] image, error in
+                    guard let self = self else { return }
+
+                    self.continuation?.resume(returning: image)
+                    self.continuation = nil
+
+                    // Don't explicitly close/nil resources - let them deinit naturally
+                    // This prevents EXC_BAD_ACCESS when share sheet is still using them
+                }
+            }
+        }
+
+        nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            Task { @MainActor in
+                continuation?.resume(returning: nil)
+                continuation = nil
+
+                // Don't explicitly close/nil resources - let them deinit naturally
+            }
+        }
+
+        deinit {
+            // Don't do any cleanup in deinit - it causes crashes
+            // Cleanup must be done explicitly before setting helper to nil
+        }
+    }
 
     private func loadImageAsDataURI(url: URL, isPrivate: Bool) async -> String? {
         do {

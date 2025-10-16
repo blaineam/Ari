@@ -7,7 +7,7 @@ import AppKit
 #endif
 
 // Make URL Identifiable for sheet(item:) usage
-extension URL: Identifiable {
+extension URL: @retroactive Identifiable {
     public var id: String { self.absoluteString }
 }
 
