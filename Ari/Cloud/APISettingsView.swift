@@ -477,7 +477,31 @@ struct APISettingsViewiOS: View {
                     .padding(.vertical, 4)
                 }
                 
-                Section(header: 
+                Section(header:
+                    HStack {
+                        Image(systemName: "key.radiowaves.forward.fill")
+                            .foregroundColor(.indigo)
+                        Text("Encryption Passphrase")
+                            .font(.headline)
+                    }
+                ) {
+                    NavigationLink(destination: PassphraseManagementView()) {
+                        HStack {
+                            Image(systemName: "lock.shield.fill")
+                                .foregroundColor(.indigo)
+                            VStack(alignment: .leading) {
+                                Text("Manage Encryption Passphrase")
+                                    .font(.body)
+                                Text("View, update, or backup your passphrase")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section(header:
                     HStack {
                         Image(systemName: "lock.shield.fill")
                             .foregroundColor(.gray)
@@ -492,14 +516,14 @@ struct APISettingsViewiOS: View {
                             Text("Your API keys are stored securely")
                                 .font(.caption)
                         }
-                        
+
                         HStack {
                             Image(systemName: "shield.fill")
                                 .foregroundColor(.accentColor)
                             Text("Encrypted in device keychain")
                                 .font(.caption)
                         }
-                        
+
                         HStack {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundColor(.yellow)
@@ -696,6 +720,7 @@ struct APISettingsViewMacOS: View {
                     anthropicSection
                     ollamaSection
                     drawThingsSection
+                    passphraseManagementSection
                     privacyNotice
                 }
                 .padding(20)
@@ -1134,6 +1159,48 @@ struct APISettingsViewMacOS: View {
         .cornerRadius(8)
     }
     
+    // MARK: - Passphrase Management Section
+    @State private var showPassphraseManagement = false
+
+    private var passphraseManagementSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "key.radiowaves.forward.fill")
+                    .foregroundColor(.indigo)
+                    .font(.title3)
+                Text("Encryption Passphrase")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Text("Manage the passphrase used to encrypt private conversations")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            Button(action: {
+                showPassphraseManagement = true
+            }) {
+                HStack {
+                    Image(systemName: "lock.shield.fill")
+                        .foregroundColor(.indigo)
+                    Text("Manage Passphrase")
+                        .foregroundColor(.accentColor)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .foregroundColor(.secondary)
+                        .font(.caption)
+                }
+            }
+            .buttonStyle(.plain)
+            .sheet(isPresented: $showPassphraseManagement) {
+                PassphraseManagementView()
+            }
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+
     // MARK: - Privacy Notice
     private var privacyNotice: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1143,7 +1210,7 @@ struct APISettingsViewMacOS: View {
                 Text("Privacy Notice")
                     .font(.headline)
             }
-            
+
             Text("API requests are sent to cloud providers and are subject to their terms of service and privacy policies. Local models (Ollama, Draw Things) keep your data on your device.")
                 .font(.caption)
                 .foregroundColor(.secondary)

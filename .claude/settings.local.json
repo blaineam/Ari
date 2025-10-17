@@ -70,7 +70,9 @@
       "Read(//Users/blainemiller/Library/Mobile Documents/iCloud~Ari/Documents/**)",
       "Bash(log show:*)",
       "Read(//Users/blainemiller/Library/Logs/**)",
-      "Bash(log stream:*)"
+      "Bash(log stream:*)",
+      "Bash(uuidgen:*)",
+      "Bash(tee:*)"
     ],
     "deny": [],
     "ask": [],
