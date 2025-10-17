@@ -32,10 +32,10 @@ public class Storage {
             case .caches:
                 targetUrl = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             case .cloud:
-                targetUrl = FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")?.appending(path: "Documents") ??
-            FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+                // Use iCloudManager to get appropriate directory (iCloud if available, local otherwise)
+                targetUrl = iCloudManager.shared.getDocumentsDirectory()
         }
-        
+
         if let url = targetUrl {
             return url
         } else {
@@ -130,8 +130,14 @@ public class Storage {
     }
     
     /// Returns iCloud Documents URL for conversation file version checking
+    /// Note: This now returns local documents if iCloud is not available
     static func getCloudURL() -> URL {
         return getURL(for: .cloud)
+    }
+
+    /// Returns the local documents directory (never iCloud)
+    static func getLocalURL() -> URL {
+        return iCloudManager.shared.getLocalDocumentsDirectory()
     }
     
     /// Returns BOOL indicating whether file exists at specified directory with specified file name

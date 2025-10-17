@@ -160,15 +160,9 @@ struct Message: Identifiable, Hashable, Codable {
         return filenames.map { docsDir.appendingPathComponent("AttachedDocuments").appendingPathComponent($0) }
     }
     
-    // Helper to get documents directory
+    // Helper to get documents directory (iCloud if available, local otherwise)
     private static func getDocumentsDirectory() -> URL? {
-        // Use iCloud Documents if available
-        if let iCloudURL = FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")?.appendingPathComponent("Documents") {
-            return iCloudURL
-        } else {
-            // Fall back to local documents
-            return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-        }
+        return iCloudManager.shared.getDocumentsDirectory()
     }
 }
 

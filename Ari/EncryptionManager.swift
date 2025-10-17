@@ -18,9 +18,7 @@ class EncryptionManager {
     private let iCloudPassphraseKey = "encryptionPassphrase"
 
     private init() {
-        // Ensure encryption key is generated on first launch
-        _ = getOrCreateEncryptionKey()
-
+        // Note: Passphrase initialization now handled by PassphraseManager
         // Listen for iCloud Key-Value Store changes to sync encryption key across devices
         NotificationCenter.default.addObserver(
             self,
@@ -29,38 +27,49 @@ class EncryptionManager {
             object: iCloudKeyValueStore
         )
 
-        // Ensure iCloud KV Store is synchronized
-        iCloudKeyValueStore.synchronize()
+        // Ensure iCloud KV Store is synchronized if available
+        if iCloudManager.shared.isICloudAvailable {
+            iCloudKeyValueStore.synchronize()
+        }
     }
 
     @objc private func iCloudStoreDidChange(notification: Notification) {
         // Force re-sync when iCloud updates
-        iCloudKeyValueStore.synchronize()
+        if iCloudManager.shared.isICloudAvailable {
+            iCloudKeyValueStore.synchronize()
+        }
         print("🔄 iCloud Key-Value Store updated - encryption key synced")
     }
 
     // MARK: - Key Management
 
     /// Gets existing encryption key or creates a new one if none exists
-    /// Uses iCloud Key-Value Store for sync across devices
-    private func getOrCreateEncryptionKey() -> SymmetricKey {
-        // Try to load from iCloud KV Store first
-        if let passphraseString = iCloudKeyValueStore.string(forKey: iCloudPassphraseKey),
-           let passphraseData = Data(base64Encoded: passphraseString) {
-            return SymmetricKey(data: passphraseData)
+    /// Uses PassphraseManager with iCloud sync detection
+    private func getOrCreateEncryptionKey() async -> SymmetricKey {
+        // Use PassphraseManager which handles iCloud sync detection
+        return await PassphraseManager.shared.getOrCreatePassphrase()
+    }
+
+    /// Synchronous version for compatibility (uses current passphrase only)
+    private func getOrCreateEncryptionKeySync() -> SymmetricKey {
+        // Try to get current passphrase (PassphraseManager already handles fallback)
+        if let currentKey = PassphraseManager.shared.getCurrentPassphrase() {
+            return currentKey
         }
 
-        // If not in iCloud, try local keychain (for backward compatibility or sync delays)
+        // If not available from PassphraseManager, try local keychain (for backward compatibility)
         if let existingKey = loadKeyFromKeychain() {
-            // Also save to iCloud for future use
-            saveKeyToiCloud(existingKey)
+            // Migrate to PassphraseManager
+            PassphraseManager.shared.setPassphrase(existingKey)
+            print("🔄 Migrated keychain passphrase to PassphraseManager")
             return existingKey
         }
 
-        // Generate new key if none exists
+        // Generate new key if none exists (shouldn't happen normally)
+        print("⚠️ WARNING: Generating passphrase synchronously without sync check")
         let newKey = generateSecureKey()
         saveKeyToKeychain(newKey)
-        saveKeyToiCloud(newKey)
+        PassphraseManager.shared.setPassphrase(newKey)
 
         return newKey
     }
@@ -68,14 +77,6 @@ class EncryptionManager {
     /// Generates a cryptographically secure 256-bit encryption key
     private func generateSecureKey() -> SymmetricKey {
         return SymmetricKey(size: .bits256)
-    }
-
-    /// Saves encryption key to iCloud Key-Value Store for cross-device sync
-    private func saveKeyToiCloud(_ key: SymmetricKey) {
-        let keyData = key.withUnsafeBytes { Data($0) }
-        let base64String = keyData.base64EncodedString()
-        iCloudKeyValueStore.set(base64String, forKey: iCloudPassphraseKey)
-        iCloudKeyValueStore.synchronize()
     }
 
     /// Saves encryption key to local keychain as backup
@@ -124,7 +125,7 @@ class EncryptionManager {
 
     /// Encrypts data using AES-256-GCM
     func encrypt(_ data: Data) throws -> Data {
-        let key = getOrCreateEncryptionKey()
+        let key = getOrCreateEncryptionKeySync()
         let sealedBox = try AES.GCM.seal(data, using: key)
 
         guard let combined = sealedBox.combined else {
@@ -134,9 +135,15 @@ class EncryptionManager {
         return combined
     }
 
-    /// Decrypts data using AES-256-GCM
+    /// Decrypts data using AES-256-GCM (tries current passphrase and history)
     func decrypt(_ data: Data) throws -> Data {
-        let key = getOrCreateEncryptionKey()
+        // Try decrypting with passphrase history for automatic migration
+        if let (decryptedData, _) = PassphraseManager.shared.decryptWithHistory(data: data) {
+            return decryptedData
+        }
+
+        // Fallback to current key only
+        let key = getOrCreateEncryptionKeySync()
         let sealedBox = try AES.GCM.SealedBox(combined: data)
         let decrypted = try AES.GCM.open(sealedBox, using: key)
 

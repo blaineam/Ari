@@ -1,0 +1,328 @@
+//
+//  iCloudManager.swift
+//  Ari
+//
+//  Manages iCloud availability detection, fallback to local storage,
+//  and migration when iCloud becomes available
+//
+
+import Foundation
+
+class iCloudManager {
+    static let shared = iCloudManager()
+
+    // Notification posted when iCloud availability changes
+    static let iCloudAvailabilityChangedNotification = Notification.Name("iCloudAvailabilityChanged")
+
+    private let ubiquityIdentityKey = "iCloudUbiquityIdentityToken"
+    private var lastKnownToken: Any?
+
+    private init() {
+        // Store initial iCloud identity token
+        lastKnownToken = FileManager.default.ubiquityIdentityToken
+
+        // Listen for iCloud account changes
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(ubiquityIdentityDidChange),
+            name: NSNotification.Name.NSUbiquityIdentityDidChange,
+            object: nil
+        )
+
+        print("☁️ iCloudManager initialized. iCloud available: \(isICloudAvailable)")
+    }
+
+    /// Checks if iCloud is currently available
+    var isICloudAvailable: Bool {
+        return FileManager.default.ubiquityIdentityToken != nil
+    }
+
+    /// Gets the iCloud container URL for documents, or nil if iCloud is unavailable
+    func getICloudContainerURL() -> URL? {
+        guard isICloudAvailable else { return nil }
+        return FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")?.appendingPathComponent("Documents")
+    }
+
+    /// Gets the appropriate documents directory (iCloud if available, local otherwise)
+    func getDocumentsDirectory() -> URL {
+        if let iCloudURL = getICloudContainerURL() {
+            print("☁️ Using iCloud Documents directory")
+            return iCloudURL
+        } else {
+            print("📱 Using local Documents directory (iCloud not available)")
+            return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        }
+    }
+
+    /// Gets the local documents directory (always returns local, never iCloud)
+    func getLocalDocumentsDirectory() -> URL {
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+    }
+
+    @objc private func ubiquityIdentityDidChange(notification: Notification) {
+        let newToken = FileManager.default.ubiquityIdentityToken
+        let oldToken = lastKnownToken
+
+        // Check if iCloud status actually changed
+        let wasAvailable = oldToken != nil
+        let isNowAvailable = newToken != nil
+
+        if wasAvailable != isNowAvailable {
+            print("☁️ iCloud availability changed: \(wasAvailable) -> \(isNowAvailable)")
+            lastKnownToken = newToken
+
+            // Notify observers
+            NotificationCenter.default.post(name: iCloudManager.iCloudAvailabilityChangedNotification, object: self)
+
+            // If iCloud just became available, trigger migration
+            if isNowAvailable {
+                print("☁️ iCloud became available - triggering migration")
+                Task {
+                    await migrateToiCloud()
+                }
+            }
+        }
+    }
+
+    // MARK: - Migration
+
+    /// Migrates data from local storage to iCloud when it becomes available
+    private func migrateToiCloud() async {
+        guard isICloudAvailable else {
+            print("⚠️ Cannot migrate: iCloud not available")
+            return
+        }
+
+        print("🔄 Starting migration from local to iCloud...")
+
+        // Migrate conversations
+        await migrateConversations()
+
+        // Migrate private conversations
+        await migratePrivateConversations()
+
+        // Migrate passphrases
+        await migratePassphrases()
+
+        // Migrate image files
+        await migrateImageFiles()
+
+        print("✅ Migration to iCloud completed")
+    }
+
+    private func migrateConversations() async {
+        let localURL = getLocalDocumentsDirectory().appendingPathComponent("conversations.json")
+        guard let iCloudURL = getICloudContainerURL()?.appendingPathComponent("conversations.json") else {
+            return
+        }
+
+        guard FileManager.default.fileExists(atPath: localURL.path) else {
+            print("📝 No local conversations to migrate")
+            return
+        }
+
+        do {
+            // Load local conversations
+            guard let localData = try? Data(contentsOf: localURL),
+                  let localConversations = try? JSONDecoder().decode([Conversation].self, from: localData) else {
+                print("⚠️ Failed to load local conversations")
+                return
+            }
+
+            print("📝 Found \(localConversations.count) local conversations to migrate")
+
+            // Load existing iCloud conversations (if any)
+            var iCloudConversations: [Conversation] = []
+            if FileManager.default.fileExists(atPath: iCloudURL.path),
+               let iCloudData = try? Data(contentsOf: iCloudURL),
+               let existingConversations = try? JSONDecoder().decode([Conversation].self, from: iCloudData) {
+                iCloudConversations = existingConversations
+                print("📝 Found \(iCloudConversations.count) existing iCloud conversations")
+            }
+
+            // Merge conversations (avoiding duplicates by ID)
+            var mergedConversations: [UUID: Conversation] = [:]
+
+            // Add iCloud conversations first
+            for convo in iCloudConversations {
+                mergedConversations[convo.id] = convo
+            }
+
+            // Add local conversations, preferring newer versions
+            for localConvo in localConversations {
+                if let existingConvo = mergedConversations[localConvo.id] {
+                    // Keep the version with the most recent modification date
+                    if localConvo.lastModified > existingConvo.lastModified {
+                        mergedConversations[localConvo.id] = localConvo
+                    }
+                } else {
+                    mergedConversations[localConvo.id] = localConvo
+                }
+            }
+
+            let finalConversations = Array(mergedConversations.values)
+            print("📝 Merged into \(finalConversations.count) conversations")
+
+            // Save merged conversations to iCloud
+            let jsonData = try JSONEncoder().encode(finalConversations)
+
+            // Ensure directory exists
+            let directory = iCloudURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+            try jsonData.write(to: iCloudURL)
+            print("✅ Migrated conversations to iCloud")
+
+        } catch {
+            print("❌ Error migrating conversations: \(error)")
+        }
+    }
+
+    private func migratePrivateConversations() async {
+        let localURL = getLocalDocumentsDirectory().appendingPathComponent("private_conversations.encrypted")
+        guard let iCloudURL = getICloudContainerURL()?.appendingPathComponent("private_conversations.encrypted") else {
+            return
+        }
+
+        guard FileManager.default.fileExists(atPath: localURL.path) else {
+            print("🔒 No local private conversations to migrate")
+            return
+        }
+
+        do {
+            // Load local encrypted conversations
+            let localEncryptedData = try Data(contentsOf: localURL)
+            let localDecryptedData = try EncryptionManager.shared.decrypt(localEncryptedData)
+            let localConversations = try JSONDecoder().decode([Conversation].self, from: localDecryptedData)
+
+            print("🔒 Found \(localConversations.count) local private conversations to migrate")
+
+            // Load existing iCloud private conversations (if any)
+            var iCloudConversations: [Conversation] = []
+            if FileManager.default.fileExists(atPath: iCloudURL.path) {
+                do {
+                    let iCloudEncryptedData = try Data(contentsOf: iCloudURL)
+                    let iCloudDecryptedData = try EncryptionManager.shared.decrypt(iCloudEncryptedData)
+                    iCloudConversations = try JSONDecoder().decode([Conversation].self, from: iCloudDecryptedData)
+                    print("🔒 Found \(iCloudConversations.count) existing iCloud private conversations")
+                } catch {
+                    print("⚠️ Error loading existing iCloud private conversations: \(error)")
+                }
+            }
+
+            // Merge conversations
+            var mergedConversations: [UUID: Conversation] = [:]
+
+            for convo in iCloudConversations {
+                mergedConversations[convo.id] = convo
+            }
+
+            for localConvo in localConversations {
+                if let existingConvo = mergedConversations[localConvo.id] {
+                    if localConvo.lastModified > existingConvo.lastModified {
+                        mergedConversations[localConvo.id] = localConvo
+                    }
+                } else {
+                    mergedConversations[localConvo.id] = localConvo
+                }
+            }
+
+            let finalConversations = Array(mergedConversations.values)
+            print("🔒 Merged into \(finalConversations.count) private conversations")
+
+            // Encrypt and save to iCloud
+            let jsonData = try JSONEncoder().encode(finalConversations)
+            let encryptedData = try EncryptionManager.shared.encrypt(jsonData)
+
+            // Ensure directory exists
+            let directory = iCloudURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+            try encryptedData.write(to: iCloudURL)
+            print("✅ Migrated private conversations to iCloud")
+
+        } catch {
+            print("❌ Error migrating private conversations: \(error)")
+        }
+    }
+
+    private func migratePassphrases() async {
+        guard isICloudAvailable else { return }
+
+        // Migrate from UserDefaults to iCloud KVP
+        let localPassphrase = UserDefaults.standard.string(forKey: "encryptionPassphrase_local")
+        let localHistory = UserDefaults.standard.data(forKey: "passphraseHistory_local")
+
+        let kvStore = NSUbiquitousKeyValueStore.default
+        let iCloudPassphrase = kvStore.string(forKey: "encryptionPassphrase")
+
+        // Only migrate if we have local data and no iCloud data
+        if localPassphrase != nil && iCloudPassphrase == nil {
+            print("🔑 Migrating passphrase from UserDefaults to iCloud KVP")
+
+            if let passphrase = localPassphrase {
+                kvStore.set(passphrase, forKey: "encryptionPassphrase")
+            }
+
+            if let history = localHistory {
+                kvStore.set(history, forKey: "passphraseHistory")
+            }
+
+            kvStore.synchronize()
+            print("✅ Migrated passphrases to iCloud KVP")
+        }
+    }
+
+    private func migrateImageFiles() async {
+        guard let iCloudURL = getICloudContainerURL() else { return }
+        let localURL = getLocalDocumentsDirectory()
+
+        let imageDirectories = [
+            "GeneratedImages",
+            "UserImages",
+            "AttachedDocuments",
+            "PrivateGeneratedImages",
+            "PrivateUserImages"
+        ]
+
+        for directory in imageDirectories {
+            let localDir = localURL.appendingPathComponent(directory)
+            let iCloudDir = iCloudURL.appendingPathComponent(directory)
+
+            guard FileManager.default.fileExists(atPath: localDir.path) else {
+                continue
+            }
+
+            do {
+                // Get all files in local directory
+                let files = try FileManager.default.contentsOfDirectory(at: localDir, includingPropertiesForKeys: nil)
+
+                if files.isEmpty {
+                    continue
+                }
+
+                print("🖼️ Migrating \(files.count) files from \(directory)")
+
+                // Create iCloud directory if needed
+                try FileManager.default.createDirectory(at: iCloudDir, withIntermediateDirectories: true)
+
+                // Copy each file
+                for file in files {
+                    let destinationURL = iCloudDir.appendingPathComponent(file.lastPathComponent)
+
+                    // Skip if file already exists in iCloud
+                    if FileManager.default.fileExists(atPath: destinationURL.path) {
+                        continue
+                    }
+
+                    try FileManager.default.copyItem(at: file, to: destinationURL)
+                }
+
+                print("✅ Migrated \(directory) to iCloud")
+
+            } catch {
+                print("⚠️ Error migrating \(directory): \(error)")
+            }
+        }
+    }
+}

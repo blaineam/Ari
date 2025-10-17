@@ -206,6 +206,62 @@ class ImageEncryptionHelper {
         }
     }
 
+    // MARK: - Document Encryption
+
+    /// Saves an attached document with encryption if in private conversation
+    func saveAttachedDocument(name: String, content: String, isPrivate: Bool) throws -> String {
+        guard let contentData = content.data(using: .utf8) else {
+            throw ImageEncryptionError.invalidImageData
+        }
+
+        let documentsURL = getDocumentsDirectory()
+        let fileName = "\(UUID().uuidString)_\(name)"
+        let subdirectory = isPrivate ? "PrivateAttachedDocuments" : "AttachedDocuments"
+        let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(fileName)
+
+        // Create directory if it doesn't exist
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+
+        if isPrivate {
+            // Encrypt the document data
+            let encryptedData = try EncryptionManager.shared.encrypt(contentData)
+            try encryptedData.write(to: fileURL)
+        } else {
+            // Save normally
+            try contentData.write(to: fileURL)
+        }
+
+        return fileName
+    }
+
+    /// Loads and decrypts attached document if needed
+    func loadAttachedDocument(filename: String, isPrivate: Bool) throws -> String {
+        let documentsURL = getDocumentsDirectory()
+        let subdirectory = isPrivate ? "PrivateAttachedDocuments" : "AttachedDocuments"
+        let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            throw ImageEncryptionError.fileNotFound
+        }
+
+        let data: Data
+        if isPrivate {
+            let encryptedData = try Data(contentsOf: fileURL)
+            data = try EncryptionManager.shared.decrypt(encryptedData)
+        } else {
+            data = try Data(contentsOf: fileURL)
+        }
+
+        guard let content = String(data: data, encoding: .utf8) else {
+            throw ImageEncryptionError.invalidImageData
+        }
+
+        return content
+    }
+
     // MARK: - Cleanup
 
     /// Cleans up image files for a message
@@ -232,6 +288,15 @@ class ImageEncryptionHelper {
             let subdirectory = isPrivate ? "PrivateGeneratedImages" : "GeneratedImages"
             let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
             try? FileManager.default.removeItem(at: fileURL)
+        }
+
+        // Clean up attached documents
+        if let filenames = message.attachedDocumentFilenames {
+            let subdirectory = isPrivate ? "PrivateAttachedDocuments" : "AttachedDocuments"
+            for filename in filenames {
+                let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+                try? FileManager.default.removeItem(at: fileURL)
+            }
         }
     }
 

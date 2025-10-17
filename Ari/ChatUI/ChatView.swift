@@ -2774,24 +2774,27 @@ struct ChatView: View {
     }
     
     private func saveAttachedDocuments(_ documents: [(name: String, content: String)]) async -> [URL]? {
-        var savedURLs: [URL] = []
+        let isPrivate = chatModel.current?.isPrivate ?? false
+        var savedFilenames: [String] = []
         let documentsURL = getDocumentsDirectory()
-        let attachmentsDir = documentsURL.appendingPathComponent("Attachments")
-        
+
         do {
-            // Create Attachments directory if it doesn't exist
-            try FileManager.default.createDirectory(at: attachmentsDir, 
-                                                   withIntermediateDirectories: true)
-            
             for document in documents {
-                let fileName = "\(UUID().uuidString)_\(document.name)"
-                let fileURL = attachmentsDir.appendingPathComponent(fileName)
-                
-                // Save the document content
-                try document.content.write(to: fileURL, atomically: true, encoding: .utf8)
-                savedURLs.append(fileURL)
+                // Use ImageEncryptionHelper for encryption support
+                let filename = try ImageEncryptionHelper.shared.saveAttachedDocument(
+                    name: document.name,
+                    content: document.content,
+                    isPrivate: isPrivate
+                )
+                savedFilenames.append(filename)
             }
-            
+
+            // Convert filenames to URLs for compatibility
+            let subdirectory = isPrivate ? "PrivateAttachedDocuments" : "AttachedDocuments"
+            let savedURLs = savedFilenames.map { filename in
+                documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+            }
+
             return savedURLs.isEmpty ? nil : savedURLs
         } catch {
             print("Failed to save attached documents: \(error)")
