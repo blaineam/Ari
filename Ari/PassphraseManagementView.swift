@@ -301,7 +301,7 @@ struct PassphraseManagementView: View {
             }
 
             // Migrate conversations
-            await migrationProgress = "Migrating private conversations..."
+            migrationProgress = "Migrating private conversations..."
             let success = await EncryptionMigrationHelper.migrateConversationsToNewPassphrase(newPassphrase: newKey)
 
             await MainActor.run {
@@ -332,7 +332,7 @@ struct PassphraseManagementView: View {
             let restoredKey = SymmetricKey(data: keyData)
 
             // Migrate conversations to restored passphrase
-            await migrationProgress = "Migrating private conversations..."
+            migrationProgress = "Migrating private conversations..."
             let success = await EncryptionMigrationHelper.migrateConversationsToNewPassphrase(newPassphrase: restoredKey)
 
             await MainActor.run {
