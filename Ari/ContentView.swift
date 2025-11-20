@@ -158,6 +158,11 @@ struct ContentView: View {
                 // Save conversations before going to background
                 ChatModel.shared.save()
 
+                // Lock private section if currently viewing a private conversation
+                if let current = ChatModel.shared.current, current.isPrivate {
+                    ChatModel.shared.lockPrivateSection()
+                }
+
                 // Unload local model when entering background to free memory
                 if !useSelectedModel && bot != nil {
                     // Preserve history before cleanup
@@ -175,6 +180,22 @@ struct ContentView: View {
                     // We'll recreate it when app becomes active again
                 }
             case .active:
+                // Handle private conversation unlock when returning from background
+                Task {
+                    // Check if we need to unlock private conversations
+                    if !ChatModel.shared.privateConversations.isEmpty && !ChatModel.shared.isPrivateSectionUnlocked {
+                        // Check if the last conversation before background was private
+                        // If so, try to unlock with biometrics
+                        let success = await ChatModel.shared.unlockPrivateSection()
+
+                        // If unlock failed, current conversation is already switched to non-private
+                        // by lockPrivateSection() call in background handler
+                        if !success {
+                            print("⚠️ Failed to unlock private section on app resume")
+                        }
+                    }
+                }
+
                 // Reload model if it was unloaded and we're using local models
                 if !useSelectedModel && bot == nil {
                     let modelPath = getModelPath(for: selectedLocalModel)
