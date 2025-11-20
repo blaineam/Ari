@@ -93,6 +93,12 @@ struct ChatView: View {
     @State private var lastModelRefreshTime = Date()
     @State private var modelRefreshTimer: Timer?
     @State private var isRefreshingModels = false
+    @State private var selectedConversationTab: ConversationTab = .regular
+
+    enum ConversationTab {
+        case regular
+        case private_
+    }
     
     // MARK: - AppStorage for Models
     @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-3-4b-it-Q4_K_M.gguf"
@@ -326,16 +332,25 @@ struct ChatView: View {
         } message: {
             Text("HTML is better for copying text. Images are more compatible for sharing through various apps.")
         }
-        .alert("Delete All Conversations?", isPresented: $confirmDelete) {
+        .alert(selectedConversationTab == .regular ? "Delete All Conversations?" : "Delete All Private Conversations?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
             Button("Delete All", role: .destructive) {
-                for conversation in chatModel.conversations {
-                    #if os(iOS)
-                    cleanupConversationAttachments(conversation)
-                    #endif
-                    chatModel.remove(conversation)
+                if selectedConversationTab == .regular {
+                    for conversation in chatModel.conversations {
+                        #if os(iOS)
+                        cleanupConversationAttachments(conversation)
+                        #endif
+                        chatModel.remove(conversation)
+                    }
+                    chatModel.add(Conversation())
+                } else {
+                    for conversation in chatModel.privateConversations {
+                        #if os(iOS)
+                        cleanupConversationAttachments(conversation)
+                        #endif
+                        chatModel.remove(conversation)
+                    }
                 }
-                chatModel.add(Conversation())
             }
         }
         .alert("Privacy Notice", isPresented: $showingPrivacyWarning) {
@@ -923,7 +938,7 @@ struct ChatView: View {
                                     }) {
                                         Label("Retry This Query", systemImage: "arrow.clockwise")
                                     }
-                                    
+
                                     Button(action: {
                                         // Copy message content to clipboard
                                         #if os(iOS)
@@ -935,6 +950,26 @@ struct ChatView: View {
                                     }) {
                                         Label("Copy Message", systemImage: "doc.on.doc")
                                     }
+                                } else {
+                                    Button(action: {
+                                        // Copy message content to clipboard
+                                        #if os(iOS)
+                                        UIPasteboard.general.string = message.content
+                                        #else
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(message.content, forType: .string)
+                                        #endif
+                                    }) {
+                                        Label("Copy Message", systemImage: "doc.on.doc")
+                                    }
+                                }
+
+                                Divider()
+
+                                Button(role: .destructive, action: {
+                                    deleteMessage(message)
+                                }) {
+                                    Label("Delete Message", systemImage: "trash")
                                 }
                             }
                     }
@@ -1431,90 +1466,43 @@ struct ChatView: View {
     
     // MARK: - Drawer View
     private func drawerView(geometry: GeometryProxy) -> some View {
-        VStack {
+        VStack(spacing: 0) {
             Text("Previous Chats")
                 .font(.headline)
                 .padding(10)
                 .padding(.top, 5)
 
-            ScrollView {
-                VStack(spacing: 0) {
-                    // Regular Conversations Section
-                    if !chatModel.conversations.isEmpty {
-                        Text("Conversations")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .padding(.top, 8)
-                            .padding(.bottom, 4)
-
-                        ForEach(chatModel.conversations, id: \.id) { conversation in
-                            conversationRow(conversation: conversation)
-                        }
-                    }
-
-                    // Private Conversations Section
-                    if !chatModel.privateConversations.isEmpty {
-                        Divider()
-                            .padding(.vertical, 8)
-
-                        HStack {
-                            Image(systemName: "lock.fill")
-                                .font(.caption)
-                            Text("Private Conversations")
-                                .font(.subheadline)
-                            Spacer()
-                            if chatModel.isPrivateSectionUnlocked {
-                                Button(action: {
-                                    chatModel.lockPrivateSection()
-                                }) {
-                                    Image(systemName: "lock.open.fill")
-                                        .font(.caption)
-                                        .foregroundColor(.accentColor)
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
-                        }
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 4)
-
-                        if chatModel.isPrivateSectionUnlocked {
-                            ForEach(chatModel.privateConversations, id: \.id) { conversation in
-                                conversationRow(conversation: conversation)
-                            }
-                        } else {
-                            Button(action: {
-                                Task {
-                                    await unlockPrivateConversations()
-                                }
-                            }) {
-                                HStack {
-                                    Image(systemName: BiometricAuthManager.shared.biometricType().iconName)
-                                        .font(.system(size: 16))
-                                    Text("Unlock with \(BiometricAuthManager.shared.biometricType().displayName)")
-                                        .font(.subheadline)
-                                }
-                                .padding(.vertical, 12)
-                                .padding(.horizontal, 16)
-                                .frame(maxWidth: .infinity)
-                                .background(Color.accentColor.opacity(0.1))
-                                .cornerRadius(8)
-                                .padding(.horizontal, 12)
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                        }
-                    }
-                }
+            // Tab Picker
+            Picker("Conversation Type", selection: $selectedConversationTab) {
+                Text("Conversations").tag(ConversationTab.regular)
+                Text("Private").tag(ConversationTab.private_)
             }
-            .scrollIndicators(.hidden)
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
 
+            // Tab Content
+            TabView(selection: $selectedConversationTab) {
+                // Regular Conversations Tab
+                conversationListView(conversations: chatModel.conversations, isPrivate: false)
+                    .tag(ConversationTab.regular)
+
+                // Private Conversations Tab
+                privateConversationListView()
+                    .tag(ConversationTab.private_)
+            }
+            #if os(iOS)
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            #endif
+
+            // Delete All Button (tab-specific)
             Button(action: {
                 confirmDelete = true
             }) {
                 HStack {
                     Image(systemName: "trash")
                         .font(.system(size: 20))
-                    Text("Delete All")
+                    Text(selectedConversationTab == .regular ? "Delete All Conversations" : "Delete All Private")
                 }
                 .padding(10)
                 .foregroundColor(.white)
@@ -1527,24 +1515,100 @@ struct ChatView: View {
             .padding(.top, 5)
         }
         .frame(width: 250, height: geometry.size.height - 68)
-//        .background(
-//            RoundedRectangle(cornerRadius: 0)
-//                #if os(iOS)
-//                .fill(Color(UIColor.systemBackground))
-//                #else
-//                .fill(Color(NSColor.windowBackgroundColor))
-//                #endif
-//                .shadow(color: Color.black.opacity(0.2), radius: 10, x: 5, y: 0)
-//        )
-        
         .glassEffect(in: UnevenRoundedRectangle(cornerRadii: .init(
             bottomTrailing: 30, topTrailing: 30
-                                )))
+        )))
         .roundedCorners(30, corners: [.topRight, .bottomRight])
         .edgesIgnoringSafeArea(.all)
         .offset(x: isDrawerOpen ? 0 : -250)
         .animation(.easeInOut(duration: 0.3), value: isDrawerOpen)
         .transition(.move(edge: .leading))
+    }
+
+    // MARK: - Conversation List Views
+    private func conversationListView(conversations: [Conversation], isPrivate: Bool) -> some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                if conversations.isEmpty {
+                    Text("No conversations yet")
+                        .foregroundColor(.secondary)
+                        .padding(.top, 20)
+                } else {
+                    ForEach(conversations, id: \.id) { conversation in
+                        conversationRow(conversation: conversation)
+                    }
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func privateConversationListView() -> some View {
+        Group {
+            if !chatModel.isPrivateSectionUnlocked {
+                VStack {
+                    Spacer()
+                    Button(action: {
+                        Task {
+                            await unlockPrivateConversations()
+                        }
+                    }) {
+                        HStack {
+                            Image(systemName: BiometricAuthManager.shared.biometricType().iconName)
+                                .font(.system(size: 16))
+                            Text("Unlock with \(BiometricAuthManager.shared.biometricType().displayName)")
+                                .font(.subheadline)
+                        }
+                        .padding(.vertical, 12)
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity)
+                        .background(Color.accentColor.opacity(0.1))
+                        .cornerRadius(8)
+                        .padding(.horizontal, 12)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    Spacer()
+                }
+            } else {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Spacer()
+                            Button(action: {
+                                chatModel.lockPrivateSection()
+                            }) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "lock.open.fill")
+                                        .font(.caption)
+                                    Text("Lock")
+                                        .font(.caption)
+                                }
+                                .foregroundColor(.accentColor)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color.accentColor.opacity(0.1))
+                                .cornerRadius(8)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+                        .padding(.bottom, 4)
+
+                        if chatModel.privateConversations.isEmpty {
+                            Text("No private conversations yet")
+                                .foregroundColor(.secondary)
+                                .padding(.top, 20)
+                        } else {
+                            ForEach(chatModel.privateConversations, id: \.id) { conversation in
+                                conversationRow(conversation: conversation)
+                            }
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
     }
 
     private func conversationRow(conversation: Conversation) -> some View {
@@ -2022,6 +2086,36 @@ struct ChatView: View {
         }
     }
     
+    func deleteMessage(_ message: Message) {
+        guard var conversation = chatModel.current else { return }
+
+        // Remove the message from the conversation
+        conversation.messages.removeAll { $0.id == message.id }
+
+        // Clean up any associated images or attachments
+        #if os(iOS)
+        cleanupMessageAttachments(message)
+        #endif
+        ImageEncryptionHelper.shared.cleanupMessageImages(message: message, isPrivate: conversation.isPrivate)
+
+        // If this leaves the conversation empty, add the default message
+        if conversation.messages.isEmpty {
+            conversation.messages = [defaultMessage]
+        }
+
+        // Update the conversation
+        chatModel.update(conversation)
+    }
+
+    private func cleanupMessageAttachments(_ message: Message) {
+        // Clean up attached documents
+        if let documentURLs = message.attachedDocumentURLs {
+            for url in documentURLs {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
     func retryMessage(_ message: Message) {
         // Set the prompt text
         inputText = message.content
