@@ -30,6 +30,9 @@ struct Conversation: Identifiable, Hashable, Codable {
 
     // Timestamp for multi-device sync conflict resolution
     var lastModified: Date = Date()
+
+    // Timestamp for most-recently-accessed sorting
+    var lastAccessed: Date = Date()
 }
 
 // V1 format (before isPrivate field was added) - for migration
@@ -313,7 +316,7 @@ public func load() {
     }
     
     self.conversations = Array(uniqueConversations.values)
-        .sorted { ($0.messages.last?.id ?? UUID()) > ($1.messages.last?.id ?? UUID()) }  // Sort by approximate recency
+        .sorted { $0.lastAccessed > $1.lastAccessed }  // Sort by most recently accessed
     
     print("Merged \(allConversations.count) conversations into \(self.conversations.count) unique ones")
     
@@ -506,9 +509,14 @@ if let contents = contents {
         if conversation.isPrivate {
             selectPrivateConversation(conversation)
         } else {
-            self.current = self.conversations.first(where: { $0.id == conversation.id})
-            self.conversations.move(conversation, to: 0)
-            save()
+            if let index = self.conversations.firstIndex(where: { $0.id == conversation.id }) {
+                var updatedConvo = self.conversations[index]
+                updatedConvo.lastAccessed = Date()
+                self.conversations[index] = updatedConvo
+                self.current = updatedConvo
+                self.conversations.move(updatedConvo, to: 0)
+                save()
+            }
         }
     }
     
@@ -781,9 +789,14 @@ if let contents = contents {
     }
 
     public func selectPrivateConversation(_ conversation: Conversation) {
-        self.current = privateConversations.first(where: { $0.id == conversation.id })
-        self.privateConversations.move(conversation, to: 0)
-        save()
+        if let index = self.privateConversations.firstIndex(where: { $0.id == conversation.id }) {
+            var updatedConvo = self.privateConversations[index]
+            updatedConvo.lastAccessed = Date()
+            self.privateConversations[index] = updatedConvo
+            self.current = updatedConvo
+            self.privateConversations.move(updatedConvo, to: 0)
+            save()
+        }
     }
 
     public func unlockPrivateSection() async -> Bool {
