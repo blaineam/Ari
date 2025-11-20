@@ -20,11 +20,12 @@ import QuickLook
 struct ChatView: View {
     @ObservedObject var chatModel: ChatModel = ChatModel.shared
     @ObservedObject var bot: Bot
-    
-    init(_ bot: Bot) { 
-        self.bot = bot 
+    @Environment(\.scenePhase) private var scenePhase
+
+    init(_ bot: Bot) {
+        self.bot = bot
     }
-    
+
     @State private var inputText: String = ""
     @State private var spokenText: String = ""
     @State private var spokenWordCount: Int = 0  // Track how many words we've already spoken
@@ -57,6 +58,11 @@ struct ChatView: View {
     @State private var pendingImagePrompt = ""
     @State private var showCloudRequestPrivacyWarning = false
     @State private var pendingUserMessage = ""
+    @State private var showRepeatPromptDialog = false
+    @State private var repeatPromptMessage: Message? = nil
+    @State private var repeatCount = 3
+    @State private var isRepeating = false
+    @State private var shouldStopRepeating = false
     @State private var pendingIsImageRequest = false
     @State private var hasShownPrivacyWarningThisSession = false
     @State private var hasUsedNonCloudModel = true  // Start as true to not show on first cloud use
@@ -193,6 +199,15 @@ struct ChatView: View {
             // Update bot response to use correct model source
             bot.updateResponseFromCurrentModel()
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background {
+                // Stop any ongoing repeat requests when app goes to background
+                if isRepeating {
+                    shouldStopRepeating = true
+                    print("🛑 Stopping repeat requests due to app backgrounding")
+                }
+            }
+        }
         .onChange(of: selectedCloudProvider) { _, _ in
             // Update prompts when switching cloud providers
             if useSelectedModel {
@@ -265,6 +280,22 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showingAPISettings) {
             APISettingsView()
+        }
+        .confirmationDialog("Repeat Prompt", isPresented: $showRepeatPromptDialog, titleVisibility: .visible) {
+            Button("3 times") {
+                repeatPrompt(count: 3)
+            }
+            Button("5 times") {
+                repeatPrompt(count: 5)
+            }
+            Button("10 times") {
+                repeatPrompt(count: 10)
+            }
+            Button("Cancel", role: .cancel) {
+                repeatPromptMessage = nil
+            }
+        } message: {
+            Text("How many times do you want to repeat this prompt?")
         }
         #if os(iOS)
         .sheet(isPresented: $showingImagePicker) {
@@ -941,6 +972,14 @@ struct ChatView: View {
                                     }
 
                                     Button(action: {
+                                        // Show repeat prompt dialog
+                                        repeatPromptMessage = message
+                                        showRepeatPromptDialog = true
+                                    }) {
+                                        Label("Repeat Prompt...", systemImage: "repeat")
+                                    }
+
+                                    Button(action: {
                                         // Copy message content to clipboard
                                         #if os(iOS)
                                         UIPasteboard.general.string = message.content
@@ -1180,20 +1219,22 @@ struct ChatView: View {
                 Button(action: {
                     withAnimation {
                         isDrawerOpen = false
-                        if loading {
+                        let isCurrentConversationProcessing = loading && responseTargetConversationID == chatModel.current?.id
+                        if isCurrentConversationProcessing {
                             stop()
                         } else {
                             queryLLM()
                         }
                     }
                 }) {
-                    Image(systemName: loading ? "stop.fill" : "paperplane.fill")
+                    let isCurrentConversationProcessing = loading && responseTargetConversationID == chatModel.current?.id
+                    Image(systemName: isCurrentConversationProcessing ? "stop.fill" : "paperplane.fill")
                         .font(.system(size: 20))
                         .foregroundColor(.white)
                         .padding(10)
                         .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer), options: .nonRepeating))
                 }
-                .disabled(inputText.isEmpty && !loading)
+                .disabled(inputText.isEmpty && !(loading && responseTargetConversationID == chatModel.current?.id))
                 .background(Color.accentColor)
                 .cornerRadius(30)
                 .glassEffect(.regular, in: .circle)
@@ -1495,22 +1536,16 @@ struct ChatView: View {
                 Text("Private").tag(ConversationTab.private_)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
 
             // Tab Content
-            TabView(selection: $selectedConversationTab) {
-                // Regular Conversations Tab
+            if selectedConversationTab == .regular {
                 conversationListView(conversations: chatModel.conversations, isPrivate: false)
-                    .tag(ConversationTab.regular)
-
-                // Private Conversations Tab
+            } else {
                 privateConversationListView()
-                    .tag(ConversationTab.private_)
             }
-            #if os(iOS)
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            #endif
 
             // Delete All Button (tab-specific)
             Button(action: {
@@ -2289,7 +2324,48 @@ struct ChatView: View {
         // Execute the query with restored attachments
         queryLLM()
     }
-    
+
+    func repeatPrompt(count: Int) {
+        guard let message = repeatPromptMessage else { return }
+
+        Task {
+            isRepeating = true
+            shouldStopRepeating = false
+
+            for i in 1...count {
+                // Check if we should stop (e.g., app went to background)
+                if shouldStopRepeating {
+                    print("🛑 Stopped repeating prompts at iteration \(i) of \(count)")
+                    break
+                }
+
+                print("🔄 Repeating prompt \(i) of \(count)")
+
+                // Retry the message
+                await MainActor.run {
+                    retryMessage(message)
+                }
+
+                // Wait for the response to complete
+                while loading && !shouldStopRepeating {
+                    try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 second
+                }
+
+                // Small delay between requests
+                if i < count && !shouldStopRepeating {
+                    try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 second
+                }
+            }
+
+            await MainActor.run {
+                isRepeating = false
+                repeatPromptMessage = nil
+            }
+
+            print("✅ Completed repeating prompt \(count) times")
+        }
+    }
+
     func queryLLM() {
         // Check if input is an image generation request
         let isImageRequest = isImageGenerationRequest(inputText)
@@ -3406,10 +3482,9 @@ struct ChatView: View {
         // Add custom CSS for responsive width and table scrolling
         let customCSS = """
         <style>
-        /* Make conversation width responsive to window size */
+        /* Make conversation width fully responsive to window size */
         .container {
-            max-width: min(90vw, 1200px) !important;
-            width: 100% !important;
+            width: 90vw !important;
         }
 
         /* Add horizontal scrolling for tables that overflow */
@@ -3429,13 +3504,13 @@ struct ChatView: View {
 
         /* Make message bubbles responsive */
         .user-bubble, .assistant-bubble {
-            max-width: min(75%, 900px) !important;
+            max-width: 75% !important;
         }
 
         /* On smaller screens, allow tables to scroll */
         @media (max-width: 768px) {
             .container {
-                max-width: 95vw !important;
+                width: 95vw !important;
             }
 
             .user-bubble, .assistant-bubble {
