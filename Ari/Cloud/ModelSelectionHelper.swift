@@ -23,7 +23,6 @@ struct ModelSelectionHelper {
     ]
     
     static let grokModels = [
-        "grok-4.1",
         "grok-2-image",
         "grok-4",
         "grok-4-fast",
@@ -218,7 +217,6 @@ struct ModelSelectionHelper {
             
         case .grok:
             switch model {
-            case "grok-4.1": return "Grok 4.1"
             case "grok-2-image": return "Grok 2 Image"
             case "grok-4": return "Grok 4"
             case "grok-4-fast": return "Grok 4 Fast"
