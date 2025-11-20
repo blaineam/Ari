@@ -10,6 +10,7 @@ import Foundation
 struct ModelSelectionHelper {
     // Available models by provider (restricted to latest versions)
     static let openAIModels = [
+        "gpt-5.1",
         "gpt-5",
         "gpt-5-mini",
         "gpt-5-nano",
@@ -17,11 +18,12 @@ struct ModelSelectionHelper {
         "gpt-image-1",
         "dall-e-3",
         "gpt-4o",
-        "gpt-4o-mini", 
+        "gpt-4o-mini",
         "gpt-4-turbo"
     ]
     
     static let grokModels = [
+        "grok-4.1",
         "grok-2-image",
         "grok-4",
         "grok-4-fast",
@@ -201,6 +203,7 @@ struct ModelSelectionHelper {
         switch provider {
         case .openai:
             switch model {
+            case "gpt-5.1": return "GPT-5.1"
             case "gpt-5": return "GPT-5"
             case "gpt-5-mini": return "GPT-5 Mini"
             case "gpt-5-nano": return "GPT-5 Nano"
@@ -215,6 +218,7 @@ struct ModelSelectionHelper {
             
         case .grok:
             switch model {
+            case "grok-4.1": return "Grok 4.1"
             case "grok-2-image": return "Grok 2 Image"
             case "grok-4": return "Grok 4"
             case "grok-4-fast": return "Grok 4 Fast"
