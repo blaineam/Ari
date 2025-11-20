@@ -4,14 +4,18 @@ struct Message: Identifiable, Hashable, Codable {
     var id = UUID()
     var content: String
     var isCurrentUser: Bool
-    
+
     // Store relative paths/filenames for local files
     var imageFilename: String? = nil  // Filename for AI-generated image
     var remoteImageURL: URL? = nil  // Keep remote URL as backup
     var userImageFilename: String? = nil  // Filename for user-provided image (backward compatibility)
     var userImageFilenames: [String]? = nil  // Filenames for multiple user-provided images
     var attachedDocumentFilenames: [String]? = nil  // Document filenames
-    
+
+    // Track which model generated this response (for AI messages only)
+    var generatedByProvider: ModelProvider? = nil
+    var generatedByModel: String? = nil
+
     // CodingKeys for custom encoding/decoding
     private enum CodingKeys: String, CodingKey {
         case id
@@ -22,6 +26,8 @@ struct Message: Identifiable, Hashable, Codable {
         case userImageFilename
         case userImageFilenames
         case attachedDocumentFilenames
+        case generatedByProvider
+        case generatedByModel
         // Legacy keys for backward compatibility
         case imageURL
         case userImageURL
@@ -43,6 +49,10 @@ struct Message: Identifiable, Hashable, Codable {
         userImageFilename = try container.decodeIfPresent(String.self, forKey: .userImageFilename)
         userImageFilenames = try container.decodeIfPresent([String].self, forKey: .userImageFilenames)
         attachedDocumentFilenames = try container.decodeIfPresent([String].self, forKey: .attachedDocumentFilenames)
+
+        // Decode model tracking fields
+        generatedByProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .generatedByProvider)
+        generatedByModel = try container.decodeIfPresent(String.self, forKey: .generatedByModel)
         
         // Handle backward compatibility with old URL properties
         if imageFilename == nil && remoteImageURL == nil {
@@ -77,7 +87,7 @@ struct Message: Identifiable, Hashable, Codable {
     // Custom encoder
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        
+
         // Encode all stored properties
         try container.encode(id, forKey: .id)
         try container.encode(content, forKey: .content)
@@ -87,6 +97,8 @@ struct Message: Identifiable, Hashable, Codable {
         try container.encodeIfPresent(userImageFilename, forKey: .userImageFilename)
         try container.encodeIfPresent(userImageFilenames, forKey: .userImageFilenames)
         try container.encodeIfPresent(attachedDocumentFilenames, forKey: .attachedDocumentFilenames)
+        try container.encodeIfPresent(generatedByProvider, forKey: .generatedByProvider)
+        try container.encodeIfPresent(generatedByModel, forKey: .generatedByModel)
     }
     
     // Standard initializer
