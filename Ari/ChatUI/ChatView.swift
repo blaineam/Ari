@@ -43,6 +43,7 @@ struct ChatView: View {
     @State private var presentedPrompts: [SuggestedMessage] = []
     @State private var confirmDelete: Bool = false
     @State private var lastUserQuery: String = ""
+    @State private var responseTargetConversationID: UUID? = nil  // Track which conversation the response belongs to
     @State private var showingModelDownload = false
     @State private var showingAPISettings = false
     @State private var showingPrivacyWarning = false
@@ -1855,13 +1856,43 @@ struct ChatView: View {
         // SIMPLE RULE: Always find the last AI message and update it
         // If there's no AI message after the last user message, create one
 
-        guard var conversation = chatModel.current else {
-            print("🤖 ERROR: No current conversation!")
-            return
-        }
-
         // Get current model info for tracking
         let (provider, model) = getCurrentModelInfo()
+
+        // Check if we're still on the same conversation that the response was requested from
+        var targetConversation: Conversation?
+        let isCurrentConversation: Bool
+
+        if let targetID = responseTargetConversationID {
+            // Try to find the target conversation
+            if let current = chatModel.current, current.id == targetID {
+                // Still on the same conversation
+                targetConversation = current
+                isCurrentConversation = true
+            } else {
+                // User switched conversations - find the original conversation
+                if let original = chatModel.conversations.first(where: { $0.id == targetID }) {
+                    targetConversation = original
+                    isCurrentConversation = false
+                } else if let original = chatModel.privateConversations.first(where: { $0.id == targetID }) {
+                    targetConversation = original
+                    isCurrentConversation = false
+                } else {
+                    print("🤖 WARNING: Could not find target conversation, falling back to current")
+                    targetConversation = chatModel.current
+                    isCurrentConversation = true
+                }
+            }
+        } else {
+            // No target ID set, use current conversation
+            targetConversation = chatModel.current
+            isCurrentConversation = true
+        }
+
+        guard var conversation = targetConversation else {
+            print("🤖 ERROR: No target conversation!")
+            return
+        }
 
         // Find the last AI message to update (for streaming responses)
         // Exclude the default "How can I help?" message
@@ -1893,13 +1924,14 @@ struct ChatView: View {
 
             // Force UI update for streaming message update
             DispatchQueue.main.async {
-                // Force SwiftUI to detect the conversation change by reassigning current
-                let updatedConversation = conversation
-                self.chatModel.current = updatedConversation
-                self.chatModel.objectWillChange.send()
+                // Save to the target conversation
+                self.chatModel.update(conversation)
 
-                // Immediately save to disk to prevent data loss
-                self.chatModel.update(updatedConversation)
+                // Only update current conversation UI if we're still viewing it
+                if isCurrentConversation {
+                    self.chatModel.current = conversation
+                    self.chatModel.objectWillChange.send()
+                }
             }
         } else {
             // No AI message found OR there are user messages after the last AI message, create a new one
@@ -1911,14 +1943,15 @@ struct ChatView: View {
 
         // Force UI update for streaming
         DispatchQueue.main.async {
-            // Force SwiftUI to detect the conversation change by reassigning current
-            let updatedConversation = conversation
-            self.chatModel.current = updatedConversation
-            self.chatModel.objectWillChange.send()
-            self.scrollID = UUID()
+            // Save to the target conversation
+            self.chatModel.update(conversation)
 
-            // Immediately save to disk to prevent data loss
-            self.chatModel.update(updatedConversation)
+            // Only update current conversation UI if we're still viewing it
+            if isCurrentConversation {
+                self.chatModel.current = conversation
+                self.chatModel.objectWillChange.send()
+                self.scrollID = UUID()
+            }
         }
     }
 
@@ -1975,6 +2008,9 @@ struct ChatView: View {
 
             // Reset loading state - this should be the ONLY place this happens when bot finishes
             self.loading = false
+
+            // Clear response target conversation ID
+            self.responseTargetConversationID = nil
 
             // Reset for next response
             self.spokenWordCount = 0
@@ -2375,6 +2411,9 @@ struct ChatView: View {
                 print("💬 ERROR: No current conversation!")
                 return
             }
+
+            // Track which conversation this response belongs to
+            responseTargetConversationID = currentConversation.id
 
             // Capture conversation reference to ensure consistency throughout operation
 
