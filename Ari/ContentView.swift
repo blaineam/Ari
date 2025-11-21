@@ -66,20 +66,39 @@ struct ContentView: View {
         .onChange(of: useSelectedModel) { oldValue, newValue in
             // Preserve history
             let history = bot?.history ?? []
-            
+
             if newValue {
-                // Switching TO cloud model - need to cleanup local model
+                // CRITICAL: Check if any conversations are actively using the local model
+                // Don't unload if background conversations are still running with local model
+                if !ChatModel.shared.conversationsUsingLocalModel.isEmpty {
+                    print("⚠️ Not unloading local model - \(ChatModel.shared.conversationsUsingLocalModel.count) conversation(s) still using it")
+                    print("   Active conversations: \(ChatModel.shared.conversationsUsingLocalModel.map { $0.uuidString })")
+
+                    // Create new cloud bot without stopping local model
+                    // The local model will remain loaded for background conversations
+                    isReloadingModel = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        bot = Bot(nil, false, nil, false, history: history, forceCloudModel: true)
+                        isReloadingModel = false
+                    }
+                    return
+                }
+
+                // No conversations using local model - safe to cleanup
+                print("✅ No conversations using local model - proceeding with cleanup")
+
+                // Switching TO cloud model - cleanup local model
                 bot?.stop()
                 bot?.cleanup()  // Explicitly cleanup local model resources
-                
+
                 // Clear existing bot and force deallocation
                 isReloadingModel = true
-                
+
                 // Force immediate cleanup of local model
                 autoreleasepool {
                     bot = nil
                 }
-                
+
                 // Create new bot without local model
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     bot = Bot(nil, false, nil, false, history: history, forceCloudModel: true)
