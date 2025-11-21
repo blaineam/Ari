@@ -275,7 +275,7 @@ struct OverviewContent: View {
             FeatureRow(icon: "paperclip", title: "File Attachments", description: "Attach text files and images to your prompts")
             FeatureRow(icon: "square.and.arrow.up", title: "Share Conversations", description: "Export conversations as HTML or images")
             #if os(macOS)
-            FeatureRow(icon: "terminal", title: "OpenCode CLI", description: "Launch OpenCode directly from Ari with your API keys")
+            FeatureRow(icon: "terminal", title: "OpenCode CLI", description: "Set up OpenCode CLI with your Ari API keys for command-line coding")
             #endif
             FeatureRow(icon: "lock.shield", title: "Private Conversations", description: "Password-protected conversations with iCloud sync")
             FeatureRow(icon: "cpu", title: "Multiple AI Models", description: "Support for OpenAI, Anthropic, Grok, Ollama, and local models")
@@ -1122,23 +1122,25 @@ struct OpenCodeContent: View {
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
-            Text("Ari integrates with OpenCode (Claude Code) CLI, allowing you to launch it directly with your configured API keys.")
+            Text("Ari makes it easy to set up and launch OpenCode (Claude Code) CLI with your configured API keys. Ari generates the commands for you, and you run them in Terminal.")
                 .font(.body)
 
             Divider()
 
-            Text("Setup")
+            Text("One-Time Setup")
                 .font(.title2)
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 8) {
                 NumberedStep(number: 1, text: "Configure your API keys in Settings (OpenAI, Anthropic, or Grok)")
-                NumberedStep(number: 2, text: "Tap the gear icon and select 'Setup OpenCode'")
-                NumberedStep(number: 3, text: "Ari will install the OpenCode CLI and configure it with your API keys")
-                NumberedStep(number: 4, text: "Installation happens in Terminal - wait for it to complete")
+                NumberedStep(number: 2, text: "Click the gear icon and select 'Setup OpenCode'")
+                NumberedStep(number: 3, text: "Ari will copy the installation commands to your clipboard")
+                NumberedStep(number: 4, text: "Click 'Open Terminal' in the dialog")
+                NumberedStep(number: 5, text: "In Terminal, paste the commands (⌘V) and press Enter")
+                NumberedStep(number: 6, text: "Wait for installation to complete")
             }
 
-            InfoBox(text: "OpenCode setup requires Terminal automation permission. Ari will guide you through granting this permission when you first use Setup OpenCode.")
+            InfoBox(text: "The setup commands will install OpenCode CLI and automatically configure it with your API keys from Ari. You only need to do this once.")
 
             Divider()
 
@@ -1147,10 +1149,13 @@ struct OpenCodeContent: View {
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 8) {
-                NumberedStep(number: 1, text: "Tap the gear icon and select 'Launch OpenCode'")
-                NumberedStep(number: 2, text: "Choose a folder where you want to work")
-                NumberedStep(number: 3, text: "OpenCode will launch in Terminal with your API keys already configured")
+                NumberedStep(number: 1, text: "Open Terminal")
+                NumberedStep(number: 2, text: "Navigate to your project folder using: cd /path/to/your/project")
+                NumberedStep(number: 3, text: "Run: opencode")
+                NumberedStep(number: 4, text: "OpenCode will start with the same API access as Ari, plus direct code capabilities")
             }
+
+            InfoBox(text: "OpenCode uses the same API keys you configured in Ari, giving you a powerful CLI coding assistant with direct access to your project files.")
 
             Divider()
 
@@ -1159,10 +1164,12 @@ struct OpenCodeContent: View {
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 12) {
-                BulletPoint(text: "Automatic API key configuration from Ari settings")
-                BulletPoint(text: "Folder selection with memory of last location")
-                BulletPoint(text: "No manual key entry needed")
-                BulletPoint(text: "Works seamlessly with multiple API providers")
+                BulletPoint(text: "Automatic installation command generation with your API keys")
+                BulletPoint(text: "One-click Terminal opening")
+                BulletPoint(text: "No manual API key entry needed")
+                BulletPoint(text: "Works seamlessly with multiple API providers (OpenAI, Anthropic, Grok)")
+                BulletPoint(text: "Same API access as Ari with direct code editing capabilities")
+                BulletPoint(text: "Mac App Store compliant (no special permissions required)")
             }
 
             Divider()

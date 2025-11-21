@@ -26,40 +26,17 @@ class OpenCodeManager: ObservableObject {
         }
     }
 
-    /// Execute a command in Terminal using AppleScript
-    private func runTerminalCommand(command: String, debugMessage: String, completion: @escaping (Bool, String) -> Void) {
-        // Use AppleScript to run command in Terminal
-        let appleScriptString = """
-        tell application "Terminal"
-            do script "\(command)"
-            activate
-        end tell
-        """
+    /// Open Terminal app (doesn't require special permissions)
+    func openTerminal() {
+        let terminalURL = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+        NSWorkspace.shared.openApplication(at: terminalURL, configuration: NSWorkspace.OpenConfiguration())
+    }
 
-        var error: NSDictionary?
-        if let script = NSAppleScript(source: appleScriptString) {
-            script.executeAndReturnError(&error)
-            if let error = error {
-                let errorMessage = error["NSAppleScriptErrorMessage"] as? String ?? error.description
-
-                var helpMessage = "Failed to automate Terminal.\n\n"
-
-                // Check if this is a permission error
-                if errorMessage.contains("-1743") || errorMessage.contains("not allowed") {
-                    helpMessage += "To grant permission:\n"
-                    helpMessage += "1. Open System Settings > Privacy & Security > Automation\n"
-                    helpMessage += "2. Find 'Ari' and enable 'Terminal'\n"
-                    helpMessage += "3. Try again\n\n"
-                }
-
-                helpMessage += "Error: \(errorMessage)"
-                completion(false, helpMessage)
-            } else {
-                completion(true, "Command executed successfully in Terminal")
-            }
-        } else {
-            completion(false, "Failed to create AppleScript")
-        }
+    /// Copy text to clipboard
+    private func copyToClipboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
     }
 
     func checkOpenCodeInstallation() async {
@@ -118,7 +95,7 @@ class OpenCodeManager: ObservableObject {
         }
 
         if let grokKey = apiKeys["Grok_API_Key"], !grokKey.isEmpty {
-            authDict["groq"] = grokKey
+            authDict["xai"] = grokKey
         }
 
         if !authDict.isEmpty {
@@ -178,38 +155,43 @@ class OpenCodeManager: ObservableObject {
 
         installCommands.append("echo ''")
         installCommands.append("echo 'OpenCode CLI installed and configured successfully!'")
-        installCommands.append("echo 'Press any key to close this window...'")
-        installCommands.append("read -n 1")
 
         let commandString = installCommands.joined(separator: "\n")
 
-        // Escape the command string for AppleScript
-        let escapedCommand = commandString
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        // Copy to clipboard
+        copyToClipboard(commandString)
 
         isInstalling = true
 
-        runTerminalCommand(
-            command: escapedCommand,
-            debugMessage: "Since you're running from Xcode, the installation command has been copied to your clipboard.\n\nPlease:\n1. Open Terminal app\n2. Paste the command (⌘V)\n3. Press Enter to run it\n\nThe command will install OpenCode and configure your API keys."
-        ) { [weak self] success, message in
-            if success {
-                // Give time for installation to complete
-                DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
-                    Task {
-                        await self?.checkOpenCodeInstallation()
-                        await MainActor.run {
-                            self?.isInstalling = false
-                        }
-                    }
-                }
-                completion(true, "OpenCode installation has been initiated in Terminal. Please wait for the installation to complete, then try launching OpenCode again.")
-            } else {
-                self?.isInstalling = false
-                completion(false, message)
-            }
+        // Return success with instructions
+        let instructions = """
+        Setup commands have been copied to your clipboard!
+
+        Next steps:
+        1. Click "Open Terminal" below
+        2. In Terminal, paste the commands (⌘V)
+        3. Press Enter to run the installation
+        4. Wait for installation to complete
+
+        The commands will:
+        • Install OpenCode CLI
+        • Configure your API keys
+        \(ollamaModels.isEmpty ? "" : "• Set up Ollama models")
+
+        After installation, to launch OpenCode:
+        1. Open Terminal
+        2. Navigate to your project folder: cd /path/to/your/project
+        3. Run: opencode
+
+        OpenCode will start with the same API access as Ari, plus direct code capabilities.
+        """
+
+        // Reset installing flag after a delay
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            self.isInstalling = false
         }
+
+        completion(true, instructions)
     }
 
     func launchOpenCode(at folderURL: URL, apiKeys: [String: String]) {
@@ -222,31 +204,32 @@ class OpenCodeManager: ObservableObject {
             "opencode"
         ]
 
-        let commandString = launchCommands.joined(separator: "; ")
+        let commandString = launchCommands.joined(separator: "\n")
 
-        // Escape the command string for AppleScript
-        let escapedCommand = commandString
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        // Copy to clipboard
+        copyToClipboard(commandString)
 
-        runTerminalCommand(
-            command: escapedCommand,
-            debugMessage: "Since you're running from Xcode, the launch command has been copied to your clipboard.\n\nPlease:\n1. Open Terminal app\n2. Paste the command (⌘V)\n3. Press Enter to run it\n\nThis will launch OpenCode in the folder:\n\(folderURL.path)"
-        ) { success, message in
-            if success {
-                print("✅ Launched OpenCode at: \(folderURL.path)")
-            } else {
-                print("❌ Failed to launch OpenCode: \(message)")
+        // Open Terminal
+        openTerminal()
 
-                // Show error alert to user
-                let alert = NSAlert()
-                alert.messageText = "Failed to Launch OpenCode"
-                alert.informativeText = message
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: "OK")
-                alert.runModal()
-            }
-        }
+        // Show success message
+        let alert = NSAlert()
+        alert.messageText = "OpenCode Launch Command Copied"
+        alert.informativeText = """
+        The launch command has been copied to your clipboard and Terminal has been opened.
+
+        In Terminal:
+        1. Paste the command (⌘V)
+        2. Press Enter to launch OpenCode
+
+        OpenCode will open in:
+        \(folderURL.path)
+        """
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+
+        print("✅ Launch command copied for: \(folderURL.path)")
     }
 
     func pickFolderAndLaunchOpenCode(apiKeys: [String: String]) {

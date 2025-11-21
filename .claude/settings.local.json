@@ -74,7 +74,12 @@
       "Bash(uuidgen:*)",
       "Bash(tee:*)",
       "Bash(echo:*)",
-      "Bash(tccutil reset:*)"
+      "Bash(tccutil reset:*)",
+      "Bash(/usr/bin/tccutil:*)",
+      "Bash(codesign:*)",
+      "Bash(/usr/libexec/PlistBuddy:*)",
+      "Bash(sqlite3:*)",
+      "Bash(pgrep:*)"
     ],
     "deny": [],
     "ask": [],

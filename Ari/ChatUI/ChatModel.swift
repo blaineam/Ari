@@ -41,6 +41,9 @@ struct Conversation: Identifiable, Hashable, Codable {
 
     // Track unread AI responses
     var hasUnreadMessages: Bool = false
+
+    // Draft prompt for this conversation (unsent text)
+    var draftPrompt: String? = nil
 }
 
 // V1 format (before isPrivate field was added) - for migration
@@ -120,6 +123,11 @@ class ChatModel: ObservableObject {
     @Published var repeatExecutionProgress: [UUID: (current: Int, total: Int)] = [:]
     @Published var pausedRepeatExecutions: Set<UUID> = []
     @Published var repeatExecutionTasks: [UUID: Task<Void, Never>] = [:]
+
+    // MARK: - Local Model Usage Tracking
+    // Track which conversations are actively using local models
+    // This prevents premature model unloading when switching providers in other conversations
+    @Published var conversationsUsingLocalModel: Set<UUID> = []
 
     private init() {
         // Try to load existing conversations with migration support

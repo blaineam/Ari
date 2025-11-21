@@ -88,6 +88,59 @@ class Bot: LLM {
     @Published var working = false
     var speechMode = false
 
+    // Track the provider and model actually used for the last response
+    var lastUsedProvider: ModelProvider = .local
+    var lastUsedModel: String = ""
+
+    // Store the actual local model name (e.g., "gemma-3-4b-it-Q4_K_M")
+    private var localModelName: String = "Local Model"
+
+    // MARK: - Provider Concurrency Control
+    // Track which providers are currently being used across all conversations
+    // This prevents parallel requests to the same resource-limited provider
+    private static let providerLock = NSLock()
+    private static var busyProviders = [ModelProvider: UUID]() // Provider -> Conversation ID
+
+    static func canUseProvider(_ provider: ModelProvider) -> Bool {
+        providerLock.lock()
+        defer { providerLock.unlock() }
+
+        // Cloud providers can handle unlimited parallel requests
+        switch provider {
+        case .openai, .anthropic, .grok:
+            return true
+        case .local, .ollama, .drawThings:
+            // Resource-limited providers: only allow one at a time
+            return busyProviders[provider] == nil
+        }
+    }
+
+    static func getConversationUsingProvider(_ provider: ModelProvider) -> UUID? {
+        providerLock.lock()
+        defer { providerLock.unlock() }
+        return busyProviders[provider]
+    }
+
+    static func markProviderBusy(_ provider: ModelProvider, conversationID: UUID) {
+        providerLock.lock()
+        defer { providerLock.unlock() }
+
+        // Only track resource-limited providers
+        switch provider {
+        case .local, .ollama, .drawThings:
+            busyProviders[provider] = conversationID
+        case .openai, .anthropic, .grok:
+            break // Cloud providers don't need tracking
+        }
+    }
+
+    static func markProviderAvailable(_ provider: ModelProvider) {
+        providerLock.lock()
+        defer { providerLock.unlock() }
+
+        busyProviders.removeValue(forKey: provider)
+    }
+
     // CRITICAL: Instance-specific settings to prevent cross-conversation contamination
     // These settings are LOCKED at Bot creation and won't be affected by global changes
     @Published private var instanceUseSelectedModel: Bool?
@@ -218,6 +271,13 @@ class Bot: LLM {
         // Don't set an error for cloud models (path is nil/empty for cloud)
         // The error property is only relevant for local model loading failures
 
+        // Extract and store the local model name from the path
+        if let path = path, !path.isEmpty {
+            let url = URL(fileURLWithPath: path)
+            // Get filename without extension (e.g., "gemma-3-4b-it-Q4_K_M" from "gemma-3-4b-it-Q4_K_M.gguf")
+            self.localModelName = url.deletingPathExtension().lastPathComponent
+        }
+
         // CRITICAL: LOCK IN CURRENT SETTINGS AT BOT CREATION TIME
         // This creates a snapshot of the current state that won't be affected by global changes
         // This is ESSENTIAL for background queue isolation!
@@ -266,16 +326,29 @@ class Bot: LLM {
     }
     
     @MainActor
-    func respond(to input: String, isUsingSpeech: Bool = false) async {
+    func respond(to input: String, isUsingSpeech: Bool = false, conversationID: UUID? = nil) async {
+        // Determine which provider will be used
+        let providerToUse: ModelProvider = useSelectedModel ? selectedCloudProvider : .local
+
+        // Mark provider as busy (if conversation ID provided)
+        if let convID = conversationID {
+            Bot.markProviderBusy(providerToUse, conversationID: convID)
+        }
+
+        // Ensure provider is marked available when done
+        defer {
+            Bot.markProviderAvailable(providerToUse)
+        }
+
         await selectedModelClient.clearOutput()
         working = true
         speechMode = isUsingSpeech
-        
+
         if useSelectedModel {
             do {
                 let apiKey: String
                 var response: String
-                
+
                 switch selectedCloudProvider {
                 case .openai:
                     guard let key = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !key.isEmpty else {
@@ -285,6 +358,8 @@ class Bot: LLM {
                     }
                     apiKey = key
                     let modelToUse = autoSelectOpenAI ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .openai) : selectedOpenAIModel
+                    lastUsedProvider = .openai
+                    lastUsedModel = modelToUse
                     response = try await selectedModelClient.makeOpenAIRequest(
                         prompt: input,
                         model: modelToUse,
@@ -300,6 +375,8 @@ class Bot: LLM {
                     }
                     apiKey = key
                     let modelToUse = autoSelectGrok ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .grok) : selectedGrokModel
+                    lastUsedProvider = .grok
+                    lastUsedModel = modelToUse
                     let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
                     let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
                     let grokResponse = try await selectedModelClient.makeGrokRequest(
@@ -327,15 +404,19 @@ class Bot: LLM {
                     }
                     apiKey = key
                     let modelToUse = autoSelectAnthropic ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .anthropic) : selectedAnthropicModel
+                    lastUsedProvider = .anthropic
+                    lastUsedModel = modelToUse
                     response = try await selectedModelClient.makeAnthropicRequest(
                         prompt: input,
                         model: modelToUse,
                         apiKey: apiKey,
                         history: history
                     )
-                    
+
                 case .ollama:
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
+                    lastUsedProvider = .ollama
+                    lastUsedModel = selectedOllamaModel
                     response = try await selectedModelClient.makeOllamaRequest(
                         prompt: input,
                         model: selectedOllamaModel,
@@ -345,19 +426,21 @@ class Bot: LLM {
                     
                 case .local:
                     // User explicitly selected local model - use it
+                    lastUsedProvider = .local
+                    lastUsedModel = self.localModelName
                     await super.respond(to: input)
                     working = false
                     return
-                    
+
                 case .drawThings:
                     // Draw Things is for image generation, not text
                     await selectedModelClient.setOutput(to: "Draw Things is only for image generation. Please select a text model.")
                     working = false
                     return
                 }
-                
+
                 await selectedModelClient.setOutput(to: response)
-                
+
                 // Update history for cloud models
                 history.append(Chat(role: .user, content: input))
                 history.append(Chat(role: .bot, content: response))
@@ -367,6 +450,8 @@ class Bot: LLM {
             }
         } else {
             // Use local model
+            lastUsedProvider = .local
+            lastUsedModel = self.localModelName
             await super.respond(to: input)
         }
         
@@ -380,9 +465,22 @@ class Bot: LLM {
     }
 
     @MainActor
-    func respond(to input: String, with images: [UIImage], isUsingSpeech: Bool = false) async {
+    func respond(to input: String, with images: [UIImage], isUsingSpeech: Bool = false, conversationID: UUID? = nil) async {
         print("🤖 BOT: respond() called - useSelectedModel: \(useSelectedModel), provider: \(selectedCloudProvider.rawValue)")
         print("🤖 BOT: Input length: \(input.count), images: \(images.count), isUsingSpeech: \(isUsingSpeech)")
+
+        // Determine which provider will be used
+        let providerToUse: ModelProvider = useSelectedModel ? selectedCloudProvider : .local
+
+        // Mark provider as busy (if conversation ID provided)
+        if let convID = conversationID {
+            Bot.markProviderBusy(providerToUse, conversationID: convID)
+        }
+
+        // Ensure provider is marked available when done
+        defer {
+            Bot.markProviderAvailable(providerToUse)
+        }
 
         await selectedModelClient.clearOutput()
         working = true
@@ -405,6 +503,8 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
+                    lastUsedProvider = .openai
+                    lastUsedModel = selectedOpenAIModel
                     response = try await selectedModelClient.makeOpenAIRequest(
                         prompt: input,
                         model: selectedOpenAIModel,
@@ -412,7 +512,7 @@ class Bot: LLM {
                         history: history,
                         imageDataArray: imageDataArray
                     )
-                    
+
                 case .grok:
                     print("🤖 BOT: Making Grok API request with model: \(selectedGrokModel)")
                     guard let key = UserDefaults.standard.string(forKey: "Grok_API_Key"), !key.isEmpty else {
@@ -422,6 +522,8 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
+                    lastUsedProvider = .grok
+                    lastUsedModel = selectedGrokModel
                     let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
                     let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
                     print("🤖 BOT: Calling makeGrokRequest - webSearch: \(webSearchEnabled), maxResults: \(maxSearchResults)")
@@ -444,7 +546,7 @@ class Bot: LLM {
                         }.joined(separator: "\n")
                         print("🤖 BOT: Added \(citations.count) citations")
                     }
-                    
+
                 case .anthropic:
                     guard let key = UserDefaults.standard.string(forKey: "Anthropic_API_Key"), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your Anthropic API key")
@@ -452,6 +554,8 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
+                    lastUsedProvider = .anthropic
+                    lastUsedModel = selectedAnthropicModel
                     response = try await selectedModelClient.makeAnthropicRequest(
                         prompt: input,
                         model: selectedAnthropicModel,
@@ -459,9 +563,11 @@ class Bot: LLM {
                         history: history,
                         imageDataArray: imageDataArray
                     )
-                    
+
                 case .ollama:
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
+                    lastUsedProvider = .ollama
+                    lastUsedModel = selectedOllamaModel
                     response = try await selectedModelClient.makeOllamaRequest(
                         prompt: input,
                         model: selectedOllamaModel,
@@ -469,13 +575,15 @@ class Bot: LLM {
                         history: history,
                         imageDataArray: imageDataArray
                     )
-                    
+
                 case .local:
                     // User explicitly selected local model - use it
+                    lastUsedProvider = .local
+                    lastUsedModel = self.localModelName
                     await super.respond(to: input)
                     working = false
                     return
-                    
+
                 case .drawThings:
                     // Draw Things is for image generation, not text
                     await selectedModelClient.setOutput(to: "Draw Things is only for image generation. Please select a text model.")
@@ -499,6 +607,8 @@ class Bot: LLM {
         } else {
             // Use local model with image support
             print("🤖 BOT: Using local model (should not happen in cloud mode)")
+            lastUsedProvider = .local
+            lastUsedModel = self.localModelName
             await super.respond(to: input, with: images.first)
         }
 
@@ -514,10 +624,23 @@ class Bot: LLM {
     }
 
     @MainActor
-    func respond(to input: String, with images: [NSImage]) async {
+    func respond(to input: String, with images: [NSImage], conversationID: UUID? = nil) async {
+        // Determine which provider will be used
+        let providerToUse: ModelProvider = useSelectedModel ? selectedCloudProvider : .local
+
+        // Mark provider as busy (if conversation ID provided)
+        if let convID = conversationID {
+            Bot.markProviderBusy(providerToUse, conversationID: convID)
+        }
+
+        // Ensure provider is marked available when done
+        defer {
+            Bot.markProviderAvailable(providerToUse)
+        }
+
         await selectedModelClient.clearOutput()
         working = true
-        
+
         if useSelectedModel {
             do {
                 let apiKey: String
@@ -534,6 +657,8 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
+                    lastUsedProvider = .openai
+                    lastUsedModel = selectedOpenAIModel
 
                     response = try await selectedModelClient.makeOpenAIRequest(
                         prompt: input,
@@ -542,7 +667,7 @@ class Bot: LLM {
                         history: history,
                         imageDataArray: imageDataArray
                     )
-                    
+
                 case .grok:
                     guard let key = UserDefaults.standard.string(forKey: "Grok_API_Key"), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your Grok API key")
@@ -550,7 +675,9 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
-                    
+                    lastUsedProvider = .grok
+                    lastUsedModel = selectedGrokModel
+
                     let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
                     let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
                     let grokResponse = try await selectedModelClient.makeGrokRequest(
@@ -563,14 +690,14 @@ class Bot: LLM {
                         maxSearchResults: maxSearchResults > 0 ? maxSearchResults : 10
                     )
                     response = grokResponse.content
-                    
+
                     // Append citations if available
                     if let citations = grokResponse.citations, !citations.isEmpty {
                         response += "\n\n📚 Sources:\n" + citations.enumerated().map { index, url in
                             "\(index + 1). \(url)"
                         }.joined(separator: "\n")
                     }
-                    
+
                 case .anthropic:
                     guard let key = UserDefaults.standard.string(forKey: "Anthropic_API_Key"), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your Anthropic API key")
@@ -578,7 +705,9 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
-                    
+                    lastUsedProvider = .anthropic
+                    lastUsedModel = selectedAnthropicModel
+
                     response = try await selectedModelClient.makeAnthropicRequest(
                         prompt: input,
                         model: selectedAnthropicModel,
@@ -586,9 +715,11 @@ class Bot: LLM {
                         history: history,
                         imageDataArray: imageDataArray
                     )
-                    
+
                 case .ollama:
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
+                    lastUsedProvider = .ollama
+                    lastUsedModel = selectedOllamaModel
                     response = try await selectedModelClient.makeOllamaRequest(
                         prompt: input,
                         model: selectedOllamaModel,
@@ -596,13 +727,15 @@ class Bot: LLM {
                         history: history,
                         imageDataArray: imageDataArray
                     )
-                    
+
                 case .local:
                     // User explicitly selected local model - use it
+                    lastUsedProvider = .local
+                    lastUsedModel = self.localModelName
                     await super.respond(to: input)
                     working = false
                     return
-                    
+
                 case .drawThings:
                     // Draw Things is for image generation, not text
                     await selectedModelClient.setOutput(to: "Draw Things is only for image generation. Please select a text model.")
@@ -626,6 +759,8 @@ class Bot: LLM {
         } else {
             // Use local model with image support
             print("🤖 BOT: Using local model (should not happen in cloud mode)")
+            lastUsedProvider = .local
+            lastUsedModel = self.localModelName
             await super.respond(to: input, with: images.first)
         }
 
@@ -652,9 +787,9 @@ class Bot: LLM {
             }
 
         // Bind to local model output
-        // Use debounce to avoid publishing changes during view updates
+        // NO debounce for local models - we want real-time streaming updates
         localOutputCancellable = self.$output
-            .debounce(for: .milliseconds(1), scheduler: DispatchQueue.main)
+            .receive(on: DispatchQueue.main)
             .sink { [weak self] newOutput in
                 guard let self = self else { return }
                 if !self.useSelectedModel {
