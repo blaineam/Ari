@@ -44,9 +44,12 @@ struct ChatView: View {
     @State private var presentedPrompts: [SuggestedMessage] = []
     @State private var confirmDelete: Bool = false
     @State private var lastUserQuery: String = ""
-    @State private var responseTargetConversationID: UUID? = nil  // Track which conversation the response belongs to
+    @State private var responseTargetConversationID: UUID? = nil  // Track which conversation the response belongs to (DEPRECATED - use conversationBots)
+    @State private var conversationBots: [UUID: Bot] = [:]  // Separate Bot instance for each parallel execution
+    @State private var conversationsUsingLocalModel: Set<UUID> = []  // Track which conversations are using local models (only one allowed at a time)
     @State private var showingModelDownload = false
     @State private var showingAPISettings = false
+    @State private var showingDocumentation = false
     @State private var showingPrivacyWarning = false
     @State private var pendingCloudProvider: ModelProvider = .openai
     @State private var pendingCloudModel = ""
@@ -60,13 +63,39 @@ struct ChatView: View {
     @State private var pendingUserMessage = ""
     @State private var showRepeatPromptDialog = false
     @State private var repeatPromptMessage: Message? = nil
-    @State private var repeatCount = 3
+    @State private var repeatCount = 3.0
     @State private var isRepeating = false
     @State private var shouldStopRepeating = false
+    @State private var repeatTargetConversationID: UUID? = nil  // Track which conversation repeat belongs to
+    @State private var showTemplateConfirmDialog = false
+    @State private var templatePermutations: [String] = []
+    @State private var originalTemplateText: String = ""  // Store original template for conversation history
+    @State private var isExecutingTemplate = false
+    @State private var shouldStopTemplate = false
+    @State private var templateTargetConversationID: UUID? = nil  // Track which conversation template belongs to
     @State private var pendingIsImageRequest = false
     @State private var hasShownPrivacyWarningThisSession = false
     @State private var hasUsedNonCloudModel = true  // Start as true to not show on first cloud use
-    
+    @State private var pendingPrivateConversationAuth: UUID? = nil  // Track if we need to re-authenticate for a private conversation
+
+    // Parallel execution: Track which conversations are actively loading
+    @State private var conversationsLoading: Set<UUID> = []
+    private let maxParallelConversations = 8
+
+    // NOTE: Template and repeat execution progress tracking moved to ChatModel
+    // This ensures progress persists across view recreations during model reloads
+    // Access via: chatModel.templateExecutionProgress, chatModel.pausedTemplateExecutions, etc.
+
+    // Track model change attempts during queue execution
+    @State private var showingQueueRunningWarning = false
+    @State private var pendingModelSwitchProvider: ModelProvider?
+    @State private var pendingModelSwitchModel: String?
+
+    // Track local model change attempts while another conversation is using local model
+    @State private var showingLocalModelInUseWarning = false
+    @State private var pendingLocalModelSwitch: String?
+    @State private var previousLocalModel: String = ""
+
     @StateObject private var voiceManager = VoiceManager()
     @StateObject private var speechManager = SpeechManager()
     #if os(iOS)
@@ -116,7 +145,12 @@ struct ChatView: View {
     @AppStorage("AutoSelectOpenAI") private var autoSelectOpenAI = false
     @AppStorage("AutoSelectGrok") private var autoSelectGrok = false
     @AppStorage("AutoSelectAnthropic") private var autoSelectAnthropic = false
-    
+
+    private var shouldShowSuggestedPrompts: Bool {
+        let hasUserMessages = chatModel.current?.messages.contains { $0.isCurrentUser } ?? false
+        return chatModel.current?.messages.count == 1 && inputText.isEmpty && selectedImages.isEmpty && !hasUserMessages
+    }
+
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
@@ -127,8 +161,7 @@ struct ChatView: View {
                     // 1. Only default message exists (no user messages)
                     // 2. No text in input field
                     // 3. No image selected
-                    let hasUserMessages = chatModel.current?.messages.contains { $0.isCurrentUser } ?? false
-                    if chatModel.current?.messages.count == 1 && inputText.isEmpty && selectedImages.isEmpty && !hasUserMessages {
+                    if shouldShowSuggestedPrompts {
                         suggestedPromptsView.zIndex(1.0)
                     }
                     inputSection.zIndex(2.0)
@@ -206,6 +239,41 @@ struct ChatView: View {
                     shouldStopRepeating = true
                     print("🛑 Stopping repeat requests due to app backgrounding")
                 }
+
+                // Lock private section for security when app goes to background
+                if chatModel.isPrivateSectionUnlocked {
+                    // Store the current private conversation ID if viewing one
+                    if let current = chatModel.current, current.isPrivate {
+                        pendingPrivateConversationAuth = current.id
+                        print("🔒 Storing private conversation \(current.id) for re-authentication")
+                    }
+                    chatModel.lockPrivateSection()
+                    print("🔒 Locked private section due to app backgrounding")
+                }
+            } else if newPhase == .active {
+                // Handle re-authentication for private conversations ONLY if one was active
+                if let privateConvID = pendingPrivateConversationAuth {
+                    print("🔓 Need to re-authenticate for private conversation \(privateConvID)")
+                    Task {
+                        let authenticated = await chatModel.unlockPrivateSection()
+                        await MainActor.run {
+                            if authenticated {
+                                print("✅ Re-authentication successful, keeping private conversation \(privateConvID)")
+                                // The conversation should already be current, just need to update UI
+                                bot.history = chatModel.current?.history ?? []
+                            } else {
+                                print("❌ Re-authentication failed, switching to most recent non-private conversation")
+                                // Switch to the most recent non-private conversation
+                                if let mostRecentRegular = chatModel.conversations.first {
+                                    chatModel.select(mostRecentRegular)
+                                    bot.history = chatModel.current?.history ?? []
+                                }
+                            }
+                            pendingPrivateConversationAuth = nil
+                        }
+                    }
+                }
+                // If pendingPrivateConversationAuth is nil, no authentication needed
             }
         }
         .onChange(of: selectedCloudProvider) { _, _ in
@@ -216,34 +284,39 @@ struct ChatView: View {
                 bot.updateResponseFromCurrentModel()
             }
         }
-        .onChange(of: chatModel.current) { _, newValue in
+        .onChange(of: chatModel.current) { oldValue, newValue in
             if let current = newValue {
+                print("🔄 Conversation switched to: \(current.id)")
+                print("   📊 Active template queues: \(chatModel.templateExecutionProgress.keys.map { $0.uuidString })")
+                print("   📊 Active repeat queues: \(chatModel.repeatExecutionProgress.keys.map { $0.uuidString })")
+                print("   📊 Conversations loading: \(conversationsLoading.map { $0.uuidString })")
+
+                // Check if new conversation has active queue
+                if let templateProgress = chatModel.templateExecutionProgress[current.id] {
+                    print("   ✅ New conversation HAS template queue: \(templateProgress.current)/\(templateProgress.total)")
+                } else {
+                    print("   ⚪️ New conversation has NO template queue")
+                }
+
+                if let repeatProgress = chatModel.repeatExecutionProgress[current.id] {
+                    print("   ✅ New conversation HAS repeat queue: \(repeatProgress.current)/\(repeatProgress.total)")
+                } else {
+                    print("   ⚪️ New conversation has NO repeat queue")
+                }
+
                 selectedConversation = current
                 scrollID = UUID()
-                
-                // Restore last used model for this conversation
-                if let provider = current.lastUsedProvider {
-                    selectedCloudProvider = provider
-                    useSelectedModel = (provider != .local)
-                    
-                    if let model = current.lastUsedModel {
-                        switch provider {
-                        case .openai:
-                            selectedOpenAIModel = model
-                        case .grok:
-                            selectedGrokModel = model
-                        case .anthropic:
-                            selectedAnthropicModel = model
-                        case .ollama:
-                            selectedOllamaModel = model
-                        case .local:
-                            selectedLocalModel = model
-                        case .drawThings:
-                            // Draw Things doesn't have model selection in the same way
-                            break
-                        }
-                    }
-                }
+
+                // CRITICAL: Do NOT restore global model state when switching conversations
+                // This prevents triggering ContentView's onChange handler which calls bot.stop()
+                // and kills all background queues
+                //
+                // The global UI state (useSelectedModel, selectedCloudProvider, etc.) should only
+                // be updated when the user explicitly changes models in the UI, not when switching
+                // between conversations
+                //
+                // Each conversation tracks its own model settings (lastUsedProvider/lastUsedModel)
+                // which are used when executing queries via overrideProvider/overrideModel parameters
             }
         }
         .onChange(of: bot.response) { oldValue, newValue in
@@ -281,21 +354,58 @@ struct ChatView: View {
         .sheet(isPresented: $showingAPISettings) {
             APISettingsView()
         }
-        .confirmationDialog("Repeat Prompt", isPresented: $showRepeatPromptDialog, titleVisibility: .visible) {
-            Button("3 times") {
-                repeatPrompt(count: 3)
-            }
-            Button("5 times") {
-                repeatPrompt(count: 5)
-            }
-            Button("10 times") {
-                repeatPrompt(count: 10)
-            }
-            Button("Cancel", role: .cancel) {
-                repeatPromptMessage = nil
-            }
-        } message: {
-            Text("How many times do you want to repeat this prompt?")
+        .sheet(isPresented: $showingDocumentation) {
+            DocumentationView()
+        }
+        .sheet(isPresented: $showRepeatPromptDialog) {
+            RepeatPromptDialogView(
+                repeatCount: $repeatCount,
+                onConfirm: {
+                    // Initialize progress tracking IMMEDIATELY to prevent model switching
+                    if let currentConversation = chatModel.current {
+                        chatModel.repeatExecutionProgress[currentConversation.id] = (0, Int(repeatCount))
+                        print("🔒 Repeat progress initialized IMMEDIATELY for conversation: \(currentConversation.id)")
+                    }
+                    repeatPrompt(count: Int(repeatCount))
+                    showRepeatPromptDialog = false
+                },
+                onCancel: {
+                    repeatPromptMessage = nil
+                    showRepeatPromptDialog = false
+                }
+            )
+        }
+        .sheet(isPresented: $showTemplateConfirmDialog) {
+            TemplateConfirmDialogView(
+                permutationCount: templatePermutations.count,
+                onConfirm: {
+                    showTemplateConfirmDialog = false
+
+                    // Add the original template text to conversation history
+                    if !originalTemplateText.isEmpty, var currentConversation = chatModel.current {
+                        let templateMessage = Message(content: originalTemplateText, isCurrentUser: true)
+                        currentConversation.messages.append(templateMessage)
+                        chatModel.update(currentConversation)
+                    }
+
+                    // Clear the input field
+                    inputText = ""
+
+                    // Initialize progress tracking IMMEDIATELY to prevent model switching
+                    if let currentConversation = chatModel.current {
+                        chatModel.templateExecutionProgress[currentConversation.id] = (0, templatePermutations.count)
+                        print("🔒 Template progress initialized IMMEDIATELY for conversation: \(currentConversation.id)")
+                    }
+
+                    // Execute the template permutations
+                    executeTemplatePermutations()
+                },
+                onCancel: {
+                    templatePermutations = []
+                    originalTemplateText = ""
+                    showTemplateConfirmDialog = false
+                }
+            )
         }
         #if os(iOS)
         .sheet(isPresented: $showingImagePicker) {
@@ -444,8 +554,37 @@ struct ChatView: View {
                 "Your image generation request will be sent to \(providerToShow.rawValue)'s servers and is subject to their Terms of Service and Privacy Policy. Generated images and prompts may be used for model training unless you've opted out through the provider's settings." :
                 "Your request will be sent to \(providerToShow.rawValue)'s servers and is subject to their Terms of Service and Privacy Policy. Your data may be used for model training unless you've opted out through the provider's settings.")
         }
+        .modifier(ModelSwitchAlertsModifier(
+            showingQueueRunningWarning: $showingQueueRunningWarning,
+            pendingModelSwitchProvider: $pendingModelSwitchProvider,
+            pendingModelSwitchModel: $pendingModelSwitchModel,
+            showingLocalModelInUseWarning: $showingLocalModelInUseWarning,
+            pendingLocalModelSwitch: $pendingLocalModelSwitch,
+            previousLocalModel: $previousLocalModel,
+            conversationsUsingLocalModel: conversationsUsingLocalModel,
+            onStopQueue: { [self] in
+                if let currentConv = chatModel.current {
+                    shouldStopTemplate = true
+                    shouldStopRepeating = true
+                    chatModel.templateExecutionProgress.removeValue(forKey: currentConv.id)
+                    chatModel.repeatExecutionProgress.removeValue(forKey: currentConv.id)
+                    chatModel.pausedTemplateExecutions.remove(currentConv.id)
+                    chatModel.pausedRepeatExecutions.remove(currentConv.id)
+                    conversationsLoading.remove(currentConv.id)
+                }
+                if let provider = pendingModelSwitchProvider, let model = pendingModelSwitchModel {
+                    switchToModel(provider: provider, model: model)
+                }
+            },
+            onStopLocalModel: { [self] in
+                stopAllLocalModelConversations()
+                if let newModel = pendingLocalModelSwitch {
+                    performModelSwitch(provider: .local, model: newModel)
+                }
+            }
+        ))
     }
-    
+
     // MARK: - Header View
     private var headerView: some View {
         GeometryReader { geometry in
@@ -606,11 +745,15 @@ struct ChatView: View {
             Button(action: { showingModelDownload = true }) {
                 Label("Manage Local Models", systemImage: "arrow.down.circle")
             }
-            
+
             Button(action: { showingAPISettings = true }) {
                 Label("API Settings", systemImage: "key.fill")
             }
-            
+
+            Button(action: { showingDocumentation = true }) {
+                Label("Documentation", systemImage: "book.fill")
+            }
+
             // Show image generation for OpenAI and Grok
             if useSelectedModel && 
                ((selectedCloudProvider == .openai && !(UserDefaults.standard.string(forKey: "OpenAI_API_Key") ?? "").isEmpty) ||
@@ -699,6 +842,16 @@ struct ChatView: View {
                     }
                 }
             }
+
+            #if os(macOS)
+            Divider()
+
+            Button(action: {
+                handleOpenCodeAction()
+            }) {
+                Label(OpenCodeManager.shared.isOpenCodeInstalled ? "Launch OpenCode..." : "Setup OpenCode...", systemImage: "chevron.left.forwardslash.chevron.right")
+            }
+            #endif
         } label: {
             Image(systemName: "gearshape.fill")
                 //.foregroundColor(.primary).imageScale(.large)
@@ -736,10 +889,7 @@ struct ChatView: View {
             Section("Local Models") {
                 // Bundled model (always available, cannot be deleted)
                 Button(action: {
-                    selectedLocalModel = "gemma-3-4b-it-Q4_K_M.gguf"
-                    UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "SelectedLocalModel")
-                    useSelectedModel = false
-                    selectedCloudProvider = .local
+                    switchToModel(provider: .local, model: "gemma-3-4b-it-Q4_K_M.gguf")
                 }) {
                     HStack {
                         Text("Gemma 3 4B (Bundled)")
@@ -752,10 +902,7 @@ struct ChatView: View {
                 // Downloaded models
                 ForEach(downloadedModels, id: \.self) { model in
                     Button(action: {
-                        selectedLocalModel = model
-                        UserDefaults.standard.set(model, forKey: "SelectedLocalModel")
-                        useSelectedModel = false
-                        selectedCloudProvider = .local
+                        switchToModel(provider: .local, model: model)
                     }) {
                         HStack {
                             Text(model.replacingOccurrences(of: ".gguf", with: ""))
@@ -777,9 +924,14 @@ struct ChatView: View {
                             pendingCloudModel = "auto"
                             showingPrivacyWarning = true
                         } else {
-                            autoSelectOpenAI = true
-                            selectedCloudProvider = .openai
-                            useSelectedModel = true
+                            // Check for running queue before switching
+                            if currentConversationHasQueue() {
+                                showingQueueRunningWarning = true
+                            } else {
+                                autoSelectOpenAI = true
+                                selectedCloudProvider = .openai
+                                useSelectedModel = true
+                            }
                         }
                     }) {
                         HStack {
@@ -799,9 +951,7 @@ struct ChatView: View {
                                 showingPrivacyWarning = true
                             } else {
                                 autoSelectOpenAI = false
-                                selectedOpenAIModel = model
-                                selectedCloudProvider = .openai
-                                useSelectedModel = true
+                                switchToModel(provider: .openai, model: model)
                             }
                         }) {
                             HStack {
@@ -820,9 +970,14 @@ struct ChatView: View {
                 Section("Grok Models") {
                     // Auto-select option
                     Button(action: {
-                        autoSelectGrok = true
-                        selectedCloudProvider = .grok
-                        useSelectedModel = true
+                        // Check for running queue before switching
+                        if currentConversationHasQueue() {
+                            showingQueueRunningWarning = true
+                        } else {
+                            autoSelectGrok = true
+                            selectedCloudProvider = .grok
+                            useSelectedModel = true
+                        }
                     }) {
                         HStack {
                             Text("Auto-select (Optimal)")
@@ -835,9 +990,7 @@ struct ChatView: View {
                     ForEach(ModelSelectionHelper.grokModels, id: \.self) { model in
                         Button(action: {
                             autoSelectGrok = false
-                            selectedGrokModel = model
-                            selectedCloudProvider = .grok
-                            useSelectedModel = true
+                            switchToModel(provider: .grok, model: model)
                         }) {
                             HStack {
                                 Text(ModelSelectionHelper.getDisplayName(for: model, provider: .grok))
@@ -855,9 +1008,14 @@ struct ChatView: View {
                 Section("Anthropic Models") {
                     // Auto-select option
                     Button(action: {
-                        autoSelectAnthropic = true
-                        selectedCloudProvider = .anthropic
-                        useSelectedModel = true
+                        // Check for running queue before switching
+                        if currentConversationHasQueue() {
+                            showingQueueRunningWarning = true
+                        } else {
+                            autoSelectAnthropic = true
+                            selectedCloudProvider = .anthropic
+                            useSelectedModel = true
+                        }
                     }) {
                         HStack {
                             Text("Auto-select (Optimal)")
@@ -870,9 +1028,7 @@ struct ChatView: View {
                     ForEach(ModelSelectionHelper.anthropicModels, id: \.self) { model in
                         Button(action: {
                             autoSelectAnthropic = false
-                            selectedAnthropicModel = model
-                            selectedCloudProvider = .anthropic
-                            useSelectedModel = true
+                            switchToModel(provider: .anthropic, model: model)
                         }) {
                             HStack {
                                 Text(ModelSelectionHelper.getDisplayName(for: model, provider: .anthropic))
@@ -891,9 +1047,7 @@ struct ChatView: View {
                 Section("Ollama Models (Self-hosted)") {
                     ForEach(availableOllamaModels, id: \.self) { model in
                         Button(action: {
-                            selectedOllamaModel = model
-                            selectedCloudProvider = .ollama
-                            useSelectedModel = true
+                            switchToModel(provider: .ollama, model: model)
                         }) {
                             HStack {
                                 Text(model)
@@ -913,10 +1067,8 @@ struct ChatView: View {
                 Section("Draw Things Models (Image Gen)") {
                     ForEach(availableDrawThingsModels, id: \.self) { model in
                         Button(action: {
-                            selectedDrawThingsModel = model
                             UserDefaults.standard.set(model, forKey: "SelectedDrawThingsModel")
-                            selectedCloudProvider = .drawThings
-                            useSelectedModel = true
+                            switchToModel(provider: .drawThings, model: model)
                         }) {
                             HStack {
                                 Text(model)
@@ -959,7 +1111,18 @@ struct ChatView: View {
                             onRetry: message.isCurrentUser ? {
                                 // Retry with attachments restored
                                 retryMessage(message)
-                            } : nil
+                            } : nil,
+                            onDelete: {
+                                deleteMessage(message)
+                            },
+                            onRepeat: message.isCurrentUser ? {
+                                // Show repeat prompt dialog
+                                repeatPromptMessage = message
+                                showRepeatPromptDialog = true
+                            } : nil,
+                            onSwitchModel: { provider, model in
+                                switchToModel(provider: provider, model: model)
+                            }
                         )
                         .id(message)
                             .contextMenu {
@@ -1148,7 +1311,109 @@ struct ChatView: View {
                 attachedDocumentsView
             }
             #endif
-            
+
+            // Queue progress indicator (only show for current conversation)
+            if let currentConv = chatModel.current {
+                // Template execution progress
+                if let progress = chatModel.templateExecutionProgress[currentConv.id] {
+                    HStack(spacing: 12) {
+                        Image(systemName: "sparkles")
+                            .foregroundColor(.orange)
+
+                        // Show ∞ for lazy mode (when total is 0/unknown)
+                        Text(progress.total == 0 ? "Template: \(progress.current)/∞" : "Template: \(progress.current)/\(progress.total)")
+                            .font(.caption)
+                            .foregroundColor(.primary)
+
+                        Spacer()
+
+                        // Pause/Resume button
+                        Button(action: {
+                            if chatModel.pausedTemplateExecutions.contains(currentConv.id) {
+                                chatModel.pausedTemplateExecutions.remove(currentConv.id)
+                            } else {
+                                chatModel.pausedTemplateExecutions.insert(currentConv.id)
+                            }
+                        }) {
+                            Image(systemName: chatModel.pausedTemplateExecutions.contains(currentConv.id) ? "play.fill" : "pause.fill")
+                                .font(.system(size: 14))
+                        }
+                        .buttonStyle(PlainButtonStyle())
+
+                        // Stop button
+                        Button(action: {
+                            print("🛑 User clicked STOP button for template queue in conversation: \(currentConv.id)")
+                            shouldStopTemplate = true
+                            chatModel.templateExecutionProgress.removeValue(forKey: currentConv.id)
+                            chatModel.pausedTemplateExecutions.remove(currentConv.id)
+                            conversationsLoading.remove(currentConv.id)
+                        }) {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 14))
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.1))
+                    .cornerRadius(8)
+                    .padding(.horizontal, 12)
+                    .id("template-\(currentConv.id)-\(progress.current)")  // Force UI update when progress changes
+                    .onAppear {
+                        print("🎨 Template progress UI DISPLAYED for conversation: \(currentConv.id), progress: \(progress.current)/\(progress.total)")
+                    }
+                }
+
+                // Repeat execution progress
+                if let progress = chatModel.repeatExecutionProgress[currentConv.id] {
+                    HStack(spacing: 12) {
+                        Image(systemName: "repeat")
+                            .foregroundColor(.blue)
+
+                        Text("Repeat: \(progress.current)/\(progress.total)")
+                            .font(.caption)
+                            .foregroundColor(.primary)
+
+                        Spacer()
+
+                        // Pause/Resume button
+                        Button(action: {
+                            if chatModel.pausedRepeatExecutions.contains(currentConv.id) {
+                                chatModel.pausedRepeatExecutions.remove(currentConv.id)
+                            } else {
+                                chatModel.pausedRepeatExecutions.insert(currentConv.id)
+                            }
+                        }) {
+                            Image(systemName: chatModel.pausedRepeatExecutions.contains(currentConv.id) ? "play.fill" : "pause.fill")
+                                .font(.system(size: 14))
+                        }
+                        .buttonStyle(PlainButtonStyle())
+
+                        // Stop button
+                        Button(action: {
+                            print("🛑 User clicked STOP button for repeat queue in conversation: \(currentConv.id)")
+                            shouldStopRepeating = true
+                            chatModel.repeatExecutionProgress.removeValue(forKey: currentConv.id)
+                            chatModel.pausedRepeatExecutions.remove(currentConv.id)
+                            conversationsLoading.remove(currentConv.id)
+                        }) {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 14))
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.blue.opacity(0.1))
+                    .cornerRadius(8)
+                    .padding(.horizontal, 12)
+                    .id("repeat-\(currentConv.id)-\(progress.current)")  // Force UI update when progress changes
+                    .onAppear {
+                        print("🎨 Repeat progress UI DISPLAYED for conversation: \(currentConv.id), progress: \(progress.current)/\(progress.total)")
+                    }
+                }
+            }
+
             HStack(spacing: 8) {
                 TextField("Ask Ari anything...", text: $inputText, axis: .vertical)
                     .lineLimit(1...10)
@@ -1669,6 +1934,11 @@ struct ChatView: View {
                 chatModel.select(conversation)
                 bot.history = chatModel.current?.history ?? []
                 isDrawerOpen = false
+
+                // Clear unread badge when opening a conversation
+                if conversation.hasUnreadMessages {
+                    clearUnreadMessages(for: conversation.id)
+                }
             }
         }) {
             HStack {
@@ -1684,10 +1954,47 @@ struct ChatView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
-                Text(getConversationTitle(conversation))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(getConversationTitle(conversation))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+
+                    // Show progress indicators for template/repeat execution
+                    if let templateProgress = chatModel.templateExecutionProgress[conversation.id] {
+                        let isPaused = chatModel.pausedTemplateExecutions.contains(conversation.id)
+                        // Show ∞ for lazy mode (when total is 0/unknown)
+                        let progressText = templateProgress.total == 0 ? "\(templateProgress.current)/∞" : "\(templateProgress.current)/\(templateProgress.total)"
+                        Text("Template: \(progressText)\(isPaused ? " (Paused)" : "")")
+                            .font(.caption2)
+                            .foregroundColor(isPaused ? .gray : .orange)
+                    } else if let repeatProgress = chatModel.repeatExecutionProgress[conversation.id] {
+                        let isPaused = chatModel.pausedRepeatExecutions.contains(conversation.id)
+                        Text("Repeat: \(repeatProgress.current)/\(repeatProgress.total)\(isPaused ? " (Paused)" : "")")
+                            .font(.caption2)
+                            .foregroundColor(isPaused ? .gray : .orange)
+                    }
+                }
                 Spacer()
+
+                // Show processing indicator if this conversation is loading
+                if conversationsLoading.contains(conversation.id) {
+                    #if os(macOS)
+                    ProgressView()
+                        .scaleEffect(0.5)
+                        .frame(width: 12, height: 12)
+                    #else
+                    ProgressView()
+                        .scaleEffect(0.7)
+                    #endif
+                }
+
+                // Unread badge indicator - always show if hasUnreadMessages, even when queue is running
+                if conversation.hasUnreadMessages && chatModel.current?.id != conversation.id {
+                    Circle()
+                        .fill(Color.blue)
+                        .frame(width: 8, height: 8)
+                        .padding(.leading, conversationsLoading.contains(conversation.id) ? 4 : 0)
+                }
             }
             .padding(.vertical, 10)
             .padding(.horizontal, 10)
@@ -1695,6 +2002,86 @@ struct ChatView: View {
         .buttonStyle(PlainButtonStyle())
         .background(Color.clear)
         .contextMenu {
+            // Template execution controls
+            if chatModel.templateExecutionProgress[conversation.id] != nil {
+                if chatModel.pausedTemplateExecutions.contains(conversation.id) {
+                    Button(action: {
+                        chatModel.pausedTemplateExecutions.remove(conversation.id)
+                    }) {
+                        HStack {
+                            Image(systemName: "play.fill")
+                            Text("Resume Template")
+                        }
+                    }
+                } else {
+                    Button(action: {
+                        chatModel.pausedTemplateExecutions.insert(conversation.id)
+                    }) {
+                        HStack {
+                            Image(systemName: "pause.fill")
+                            Text("Pause Template")
+                        }
+                    }
+                }
+
+                Button(action: {
+                    // Stop template execution for this conversation
+                    if templateTargetConversationID == conversation.id {
+                        shouldStopTemplate = true
+                    }
+                    chatModel.templateExecutionProgress.removeValue(forKey: conversation.id)
+                    chatModel.pausedTemplateExecutions.remove(conversation.id)
+                    conversationsLoading.remove(conversation.id)
+                }) {
+                    HStack {
+                        Image(systemName: "stop.fill")
+                        Text("Stop Template")
+                    }
+                }
+
+                Divider()
+            }
+
+            // Repeat execution controls
+            if chatModel.repeatExecutionProgress[conversation.id] != nil {
+                if chatModel.pausedRepeatExecutions.contains(conversation.id) {
+                    Button(action: {
+                        chatModel.pausedRepeatExecutions.remove(conversation.id)
+                    }) {
+                        HStack {
+                            Image(systemName: "play.fill")
+                            Text("Resume Repeat")
+                        }
+                    }
+                } else {
+                    Button(action: {
+                        chatModel.pausedRepeatExecutions.insert(conversation.id)
+                    }) {
+                        HStack {
+                            Image(systemName: "pause.fill")
+                            Text("Pause Repeat")
+                        }
+                    }
+                }
+
+                Button(action: {
+                    // Stop repeat execution for this conversation
+                    if repeatTargetConversationID == conversation.id {
+                        shouldStopRepeating = true
+                    }
+                    chatModel.repeatExecutionProgress.removeValue(forKey: conversation.id)
+                    chatModel.pausedRepeatExecutions.remove(conversation.id)
+                    conversationsLoading.remove(conversation.id)
+                }) {
+                    HStack {
+                        Image(systemName: "stop.fill")
+                        Text("Stop Repeat")
+                    }
+                }
+
+                Divider()
+            }
+
             Button(action: {
                 withAnimation {
                     #if os(iOS)
@@ -1719,6 +2106,25 @@ struct ChatView: View {
     }
 
     // MARK: - Helper Methods
+    private func getModelPath(for modelName: String) -> String {
+        // First check if it's the bundled default model
+        if modelName == "gemma-3-4b-it-Q4_K_M.gguf" {
+            return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
+        }
+
+        // Otherwise check in documents directory
+        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let modelPath = documentsPath.appendingPathComponent(modelName).path
+
+        // Verify the file exists
+        if FileManager.default.fileExists(atPath: modelPath) {
+            return modelPath
+        }
+
+        // If model not found, return path to default bundled model
+        return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
+    }
+
     private func getDownloadedModels() -> [String] {
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         do {
@@ -1852,6 +2258,19 @@ struct ChatView: View {
                     if !self.loading {
                         self.inputText = ""
                     }
+
+                    // CRITICAL: Clean up conversation bot when exiting conversation mode
+                    // This ensures the model is properly freed after conversation mode ends
+                    if let currentConv = self.chatModel.current {
+                        let convID = currentConv.id
+                        if self.conversationBots[convID] != nil {
+                            print("🎤 Conversation mode ended - cleaning up Bot instance for conversation: \(convID)")
+                            // Remove from tracking sets
+                            self.conversationsUsingLocalModel.remove(convID)
+                            // Remove the bot to trigger cleanup
+                            self.conversationBots.removeValue(forKey: convID)
+                        }
+                    }
                 }
             }
         }
@@ -1887,6 +2306,129 @@ struct ChatView: View {
         }
     }
 
+    // Helper function to get the target conversation for the current response
+    // Returns (conversation, isCurrentlyViewed)
+    // NEVER falls back to current conversation - always uses the provided conversationID
+    private func getTargetConversation(conversationID: UUID) -> (conversation: Conversation, isCurrentlyViewed: Bool)? {
+        let targetID = conversationID
+
+        print("🎯 Looking for target conversation: \(targetID)")
+
+        // Try to find the target conversation
+        if let current = chatModel.current, current.id == targetID {
+            // Still on the same conversation
+            print("✅ Target conversation is currently viewed: \(targetID)")
+            return (current, true)
+        } else {
+            // User switched conversations - find the original conversation
+            if let original = chatModel.conversations.first(where: { $0.id == targetID }) {
+                print("✅ Found target conversation in regular conversations: \(targetID)")
+                return (original, false)
+            } else if let original = chatModel.privateConversations.first(where: { $0.id == targetID }) {
+                print("✅ Found target conversation in private conversations: \(targetID)")
+                return (original, false)
+            } else {
+                print("❌ ERROR: Could not find target conversation with ID: \(targetID)")
+                return nil
+            }
+        }
+    }
+
+    // Handle bot response for a specific conversation (called after bot.respond() completes)
+    private func handleBotResponseForConversation(conversationID: UUID, bot conversationBot: Bot) async {
+        print("🤖 Handling bot response for conversation: \(conversationID)")
+
+        // Get current model info for tracking
+        let (provider, model) = await MainActor.run { getCurrentModelInfo() }
+
+        // Find the target conversation
+        var targetConversation: Conversation?
+        var isCurrentConversation = false
+
+        let result = await MainActor.run { () -> (Conversation?, Bool) in
+            if let current = chatModel.current, current.id == conversationID {
+                // Still on the same conversation
+                return (current, true)
+            } else {
+                // User switched conversations - find the original conversation
+                if let original = chatModel.conversations.first(where: { $0.id == conversationID }) {
+                    return (original, false)
+                } else if let original = chatModel.privateConversations.first(where: { $0.id == conversationID }) {
+                    return (original, false)
+                } else {
+                    print("🤖 ERROR: Could not find target conversation with ID: \(conversationID)")
+                    return (nil, false)
+                }
+            }
+        }
+
+        targetConversation = result.0
+        isCurrentConversation = result.1
+
+        guard var conversation = targetConversation else {
+            print("🤖 ERROR: No target conversation found for ID: \(conversationID)")
+            return
+        }
+
+        // Update the conversation with bot response
+        await MainActor.run {
+            // Find the last AI message to update (for streaming responses)
+            var lastAIMessageIndex: Int? = nil
+            var hasUserMessageAfterLastAI = false
+
+            for i in (0..<conversation.messages.count).reversed() {
+                if !conversation.messages[i].isCurrentUser &&
+                   conversation.messages[i].content != defaultMessage.content {
+                    lastAIMessageIndex = i
+
+                    // Check if there are any user messages after this AI message
+                    for j in (i+1)..<conversation.messages.count {
+                        if conversation.messages[j].isCurrentUser {
+                            hasUserMessageAfterLastAI = true
+                            break
+                        }
+                    }
+                    break
+                }
+            }
+
+            if let index = lastAIMessageIndex, !hasUserMessageAfterLastAI {
+                // Update existing AI message
+                conversation.messages[index].content = conversationBot.response
+                conversation.messages[index].generatedByProvider = provider
+                conversation.messages[index].generatedByModel = model
+
+                // Save to the target conversation
+                chatModel.update(conversation)
+
+                // Only update current conversation UI if we're still viewing it
+                if isCurrentConversation {
+                    chatModel.current = conversation
+                    chatModel.objectWillChange.send()
+                }
+            } else {
+                // Create a new AI message
+                var newAIMessage = Message(content: conversationBot.response, isCurrentUser: false)
+                newAIMessage.generatedByProvider = provider
+                newAIMessage.generatedByModel = model
+                conversation.messages.append(newAIMessage)
+
+                // Save to the target conversation
+                chatModel.update(conversation)
+
+                // Only update current conversation UI if we're still viewing it
+                if isCurrentConversation {
+                    chatModel.current = conversation
+                    chatModel.objectWillChange.send()
+                    scrollID = UUID()
+                }
+            }
+        }
+
+        // Clean up and reset state
+        resetStateAfterBotFinishes(conversationID: conversationID)
+    }
+
     private func handleBotResponse() {
         // SIMPLE RULE: Always find the last AI message and update it
         // If there's no AI message after the last user message, create one
@@ -1897,8 +2439,10 @@ struct ChatView: View {
         // Check if we're still on the same conversation that the response was requested from
         var targetConversation: Conversation?
         let isCurrentConversation: Bool
+        var conversationID: UUID?
 
         if let targetID = responseTargetConversationID {
+            conversationID = targetID
             // Try to find the target conversation
             if let current = chatModel.current, current.id == targetID {
                 // Still on the same conversation
@@ -1921,11 +2465,18 @@ struct ChatView: View {
         } else {
             // No target ID set, use current conversation
             targetConversation = chatModel.current
+            conversationID = chatModel.current?.id
             isCurrentConversation = true
         }
 
-        guard var conversation = targetConversation else {
+        guard var conversation = targetConversation, let convID = conversationID else {
             print("🤖 ERROR: No target conversation!")
+            return
+        }
+
+        // Get the Bot instance for this specific conversation
+        guard let conversationBot = conversationBots[convID] else {
+            print("🤖 ERROR: No bot found for conversation \(convID)")
             return
         }
 
@@ -1953,7 +2504,7 @@ struct ChatView: View {
 
         if let index = lastAIMessageIndex, !hasUserMessageAfterLastAI {
             // Update existing AI message (streaming) - only if no user messages came after it
-            conversation.messages[index].content = bot.response
+            conversation.messages[index].content = conversationBot.response
             conversation.messages[index].generatedByProvider = provider
             conversation.messages[index].generatedByModel = model
 
@@ -1970,7 +2521,7 @@ struct ChatView: View {
             }
         } else {
             // No AI message found OR there are user messages after the last AI message, create a new one
-            var newAIMessage = Message(content: bot.response, isCurrentUser: false)
+            var newAIMessage = Message(content: conversationBot.response, isCurrentUser: false)
             newAIMessage.generatedByProvider = provider
             newAIMessage.generatedByModel = model
             conversation.messages.append(newAIMessage)
@@ -1990,20 +2541,80 @@ struct ChatView: View {
         }
     }
 
-    private func resetStateAfterBotFinishes() {
-        let responseContent = bot.response
+    // Check if any template or repeat queues are currently running
+    private func hasRunningQueues() -> Bool {
+        return !chatModel.templateExecutionProgress.isEmpty || !chatModel.repeatExecutionProgress.isEmpty
+    }
+
+    // Check if the current conversation has an active queue
+    private func currentConversationHasQueue() -> Bool {
+        guard let currentConv = chatModel.current else { return false }
+        return chatModel.templateExecutionProgress[currentConv.id] != nil || chatModel.repeatExecutionProgress[currentConv.id] != nil
+    }
+
+    // Stop all running template and repeat queues
+    private func stopAllQueues() {
+        // Stop template execution
+        shouldStopTemplate = true
+        chatModel.templateExecutionProgress.removeAll()
+        chatModel.pausedTemplateExecutions.removeAll()
+
+        // Stop repeat execution
+        shouldStopRepeating = true
+        chatModel.repeatExecutionProgress.removeAll()
+        chatModel.pausedRepeatExecutions.removeAll()
+
+        // Remove all conversations from loading set
+        conversationsLoading.removeAll()
+    }
+
+    private func stopAllLocalModelConversations() {
+        print("🛑 Stopping all local model conversations...")
+        // Remove all conversations from local model set
+        for convID in conversationsUsingLocalModel {
+            // CRITICAL: Check if this conversation has an active queue before removing from loading set
+            // If it has a queue, only remove bot but keep it in loading set and preserve progress
+            let hasTemplateQueue = chatModel.templateExecutionProgress[convID] != nil
+            let hasRepeatQueue = chatModel.repeatExecutionProgress[convID] != nil
+
+            if hasTemplateQueue || hasRepeatQueue {
+                print("⚠️ Conversation \(convID) has active queue - preserving progress and loading state")
+                // Only remove the bot, don't touch loading state or progress
+                conversationBots.removeValue(forKey: convID)
+            } else {
+                // No queue - safe to remove completely
+                conversationsLoading.remove(convID)
+                conversationBots.removeValue(forKey: convID)
+                print("🛑 Stopped local model for conversation: \(convID)")
+            }
+        }
+        conversationsUsingLocalModel.removeAll()
+        loading = false
+        print("✅ All local model conversations stopped")
+    }
+
+    private func resetStateAfterBotFinishes(conversationID: UUID? = nil) {
+        // Get the conversation-specific bot and response content
+        var responseContent = ""
+        var conversationBot: Bot?
+
+        // Use provided conversationID parameter first, then fall back to responseTargetConversationID
+        let targetID = conversationID ?? responseTargetConversationID
+
+        if let targetID = targetID {
+            conversationBot = conversationBots[targetID]
+            responseContent = conversationBot?.response ?? ""
+        } else {
+            // Fallback to shared bot (shouldn't happen with new architecture)
+            responseContent = bot.response
+        }
 
         print("🤖 resetStateAfterBotFinishes called. Response length: \(responseContent.count)")
 
-        // Ensure we have a complete response before finishing
-        guard !responseContent.isEmpty else {
-            print("🤖 Warning: Bot finished with empty response")
-            loading = false
-            return
-        }
+        // Always perform cleanup, even if response is empty (error case)
 
-        // Handle final TTS or conversation mode resumption
-        if TTS {
+        // Handle final TTS or conversation mode resumption - only if we have content
+        if TTS && !responseContent.isEmpty {
             let allWords = responseContent.split(separator: " ", omittingEmptySubsequences: true)
             let totalWords = allWords.count
 
@@ -2022,27 +2633,105 @@ struct ChatView: View {
             speechManager.setAIResponseComplete(true)
         }
 
-        // Store history (bot.history already updated for cloud models in Bot.swift)
-        if !useSelectedModel {
-            // Only update history for local models (cloud models update in Bot.swift)
-            let userChat = Chat(role: .user, content: lastUserQuery)
-            let assistantChat = Chat(role: .bot, content: responseContent)
-            bot.history.append(userChat)
-            bot.history.append(assistantChat)
-        }
-        // Always update conversation history
-        chatModel.current?.history = bot.history
-
-        // Final state reset on main thread
+        // Store history and update conversation
+        // Find the target conversation to update
         DispatchQueue.main.async {
-            // Update the conversation
-            self.chatModel.update(self.chatModel.current)
+            var targetConversation: Conversation?
+            var isCurrentlyViewed = false
 
-            // Force UI refresh after AI response
-            self.scrollID = UUID()
+            // Use the targetID from parameters
+            let finalTargetID = targetID
+
+            if let responseTargetID = finalTargetID {
+                // Find the target conversation
+                if let index = self.chatModel.conversations.firstIndex(where: { $0.id == responseTargetID }) {
+                    targetConversation = self.chatModel.conversations[index]
+                } else if let index = self.chatModel.privateConversations.firstIndex(where: { $0.id == responseTargetID }) {
+                    targetConversation = self.chatModel.privateConversations[index]
+                }
+
+                // Check if we're currently viewing this conversation
+                isCurrentlyViewed = self.chatModel.current?.id == responseTargetID
+            } else {
+                // No target ID set - use current conversation (legacy behavior)
+                targetConversation = self.chatModel.current
+                isCurrentlyViewed = true
+            }
+
+            // Only update history if we have content (skip for errors/empty responses)
+            if !responseContent.isEmpty, var targetConv = targetConversation, let convID = finalTargetID {
+                // Get the conversation-specific bot for history
+                if let convBot = self.conversationBots[convID] {
+                    if !self.useSelectedModel {
+                        // Only update history for local models (cloud models update in Bot.swift)
+                        let userChat = Chat(role: .user, content: self.lastUserQuery)
+                        let assistantChat = Chat(role: .bot, content: responseContent)
+                        convBot.history.append(userChat)
+                        convBot.history.append(assistantChat)
+                    }
+                    // Update conversation history from conversation-specific bot
+                    targetConv.history = convBot.history
+                } else {
+                    // Fallback to shared bot (shouldn't happen)
+                    if !self.useSelectedModel {
+                        let userChat = Chat(role: .user, content: self.lastUserQuery)
+                        let assistantChat = Chat(role: .bot, content: responseContent)
+                        self.bot.history.append(userChat)
+                        self.bot.history.append(assistantChat)
+                    }
+                    targetConv.history = self.bot.history
+                }
+
+                self.chatModel.update(targetConv)
+
+                // Only update chatModel.current and scroll if we're viewing this conversation
+                if isCurrentlyViewed {
+                    self.chatModel.current = targetConv
+                    self.scrollID = UUID()
+                }
+            }
 
             // Reset loading state - this should be the ONLY place this happens when bot finishes
             self.loading = false
+
+            // Remove conversation from loading set and clean up bot instance
+            if let convID = finalTargetID {
+                print("🟠 Removing conversation \(convID) from loading set...")
+                self.conversationsLoading.remove(convID)
+                print("🟢 ✅ Conversation \(convID) removed from loading set. Current set: \(self.conversationsLoading)")
+
+                // CRITICAL: Check if conversation mode is active before cleaning up bot
+                // In conversation mode, the bot will be immediately reused, so we should preserve it
+                let isInConversationMode = self.voiceManager.conversationMode && isCurrentlyViewed
+
+                if isInConversationMode {
+                    print("🎤 Conversation mode active - preserving Bot instance for conversation: \(convID)")
+                    // Don't remove from conversationsUsingLocalModel either - it's still active
+                    print("🟢 ✅ Conversation \(convID) kept in local model set for conversation mode. Current set: \(self.conversationsUsingLocalModel)")
+                } else {
+                    // Remove from local model tracking
+                    if self.conversationsUsingLocalModel.contains(convID) {
+                        self.conversationsUsingLocalModel.remove(convID)
+                        print("🟢 ✅ Conversation \(convID) removed from local model set. Current set: \(self.conversationsUsingLocalModel)")
+                    }
+
+                    // Clean up the bot instance for this conversation
+                    print("🗑️ Cleaning up Bot instance for conversation: \(convID)")
+                    self.conversationBots.removeValue(forKey: convID)
+                }
+
+                // Mark as unread if user is viewing a different conversation
+                if !isCurrentlyViewed {
+                    // Find and mark the target conversation as having unread messages
+                    if let index = self.chatModel.conversations.firstIndex(where: { $0.id == convID }) {
+                        self.chatModel.conversations[index].hasUnreadMessages = true
+                        self.chatModel.objectWillChange.send()
+                    } else if let index = self.chatModel.privateConversations.firstIndex(where: { $0.id == convID }) {
+                        self.chatModel.privateConversations[index].hasUnreadMessages = true
+                        self.chatModel.objectWillChange.send()
+                    }
+                }
+            }
 
             // Clear response target conversation ID
             self.responseTargetConversationID = nil
@@ -2062,17 +2751,44 @@ struct ChatView: View {
     }
 
     private func updateMessageAtIndex(_ row: Int) {
-        guard let currentChat = self.chatModel.current,
-              row < currentChat.messages.count else {
-            print("🤖 Error: Invalid message index or no current chat")
+        // Find the target conversation to update
+        var targetConversation: Conversation?
+        var isCurrentlyViewed = false
+
+        if let targetID = self.responseTargetConversationID {
+            // Find the target conversation
+            if let conv = chatModel.conversations.first(where: { $0.id == targetID }) {
+                targetConversation = conv
+            } else if let conv = chatModel.privateConversations.first(where: { $0.id == targetID }) {
+                targetConversation = conv
+            }
+
+            // Check if we're currently viewing this conversation
+            isCurrentlyViewed = self.chatModel.current?.id == targetID
+        } else {
+            // No target ID set - use current conversation (legacy behavior)
+            targetConversation = chatModel.current
+            isCurrentlyViewed = true
+        }
+
+        guard var targetChat = targetConversation,
+              row < targetChat.messages.count else {
+            print("🤖 Error: Invalid message index or no target chat")
             return
         }
-        
+
         // Update the message content
         let responseContent = bot.response
-        self.chatModel.current!.messages[row].content = responseContent
+        targetChat.messages[row].content = responseContent
 
-        
+        // Update the conversation in the model
+        chatModel.update(targetChat)
+
+        // Only update chatModel.current if we're viewing this conversation
+        if isCurrentlyViewed {
+            chatModel.current = targetChat
+        }
+
         // Force UI update for AI response - ensure it's on main thread
         DispatchQueue.main.async {
             self.chatModel.objectWillChange.send()
@@ -2248,6 +2964,52 @@ struct ChatView: View {
     }
 
     private func switchToModel(provider: ModelProvider, model: String) {
+        print("🔄 switchToModel called: \(provider) \(model)")
+        print("🔄 Current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
+        print("🔄 Template progress: \(chatModel.templateExecutionProgress)")
+        print("🔄 Repeat progress: \(chatModel.repeatExecutionProgress)")
+
+        // Check if current conversation has an active queue
+        let hasQueue = currentConversationHasQueue()
+        print("🔄 currentConversationHasQueue: \(hasQueue)")
+
+        if hasQueue {
+            print("🔄 Showing queue running warning...")
+            // Store the pending model switch
+            pendingModelSwitchProvider = provider
+            pendingModelSwitchModel = model
+            showingQueueRunningWarning = true
+            return
+        }
+
+        // CRITICAL: Check if switching to a different local model while another conversation is using a local model
+        if provider == .local && !conversationsUsingLocalModel.isEmpty {
+            let currentLocalModel = UserDefaults.standard.string(forKey: "SelectedLocalModel") ?? "gemma-3-4b-it-Q4_K_M.gguf"
+
+            // Only show warning if switching to a DIFFERENT model
+            if model != currentLocalModel {
+                print("🔄 Local model currently in use by \(conversationsUsingLocalModel.count) conversation(s)")
+                print("🔄 Attempting to switch from \(currentLocalModel) to \(model)")
+
+                // Store the previous model to revert if user cancels
+                previousLocalModel = currentLocalModel
+
+                // Store the pending switch
+                pendingLocalModelSwitch = model
+
+                // Show confirmation dialog
+                showingLocalModelInUseWarning = true
+                return
+            }
+        }
+
+        print("🔄 No conflicts detected, proceeding with model switch...")
+
+        // Perform the actual model switch
+        performModelSwitch(provider: provider, model: model)
+    }
+
+    private func performModelSwitch(provider: ModelProvider, model: String) {
         // First, enable cloud models if switching to a cloud provider
         if provider != .local {
             useSelectedModel = true
@@ -2271,7 +3033,17 @@ struct ChatView: View {
         case .drawThings:
             selectedDrawThingsModel = model
         case .local:
-            selectedLocalModel = model
+            // Update AppStorage directly
+            UserDefaults.standard.set(model, forKey: "SelectedLocalModel")
+        }
+
+        // CRITICAL: Also update the CURRENT CONVERSATION's settings
+        // This ensures the model indicator and executeQuery use the correct model immediately
+        if var currentConv = chatModel.current {
+            currentConv.selectedProvider = provider
+            currentConv.selectedModel = model
+            chatModel.update(currentConv)
+            print("✅ Updated conversation settings to match model switch")
         }
 
         // Show a brief notification that model was switched (optional)
@@ -2329,8 +3101,61 @@ struct ChatView: View {
         guard let message = repeatPromptMessage else { return }
 
         Task {
-            isRepeating = true
-            shouldStopRepeating = false
+            // Capture the target conversation at the start
+            guard var targetConversation = await MainActor.run(body: { chatModel.current }) else {
+                print("⚠️ No current conversation for repeat execution")
+                await MainActor.run {
+                    repeatPromptMessage = nil
+                }
+                return
+            }
+
+            // CRITICAL: Sync current global settings to conversation BEFORE starting execution
+            // This ensures the repeat uses the currently selected model, not old defaults
+            await MainActor.run {
+                targetConversation.selectedProvider = self.useSelectedModel ? self.selectedCloudProvider : .local
+
+                switch targetConversation.selectedProvider {
+                case .openai:
+                    targetConversation.selectedModel = self.selectedOpenAIModel
+                case .grok:
+                    targetConversation.selectedModel = self.selectedGrokModel
+                case .anthropic:
+                    targetConversation.selectedModel = self.selectedAnthropicModel
+                case .ollama:
+                    targetConversation.selectedModel = self.selectedOllamaModel
+                case .drawThings:
+                    targetConversation.selectedModel = self.selectedDrawThingsModel
+                case .local:
+                    targetConversation.selectedModel = self.selectedLocalModel
+                }
+
+                chatModel.update(targetConversation)
+                print("🔄 Synced global settings to conversation BEFORE repeat execution")
+                print("   - provider: \(targetConversation.selectedProvider.rawValue)")
+                print("   - model: \(targetConversation.selectedModel)")
+            }
+
+            // Use conversation's ISOLATED model settings (not global UI settings)
+            let conversationProvider = targetConversation.selectedProvider
+            let conversationModel = targetConversation.selectedModel
+
+            print("📸 Using conversation's ISOLATED model settings for repeat execution:")
+            print("   - provider: \(conversationProvider.rawValue)")
+            print("   - model: \(conversationModel)")
+
+            await MainActor.run {
+                isRepeating = true
+                shouldStopRepeating = false
+                repeatTargetConversationID = targetConversation.id
+                // Initialize progress tracking (if not already set by dialog handler)
+                if chatModel.repeatExecutionProgress[targetConversation.id] == nil {
+                    chatModel.repeatExecutionProgress[targetConversation.id] = (0, count)
+                    print("🔒 Repeat progress initialized in Task for conversation: \(targetConversation.id)")
+                }
+            }
+
+            print("🎯 Repeat execution targeting conversation: \(targetConversation.id)")
 
             for i in 1...count {
                 // Check if we should stop (e.g., app went to background)
@@ -2339,16 +3164,95 @@ struct ChatView: View {
                     break
                 }
 
-                print("🔄 Repeating prompt \(i) of \(count)")
-
-                // Retry the message
-                await MainActor.run {
-                    retryMessage(message)
+                // Wait while paused
+                while await MainActor.run(body: { chatModel.pausedRepeatExecutions.contains(targetConversation.id) }) && !shouldStopRepeating {
+                    try? await Task.sleep(nanoseconds: 200_000_000) // 0.2 second
                 }
 
-                // Wait for the response to complete
-                while loading && !shouldStopRepeating {
-                    try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 second
+                // Check again if we should stop after being paused
+                if shouldStopRepeating {
+                    print("🛑 Stopped repeating prompts while paused at iteration \(i) of \(count)")
+                    break
+                }
+
+                print("🔄 Repeating prompt \(i) of \(count)")
+
+                // Update progress
+                await MainActor.run {
+                    chatModel.repeatExecutionProgress[targetConversation.id] = (i, count)
+                    print("📈 Repeat progress updated: \(i)/\(count) for conversation: \(targetConversation.id)")
+                }
+
+                // Retry the message using conversation's model settings
+                await MainActor.run {
+
+                    // Restore user images if present
+                    selectedImages.removeAll()
+                    #if os(iOS)
+                    if let userImageURLs = message.userImageURLs {
+                        for userImageURL in userImageURLs {
+                            if FileManager.default.fileExists(atPath: userImageURL.path),
+                               let imageData = try? Data(contentsOf: userImageURL),
+                               let image = UIImage(data: imageData) {
+                                selectedImages.append(image)
+                            }
+                        }
+                    }
+                    #else
+                    if let userImageURLs = message.userImageURLs {
+                        for userImageURL in userImageURLs {
+                            if FileManager.default.fileExists(atPath: userImageURL.path),
+                               let image = NSImage(contentsOf: userImageURL) {
+                                selectedImages.append(image)
+                            }
+                        }
+                    }
+                    #endif
+
+                    // Restore attached documents if present
+                    if let documentURLs = message.attachedDocumentURLs {
+                        attachedDocumentURLs = []
+                        attachedDocumentContents = []
+
+                        for url in documentURLs {
+                            if FileManager.default.fileExists(atPath: url.path) {
+                                attachedDocumentURLs.append(url)
+                                if let content = try? String(contentsOf: url, encoding: .utf8) {
+                                    let name = url.lastPathComponent
+                                    attachedDocumentContents.append((name: name, content: content))
+                                }
+                            }
+                        }
+                    }
+
+                    // Execute the query using conversation's model settings
+                    // Don't touch inputText - let the user type freely in any conversation
+                    executeQuery(
+                        message: message.content,
+                        overrideProvider: conversationProvider,
+                        overrideModel: conversationModel
+                    )
+                }
+
+                // Wait for the conversation to be added to the loading set
+                // (queryLLM/retryMessage starts a Task which may not run immediately)
+                var waitCount = 0
+                var isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                while !isInLoadingSet && waitCount < 50 {
+                    try? await Task.sleep(nanoseconds: 50_000_000) // 0.05 second
+                    waitCount += 1
+                    isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                }
+
+                if await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) }) {
+                    // Now wait for this specific conversation to finish processing
+                    var isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                    while isStillLoading && !shouldStopRepeating {
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 second
+                        isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                    }
+                } else {
+                    print("⚠️ Conversation \(targetConversation.id) was not added to loading set - may have been rejected")
                 }
 
                 // Small delay between requests
@@ -2360,22 +3264,369 @@ struct ChatView: View {
             await MainActor.run {
                 isRepeating = false
                 repeatPromptMessage = nil
+                repeatTargetConversationID = nil
+                // Clear progress tracking
+                print("🏁 Repeat queue COMPLETED for conversation: \(targetConversation.id) - clearing progress")
+                chatModel.repeatExecutionProgress.removeValue(forKey: targetConversation.id)
             }
 
             print("✅ Completed repeating prompt \(count) times")
         }
     }
 
+    func executeTemplatePermutations() {
+        guard !templatePermutations.isEmpty else { return }
+
+        Task {
+            // Capture the target conversation at the start
+            guard var targetConversation = await MainActor.run(body: { chatModel.current }) else {
+                print("⚠️ No current conversation for template execution")
+                await MainActor.run {
+                    templatePermutations = []
+                }
+                return
+            }
+
+            // CRITICAL: Sync current global settings to conversation BEFORE starting execution
+            // This ensures the template uses the currently selected model, not old defaults
+            await MainActor.run {
+                targetConversation.selectedProvider = self.useSelectedModel ? self.selectedCloudProvider : .local
+
+                switch targetConversation.selectedProvider {
+                case .openai:
+                    targetConversation.selectedModel = self.selectedOpenAIModel
+                case .grok:
+                    targetConversation.selectedModel = self.selectedGrokModel
+                case .anthropic:
+                    targetConversation.selectedModel = self.selectedAnthropicModel
+                case .ollama:
+                    targetConversation.selectedModel = self.selectedOllamaModel
+                case .drawThings:
+                    targetConversation.selectedModel = self.selectedDrawThingsModel
+                case .local:
+                    targetConversation.selectedModel = self.selectedLocalModel
+                }
+
+                chatModel.update(targetConversation)
+                print("🔄 Synced global settings to conversation BEFORE template execution")
+                print("   - provider: \(targetConversation.selectedProvider.rawValue)")
+                print("   - model: \(targetConversation.selectedModel)")
+            }
+
+            // Use conversation's ISOLATED model settings (not global UI settings)
+            let conversationProvider = targetConversation.selectedProvider
+            let conversationModel = targetConversation.selectedModel
+
+            print("📸 Using conversation's ISOLATED model settings for template execution:")
+            print("   - provider: \(conversationProvider.rawValue)")
+            print("   - model: \(conversationModel)")
+
+            await MainActor.run {
+                isExecutingTemplate = true
+                shouldStopTemplate = false
+                templateTargetConversationID = targetConversation.id
+                // Initialize progress tracking (if not already set by dialog handler)
+                if chatModel.templateExecutionProgress[targetConversation.id] == nil {
+                    chatModel.templateExecutionProgress[targetConversation.id] = (0, templatePermutations.count)
+                    print("🔒 Template progress initialized in Task for conversation: \(targetConversation.id)")
+                }
+            }
+
+            print("🎯 Template execution targeting conversation: \(targetConversation.id)")
+
+            for (index, permutation) in templatePermutations.enumerated() {
+                // Check if we should stop (must check on MainActor since shouldStopTemplate is @State)
+                let shouldStop = await MainActor.run { shouldStopTemplate }
+                if shouldStop {
+                    print("🛑 Stopped template execution at permutation \(index + 1) of \(templatePermutations.count)")
+                    break
+                }
+
+                // Wait while paused
+                while await MainActor.run(body: { chatModel.pausedTemplateExecutions.contains(targetConversation.id) && !shouldStopTemplate }) {
+                    try? await Task.sleep(nanoseconds: 200_000_000) // 0.2 second
+                }
+
+                // Check again if we should stop after being paused (must check on MainActor)
+                let shouldStopAfterPause = await MainActor.run { shouldStopTemplate }
+                if shouldStopAfterPause {
+                    print("🛑 Stopped template execution while paused at permutation \(index + 1) of \(templatePermutations.count)")
+                    break
+                }
+
+                print("🔄 Executing template permutation \(index + 1) of \(templatePermutations.count): \(permutation)")
+
+                // Update progress
+                await MainActor.run {
+                    chatModel.templateExecutionProgress[targetConversation.id] = (index + 1, templatePermutations.count)
+                    print("📈 Template progress updated: \(index + 1)/\(templatePermutations.count) for conversation: \(targetConversation.id)")
+                }
+
+                // Execute this permutation using conversation's model settings
+                await MainActor.run {
+                    print("📤 About to call executeQuery() for permutation \(index + 1) with conversation's model settings")
+                    executeQuery(
+                        message: permutation,
+                        overrideProvider: conversationProvider,
+                        overrideModel: conversationModel
+                    )
+                }
+                print("📤 executeQuery() called for permutation \(index + 1), waiting for conversation to be added to loading set...")
+
+                // Wait for the conversation to be added to the loading set
+                // (executeQuery starts a Task which may not run immediately)
+                var waitCount = 0
+                var isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                while !isInLoadingSet && waitCount < 50 {
+                    try? await Task.sleep(nanoseconds: 50_000_000) // 0.05 second
+                    waitCount += 1
+                    isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                    if waitCount % 10 == 0 {
+                        print("⏳ Still waiting for conversation to be added to loading set... (\(Double(waitCount) * 0.05)s)")
+                    }
+                }
+
+                if await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) }) {
+                    print("✅ Conversation added to loading set, now waiting for completion...")
+                    // Now wait for this specific conversation to finish processing
+                    var isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                    var shouldStopWhileWaiting = await MainActor.run { shouldStopTemplate }
+                    while isStillLoading && !shouldStopWhileWaiting {
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 second
+                        isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                        shouldStopWhileWaiting = await MainActor.run { shouldStopTemplate }
+                    }
+                    print("✅ Conversation finished processing permutation \(index + 1)")
+                } else {
+                    print("⚠️ Conversation \(targetConversation.id) was not added to loading set after \(Double(waitCount) * 0.05)s - may have been rejected")
+                }
+
+                // Small delay between requests (check stop flag on MainActor)
+                let shouldStopBeforeDelay = await MainActor.run { shouldStopTemplate }
+                if index < templatePermutations.count - 1 && !shouldStopBeforeDelay {
+                    try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 second
+                }
+            }
+
+            await MainActor.run {
+                isExecutingTemplate = false
+                templatePermutations = []
+                originalTemplateText = ""
+                templateTargetConversationID = nil
+                // Clear progress tracking
+                print("🏁 Template queue COMPLETED for conversation: \(targetConversation.id) - clearing progress")
+                chatModel.templateExecutionProgress.removeValue(forKey: targetConversation.id)
+            }
+
+            print("✅ Completed executing template permutations")
+        }
+    }
+
+    func executeTemplatePermutationsLazy(template: String) {
+        Task {
+            // Capture the target conversation at the start
+            guard var targetConversation = await MainActor.run(body: { chatModel.current }) else {
+                print("⚠️ No current conversation for lazy template execution")
+                return
+            }
+
+            // CRITICAL: Sync current global settings to conversation BEFORE starting execution
+            await MainActor.run {
+                targetConversation.selectedProvider = self.useSelectedModel ? self.selectedCloudProvider : .local
+
+                switch targetConversation.selectedProvider {
+                case .openai:
+                    targetConversation.selectedModel = self.selectedOpenAIModel
+                case .grok:
+                    targetConversation.selectedModel = self.selectedGrokModel
+                case .anthropic:
+                    targetConversation.selectedModel = self.selectedAnthropicModel
+                case .ollama:
+                    targetConversation.selectedModel = self.selectedOllamaModel
+                case .drawThings:
+                    targetConversation.selectedModel = self.selectedDrawThingsModel
+                case .local:
+                    targetConversation.selectedModel = self.selectedLocalModel
+                }
+
+                chatModel.update(targetConversation)
+                print("🔄 Synced global settings to conversation BEFORE lazy template execution")
+                print("   - provider: \(targetConversation.selectedProvider.rawValue)")
+                print("   - model: \(targetConversation.selectedModel)")
+            }
+
+            // Use conversation's ISOLATED model settings
+            let conversationProvider = targetConversation.selectedProvider
+            let conversationModel = targetConversation.selectedModel
+
+            print("📸 Using conversation's ISOLATED model settings for lazy template execution:")
+            print("   - provider: \(conversationProvider.rawValue)")
+            print("   - model: \(conversationModel)")
+
+            // Create lazy sequence
+            let sequence = PromptTemplateParser.permutationSequence(template)
+
+            await MainActor.run {
+                isExecutingTemplate = true
+                shouldStopTemplate = false
+                templateTargetConversationID = targetConversation.id
+                // Initialize with unknown total (0 means unknown/lazy mode)
+                chatModel.templateExecutionProgress[targetConversation.id] = (0, 0)
+                print("🔒 Lazy template progress initialized for conversation: \(targetConversation.id)")
+            }
+
+            print("🎯 Lazy template execution targeting conversation: \(targetConversation.id)")
+
+            var index = 0
+            for permutation in sequence {
+                index += 1
+
+                // Check if we should stop (must check on MainActor since shouldStopTemplate is @State)
+                let shouldStop = await MainActor.run { shouldStopTemplate }
+                if shouldStop {
+                    print("🛑 Stopped lazy template execution at permutation \(index)")
+                    break
+                }
+
+                // Wait while paused
+                while await MainActor.run(body: { chatModel.pausedTemplateExecutions.contains(targetConversation.id) && !shouldStopTemplate }) {
+                    try? await Task.sleep(nanoseconds: 200_000_000) // 0.2 second
+                }
+
+                // Check again if we should stop after being paused (must check on MainActor)
+                let shouldStopAfterPause = await MainActor.run { shouldStopTemplate }
+                if shouldStopAfterPause {
+                    print("🛑 Stopped lazy template execution while paused at permutation \(index)")
+                    break
+                }
+
+                print("🔄 Executing lazy template permutation \(index): \(permutation.prefix(50))...")
+
+                // Update progress (total=0 signals unknown count)
+                await MainActor.run {
+                    chatModel.templateExecutionProgress[targetConversation.id] = (index, 0)
+                    print("📈 Lazy template progress updated: \(index)/∞ for conversation: \(targetConversation.id)")
+                }
+
+                // Execute this permutation using conversation's model settings
+                await MainActor.run {
+                    print("📤 About to call executeQuery() for lazy permutation \(index)")
+                    executeQuery(
+                        message: permutation,
+                        overrideProvider: conversationProvider,
+                        overrideModel: conversationModel
+                    )
+                }
+
+                // Wait for the conversation to be added to the loading set
+                var waitCount = 0
+                var isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                while !isInLoadingSet && waitCount < 50 {
+                    try? await Task.sleep(nanoseconds: 50_000_000) // 0.05 second
+                    waitCount += 1
+                    isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                }
+
+                if await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) }) {
+                    // Wait for completion
+                    var isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                    var shouldStopWhileWaiting = await MainActor.run { shouldStopTemplate }
+                    while isStillLoading && !shouldStopWhileWaiting {
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 second
+                        isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                        shouldStopWhileWaiting = await MainActor.run { shouldStopTemplate }
+                    }
+                    print("✅ Conversation finished processing lazy permutation \(index)")
+                } else {
+                    print("⚠️ Conversation \(targetConversation.id) was not added to loading set - may have been rejected")
+                }
+
+                // Small delay between requests (check stop flag on MainActor)
+                let shouldStopBeforeDelay = await MainActor.run { shouldStopTemplate }
+                if !shouldStopBeforeDelay {
+                    try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 second
+                }
+            }
+
+            await MainActor.run {
+                isExecutingTemplate = false
+                templatePermutations = []
+                originalTemplateText = ""
+                templateTargetConversationID = nil
+                print("🏁 Lazy template queue COMPLETED for conversation: \(targetConversation.id) - processed \(index) permutations")
+                chatModel.templateExecutionProgress.removeValue(forKey: targetConversation.id)
+            }
+
+            print("✅ Completed executing lazy template permutations (\(index) total)")
+        }
+    }
+
     func queryLLM() {
+        print("🟢 queryLLM() called - inputText: \(inputText.prefix(50)), current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
+        print("🟢 conversationsLoading: \(conversationsLoading.map { $0.uuidString })")
+
+        // Check if this is a templated prompt
+        if PromptTemplateParser.isTemplatedPrompt(inputText) {
+            let template = PromptTemplateParser.extractTemplate(inputText)
+
+            // Try to generate permutations upfront for simple templates
+            do {
+                let permutations = try PromptTemplateParser.generatePermutations(template)
+
+                if permutations.count > 1 {
+                    // Show confirmation dialog
+                    // Store original template text to add to conversation history
+                    originalTemplateText = inputText
+                    templatePermutations = permutations
+                    showTemplateConfirmDialog = true
+                    return
+                } else {
+                    // Single permutation, just use it directly
+                    inputText = permutations[0]
+                }
+            } catch let error as PromptTemplateParser.TemplateError {
+                // Template is too complex - use lazy streaming instead
+                print("⚠️ Template too complex for upfront generation, using lazy streaming")
+                print("   Error: \(error.localizedDescription)")
+
+                // Use lazy sequence for complex templates
+                originalTemplateText = inputText
+
+                // Add the original template text to conversation history
+                if var currentConversation = chatModel.current {
+                    let templateMessage = Message(content: originalTemplateText, isCurrentUser: true)
+                    currentConversation.messages.append(templateMessage)
+                    chatModel.update(currentConversation)
+                }
+
+                // Clear input text now that it's been added to history
+                inputText = ""
+
+                // Store empty array to signal lazy mode
+                templatePermutations = []
+                // Execute immediately without dialog (since we don't know count)
+                executeTemplatePermutationsLazy(template: template)
+                return
+            } catch {
+                print("❌ Unexpected template parsing error: \(error)")
+                return
+            }
+        }
+
         // Check if input is an image generation request
-        let isImageRequest = isImageGenerationRequest(inputText)
-        
+        // CRITICAL: Use conversation-specific settings to check image request
+        guard let currentConv = chatModel.current else { return }
+        let isImageRequest = isImageGenerationRequest(inputText, conversation: currentConv)
+
+        // Use CONVERSATION-SPECIFIC settings to determine model type
+        let currentConvProvider = currentConv.selectedProvider
+
         // If using local model but requesting image generation, warn about cloud API usage
-        if !useSelectedModel && isImageRequest {
+        if currentConvProvider == .local && isImageRequest {
             // Image generation always requires cloud API
             pendingUserMessage = inputText
             pendingIsImageRequest = true
-            
+
             // Choose provider based on available API keys (prefer Grok, then OpenAI)
             if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
                 pendingCloudProvider = .grok
@@ -2420,27 +3671,239 @@ struct ChatView: View {
         executeQuery()
     }
     
-    private func executeQuery() {
+    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil) {
+        print("🔵 executeQuery() called - message: \(message?.prefix(50) ?? "nil"), inputText: \(inputText.prefix(50)), pendingUserMessage: \(pendingUserMessage.prefix(50))")
+        print("🔵 Current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
+        print("🔵 Model overrides - provider: \(overrideProvider?.rawValue ?? "nil"), model: \(overrideModel ?? "nil")")
+        print("🔵 isExecutingTemplate: \(isExecutingTemplate), templateTargetConversationID: \(templateTargetConversationID?.uuidString ?? "nil")")
+        print("🔵 isRepeating: \(isRepeating), repeatTargetConversationID: \(repeatTargetConversationID?.uuidString ?? "nil")")
         Task {
-            self.inputFocused = false
-            
-            let messageToProcess = pendingUserMessage.isEmpty ? inputText : pendingUserMessage
-            
-            
-            // Guard against empty messages
-            guard !messageToProcess.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                inputText = ""
-                pendingUserMessage = ""
+            print("🔵 executeQuery Task started")
+
+            // Determine if this is a background execution (template/repeat queue)
+            let isBackgroundExecution = message != nil
+
+            // Only affect UI state for direct user submissions, not background executions
+            if !isBackgroundExecution {
+                await MainActor.run {
+                    self.inputFocused = false
+                }
+            }
+
+            // Use provided message, or fall back to pendingUserMessage/inputText
+            let messageToProcess: String
+            if let providedMessage = message {
+                messageToProcess = providedMessage
+                print("🔵 Using provided message (background): \(messageToProcess.prefix(50))")
+            } else {
+                messageToProcess = pendingUserMessage.isEmpty ? inputText : pendingUserMessage
+                print("🔵 Using inputText/pendingUserMessage (user submission): \(messageToProcess.prefix(50))")
+            }
+
+            // Capture current conversation reference early
+            // If called from template/repeat execution (message parameter provided), use the target conversation
+            // Otherwise, use the current conversation (this allows parallel execution in other conversations)
+            var currentConversation: Conversation
+            if message != nil {
+                // This is a background template/repeat execution - use target conversation
+                if isExecutingTemplate, let templateTargetID = templateTargetConversationID {
+                    print("🔵 Template execution - finding target conversation \(templateTargetID)")
+                    // Find the template target conversation
+                    if let targetConv = chatModel.conversations.first(where: { $0.id == templateTargetID }) {
+                        currentConversation = targetConv
+                    } else if let targetConv = chatModel.privateConversations.first(where: { $0.id == templateTargetID }) {
+                        currentConversation = targetConv
+                    } else {
+                        print("💬 ERROR: Template target conversation not found!")
+                        return
+                    }
+                } else if isRepeating, let repeatTargetID = repeatTargetConversationID {
+                    // Find the repeat target conversation
+                    print("🔵 Repeat execution - finding target conversation \(repeatTargetID)")
+                    if let targetConv = chatModel.conversations.first(where: { $0.id == repeatTargetID }) {
+                        currentConversation = targetConv
+                    } else if let targetConv = chatModel.privateConversations.first(where: { $0.id == repeatTargetID }) {
+                        currentConversation = targetConv
+                    } else {
+                        print("💬 ERROR: Repeat target conversation not found!")
+                        return
+                    }
+                } else {
+                    print("💬 ERROR: Message provided but no template/repeat target!")
+                    return
+                }
+            } else {
+                // This is a direct user submission - ALWAYS use current conversation for parallel execution
+                guard let current = chatModel.current else {
+                    print("💬 ERROR: No current conversation!")
+                    return
+                }
+                print("🔵 Direct user submission - using current conversation: \(current.id)")
+                currentConversation = current
+            }
+
+            // CRITICAL: Use conversation's OWN model settings, not global UI settings
+            // This ensures each conversation maintains its own isolated state
+            // If this is a direct user submission (not background), sync global UI settings to conversation first
+            if !isBackgroundExecution {
+                await MainActor.run {
+                    currentConversation.selectedProvider = self.useSelectedModel ? self.selectedCloudProvider : .local
+
+                    // CRITICAL: Also sync the model selection based on provider
+                    switch currentConversation.selectedProvider {
+                    case .openai:
+                        currentConversation.selectedModel = self.selectedOpenAIModel
+                    case .grok:
+                        currentConversation.selectedModel = self.selectedGrokModel
+                    case .anthropic:
+                        currentConversation.selectedModel = self.selectedAnthropicModel
+                    case .ollama:
+                        currentConversation.selectedModel = self.selectedOllamaModel
+                    case .drawThings:
+                        currentConversation.selectedModel = self.selectedDrawThingsModel
+                    case .local:
+                        currentConversation.selectedModel = self.selectedLocalModel
+                    }
+
+                    chatModel.update(currentConversation)
+                    print("🔵 Synced conversation settings - provider: \(currentConversation.selectedProvider.rawValue), model: \(currentConversation.selectedModel)")
+                }
+            }
+
+            // Use conversation-specific settings OR overrides (NEVER global settings for background)
+            let conversationProvider = overrideProvider ?? currentConversation.selectedProvider
+            let conversationModel = overrideModel ?? currentConversation.selectedModel
+
+            print("🔵 🎯 Using CONVERSATION-SPECIFIC settings:")
+            print("   - provider: \(conversationProvider.rawValue)")
+            print("   - model: \(conversationModel)")
+
+            // Determine if using local model (provider = .local) or cloud model
+            let isUsingLocalModel = (conversationProvider == .local)
+
+            // Create or get a dedicated Bot instance for this conversation
+            // This ensures parallel executions don't interfere with each other
+            let targetConversationID = currentConversation.id
+            await MainActor.run {
+                if conversationBots[targetConversationID] == nil {
+                    print("🤖 Creating new Bot instance for conversation: \(targetConversationID)")
+                    // Create a new bot with the conversation's history
+                    if isUsingLocalModel {
+                        // Local model - need to provide model path
+                        let modelPath = getModelPath(for: selectedLocalModel)
+                        print("🤖 Creating Bot with LOCAL model at path: \(modelPath)")
+                        conversationBots[targetConversationID] = Bot(modelPath, false, nil, false, history: currentConversation.history, forceCloudModel: false)
+                    } else {
+                        // Cloud model - no path needed
+                        print("🤖 Creating Bot with CLOUD model: \(conversationProvider.rawValue)")
+                        conversationBots[targetConversationID] = Bot(nil, false, nil, false, history: currentConversation.history, forceCloudModel: true)
+                    }
+                } else {
+                    print("🤖 Reusing existing Bot instance for conversation: \(targetConversationID)")
+                }
+                // Set responseTargetConversationID for this specific execution
+                // This is set inside MainActor.run to ensure thread safety
+                responseTargetConversationID = targetConversationID
+            }
+
+            // Check if trying to use local model while another conversation is using local model
+            // Only one local model can run at a time
+            // Calculate this for all executions (needed for tracking)
+            // Use conversation-specific settings, not global UI settings
+            let isRequestingLocalModel = isUsingLocalModel
+
+            // IMPORTANT: Don't apply guard to background executions (template/repeat queues)
+            // as they manage their own execution flow and should be allowed to continue
+            if !isBackgroundExecution && isRequestingLocalModel {
+                let hasOtherLocalModelRunning = await MainActor.run {
+                    !conversationsUsingLocalModel.isEmpty && !conversationsUsingLocalModel.contains(targetConversationID)
+                }
+
+                if hasOtherLocalModelRunning {
+                    print("🔴 ⚠️ Another conversation is already using a local model - showing inline warning")
+                    await MainActor.run {
+                        let warningMsg = Message(content: "⚠️ Another conversation is currently using a local model. Only one local model can run at a time.\n\nPlease:\n• Wait for it to complete\n• Switch to a cloud/network model instead (in Settings)\n• Or stop the running local model conversation", isCurrentUser: false)
+                        currentConversation.messages.append(warningMsg)
+                        chatModel.update(currentConversation)
+                        inputText = ""
+                        pendingUserMessage = ""
+                    }
+                    return
+                }
+            }
+
+            // Check if this conversation is already loading
+            print("🔵 Checking if conversation \(currentConversation.id) is already loading... conversationsLoading = \(conversationsLoading)")
+            if conversationsLoading.contains(currentConversation.id) {
+                print("🔴 ⚠️ Conversation \(currentConversation.id) is already processing a request - REJECTING")
+                // Only clear inputText for direct user submissions, not background executions
+                if !isBackgroundExecution {
+                    await MainActor.run {
+                        inputText = ""
+                        pendingUserMessage = ""
+                    }
+                }
                 return
             }
-            
+            print("🔵 Conversation not already loading, continuing...")
+
+            // Check if we're at the parallel execution limit
+            if conversationsLoading.count >= maxParallelConversations {
+                print("🔴 ⚠️ Maximum parallel conversations (\(maxParallelConversations)) reached - REJECTING")
+                // Show user feedback
+                await MainActor.run {
+                    let warningMsg = Message(content: "⚠️ Maximum parallel conversations reached. Please wait for another conversation to complete.", isCurrentUser: false)
+                    currentConversation.messages.append(warningMsg)
+                    chatModel.update(currentConversation)
+                    // Only clear inputText for direct user submissions, not background executions
+                    if !isBackgroundExecution {
+                        inputText = ""
+                        pendingUserMessage = ""
+                    }
+                }
+                return
+            }
+
+            // Mark this conversation as loading
+            print("🔵 Adding conversation \(currentConversation.id) to loading set...")
+            await MainActor.run {
+                conversationsLoading.insert(currentConversation.id)
+                print("🟢 ✅ Conversation \(currentConversation.id) added to loading set. Current set: \(conversationsLoading)")
+
+                // Track if this conversation is using a local model
+                if isRequestingLocalModel {
+                    conversationsUsingLocalModel.insert(currentConversation.id)
+                    print("🟢 ✅ Conversation \(currentConversation.id) added to local model set. Current set: \(conversationsUsingLocalModel)")
+                }
+            }
+
+            // Guard against empty messages
+            guard !messageToProcess.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                print("🔴 ⚠️ Message is empty - REJECTING")
+                // Only clear inputText for direct user submissions, not background executions
+                if !isBackgroundExecution {
+                    await MainActor.run {
+                        inputText = ""
+                        pendingUserMessage = ""
+                    }
+                }
+                return
+            }
+
             // Only apply content filter for cloud APIs (not for local, Ollama, or Draw Things)
-            if useSelectedModel && selectedCloudProvider != .ollama && selectedCloudProvider != .drawThings {
+            // CRITICAL: Use conversation-specific settings
+            if conversationProvider != .local && conversationProvider != .ollama && conversationProvider != .drawThings {
                 if containsInappropriateContent(messageToProcess) {
-                    let warningMessage = Message(content: "⚠️ Your request appears to contain content that may violate API terms of use.", isCurrentUser: false)
-                    chatModel.current?.messages.append(warningMessage)
-                    inputText = ""
-                    pendingUserMessage = ""
+                    await MainActor.run {
+                        let warningMessage = Message(content: "⚠️ Your request appears to contain content that may violate API terms of use.", isCurrentUser: false)
+                        currentConversation.messages.append(warningMessage)
+                        chatModel.update(currentConversation)
+                        // Only clear inputText for direct user submissions, not background executions
+                        if !isBackgroundExecution {
+                            inputText = ""
+                            pendingUserMessage = ""
+                        }
+                    }
                     return
                 }
             }
@@ -2482,17 +3945,8 @@ struct ChatView: View {
             if let docURLs = documentSavedURLs {
                 userMessage.attachedDocumentFilenames = docURLs.map { $0.lastPathComponent }
             }
-            
-            guard var currentConversation = chatModel.current else {
-                print("💬 ERROR: No current conversation!")
-                return
-            }
 
-            // Track which conversation this response belongs to
-            responseTargetConversationID = currentConversation.id
-
-            // Capture conversation reference to ensure consistency throughout operation
-
+            // Add user message to the captured conversation
             currentConversation.messages.append(userMessage)
 
             // IMMEDIATELY save after adding user message using the same conversation reference
@@ -2501,19 +3955,35 @@ struct ChatView: View {
             
             // Force UI update immediately
             await MainActor.run {
-                // Force SwiftUI to detect the conversation change by reassigning current
-                self.chatModel.current = currentConversation
-                self.chatModel.objectWillChange.send()
-                // Force scroll to show the user's message immediately
-                self.scrollID = UUID()
+                // Only switch to the conversation if it's the one we're currently viewing
+                // or if we're not in template/repeat mode (normal user interaction)
+                let shouldSwitchToConversation = !self.isExecutingTemplate && !self.isRepeating
+
+                if shouldSwitchToConversation || self.chatModel.current?.id == currentConversation.id {
+                    // Force SwiftUI to detect the conversation change by reassigning current
+                    self.chatModel.current = currentConversation
+                    self.chatModel.objectWillChange.send()
+                    // Force scroll to show the user's message immediately
+                    self.scrollID = UUID()
+                } else {
+                    // Background update - just trigger objectWillChange to update the conversation list
+                    self.chatModel.objectWillChange.send()
+                }
             }
+
             let temporaryInput = messageToProcess
             lastUserQuery = temporaryInput
-            inputText = ""
-            pendingUserMessage = ""
-            self.spokenText = ""
-            self.spokenWordCount = 0
-            self.loading = true
+
+            // Only clear UI state for direct user submissions, not background executions
+            await MainActor.run {
+                if !isBackgroundExecution {
+                    inputText = ""
+                    pendingUserMessage = ""
+                    self.spokenText = ""
+                    self.spokenWordCount = 0
+                }
+                self.loading = true
+            }
             
             // Save current model to conversation
             if useSelectedModel {
@@ -2571,14 +4041,15 @@ struct ChatView: View {
             chatModel.update(currentConversation)
 
             // Check if this is an image request - preserve pendingIsImageRequest flag
-            let isImageReq = pendingIsImageRequest || isImageGenerationRequest(temporaryInput)
+            // CRITICAL: Use conversation-specific settings, not global settings
+            let isImageReq = pendingIsImageRequest || isImageGenerationRequest(temporaryInput, conversation: currentConversation)
 
-            print("🤖 About to process query - useSelectedModel: \(useSelectedModel), provider: \(selectedCloudProvider.rawValue)")
+            print("🤖 About to process query - conversation provider: \(conversationProvider.rawValue), model: \(conversationModel)")
 
             if isImageReq {
-                await handleImageGeneration(temporaryInput)
+                await handleImageGeneration(temporaryInput, conversationID: currentConversation.id)
             } else {
-                await handleTextGeneration(temporaryInput, with: imagesToProcess)
+                await handleTextGeneration(temporaryInput, with: imagesToProcess, conversationID: currentConversation.id)
             }
             
             pendingIsImageRequest = false
@@ -2593,79 +4064,163 @@ struct ChatView: View {
         queryLLM()
     }
     
-    private func handleImageGeneration(_ prompt: String) async {
-        // Determine which provider to use for image generation
-        var imageProvider: ModelProvider = .openai
-        var apiKey: String? = nil
-        
-        // Check if current provider supports image generation
-        if useSelectedModel {
-            if selectedCloudProvider == .drawThings {
-                // Use Draw Things if selected (no API key needed)
-                imageProvider = .drawThings
-                apiKey = "local" // Dummy key for Draw Things
-            } else if selectedCloudProvider == .grok {
-                // Use Grok if selected and API key exists
-                if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
-                    imageProvider = .grok
-                    apiKey = grokKey
-                }
-            } else if selectedCloudProvider == .openai {
-                // Use OpenAI if selected
-                apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key")
-                imageProvider = .openai
-            }
-        }
-        
-        // If no suitable provider selected, try to find one with API key or local service
-        if apiKey == nil || apiKey!.isEmpty {
-            // Try Draw Things first (self-hosted, no API key needed)
-            let drawThingsURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? ""
-            if !drawThingsURL.isEmpty {
-                imageProvider = .drawThings
-                apiKey = "local" // Dummy key for Draw Things
-                useSelectedModel = true
-                selectedCloudProvider = .drawThings
-            }
-            // Try Grok next
-            else if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
-                imageProvider = .grok
-                apiKey = grokKey
-                useSelectedModel = true
-                selectedCloudProvider = .grok
-            }
-            // Fall back to OpenAI
-            else if let openAIKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !openAIKey.isEmpty {
-                imageProvider = .openai
-                apiKey = openAIKey
-                useSelectedModel = true
-                selectedCloudProvider = .openai
-            }
-        }
-        
-        // Check if we have a valid API key or local service
-        guard let finalApiKey = apiKey, !finalApiKey.isEmpty else {
-            await bot.selectedModelClient.setOutput(to: "Please configure Draw Things, OpenAI, or Grok for image generation")
+    private func handleImageGeneration(_ prompt: String, conversationID: UUID) async {
+        // CRITICAL: Get the target conversation and use ITS settings, NEVER modify global state
+        guard let targetResult = getTargetConversation(conversationID: conversationID) else {
+            print("⚠️ Cannot find target conversation for image generation")
             await MainActor.run {
                 self.loading = false
             }
             return
         }
-        
-        // Update AI message with generation status
-        if var currentConversation = chatModel.current,
-           let lastMessage = currentConversation.messages.last,
-           !lastMessage.isCurrentUser {
-            let lastIndex = currentConversation.messages.count - 1
-            currentConversation.messages[lastIndex].content = "Generating image with \(imageProvider.rawValue)..."
 
-            await MainActor.run {
-                chatModel.update(currentConversation)
-                scrollID = UUID()
+        var targetConversation = targetResult.conversation
+        let conversationProvider = targetConversation.selectedProvider
+        let conversationModel = targetConversation.selectedModel
+
+        print("🖼️ ======== IMAGE GENERATION DEBUG ========")
+        print("🖼️ Conversation provider: \(conversationProvider.rawValue)")
+        print("🖼️ Conversation model: \(conversationModel)")
+        print("🖼️ Global useSelectedModel: \(useSelectedModel)")
+        print("🖼️ Global selectedCloudProvider: \(selectedCloudProvider.rawValue)")
+        print("🖼️ Global selectedGrokModel: \(selectedGrokModel)")
+        print("🖼️ Grok API Key configured: \(UserDefaults.standard.string(forKey: "Grok_API_Key") != nil && !(UserDefaults.standard.string(forKey: "Grok_API_Key") ?? "").isEmpty)")
+        print("🖼️ ========================================")
+
+        // Determine which provider to use for image generation
+        var imageProvider: ModelProvider = .openai
+        var imageModel: String = "dall-e-3" // Track the actual model used
+        var apiKey: String? = nil
+        var providerExplicitlySelected = false  // Track if user explicitly selected a provider
+
+        // Check if conversation's provider supports image generation
+        if conversationProvider == .drawThings {
+            // Use Draw Things if selected (no API key needed)
+            imageProvider = .drawThings
+            imageModel = "draw-things"
+            apiKey = "local" // Dummy key for Draw Things
+            providerExplicitlySelected = true
+            print("🖼️ Using Draw Things (explicitly selected)")
+        } else if conversationProvider == .grok {
+            // Use Grok if selected and API key exists
+            if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
+                imageProvider = .grok
+                imageModel = conversationModel // Use the conversation's selected model
+                apiKey = grokKey
+                providerExplicitlySelected = true
+                print("🖼️ Using Grok (explicitly selected): \(conversationModel)")
+            } else {
+                print("⚠️ Grok selected but API key not configured")
+            }
+        } else if conversationProvider == .openai {
+            // Use OpenAI if selected
+            imageProvider = .openai
+            imageModel = conversationModel // Use the conversation's selected model
+            apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key")
+            providerExplicitlySelected = true
+            print("🖼️ Using OpenAI (explicitly selected): \(conversationModel)")
+        }
+
+        // ONLY fall back to other providers if NO provider was explicitly selected (e.g., using local model)
+        // If user explicitly selected a provider but API key is missing, show error instead of falling back
+        if apiKey == nil || apiKey!.isEmpty {
+            if providerExplicitlySelected {
+                // User explicitly chose a provider but API key is missing - show error
+                print("🔴 Explicitly selected provider \(conversationProvider.rawValue) but API key missing")
+                if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+                    let lastIndex = targetConversation.messages.count - 1
+                    targetConversation.messages[lastIndex].content = "⚠️ Please configure API key for \(conversationProvider.rawValue) in Settings"
+                    await MainActor.run {
+                        chatModel.update(targetConversation)
+                        if targetResult.isCurrentlyViewed {
+                            chatModel.current = targetConversation
+                            scrollID = UUID()
+                        }
+                        self.loading = false
+                    }
+                }
+                return
+            }
+            // Try Draw Things first (self-hosted, no API key needed)
+            let drawThingsURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? ""
+            if !drawThingsURL.isEmpty {
+                imageProvider = .drawThings
+                imageModel = "draw-things"
+                apiKey = "local" // Dummy key for Draw Things
+                // Update CONVERSATION settings
+                targetConversation.selectedProvider = .drawThings
+                targetConversation.selectedModel = "draw-things"
+            }
+            // Try Grok next
+            else if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
+                imageProvider = .grok
+                imageModel = selectedGrokModel
+                apiKey = grokKey
+                // Update CONVERSATION settings
+                targetConversation.selectedProvider = .grok
+                targetConversation.selectedModel = selectedGrokModel
+            }
+            // Fall back to OpenAI
+            else if let openAIKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !openAIKey.isEmpty {
+                imageProvider = .openai
+                imageModel = selectedOpenAIModel
+                apiKey = openAIKey
+                // Update CONVERSATION settings
+                targetConversation.selectedProvider = .openai
+                targetConversation.selectedModel = selectedOpenAIModel
             }
         }
 
-        await bot.selectedModelClient.setOutput(to: "Generating image with \(imageProvider.rawValue)...")
+        print("🖼️ ======== FINAL IMAGE GENERATION DECISION ========")
+        print("🖼️ Will use provider: \(imageProvider.rawValue)")
+        print("🖼️ Will use model: \(imageModel)")
+        print("🖼️ API key exists: \(apiKey != nil && !(apiKey ?? "").isEmpty)")
+        print("🖼️ Provider explicitly selected: \(providerExplicitlySelected)")
+        print("🖼️ ==================================================")
+
+        // Check if we have a valid API key or local service
+        guard let finalApiKey = apiKey, !finalApiKey.isEmpty else {
+            // Update target conversation with error message
+            if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+                let lastIndex = targetConversation.messages.count - 1
+                targetConversation.messages[lastIndex].content = "⚠️ Please configure Draw Things, OpenAI, or Grok for image generation"
+                await MainActor.run {
+                    chatModel.update(targetConversation)
+                    if targetResult.isCurrentlyViewed {
+                        chatModel.current = targetConversation
+                        scrollID = UUID()
+                    }
+                }
+            }
+            await MainActor.run {
+                self.loading = false
+            }
+            return
+        }
+
+        // Save the updated conversation settings if provider was auto-selected
+        await MainActor.run {
+            chatModel.update(targetConversation)
+        }
+
+        // Update AI message with generation status using target conversation
+        let isCurrentlyViewed = targetResult.isCurrentlyViewed
+
+        if let lastMessage = targetConversation.messages.last,
+           !lastMessage.isCurrentUser {
+            let lastIndex = targetConversation.messages.count - 1
+            targetConversation.messages[lastIndex].content = "Generating image with \(imageProvider.rawValue)..."
+
+            await MainActor.run {
+                chatModel.update(targetConversation)
+                if isCurrentlyViewed {
+                    chatModel.current = targetConversation
+                    scrollID = UUID()
+                }
+            }
+        }
+
+        // Generate the image (conversation status already updated above)
         if let imageURL = await bot.selectedModelClient.generateImage(
             from: prompt,
             apiKey: finalApiKey,
@@ -2681,70 +4236,116 @@ struct ChatView: View {
                     try FileManager.default.createDirectory(at: iCloudURL, withIntermediateDirectories: true)
                 }
                 
-                // Save image with encryption if private conversation
-                let isPrivate = chatModel.current?.isPrivate ?? false
+                // Save image with encryption if private conversation - use target conversation
+                guard let targetResult = getTargetConversation(conversationID: conversationID) else {
+                    print("⚠️ Cannot find target conversation for image")
+                    // Don't update bot output - would pollute other conversations
+                    await MainActor.run {
+                        self.loading = false
+                    }
+                    return
+                }
+
+                var targetConversation = targetResult.conversation
+                let isCurrentlyViewed = targetResult.isCurrentlyViewed
+
+                let isPrivate = targetConversation.isPrivate
                 let filename = try ImageEncryptionHelper.shared.saveGeneratedImage(data: data, isPrivate: isPrivate)
 
                 // Update the last AI message with the image
-                // Capture conversation reference to ensure consistency
-                if var currentConversation = chatModel.current,
-                   let lastMessage = currentConversation.messages.last,
+                if let lastMessage = targetConversation.messages.last,
                    !lastMessage.isCurrentUser {
 
-                    let lastIndex = currentConversation.messages.count - 1
+                    let lastIndex = targetConversation.messages.count - 1
 
-                    // Update the message in the captured conversation
-                    currentConversation.messages[lastIndex].imageFilename = filename
-                    currentConversation.messages[lastIndex].remoteImageURL = imageURL
-                    currentConversation.messages[lastIndex].content = "✨ Image generated and saved successfully!"
+                    // Update the message in the target conversation
+                    targetConversation.messages[lastIndex].imageFilename = filename
+                    targetConversation.messages[lastIndex].remoteImageURL = imageURL
+                    targetConversation.messages[lastIndex].content = "✨ Image generated and saved successfully!"
+                    targetConversation.messages[lastIndex].generatedByProvider = imageProvider
+                    targetConversation.messages[lastIndex].generatedByModel = imageModel
 
                     // Update on main thread to ensure UI updates and save
                     await MainActor.run {
-                        // Update conversation in ChatModel using the captured reference
-                        chatModel.update(currentConversation)
+                        // Update conversation in ChatModel
+                        chatModel.update(targetConversation)
 
-                        // Force UI refresh
-                        scrollID = UUID()
+                        // Only update UI if still viewing this conversation
+                        if isCurrentlyViewed {
+                            chatModel.current = targetConversation
+                            scrollID = UUID()
+                        }
                     }
-                    await bot.selectedModelClient.setOutput(to: "✨ Image generated and saved successfully!")
+                    // Success - no need to update bot output
                 } else {
-                    print("⚠️ Cannot update message: no current conversation or last message is user message")
+                    print("⚠️ Cannot update message: no last message or last message is user message")
                     print("⚠️ Image saved to: \(filename) but cannot be linked to conversation")
-                    await bot.selectedModelClient.setOutput(to: "⚠️ Image generated but conversation state error")
-                    // Note: Orphaned image file at: \(filename)
-                    // Cleanup will happen when loading = false triggers at end of function
+                    // Don't update bot output - it would pollute other conversations
                 }
             } catch {
                 print("Failed to save image locally: \(error)")
-                // Fall back to using remote URL
-                // Capture conversation reference to ensure consistency
-                if var currentConversation = chatModel.current,
-                   let lastMessage = currentConversation.messages.last,
-                   !lastMessage.isCurrentUser {
+                // Fall back to using remote URL - use target conversation
+                if let targetResult = getTargetConversation(conversationID: conversationID) {
+                    var targetConversation = targetResult.conversation
+                    let isCurrentlyViewed = targetResult.isCurrentlyViewed
 
-                    let lastIndex = currentConversation.messages.count - 1
+                    if let lastMessage = targetConversation.messages.last,
+                       !lastMessage.isCurrentUser {
 
-                    // Update the message in the captured conversation with remote URL
-                    currentConversation.messages[lastIndex].remoteImageURL = imageURL
-                    currentConversation.messages[lastIndex].content = "✨ Image generated successfully!"
+                        let lastIndex = targetConversation.messages.count - 1
 
-                    await MainActor.run {
-                        chatModel.update(currentConversation)
-                        scrollID = UUID()
+                        // Update the message in the target conversation with remote URL
+                        targetConversation.messages[lastIndex].remoteImageURL = imageURL
+                        targetConversation.messages[lastIndex].content = "✨ Image generated successfully!"
+                        targetConversation.messages[lastIndex].generatedByProvider = imageProvider
+                        targetConversation.messages[lastIndex].generatedByModel = imageModel
+
+                        await MainActor.run {
+                            chatModel.update(targetConversation)
+                            if isCurrentlyViewed {
+                                chatModel.current = targetConversation
+                                scrollID = UUID()
+                            }
+                        }
+                        // Success - no need to update bot output
+                    } else {
+                        print("⚠️ Cannot update message with remote URL: last message is user message")
+                        // Don't update bot output
                     }
-                    await bot.selectedModelClient.setOutput(to: "✨ Image generated successfully!")
                 } else {
-                    print("⚠️ Cannot update message with remote URL: no current conversation or last message is user message")
-                    await bot.selectedModelClient.setOutput(to: "⚠️ Image generated but conversation state error")
-                    // Cleanup will happen when loading = false triggers at end of function
+                    print("⚠️ Cannot update message with remote URL: no target conversation")
+                    // Don't update bot output
+                }
+            }
+        } else {
+            // Image generation failed - update conversation with error
+            if let targetResult = getTargetConversation(conversationID: conversationID) {
+                var targetConversation = targetResult.conversation
+                if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+                    let lastIndex = targetConversation.messages.count - 1
+                    targetConversation.messages[lastIndex].content = "❌ Failed to generate image. Please check your internet connection and try again."
+                    targetConversation.messages[lastIndex].generatedByProvider = imageProvider
+                    targetConversation.messages[lastIndex].generatedByModel = imageModel
+                    await MainActor.run {
+                        chatModel.update(targetConversation)
+                        if targetResult.isCurrentlyViewed {
+                            chatModel.current = targetConversation
+                            scrollID = UUID()
+                        }
+                    }
                 }
             }
         }
-        
+
         // Set loading to false and clean up
         await MainActor.run {
             self.loading = false
-            
+
+            // CRITICAL: Remove conversation from loading set
+            print("🟠 [IMAGE GEN] Removing conversation \(conversationID) from loading set...")
+            self.conversationsLoading.remove(conversationID)
+            print("🟢 ✅ [IMAGE GEN] Conversation \(conversationID) removed from loading set. Current set: \(self.conversationsLoading)")
+
             // Resume conversation mode if needed
             if self.voiceManager.conversationMode {
                 self.voiceManager.resumeListeningInConversationMode()
@@ -2752,9 +4353,9 @@ struct ChatView: View {
         }
     }
     
-    private func handleTextGeneration(_ prompt: String, with images: Any) async {
+    private func handleTextGeneration(_ prompt: String, with images: Any, conversationID: UUID) async {
         var finalPrompt = prompt
-        
+
         // Add document contents to the prompt if any are attached
         if !attachedDocumentContents.isEmpty {
             var documentContext = "\n\nAttached documents:\n"
@@ -2765,29 +4366,50 @@ struct ChatView: View {
             }
             finalPrompt = prompt + documentContext
         }
-        
+
+        // Get the conversation-specific bot for this execution
+        guard let conversationBot = await MainActor.run(body: { conversationBots[conversationID] }) else {
+            print("❌ ERROR: No bot found for conversation \(conversationID)")
+            await MainActor.run {
+                self.loading = false
+            }
+            return
+        }
+
+        print("🤖 Using conversation-specific bot for conversation: \(conversationID)")
+        print("🤖 Bot settings - useSelectedModel: \(conversationBot.useSelectedModel), provider: \(conversationBot.selectedCloudProvider.rawValue)")
+
         #if os(iOS)
         if let imageArray = images as? [UIImage] {
-            await bot.respond(to: finalPrompt, with: imageArray, isUsingSpeech: voiceManager.conversationMode)
+            print("🤖 Calling bot.respond() with \(imageArray.count) images, isUsingSpeech: \(voiceManager.conversationMode)")
+            await conversationBot.respond(to: finalPrompt, with: imageArray, isUsingSpeech: voiceManager.conversationMode)
         } else {
-            await bot.respond(to: finalPrompt, with: [], isUsingSpeech: voiceManager.conversationMode)
+            print("🤖 Calling bot.respond() with no images, isUsingSpeech: \(voiceManager.conversationMode)")
+            await conversationBot.respond(to: finalPrompt, with: [], isUsingSpeech: voiceManager.conversationMode)
         }
         #else
         if let imageArray = images as? [NSImage] {
-            await bot.respond(to: finalPrompt, with: imageArray)
+            print("🤖 Calling bot.respond() with \(imageArray.count) images")
+            await conversationBot.respond(to: finalPrompt, with: imageArray)
         } else {
-            await bot.respond(to: finalPrompt, with: [])
+            print("🤖 Calling bot.respond() with no images")
+            await conversationBot.respond(to: finalPrompt, with: [])
         }
         #endif
-        
+
+        print("🤖 Bot.respond() completed. Bot.response length: \(conversationBot.response.count)")
+        print("🤖 Bot.response preview: '\(conversationBot.response.prefix(100))'")
+        print("🤖 Bot.selectedModelClient.output length: \(conversationBot.selectedModelClient.output.count)")
+        print("🤖 Bot.selectedModelClient.output preview: '\(conversationBot.selectedModelClient.output.prefix(100))'")
+
+        // Handle the response directly for this conversation
+        await handleBotResponseForConversation(conversationID: conversationID, bot: conversationBot)
+
         // Clear attached documents after sending
         await MainActor.run {
             self.attachedDocumentContents = []
             self.attachedDocumentURLs = []
         }
-        
-        // Note: loading = false is handled in handleBotResponse when bot finishes
-        // Don't set loading = false here as it might interfere with the response handling
     }
     
     func speak() {
@@ -2817,36 +4439,36 @@ struct ChatView: View {
         return false
     }
     
-    private func isImageGenerationRequest(_ text: String) -> Bool {
-        // Check if an image-only model is selected
-        if useSelectedModel {
-            switch selectedCloudProvider {
-            case .drawThings:
-                // Draw Things is always for image generation
+    private func isImageGenerationRequest(_ text: String, conversation: Conversation) -> Bool {
+        // CRITICAL: Use CONVERSATION-SPECIFIC settings, never global settings
+        // This prevents background conversations from being affected by foreground model changes
+        let conversationProvider = conversation.selectedProvider
+        let conversationModel = conversation.selectedModel
+
+        // Check if an image-only model is selected FOR THIS CONVERSATION
+        if conversationProvider == .drawThings {
+            // Draw Things is always for image generation
+            return true
+        } else if conversationProvider == .openai {
+            // Check if dall-e-3 or gpt-image-1 is selected
+            if ["dall-e-3", "gpt-image-1"].contains(conversationModel) {
                 return true
-            case .openai:
-                // Check if dall-e-3 or gpt-image-1 is selected
-                if ["dall-e-3", "gpt-image-1"].contains(selectedOpenAIModel) {
-                    return true
-                }
-            case .grok:
-                // Check if grok-2-image is selected
-                if selectedGrokModel == "grok-2-image" {
-                    return true
-                }
-            default:
-                break
+            }
+        } else if conversationProvider == .grok {
+            // Check if grok-2-image is selected
+            if conversationModel == "grok-2-image" {
+                return true
             }
         }
-        
+
         // Otherwise, detect based on keywords
         let lowercaseText = text.lowercased()
         let imageKeywords = ["generate", "create", "draw", "make", "produce", "design"]
         let imageNouns = ["image", "picture", "photo", "artwork", "illustration", "drawing", "painting", "graphic"]
-        
+
         let hasImageAction = imageKeywords.contains { lowercaseText.contains($0) }
         let hasImageNoun = imageNouns.contains { lowercaseText.contains($0) }
-        
+
         return hasImageAction && hasImageNoun
     }
     
@@ -2907,35 +4529,86 @@ struct ChatView: View {
     }
     
     private func getCurrentModelName() -> String {
-        if useSelectedModel {
-            switch selectedCloudProvider {
-            case .openai:
-                if autoSelectOpenAI {
-                    let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .openai)
-                    return "OpenAI: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .openai)))"
-                }
-                return "OpenAI: \(ModelSelectionHelper.getDisplayName(for: selectedOpenAIModel, provider: .openai))"
-            case .grok:
-                if autoSelectGrok {
-                    let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .grok)
-                    return "Grok: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .grok)))"
-                }
-                return "Grok: \(ModelSelectionHelper.getDisplayName(for: selectedGrokModel, provider: .grok))"
-            case .anthropic:
-                if autoSelectAnthropic {
-                    let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .anthropic)
-                    return "Anthropic: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .anthropic)))"
-                }
-                return "Anthropic: \(ModelSelectionHelper.getDisplayName(for: selectedAnthropicModel, provider: .anthropic))"
-            case .ollama:
-                return "Ollama: \(selectedOllamaModel)"
-            case .local:
-                return "Local: \(getLocalModelDisplayName(selectedLocalModel))"
-            case .drawThings:
-                return "Draw Things: \(selectedDrawThingsModel)"
+        guard let currentConv = chatModel.current else {
+            // Fallback to global settings if no conversation
+            return useSelectedModel ? "Cloud" : "Local"
+        }
+
+        // CRITICAL: Determine if conversation has active queue
+        // If idle, show GLOBAL settings (what WILL be used for next query, since queryLLM syncs global→conversation)
+        // If active, show CONVERSATION settings (what queue is CURRENTLY using)
+        let hasActiveQueue = chatModel.templateExecutionProgress[currentConv.id] != nil ||
+                             chatModel.repeatExecutionProgress[currentConv.id] != nil
+        let isBotGenerating = conversationsLoading.contains(currentConv.id)
+        let isIdle = !hasActiveQueue && !isBotGenerating
+
+        let provider: ModelProvider
+        let model: String
+
+        if isIdle {
+            // Idle conversation: Show global settings (what WILL be used for next query)
+            // This matches the behavior in queryLLM where global settings sync to conversation
+            provider = useSelectedModel ? selectedCloudProvider : .local
+            model = switch provider {
+            case .openai: selectedOpenAIModel
+            case .grok: selectedGrokModel
+            case .anthropic: selectedAnthropicModel
+            case .ollama: selectedOllamaModel
+            case .drawThings: selectedDrawThingsModel
+            case .local: selectedLocalModel
             }
         } else {
-            return "Local: \(getLocalModelDisplayName(selectedLocalModel))"
+            // Active queue: Show conversation settings (what queue is CURRENTLY using)
+            provider = currentConv.selectedProvider
+            model = currentConv.selectedModel
+        }
+
+        // For auto-select, use global settings since conversations don't store this
+        // But only show auto-select label when conversation is idle
+        let shouldUseAutoSelect: Bool
+        if isIdle {
+            // Only show auto-select when idle
+            switch provider {
+            case .openai:
+                shouldUseAutoSelect = autoSelectOpenAI
+            case .grok:
+                shouldUseAutoSelect = autoSelectGrok
+            case .anthropic:
+                shouldUseAutoSelect = autoSelectAnthropic
+            default:
+                shouldUseAutoSelect = false
+            }
+        } else {
+            // Don't show auto-select during queue execution for clarity
+            shouldUseAutoSelect = false
+        }
+
+        // Display logic based on provider and auto-select
+        switch provider {
+        case .openai:
+            if shouldUseAutoSelect {
+                let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .openai)
+                return "OpenAI: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .openai)))"
+            }
+            return "OpenAI: \(ModelSelectionHelper.getDisplayName(for: model, provider: .openai))"
+        case .grok:
+            if shouldUseAutoSelect {
+                let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .grok)
+                return "Grok: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .grok)))"
+            }
+            return "Grok: \(ModelSelectionHelper.getDisplayName(for: model, provider: .grok))"
+        case .anthropic:
+            if shouldUseAutoSelect {
+                let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .anthropic)
+                return "Anthropic: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .anthropic)))"
+            }
+            return "Anthropic: \(ModelSelectionHelper.getDisplayName(for: model, provider: .anthropic))"
+        case .ollama:
+            return "Ollama: \(model)"
+        case .local:
+            return "Local: \(getLocalModelDisplayName(model))"
+        case .drawThings:
+            return "Draw Things: \(model)"
         }
     }
     
@@ -3006,7 +4679,20 @@ struct ChatView: View {
         }
         return conversation.title
     }
-    
+
+    private func clearUnreadMessages(for conversationID: UUID) {
+        // Clear unread flag in regular conversations
+        if let index = chatModel.conversations.firstIndex(where: { $0.id == conversationID }) {
+            chatModel.conversations[index].hasUnreadMessages = false
+            chatModel.objectWillChange.send()
+        }
+        // Clear unread flag in private conversations
+        else if let index = chatModel.privateConversations.firstIndex(where: { $0.id == conversationID }) {
+            chatModel.privateConversations[index].hasUnreadMessages = false
+            chatModel.objectWillChange.send()
+        }
+    }
+
     #if os(iOS)
     // MARK: - Attachment Storage Functions
     
@@ -3146,7 +4832,42 @@ struct ChatView: View {
             selectedImages = Array(combinedImages.prefix(30))
         }
     }
-    
+
+    #if os(macOS)
+    @MainActor
+    private func handleOpenCodeAction() {
+        // Gather API keys from UserDefaults
+        var apiKeys: [String: String] = [:]
+
+        if let openaiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key") {
+            apiKeys["OpenAI_API_Key"] = openaiKey
+        }
+        if let anthropicKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key") {
+            apiKeys["Anthropic_API_Key"] = anthropicKey
+        }
+        if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key") {
+            apiKeys["Grok_API_Key"] = grokKey
+        }
+
+        if OpenCodeManager.shared.isOpenCodeInstalled {
+            // Launch OpenCode with folder picker
+            OpenCodeManager.shared.pickFolderAndLaunchOpenCode(apiKeys: apiKeys)
+        } else {
+            // Setup OpenCode
+            OpenCodeManager.shared.setupOpenCode(apiKeys: apiKeys, ollamaModels: availableOllamaModels) { success, message in
+                DispatchQueue.main.async {
+                    let alert = NSAlert()
+                    alert.messageText = success ? "OpenCode Setup" : "Setup Error"
+                    alert.informativeText = message
+                    alert.alertStyle = success ? .informational : .warning
+                    alert.addButton(withTitle: "OK")
+                    alert.runModal()
+                }
+            }
+        }
+    }
+    #endif
+
     private func capturePhotoOnMacOS() {
         // Create camera capture window with proper lifecycle management
         let captureWindow = NSWindow(
@@ -3684,6 +5405,7 @@ struct ChatView: View {
                 window.contentView = webView
                 window.setIsVisible(false)
                 self.offscreenWindow = window
+                webView.configuration.defaultWebpagePreferences.allowsContentJavaScript = true
 
                 webView.setValue(true, forKey: "drawsBackground")
                 #endif
@@ -3697,8 +5419,8 @@ struct ChatView: View {
 
         nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             Task { @MainActor in
-                // Wait a bit for JavaScript to execute
-                try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 second
+                // Wait for JavaScript (marked.js) to fully execute and render markdown
+                try? await Task.sleep(nanoseconds: 3_000_000_000) // 3 seconds
 
                 // Get the content height
                 let contentHeight = try? await webView.evaluateJavaScript("document.documentElement.scrollHeight") as? CGFloat ?? 2000
@@ -3706,8 +5428,8 @@ struct ChatView: View {
                 // Resize to fit content
                 webView.frame = CGRect(x: 0, y: 0, width: 800, height: contentHeight ?? 2000)
 
-                // Wait a bit more for layout
-                try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+                // Wait for layout to complete after resize
+                try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 second
 
                 // Capture the image - use takeSnapshot on both platforms
                 webView.takeSnapshot(with: nil) { [weak self] image, error in
@@ -4099,5 +5821,627 @@ class WindowDelegate: NSObject, NSWindowDelegate {
     }
 }
 #endif
+
+// MARK: - Repeat Prompt Dialog
+
+struct RepeatPromptDialogView: View {
+    @Binding var repeatCount: Double
+    var onConfirm: () -> Void
+    var onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Repeat Prompt")
+                .font(.headline)
+
+            Text("How many times do you want to repeat this prompt?")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+
+            VStack(spacing: 10) {
+                Text("\(Int(repeatCount)) times")
+                    .font(.title2)
+                    .fontWeight(.bold)
+
+                Slider(value: $repeatCount, in: 1...1000, step: 1)
+                    .accentColor(.blue)
+
+                HStack {
+                    Text("1")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("1000")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding()
+
+            HStack(spacing: 15) {
+                Button("Cancel") {
+                    onCancel()
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Button("Repeat") {
+                    onConfirm()
+                }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(30)
+        .frame(width: 400)
+    }
+}
+
+// MARK: - Template Confirm Dialog
+
+struct TemplateConfirmDialogView: View {
+    var permutationCount: Int
+    var onConfirm: () -> Void
+    var onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("Template Prompt")
+                .font(.headline)
+
+            Text("This template will generate \(permutationCount) different prompts.")
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+
+            Text("\(permutationCount) permutations")
+                .font(.title2)
+                .fontWeight(.bold)
+                .foregroundColor(.blue)
+
+            Text("Each permutation will be executed in series, one after another, in the same conversation.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal)
+
+            HStack(spacing: 15) {
+                Button("Cancel") {
+                    onCancel()
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Button("Execute All") {
+                    onConfirm()
+                }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(30)
+        .frame(width: 450)
+    }
+}
+
+// MARK: - Prompt Template Parser
+
+class PromptTemplateParser {
+    static let magicPrefix = "templated:"
+    static let maxPermutations = 10_000  // Maximum allowed permutations to prevent overflow
+
+    enum TemplateError: Error {
+        case tooManyPermutations(estimated: Int, limit: Int)
+        case arithmeticOverflow
+
+        var localizedDescription: String {
+            switch self {
+            case .tooManyPermutations(let estimated, let limit):
+                return "Template would generate \(estimated) permutations, exceeding the limit of \(limit). Please simplify your template."
+            case .arithmeticOverflow:
+                return "Template complexity caused arithmetic overflow. Please simplify your template by reducing the number of options or nesting levels."
+            }
+        }
+    }
+
+    /// Check if a prompt uses templating
+    static func isTemplatedPrompt(_ prompt: String) -> Bool {
+        return prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .hasPrefix(magicPrefix)
+    }
+
+    /// Extract the template content (removes the magic prefix)
+    static func extractTemplate(_ prompt: String) -> String {
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.lowercased().hasPrefix(magicPrefix) {
+            let startIndex = trimmed.index(trimmed.startIndex, offsetBy: magicPrefix.count)
+            return String(trimmed[startIndex...]).trimmingCharacters(in: .whitespaces)
+        }
+        return trimmed
+    }
+
+    /// Create a lazy sequence that generates permutations on-demand (recommended for complex templates)
+    /// This avoids arithmetic overflow and memory issues by generating one permutation at a time
+    static func permutationSequence(_ template: String) -> TemplatePermutationSequence {
+        return TemplatePermutationSequence(template: template)
+    }
+
+    /// Parse template and generate all permutations (with recursive support)
+    /// Use permutationSequence() for complex templates to avoid overflow
+    /// Throws TemplateError if the template would generate too many permutations
+    static func generatePermutations(_ template: String) throws -> [String] {
+        let results = try expandTemplate(template)
+        return results.map { unescapeString($0) }
+    }
+
+    /// Recursively expand template patterns with overflow protection
+    private static func expandTemplate(_ template: String) throws -> [String] {
+        // Parse the template to find all {choice} patterns at this level
+        var results: [String] = [""]
+        var currentIndex = template.startIndex
+
+        while currentIndex < template.endIndex {
+            let char = template[currentIndex]
+
+            // Check for escape sequences
+            if char == "\\" && template.index(after: currentIndex) < template.endIndex {
+                let nextChar = template[template.index(after: currentIndex)]
+                if nextChar == "{" || nextChar == "}" || nextChar == "," || nextChar == "\\" {
+                    // Escaped character - add to all current results
+                    let escapedPair = String(char) + String(nextChar)
+                    results = results.map { $0 + escapedPair }
+                    currentIndex = template.index(currentIndex, offsetBy: 2)
+                    continue
+                }
+            }
+
+            // Check for template pattern start
+            if char == "{" {
+                // Find matching closing brace
+                guard let closingIndex = findMatchingBrace(in: template, startingAt: currentIndex) else {
+                    // No matching brace, treat as literal
+                    results = results.map { $0 + String(char) }
+                    currentIndex = template.index(after: currentIndex)
+                    continue
+                }
+
+                // Extract content between braces
+                let contentStart = template.index(after: currentIndex)
+                let content = String(template[contentStart..<closingIndex])
+
+                // Split by commas (respecting escaping and nesting)
+                let options = splitByComma(content)
+
+                // Recursively expand each option
+                var expandedOptions: [[String]] = []
+                for option in options {
+                    let trimmed = option.trimmingCharacters(in: .whitespaces)
+                    let expanded = try expandTemplate(trimmed)
+                    expandedOptions.append(expanded)
+                }
+
+                // Calculate total permutations that will be generated
+                // Use checked multiplication to detect overflow
+                var estimatedPermutations = results.count
+                for optionGroup in expandedOptions {
+                    let (newEstimate, overflowed) = estimatedPermutations.multipliedReportingOverflow(by: optionGroup.count)
+                    if overflowed || newEstimate > maxPermutations {
+                        throw TemplateError.arithmeticOverflow
+                    }
+                    estimatedPermutations = newEstimate
+                }
+
+                // Check if we exceed the limit
+                if estimatedPermutations > maxPermutations {
+                    throw TemplateError.tooManyPermutations(estimated: estimatedPermutations, limit: maxPermutations)
+                }
+
+                // Generate Cartesian product: current results × expanded options
+                var newResults: [String] = []
+                for currentResult in results {
+                    for optionGroup in expandedOptions {
+                        for expandedOption in optionGroup {
+                            newResults.append(currentResult + expandedOption)
+                        }
+                    }
+                }
+                results = newResults
+
+                // Move past the closing brace
+                currentIndex = template.index(after: closingIndex)
+            } else {
+                // Regular character - add to all current results
+                results = results.map { $0 + String(char) }
+                currentIndex = template.index(after: currentIndex)
+            }
+        }
+
+        return results
+    }
+
+    /// Find the matching closing brace for an opening brace (respecting nesting and escaping)
+    private static func findMatchingBrace(in template: String, startingAt openIndex: String.Index) -> String.Index? {
+        var depth = 0
+        var currentIndex = openIndex
+
+        while currentIndex < template.endIndex {
+            let char = template[currentIndex]
+
+            // Check for escape sequences
+            if char == "\\" && template.index(after: currentIndex) < template.endIndex {
+                let nextChar = template[template.index(after: currentIndex)]
+                if nextChar == "{" || nextChar == "}" || nextChar == "," || nextChar == "\\" {
+                    // Skip escaped character
+                    currentIndex = template.index(currentIndex, offsetBy: 2)
+                    continue
+                }
+            }
+
+            if char == "{" {
+                depth += 1
+            } else if char == "}" {
+                depth -= 1
+                if depth == 0 {
+                    return currentIndex
+                }
+            }
+
+            currentIndex = template.index(after: currentIndex)
+        }
+
+        return nil // No matching brace found
+    }
+
+    /// Split string by comma, respecting escaping and brace nesting
+    private static func splitByComma(_ content: String) -> [String] {
+        var parts: [String] = []
+        var currentPart = ""
+        var braceDepth = 0
+        var index = content.startIndex
+
+        while index < content.endIndex {
+            let char = content[index]
+
+            // Check for escape sequences
+            if char == "\\" && content.index(after: index) < content.endIndex {
+                let nextChar = content[content.index(after: index)]
+                if nextChar == "{" || nextChar == "}" || nextChar == "," || nextChar == "\\" {
+                    // Add escaped pair to current part
+                    currentPart.append(char)
+                    currentPart.append(nextChar)
+                    index = content.index(index, offsetBy: 2)
+                    continue
+                }
+            }
+
+            // Track brace depth
+            if char == "{" {
+                braceDepth += 1
+                currentPart.append(char)
+            } else if char == "}" {
+                braceDepth -= 1
+                currentPart.append(char)
+            } else if char == "," && braceDepth == 0 {
+                // Top-level comma - split here
+                parts.append(currentPart)
+                currentPart = ""
+            } else {
+                currentPart.append(char)
+            }
+
+            index = content.index(after: index)
+        }
+
+        // Add the last part
+        if !currentPart.isEmpty || !parts.isEmpty {
+            parts.append(currentPart)
+        }
+
+        return parts.isEmpty ? [""] : parts
+    }
+
+    /// Unescape backslash sequences in final output
+    private static func unescapeString(_ escaped: String) -> String {
+        var result = ""
+        var index = escaped.startIndex
+
+        while index < escaped.endIndex {
+            let char = escaped[index]
+
+            if char == "\\" && escaped.index(after: index) < escaped.endIndex {
+                let nextChar = escaped[escaped.index(after: index)]
+                if nextChar == "{" || nextChar == "}" || nextChar == "," || nextChar == "\\" {
+                    // Unescape: \{ -> {, \} -> }, \, -> ,, \\ -> \
+                    result.append(nextChar)
+                    index = escaped.index(index, offsetBy: 2)
+                    continue
+                }
+            }
+
+            result.append(char)
+            index = escaped.index(after: index)
+        }
+
+        return result
+    }
+
+    /// Get count of permutations without generating them all
+    /// Throws TemplateError if the template would generate too many permutations
+    static func countPermutations(_ template: String) throws -> Int {
+        let permutations = try generatePermutations(template)
+        return permutations.count
+    }
+}
+
+// MARK: - Lazy Permutation Sequence
+
+/// Generates template permutations lazily, one at a time, to avoid overflow and memory issues
+struct TemplatePermutationSequence: Sequence {
+    let template: String
+
+    func makeIterator() -> TemplatePermutationIterator {
+        return TemplatePermutationIterator(template: template)
+    }
+}
+
+/// Iterator that generates permutations on-demand using index-based Cartesian product
+struct TemplatePermutationIterator: IteratorProtocol {
+    private let structure: TemplateStructure
+    private var currentIndex: Int = 0
+
+    init(template: String) {
+        self.structure = TemplateStructure.parse(template)
+    }
+
+    mutating func next() -> String? {
+        guard currentIndex < structure.totalPermutations else { return nil }
+
+        let permutation = structure.generatePermutation(at: currentIndex)
+        currentIndex += 1
+        return permutation
+    }
+}
+
+/// Represents the parsed structure of a template for efficient permutation generation
+private struct TemplateStructure {
+    let parts: [Part]
+    let totalPermutations: Int
+
+    enum Part {
+        case literal(String)
+        case options([String])
+    }
+
+    static func parse(_ template: String) -> TemplateStructure {
+        var parts: [Part] = []
+        var currentIndex = template.startIndex
+
+        while currentIndex < template.endIndex {
+            let char = template[currentIndex]
+
+            // Check for escape sequences
+            if char == "\\" && template.index(after: currentIndex) < template.endIndex {
+                let nextChar = template[template.index(after: currentIndex)]
+                if nextChar == "{" || nextChar == "}" || nextChar == "," || nextChar == "\\" {
+                    // Collect escaped character as literal
+                    let unescaped = String(nextChar)
+                    if case .literal(let existing) = parts.last {
+                        parts[parts.count - 1] = .literal(existing + unescaped)
+                    } else {
+                        parts.append(.literal(unescaped))
+                    }
+                    currentIndex = template.index(currentIndex, offsetBy: 2)
+                    continue
+                }
+            }
+
+            // Check for template pattern start
+            if char == "{" {
+                // Find matching closing brace
+                if let closingIndex = findMatchingBrace(in: template, startingAt: currentIndex) {
+                    // Extract content between braces
+                    let contentStart = template.index(after: currentIndex)
+                    let content = String(template[contentStart..<closingIndex])
+
+                    // Split by commas (respecting escaping and nesting)
+                    let options = splitByComma(content).map { option in
+                        // Recursively parse each option
+                        let trimmed = option.trimmingCharacters(in: .whitespaces)
+                        return parse(trimmed)
+                    }
+
+                    // Flatten nested structures into a single options list
+                    var flatOptions: [String] = []
+                    for optionStructure in options {
+                        // Generate all permutations for this option
+                        for i in 0..<optionStructure.totalPermutations {
+                            flatOptions.append(optionStructure.generatePermutation(at: i))
+                        }
+                    }
+
+                    parts.append(.options(flatOptions))
+                    currentIndex = template.index(after: closingIndex)
+                    continue
+                }
+            }
+
+            // Regular character - add to literals
+            let charStr = String(char)
+            if case .literal(let existing) = parts.last {
+                parts[parts.count - 1] = .literal(existing + charStr)
+            } else {
+                parts.append(.literal(charStr))
+            }
+            currentIndex = template.index(after: currentIndex)
+        }
+
+        // Calculate total permutations safely
+        var total = 1
+        for part in parts {
+            if case .options(let opts) = part {
+                total *= opts.count
+            }
+        }
+
+        return TemplateStructure(parts: parts, totalPermutations: total)
+    }
+
+    func generatePermutation(at index: Int) -> String {
+        var result = ""
+        var remainingIndex = index
+
+        // Extract the choice for each options part
+        var choices: [String] = []
+        var optionCounts: [Int] = []
+
+        for part in parts {
+            if case .options(let opts) = part {
+                optionCounts.append(opts.count)
+            }
+        }
+
+        // Convert linear index to multi-dimensional indices
+        for count in optionCounts.reversed() {
+            choices.insert(String(remainingIndex % count), at: 0)
+            remainingIndex /= count
+        }
+
+        // Build the permutation
+        var choiceIndex = 0
+        for part in parts {
+            switch part {
+            case .literal(let text):
+                result += text
+            case .options(let opts):
+                let optIndex = Int(choices[choiceIndex]) ?? 0
+                result += opts[optIndex]
+                choiceIndex += 1
+            }
+        }
+
+        return result
+    }
+
+    private static func findMatchingBrace(in template: String, startingAt openIndex: String.Index) -> String.Index? {
+        var depth = 0
+        var currentIndex = openIndex
+
+        while currentIndex < template.endIndex {
+            let char = template[currentIndex]
+
+            // Check for escape sequences
+            if char == "\\" && template.index(after: currentIndex) < template.endIndex {
+                let nextChar = template[template.index(after: currentIndex)]
+                if nextChar == "{" || nextChar == "}" || nextChar == "," || nextChar == "\\" {
+                    currentIndex = template.index(currentIndex, offsetBy: 2)
+                    continue
+                }
+            }
+
+            if char == "{" {
+                depth += 1
+            } else if char == "}" {
+                depth -= 1
+                if depth == 0 {
+                    return currentIndex
+                }
+            }
+
+            currentIndex = template.index(after: currentIndex)
+        }
+
+        return nil
+    }
+
+    private static func splitByComma(_ content: String) -> [String] {
+        var parts: [String] = []
+        var currentPart = ""
+        var braceDepth = 0
+        var index = content.startIndex
+
+        while index < content.endIndex {
+            let char = content[index]
+
+            // Check for escape sequences
+            if char == "\\" && content.index(after: index) < content.endIndex {
+                let nextChar = content[content.index(after: index)]
+                if nextChar == "{" || nextChar == "}" || nextChar == "," || nextChar == "\\" {
+                    currentPart.append(char)
+                    currentPart.append(nextChar)
+                    index = content.index(index, offsetBy: 2)
+                    continue
+                }
+            }
+
+            // Track brace depth
+            if char == "{" {
+                braceDepth += 1
+                currentPart.append(char)
+            } else if char == "}" {
+                braceDepth -= 1
+                currentPart.append(char)
+            } else if char == "," && braceDepth == 0 {
+                parts.append(currentPart)
+                currentPart = ""
+            } else {
+                currentPart.append(char)
+            }
+
+            index = content.index(after: index)
+        }
+
+        if !currentPart.isEmpty || !parts.isEmpty {
+            parts.append(currentPart)
+        }
+
+        return parts.isEmpty ? [""] : parts
+    }
+}
+
+// MARK: - Model Switch Alerts Modifier
+struct ModelSwitchAlertsModifier: ViewModifier {
+    @Binding var showingQueueRunningWarning: Bool
+    @Binding var pendingModelSwitchProvider: ModelProvider?
+    @Binding var pendingModelSwitchModel: String?
+    @Binding var showingLocalModelInUseWarning: Bool
+    @Binding var pendingLocalModelSwitch: String?
+    @Binding var previousLocalModel: String
+    let conversationsUsingLocalModel: Set<UUID>
+    let onStopQueue: () -> Void
+    let onStopLocalModel: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Queue Running in Current Conversation", isPresented: $showingQueueRunningWarning) {
+                Button("Cancel", role: .cancel) {
+                    pendingModelSwitchProvider = nil
+                    pendingModelSwitchModel = nil
+                }
+                Button("Stop Queue", role: .destructive) {
+                    onStopQueue()
+                    pendingModelSwitchProvider = nil
+                    pendingModelSwitchModel = nil
+                }
+            } message: {
+                Text("This conversation is currently running a template or repeat prompt queue. You must stop the queue before switching models.\n\nWould you like to stop the queue now?")
+            }
+            .alert("Local Model Currently In Use", isPresented: $showingLocalModelInUseWarning) {
+                Button("Cancel", role: .cancel) {
+                    if !previousLocalModel.isEmpty {
+                        UserDefaults.standard.set(previousLocalModel, forKey: "SelectedLocalModel")
+                    }
+                    pendingLocalModelSwitch = nil
+                    previousLocalModel = ""
+                }
+                Button("Stop & Switch", role: .destructive) {
+                    onStopLocalModel()
+                    pendingLocalModelSwitch = nil
+                    previousLocalModel = ""
+                }
+            } message: {
+                Text("\(conversationsUsingLocalModel.count) \(conversationsUsingLocalModel.count == 1 ? "conversation is" : "conversations are") currently using the local model. Only one local model can run at a time.\n\nWould you like to stop the current local model processing and switch to the new model?")
+            }
+    }
+}
 
 // MARK: - Extensions

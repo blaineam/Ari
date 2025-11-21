@@ -180,18 +180,24 @@ struct ContentView: View {
                     // We'll recreate it when app becomes active again
                 }
             case .active:
-                // Handle private conversation unlock when returning from background
+                // ONLY unlock private section if the current conversation is actually private
+                // Don't prompt on app launch unless we need to
                 Task {
-                    // Check if we need to unlock private conversations
-                    if !ChatModel.shared.privateConversations.isEmpty && !ChatModel.shared.isPrivateSectionUnlocked {
-                        // Check if the last conversation before background was private
-                        // If so, try to unlock with biometrics
+                    // Check if current conversation is private and section is locked
+                    if let current = ChatModel.shared.current,
+                       current.isPrivate && !ChatModel.shared.isPrivateSectionUnlocked {
+                        // Try to unlock with biometrics
                         let success = await ChatModel.shared.unlockPrivateSection()
 
-                        // If unlock failed, current conversation is already switched to non-private
-                        // by lockPrivateSection() call in background handler
+                        // If unlock failed, switch to non-private conversation
                         if !success {
                             print("⚠️ Failed to unlock private section on app resume")
+                            // Switch to most recent non-private conversation
+                            await MainActor.run {
+                                if let mostRecentRegular = ChatModel.shared.conversations.first {
+                                    ChatModel.shared.select(mostRecentRegular)
+                                }
+                            }
                         }
                     }
                 }

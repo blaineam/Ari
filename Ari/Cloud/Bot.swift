@@ -87,36 +87,172 @@ class Bot: LLM {
     @Published var error: String? = nil
     @Published var working = false
     var speechMode = false
-    
-    @AppStorage("UseSelectedModel") var useSelectedModel: Bool = true
-    @AppStorage("SelectedCloudProvider") var selectedCloudProvider: ModelProvider = .openai
-    @AppStorage("SelectedOpenAIModel") var selectedOpenAIModel: String = "gpt-4"
-    @AppStorage("SelectedGrokModel") var selectedGrokModel: String = "grok-4"
-    @AppStorage("SelectedAnthropicModel") var selectedAnthropicModel: String = "claude-sonnet-4-20250514"
-    @AppStorage("SelectedOllamaModel") var selectedOllamaModel: String = "llama3.2"
-    @AppStorage("AutoSelectOpenAI") var autoSelectOpenAI: Bool = false
-    @AppStorage("AutoSelectGrok") var autoSelectGrok: Bool = false
-    @AppStorage("AutoSelectAnthropic") var autoSelectAnthropic: Bool = false
-    
+
+    // CRITICAL: Instance-specific settings to prevent cross-conversation contamination
+    // These settings are LOCKED at Bot creation and won't be affected by global changes
+    @Published private var instanceUseSelectedModel: Bool?
+    @Published private var instanceSelectedProvider: ModelProvider?
+    @Published private var instanceSelectedOpenAIModel: String?
+    @Published private var instanceSelectedGrokModel: String?
+    @Published private var instanceSelectedAnthropicModel: String?
+    @Published private var instanceSelectedOllamaModel: String?
+    @Published private var instanceAutoSelectOpenAI: Bool?
+    @Published private var instanceAutoSelectGrok: Bool?
+    @Published private var instanceAutoSelectAnthropic: Bool?
+
+    // AppStorage for global defaults (only used when no instance override exists)
+    @AppStorage("UseSelectedModel") private var appStorageUseSelectedModel: Bool = true
+    @AppStorage("SelectedCloudProvider") private var appStorageSelectedProvider: ModelProvider = .openai
+    @AppStorage("SelectedOpenAIModel") private var appStorageSelectedOpenAIModel: String = "gpt-4"
+    @AppStorage("SelectedGrokModel") private var appStorageSelectedGrokModel: String = "grok-4"
+    @AppStorage("SelectedAnthropicModel") private var appStorageSelectedAnthropicModel: String = "claude-sonnet-4-20250514"
+    @AppStorage("SelectedOllamaModel") private var appStorageSelectedOllamaModel: String = "llama3.2"
+    @AppStorage("AutoSelectOpenAI") private var appStorageAutoSelectOpenAI: Bool = false
+    @AppStorage("AutoSelectGrok") private var appStorageAutoSelectGrok: Bool = false
+    @AppStorage("AutoSelectAnthropic") private var appStorageAutoSelectAnthropic: Bool = false
+
+    // Computed properties that respect instance overrides (ISOLATED STATE)
+    var useSelectedModel: Bool {
+        get { instanceUseSelectedModel ?? appStorageUseSelectedModel }
+        set {
+            if instanceUseSelectedModel != nil {
+                instanceUseSelectedModel = newValue
+            } else {
+                appStorageUseSelectedModel = newValue
+            }
+        }
+    }
+
+    var selectedCloudProvider: ModelProvider {
+        get { instanceSelectedProvider ?? appStorageSelectedProvider }
+        set {
+            if instanceSelectedProvider != nil {
+                instanceSelectedProvider = newValue
+            } else {
+                appStorageSelectedProvider = newValue
+            }
+        }
+    }
+
+    var selectedOpenAIModel: String {
+        get { instanceSelectedOpenAIModel ?? appStorageSelectedOpenAIModel }
+        set {
+            if instanceSelectedOpenAIModel != nil {
+                instanceSelectedOpenAIModel = newValue
+            } else {
+                appStorageSelectedOpenAIModel = newValue
+            }
+        }
+    }
+
+    var selectedGrokModel: String {
+        get { instanceSelectedGrokModel ?? appStorageSelectedGrokModel }
+        set {
+            if instanceSelectedGrokModel != nil {
+                instanceSelectedGrokModel = newValue
+            } else {
+                appStorageSelectedGrokModel = newValue
+            }
+        }
+    }
+
+    var selectedAnthropicModel: String {
+        get { instanceSelectedAnthropicModel ?? appStorageSelectedAnthropicModel }
+        set {
+            if instanceSelectedAnthropicModel != nil {
+                instanceSelectedAnthropicModel = newValue
+            } else {
+                appStorageSelectedAnthropicModel = newValue
+            }
+        }
+    }
+
+    var selectedOllamaModel: String {
+        get { instanceSelectedOllamaModel ?? appStorageSelectedOllamaModel }
+        set {
+            if instanceSelectedOllamaModel != nil {
+                instanceSelectedOllamaModel = newValue
+            } else {
+                appStorageSelectedOllamaModel = newValue
+            }
+        }
+    }
+
+    var autoSelectOpenAI: Bool {
+        get { instanceAutoSelectOpenAI ?? appStorageAutoSelectOpenAI }
+        set {
+            if instanceAutoSelectOpenAI != nil {
+                instanceAutoSelectOpenAI = newValue
+            } else {
+                appStorageAutoSelectOpenAI = newValue
+            }
+        }
+    }
+
+    var autoSelectGrok: Bool {
+        get { instanceAutoSelectGrok ?? appStorageAutoSelectGrok }
+        set {
+            if instanceAutoSelectGrok != nil {
+                instanceAutoSelectGrok = newValue
+            } else {
+                appStorageAutoSelectGrok = newValue
+            }
+        }
+    }
+
+    var autoSelectAnthropic: Bool {
+        get { instanceAutoSelectAnthropic ?? appStorageAutoSelectAnthropic }
+        set {
+            if instanceAutoSelectAnthropic != nil {
+                instanceAutoSelectAnthropic = newValue
+            } else {
+                appStorageAutoSelectAnthropic = newValue
+            }
+        }
+    }
+
     let selectedModelClient = CloudModelClient()
-    
+
     init(_ path: String?, _ isVerbose: Bool? = true, _ modelUrl: URL? = nil, _ isThinking: Bool? = false, history: [Chat] = [], forceCloudModel: Bool? = nil) {
         super.init(from: path ?? "", history: history)
         // Don't set an error for cloud models (path is nil/empty for cloud)
         // The error property is only relevant for local model loading failures
-        
-        // If explicitly told to use cloud or local, override the AppStorage value
+
+        // CRITICAL: LOCK IN CURRENT SETTINGS AT BOT CREATION TIME
+        // This creates a snapshot of the current state that won't be affected by global changes
+        // This is ESSENTIAL for background queue isolation!
         if let forceCloud = forceCloudModel {
-            self.useSelectedModel = forceCloud
+            // If explicitly told to use cloud or local, set instance-specific override
+            self.instanceUseSelectedModel = forceCloud
+        } else {
+            // Capture current global state as instance override
+            self.instanceUseSelectedModel = self.appStorageUseSelectedModel
         }
-        
+
+        // LOCK ALL OTHER SETTINGS to prevent global changes from affecting this Bot
+        self.instanceSelectedProvider = self.appStorageSelectedProvider
+        self.instanceSelectedOpenAIModel = self.appStorageSelectedOpenAIModel
+        self.instanceSelectedGrokModel = self.appStorageSelectedGrokModel
+        self.instanceSelectedAnthropicModel = self.appStorageSelectedAnthropicModel
+        self.instanceSelectedOllamaModel = self.appStorageSelectedOllamaModel
+        self.instanceAutoSelectOpenAI = self.appStorageAutoSelectOpenAI
+        self.instanceAutoSelectGrok = self.appStorageAutoSelectGrok
+        self.instanceAutoSelectAnthropic = self.appStorageAutoSelectAnthropic
+
+        print("🤖 Bot initialized with LOCKED settings:")
+        print("   - useSelectedModel: \(self.useSelectedModel)")
+        print("   - provider: \(self.selectedCloudProvider.rawValue)")
+        print("   - autoSelectOpenAI: \(self.autoSelectOpenAI)")
+        print("   - autoSelectGrok: \(self.autoSelectGrok)")
+        print("   - autoSelectAnthropic: \(self.autoSelectAnthropic)")
+
         // Set up response bindings after initialization
         setupResponseBindings()
-        
+
         // Initialize response from current model
-        DispatchQueue.main.async {
+        // Use Task to avoid publishing during view updates
+        Task { @MainActor in
             self.updateResponseFromCurrentModel()
-            print("🤖 Bot initialized with useSelectedModel: \(self.useSelectedModel)")
         }
     }
     
@@ -208,8 +344,8 @@ class Bot: LLM {
                     )
                     
                 case .local:
-                    // This shouldn't happen when useSelectedModel is true
-                    await selectedModelClient.setOutput(to: "Local model selected but cloud model requested")
+                    // User explicitly selected local model - use it
+                    await super.respond(to: input)
                     working = false
                     return
                     
@@ -245,10 +381,13 @@ class Bot: LLM {
 
     @MainActor
     func respond(to input: String, with images: [UIImage], isUsingSpeech: Bool = false) async {
+        print("🤖 BOT: respond() called - useSelectedModel: \(useSelectedModel), provider: \(selectedCloudProvider.rawValue)")
+        print("🤖 BOT: Input length: \(input.count), images: \(images.count), isUsingSpeech: \(isUsingSpeech)")
+
         await selectedModelClient.clearOutput()
         working = true
         speechMode = isUsingSpeech
-        
+
         if useSelectedModel {
             do {
                 let apiKey: String
@@ -256,6 +395,7 @@ class Bot: LLM {
 
                 // Convert images to compressed data array (max 2048x2048, quality 0.7)
                 let imageDataArray = images.compactMap { $0.compressedForAPI() }
+                print("🤖 BOT: Converted \(imageDataArray.count) images to data")
 
                 switch selectedCloudProvider {
                 case .openai:
@@ -274,7 +414,9 @@ class Bot: LLM {
                     )
                     
                 case .grok:
+                    print("🤖 BOT: Making Grok API request with model: \(selectedGrokModel)")
                     guard let key = UserDefaults.standard.string(forKey: "Grok_API_Key"), !key.isEmpty else {
+                        print("🤖 BOT: ERROR - No Grok API key found")
                         await selectedModelClient.setOutput(to: "Please set your Grok API key")
                         working = false
                         return
@@ -282,6 +424,7 @@ class Bot: LLM {
                     apiKey = key
                     let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
                     let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
+                    print("🤖 BOT: Calling makeGrokRequest - webSearch: \(webSearchEnabled), maxResults: \(maxSearchResults)")
                     let grokResponse = try await selectedModelClient.makeGrokRequest(
                         prompt: input,
                         model: selectedGrokModel,
@@ -292,12 +435,14 @@ class Bot: LLM {
                         maxSearchResults: maxSearchResults > 0 ? maxSearchResults : 10
                     )
                     response = grokResponse.content
-                    
+                    print("🤖 BOT: Grok API response received - length: \(response.count)")
+
                     // Append citations if available
                     if let citations = grokResponse.citations, !citations.isEmpty {
                         response += "\n\n📚 Sources:\n" + citations.enumerated().map { index, url in
                             "\(index + 1). \(url)"
                         }.joined(separator: "\n")
+                        print("🤖 BOT: Added \(citations.count) citations")
                     }
                     
                 case .anthropic:
@@ -326,8 +471,8 @@ class Bot: LLM {
                     )
                     
                 case .local:
-                    // This shouldn't happen when useSelectedModel is true
-                    await selectedModelClient.setOutput(to: "Local model selected but cloud model requested")
+                    // User explicitly selected local model - use it
+                    await super.respond(to: input)
                     working = false
                     return
                     
@@ -337,22 +482,28 @@ class Bot: LLM {
                     working = false
                     return
                 }
-                
+
+                print("🤖 BOT: Setting output to response (length: \(response.count))")
                 await selectedModelClient.setOutput(to: response)
-                
+                print("🤖 BOT: selectedModelClient.output is now: \(selectedModelClient.output.count) chars")
+
                 // Update history for cloud models
                 history.append(Chat(role: .user, content: input))
                 history.append(Chat(role: .bot, content: response))
+                print("🤖 BOT: Updated history - total entries: \(history.count)")
             } catch {
+                print("🤖 BOT: ERROR caught - \(error.localizedDescription)")
                 let errorMessage = formatErrorMessage(error, provider: selectedCloudProvider)
                 await selectedModelClient.setOutput(to: errorMessage)
             }
         } else {
             // Use local model with image support
+            print("🤖 BOT: Using local model (should not happen in cloud mode)")
             await super.respond(to: input, with: images.first)
         }
-        
+
         working = false
+        print("🤖 BOT: respond() completed - bot.response: \(response.count) chars, selectedModelClient.output: \(selectedModelClient.output.count) chars")
     }
     #endif
     
@@ -447,8 +598,8 @@ class Bot: LLM {
                     )
                     
                 case .local:
-                    // This shouldn't happen when useSelectedModel is true
-                    await selectedModelClient.setOutput(to: "Local model selected but cloud model requested")
+                    // User explicitly selected local model - use it
+                    await super.respond(to: input)
                     working = false
                     return
                     
@@ -458,22 +609,28 @@ class Bot: LLM {
                     working = false
                     return
                 }
-                
+
+                print("🤖 BOT: Setting output to response (length: \(response.count))")
                 await selectedModelClient.setOutput(to: response)
-                
+                print("🤖 BOT: selectedModelClient.output is now: \(selectedModelClient.output.count) chars")
+
                 // Update history for cloud models
                 history.append(Chat(role: .user, content: input))
                 history.append(Chat(role: .bot, content: response))
+                print("🤖 BOT: Updated history - total entries: \(history.count)")
             } catch {
+                print("🤖 BOT: ERROR caught - \(error.localizedDescription)")
                 let errorMessage = formatErrorMessage(error, provider: selectedCloudProvider)
                 await selectedModelClient.setOutput(to: errorMessage)
             }
         } else {
             // Use local model with image support
+            print("🤖 BOT: Using local model (should not happen in cloud mode)")
             await super.respond(to: input, with: images.first)
         }
-        
+
         working = false
+        print("🤖 BOT: respond() completed - bot.response: \(response.count) chars, selectedModelClient.output: \(selectedModelClient.output.count) chars")
     }
     #endif
     
@@ -484,37 +641,37 @@ class Bot: LLM {
     
     private func setupResponseBindings() {
         // Bind to cloud model output
+        // Use debounce to avoid publishing changes during view updates
         cloudOutputCancellable = selectedModelClient.$output
+            .debounce(for: .milliseconds(1), scheduler: DispatchQueue.main)
             .sink { [weak self] newOutput in
                 guard let self = self else { return }
-                DispatchQueue.main.async {
-                    if self.useSelectedModel {
-                        self.response = newOutput
-                    }
+                if self.useSelectedModel {
+                    self.response = newOutput
                 }
             }
-        
-        // Bind to local model output  
+
+        // Bind to local model output
+        // Use debounce to avoid publishing changes during view updates
         localOutputCancellable = self.$output
+            .debounce(for: .milliseconds(1), scheduler: DispatchQueue.main)
             .sink { [weak self] newOutput in
                 guard let self = self else { return }
-                DispatchQueue.main.async {
-                    if !self.useSelectedModel {
-                        self.response = newOutput
-                    }
+                if !self.useSelectedModel {
+                    self.response = newOutput
                 }
             }
     }
     
     func updateResponseFromCurrentModel() {
-        DispatchQueue.main.async {
+        Task { @MainActor in
             let newResponse: String
             if self.useSelectedModel {
                 newResponse = self.selectedModelClient.output
             } else {
                 newResponse = self.output
             }
-            
+
             if self.response != newResponse {
                 self.response = newResponse
                 print("🤖 Manually updated Bot.response: '\(self.response.prefix(50))...' (was: '\(self.response.prefix(50))...')")

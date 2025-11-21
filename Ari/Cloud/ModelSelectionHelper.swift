@@ -24,6 +24,8 @@ struct ModelSelectionHelper {
     
     static let grokModels = [
         "grok-2-image",
+        "grok-4-1-fast-reasoning",
+        "grok-4-1-fast-non-reasoning",
         "grok-4",
         "grok-4-fast",
         "grok-code-fast",
@@ -145,25 +147,29 @@ struct ModelSelectionHelper {
             }
             
         case .grok:
+            // Grok 4.1 Fast Reasoning for reasoning and math tasks
+            if analysis.isReasoning || analysis.isMath {
+                return "grok-4-1-fast-reasoning"
+            }
             // Grok-code-fast for coding
-            if analysis.isCoding {
+            else if analysis.isCoding {
                 return "grok-code-fast"
             }
-            
-            if analysis.isResearch && isComplex {
-                return "grok-4"
-            }
-            // Grok-3-mini for quick responses
+            // Grok 4.1 Fast Non-Reasoning for quick, straightforward tasks
             else if analysis.isQuick {
-                return "grok-3-mini"
+                return "grok-4-1-fast-non-reasoning"
+            }
+            // Grok-4 for research and complex analysis
+            else if analysis.isResearch && isComplex {
+                return "grok-4"
             }
             // Grok-4 for general and creative tasks
             else if analysis.isCreative || analysis.isAnalysis {
                 return "grok-4"
             }
-            // Default
+            // Default to Grok 4.1 Fast Non-Reasoning
             else {
-                return wordCount > 30 ? "grok-4" : "grok-3"
+                return wordCount > 30 ? "grok-4-1-fast-non-reasoning" : "grok-3-mini"
             }
             
         case .anthropic:
@@ -218,6 +224,8 @@ struct ModelSelectionHelper {
         case .grok:
             switch model {
             case "grok-2-image": return "Grok 2 Image"
+            case "grok-4-1-fast-reasoning": return "Grok 4.1 Fast (Reasoning)"
+            case "grok-4-1-fast-non-reasoning": return "Grok 4.1 Fast (Non-Reasoning)"
             case "grok-4": return "Grok 4"
             case "grok-4-fast": return "Grok 4 Fast"
             case "grok-code-fast": return "Grok Code Fast"

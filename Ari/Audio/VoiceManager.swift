@@ -10,6 +10,7 @@ import SwiftUI
 import Speech
 import AVFoundation
 
+@MainActor
 class VoiceManager: NSObject, ObservableObject {
     @Published var isListening = false
     @Published var isRecording = false
@@ -60,7 +61,7 @@ class VoiceManager: NSObject, ObservableObject {
     
     private func requestPermissions() {
         SFSpeechRecognizer.requestAuthorization { status in
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 switch status {
                 case .authorized:
                     print("Speech recognition authorized")
@@ -74,38 +75,37 @@ class VoiceManager: NSObject, ObservableObject {
         
         #if os(macOS)
         // On macOS, request microphone permission using AVCaptureDevice
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized:
-            print("Microphone permission already granted")
-            DispatchQueue.main.async { [weak self] in
-                self?.hasMicrophonePermission = true
-            }
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-                DispatchQueue.main.async {
-                    print("Microphone permission: \(granted ? "granted" : "denied")")
-                    self?.hasMicrophonePermission = granted
+        // Defer permission updates to avoid publishing changes during view updates
+        Task { @MainActor in
+            switch AVCaptureDevice.authorizationStatus(for: .audio) {
+            case .authorized:
+                print("Microphone permission already granted")
+                self.hasMicrophonePermission = true
+            case .notDetermined:
+                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                    Task { @MainActor [weak self] in
+                        print("Microphone permission: \(granted ? "granted" : "denied")")
+                        self?.hasMicrophonePermission = granted
+                    }
                 }
+            case .denied, .restricted:
+                print("Microphone permission denied or restricted")
+                self.hasMicrophonePermission = false
+            @unknown default:
+                print("Unknown microphone authorization status")
             }
-        case .denied, .restricted:
-            print("Microphone permission denied or restricted")
-            DispatchQueue.main.async { [weak self] in
-                self?.hasMicrophonePermission = false
-            }
-        @unknown default:
-            print("Unknown microphone authorization status")
         }
         #else
         if #available(iOS 17.0, *) {
-            AVAudioApplication.requestRecordPermission { [weak self] granted in
-                DispatchQueue.main.async {
+            AVAudioApplication.requestRecordPermission { granted in
+                Task { @MainActor [weak self] in
                     print("Microphone permission: \(granted ? "granted" : "denied")")
                     self?.hasMicrophonePermission = granted
                 }
             }
         } else {
-            AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
-                DispatchQueue.main.async {
+            AVAudioSession.sharedInstance().requestRecordPermission { granted in
+                Task { @MainActor [weak self] in
                     print("Microphone permission: \(granted ? "granted" : "denied")")
                     self?.hasMicrophonePermission = granted
                 }
@@ -122,9 +122,9 @@ class VoiceManager: NSObject, ObservableObject {
         let authStatus = AVCaptureDevice.authorizationStatus(for: .audio)
         if authStatus == .notDetermined {
             // Request permission first
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+            AVCaptureDevice.requestAccess(for: .audio) { granted in
                 if granted {
-                    DispatchQueue.main.async {
+                    Task { @MainActor [weak self] in
                         self?.startConversationMode()
                     }
                 } else {
@@ -157,7 +157,7 @@ class VoiceManager: NSObject, ObservableObject {
     private func startConversationTimeoutTimer() {
         conversationTimeoutTimer?.invalidate()
         conversationTimeoutTimer = Timer.scheduledTimer(withTimeInterval: conversationTimeoutThreshold, repeats: false) { [weak self] _ in
-            DispatchQueue.main.async {
+            Task { @MainActor [weak self] in
                 self?.stopConversationMode()
             }
         }
@@ -187,12 +187,12 @@ class VoiceManager: NSObject, ObservableObject {
                 // Request permission
                 AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
                     if granted {
-                        DispatchQueue.main.async {
+                        Task { @MainActor [weak self] in
                             self?.hasMicrophonePermission = true
                             self?.startListening()
                         }
                     } else {
-                        DispatchQueue.main.async {
+                        Task { @MainActor [weak self] in
                             self?.hasMicrophonePermission = false
                             print("Microphone permission denied by user")
                         }
@@ -201,9 +201,11 @@ class VoiceManager: NSObject, ObservableObject {
             }
             return
         }
-        hasMicrophonePermission = true
+        Task { @MainActor [weak self] in
+            self?.hasMicrophonePermission = true
+        }
         #endif
-        
+
         // Ensure audio engine is fully stopped before starting
         if audioEngine.isRunning {
             audioEngine.stop()
@@ -241,7 +243,8 @@ class VoiceManager: NSObject, ObservableObject {
                     
                     // Send real-time transcription to text field in conversation mode
                     if self.conversationMode {
-                        DispatchQueue.main.async {
+                        Task { @MainActor [weak self] in
+                            guard let self = self else { return }
                             self.onRealTimeTranscription?(self.transcribedText)
                         }
                         // Cancel the idle timeout since user is speaking
@@ -275,20 +278,22 @@ class VoiceManager: NSObject, ObservableObject {
         
         let rms = sqrt(channelDataValueArray.map { $0 * $0 }.reduce(0, +) / Float(buffer.frameLength))
         let avgPower = 20 * log10(rms)
-        
-        DispatchQueue.main.async {
-            self.currentAudioLevel = avgPower
+
+        Task { @MainActor [weak self] in
+            self?.currentAudioLevel = avgPower
         }
     }
     
     private func resetSilenceTimer() {
         silenceTimer?.invalidate()
         silenceTimer = Timer.scheduledTimer(withTimeInterval: pauseThreshold, repeats: false) { [weak self] _ in
-            guard let self = self else { return }
-            if self.conversationMode {
-                self.pauseForAIResponse()
-            } else {
-                self.completeRecording()
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                if self.conversationMode {
+                    self.pauseForAIResponse()
+                } else {
+                    self.completeRecording()
+                }
             }
         }
     }
@@ -332,13 +337,14 @@ class VoiceManager: NSObject, ObservableObject {
     }
     
     func resumeListeningInConversationMode() {
-        guard conversationMode else { 
-            return 
+        guard conversationMode else {
+            return
         }
         hasCompletedFirstInteraction = true // Mark that we've completed at least one interaction
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            guard let self = self else { 
-                return 
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 second
+            guard let self = self else {
+                return
             }
             if self.conversationMode {
                 // Force stop first to ensure clean state

@@ -6,6 +6,8 @@ struct MessageCell: View {
     var contentMessage: String
     var isCurrentUser: Bool
     var onRetry: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
+    var onRepeat: (() -> Void)? = nil
 
     @Environment(\.colorScheme) var colorScheme
     var body: some View {
@@ -37,7 +39,7 @@ struct MessageCell: View {
                         Text("Copy")
                     }
                 }
-                
+
                 if isCurrentUser, let onRetry = onRetry {
                     Button {
                         onRetry()
@@ -45,6 +47,28 @@ struct MessageCell: View {
                         HStack {
                             Image(systemName: "arrow.clockwise")
                             Text("Retry Query")
+                        }
+                    }
+                }
+
+                if isCurrentUser, let onRepeat = onRepeat {
+                    Button {
+                        onRepeat()
+                    } label: {
+                        HStack {
+                            Image(systemName: "repeat")
+                            Text("Repeat Prompt")
+                        }
+                    }
+                }
+
+                if let onDelete = onDelete {
+                    Button(role: .destructive) {
+                        onDelete()
+                    } label: {
+                        HStack {
+                            Image(systemName: "trash")
+                            Text("Delete Message")
                         }
                     }
                 }
