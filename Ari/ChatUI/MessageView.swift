@@ -200,6 +200,9 @@ struct MessageView: View {
     var currentMessage: Message
     var isPrivate: Bool = false
     var onRetry: (() -> Void)? = nil
+    var onDelete: (() -> Void)? = nil
+    var onRepeat: (() -> Void)? = nil
+    var onSwitchModel: ((ModelProvider, String) -> Void)? = nil
     #if os(iOS)
     @State private var previewURL: URL?
     #endif
@@ -217,9 +220,13 @@ struct MessageView: View {
                 } else {
                     Spacer()
                 }
-                MessageCell(contentMessage: currentMessage.content,
-                            isCurrentUser: currentMessage.isCurrentUser,
-                            onRetry: currentMessage.isCurrentUser ? onRetry : nil)
+                VStack(alignment: currentMessage.isCurrentUser ? .trailing : .leading, spacing: 4) {
+                    MessageCell(contentMessage: currentMessage.content,
+                                isCurrentUser: currentMessage.isCurrentUser,
+                                onRetry: currentMessage.isCurrentUser ? onRetry : nil,
+                                onDelete: onDelete,
+                                onRepeat: currentMessage.isCurrentUser ? onRepeat : nil)
+                }
             }
             
             // Display user-provided images if present
@@ -347,48 +354,87 @@ struct MessageView: View {
             
             // Display AI-generated image if present
             if let imageURL = currentMessage.getImageURL(isPrivate: isPrivate) {
-                // For local files, use LocalImageView for proper iCloud handling
-                if imageURL.isFileURL {
-                    LocalImageView(
-                        url: imageURL,
-                        width: 250,
-                        height: 250,
-                        strokeColor: Color.secondary.opacity(0.2),
-                        isPrivate: isPrivate
-                    )
-                    .onTapGesture {
-                        Task {
-                            await openImagePreview(url: imageURL)
+                VStack(alignment: .leading, spacing: 8) {
+                    // For local files, use LocalImageView for proper iCloud handling
+                    if imageURL.isFileURL {
+                        LocalImageView(
+                            url: imageURL,
+                            width: 250,
+                            height: 250,
+                            strokeColor: Color.secondary.opacity(0.2),
+                            isPrivate: isPrivate
+                        )
+                        .onTapGesture {
+                            Task {
+                                await openImagePreview(url: imageURL)
+                            }
+                        }
+                        .padding(.horizontal, !currentMessage.isCurrentUser ? 0 : 50)
+                    } else {
+                        // Remote URL - use AsyncImage
+                        AsyncImage(url: imageURL) { image in
+                        image
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 250, height: 250)
+                            .clipped()
+                            .cornerRadius(20)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 20)
+                                    .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
+                            )
+                    } placeholder: {
+                        ProgressView()
+                            .frame(width: 250, height: 250)
+                            .background(Color.secondary.opacity(0.1))
+                            .cornerRadius(20)
+                        }
+                        .onTapGesture {
+                            #if os(iOS)
+                            previewURL = imageURL
+                            #else
+                            // Open image directly with the default image viewer on macOS
+                            NSWorkspace.shared.open(imageURL)
+                            #endif
                         }
                     }
-                    .padding(.horizontal, !currentMessage.isCurrentUser ? 0 : 50)
-                } else {
-                    // Remote URL - use AsyncImage
-                    AsyncImage(url: imageURL) { image in
-                    image
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: 250, height: 250)
-                        .clipped()
-                        .cornerRadius(20)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 20)
-                                .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
-                        )
-                } placeholder: {
-                    ProgressView()
-                        .frame(width: 250, height: 250)
-                        .background(Color.secondary.opacity(0.1))
-                        .cornerRadius(20)
+
+                    // Display model information below the image for AI-generated images
+                    if !currentMessage.isCurrentUser,
+                       let provider = currentMessage.generatedByProvider,
+                       let model = currentMessage.generatedByModel {
+                        Button(action: {
+                            onSwitchModel?(provider, model)
+                        }) {
+                            Text(getModelDisplayName(provider: provider, model: model))
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color.secondary.opacity(0.15))
+                                .cornerRadius(8)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        .padding(.horizontal, !currentMessage.isCurrentUser ? 0 : 50)
                     }
-                    .onTapGesture {
-                        #if os(iOS)
-                        previewURL = imageURL
-                        #else
-                        // Open image directly with the default image viewer on macOS
-                        NSWorkspace.shared.open(imageURL)
-                        #endif
+                }
+            } else {
+                // Display model information for non-image AI-generated messages
+                if !currentMessage.isCurrentUser,
+                   let provider = currentMessage.generatedByProvider,
+                   let model = currentMessage.generatedByModel {
+                    Button(action: {
+                        onSwitchModel?(provider, model)
+                    }) {
+                        Text(getModelDisplayName(provider: provider, model: model))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.secondary.opacity(0.15))
+                            .cornerRadius(8)
                     }
+                    .buttonStyle(PlainButtonStyle())
                 }
             }
         }
@@ -402,6 +448,11 @@ struct MessageView: View {
                 }
         }
         #endif
+    }
+
+    // Helper function to get model display name
+    private func getModelDisplayName(provider: ModelProvider, model: String) -> String {
+        return ModelSelectionHelper.getDisplayName(for: model, provider: provider)
     }
 
     // Helper function to prepare image for preview (with decryption if needed)

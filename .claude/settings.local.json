@@ -72,7 +72,9 @@
       "Read(//Users/blainemiller/Library/Logs/**)",
       "Bash(log stream:*)",
       "Bash(uuidgen:*)",
-      "Bash(tee:*)"
+      "Bash(tee:*)",
+      "Bash(echo:*)",
+      "Bash(tccutil reset:*)"
     ],
     "deny": [],
     "ask": [],

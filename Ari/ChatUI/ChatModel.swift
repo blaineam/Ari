@@ -21,7 +21,12 @@ struct Conversation: Identifiable, Hashable, Codable {
     var messages: [Message] = [defaultMessage]
     var history: [Chat] = []
 
-    // Store last used model for this conversation
+    // Store model configuration for this conversation (ISOLATED STATE)
+    // These settings are SPECIFIC to this conversation and won't affect others
+    var selectedProvider: ModelProvider = .openai  // Provider for this conversation
+    var selectedModel: String = "gpt-4o"  // Model for this conversation
+
+    // Legacy fields for migration (DEPRECATED - use above fields instead)
     var lastUsedProvider: ModelProvider?
     var lastUsedModel: String?
 
@@ -33,6 +38,9 @@ struct Conversation: Identifiable, Hashable, Codable {
 
     // Timestamp for most-recently-accessed sorting
     var lastAccessed: Date = Date()
+
+    // Track unread AI responses
+    var hasUnreadMessages: Bool = false
 }
 
 // V1 format (before isPrivate field was added) - for migration
@@ -43,6 +51,45 @@ struct ConversationV1: Codable {
     var history: [Chat]
     var lastUsedProvider: ModelProvider?
     var lastUsedModel: String?
+}
+
+// V2 format (before lastAccessed field was added) - for migration
+struct ConversationV2: Codable {
+    var id: UUID
+    var title: String
+    var messages: [Message]
+    var history: [Chat]
+    var lastUsedProvider: ModelProvider?
+    var lastUsedModel: String?
+    var isPrivate: Bool
+    var lastModified: Date
+}
+
+// V3 format (before hasUnreadMessages field was added) - for migration
+struct ConversationV3: Codable {
+    var id: UUID
+    var title: String
+    var messages: [Message]
+    var history: [Chat]
+    var lastUsedProvider: ModelProvider?
+    var lastUsedModel: String?
+    var isPrivate: Bool
+    var lastModified: Date
+    var lastAccessed: Date
+}
+
+// V4 format (before per-conversation model settings were added) - for migration
+struct ConversationV4: Codable {
+    var id: UUID
+    var title: String
+    var messages: [Message]
+    var history: [Chat]
+    var lastUsedProvider: ModelProvider?
+    var lastUsedModel: String?
+    var isPrivate: Bool
+    var lastModified: Date
+    var lastAccessed: Date
+    var hasUnreadMessages: Bool
 }
 
 class ChatModel: ObservableObject {
@@ -62,6 +109,17 @@ class ChatModel: ObservableObject {
         }
     }
     @Published var isPrivateSectionUnlocked: Bool = false
+
+    // MARK: - Prompt Queue Progress Tracking
+    // These track progress for template and repeat prompt executions
+    // Stored here (not in ChatView @State) so they persist across view recreations during model reloads
+    @Published var templateExecutionProgress: [UUID: (current: Int, total: Int)] = [:]
+    @Published var pausedTemplateExecutions: Set<UUID> = []
+    @Published var templateExecutionTasks: [UUID: Task<Void, Never>] = [:]
+
+    @Published var repeatExecutionProgress: [UUID: (current: Int, total: Int)] = [:]
+    @Published var pausedRepeatExecutions: Set<UUID> = []
+    @Published var repeatExecutionTasks: [UUID: Task<Void, Never>] = [:]
 
     private init() {
         // Try to load existing conversations with migration support
@@ -94,38 +152,85 @@ class ChatModel: ObservableObject {
                 print("🔍 MIGRATION: Successfully decoded conversations.json with \(conversations.count) conversations")
                 if !conversations.isEmpty {
                     print("✅ Loaded \(conversations.count) conversations from conversations.json")
-                    return conversations
+                    // Sort by lastAccessed (most recent first)
+                    return conversations.sorted { $0.lastAccessed > $1.lastAccessed }
                 } else {
                     print("⚠️ conversations.json exists but is empty - will attempt migration")
                 }
             } else {
                 print("⚠️ conversations.json exists but failed to decode with current format")
 
-                // Try to decode with old format (before isPrivate field was added)
-                if let data = try? Data(contentsOf: conversationsURL),
-                   let oldConversations = try? JSONDecoder().decode([ConversationV1].self, from: data) {
-                    print("✅ MIGRATION: Successfully decoded with old format (V1) - found \(oldConversations.count) conversations")
-
-                    // Convert old format to new format
-                    let migratedConversations = oldConversations.map { oldConvo -> Conversation in
-                        return Conversation(
-                            id: oldConvo.id,
-                            title: oldConvo.title,
-                            messages: oldConvo.messages,
-                            history: oldConvo.history,
-                            lastUsedProvider: oldConvo.lastUsedProvider,
-                            lastUsedModel: oldConvo.lastUsedModel,
-                            isPrivate: false  // Old conversations were not private
-                        )
+                if let data = try? Data(contentsOf: conversationsURL) {
+                    // Try V4 format (before per-conversation model settings)
+                    if let v4Conversations = try? JSONDecoder().decode([ConversationV4].self, from: data) {
+                        print("✅ MIGRATION: Successfully decoded with V4 format - found \(v4Conversations.count) conversations")
+                        let migratedConversations = v4Conversations.map { v4 -> Conversation in
+                            return Conversation(
+                                id: v4.id,
+                                title: v4.title,
+                                messages: v4.messages,
+                                history: v4.history,
+                                selectedProvider: v4.lastUsedProvider ?? .openai,
+                                selectedModel: v4.lastUsedModel ?? "gpt-4o",
+                                lastUsedProvider: v4.lastUsedProvider,
+                                lastUsedModel: v4.lastUsedModel,
+                                isPrivate: v4.isPrivate,
+                                lastModified: v4.lastModified,
+                                lastAccessed: v4.lastAccessed,
+                                hasUnreadMessages: v4.hasUnreadMessages
+                            )
+                        }
+                        print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
+                        Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
+                        return migratedConversations.sorted { $0.lastAccessed > $1.lastAccessed }
                     }
 
-                    // Save in new format
-                    print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
-                    Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
+                    // Try V3 format (before hasUnreadMessages field)
+                    if let v3Conversations = try? JSONDecoder().decode([ConversationV3].self, from: data) {
+                        print("✅ MIGRATION: Successfully decoded with V3 format - found \(v3Conversations.count) conversations")
+                        let migratedConversations = v3Conversations.map { v3 -> Conversation in
+                            return Conversation(
+                                id: v3.id,
+                                title: v3.title,
+                                messages: v3.messages,
+                                history: v3.history,
+                                selectedProvider: v3.lastUsedProvider ?? .openai,
+                                selectedModel: v3.lastUsedModel ?? "gpt-4o",
+                                lastUsedProvider: v3.lastUsedProvider,
+                                lastUsedModel: v3.lastUsedModel,
+                                isPrivate: v3.isPrivate,
+                                lastModified: v3.lastModified,
+                                lastAccessed: v3.lastAccessed,
+                                hasUnreadMessages: false
+                            )
+                        }
+                        print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
+                        Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
+                        return migratedConversations.sorted { $0.lastAccessed > $1.lastAccessed }
+                    }
 
-                    return migratedConversations
-                } else {
-                    print("❌ MIGRATION: Failed to decode with old format too - will attempt backup/versioned file migration")
+                    // Try V1 format (before isPrivate field was added)
+                    if let v1Conversations = try? JSONDecoder().decode([ConversationV1].self, from: data) {
+                        print("✅ MIGRATION: Successfully decoded with V1 format - found \(v1Conversations.count) conversations")
+                        let migratedConversations = v1Conversations.map { v1 -> Conversation in
+                            return Conversation(
+                                id: v1.id,
+                                title: v1.title,
+                                messages: v1.messages,
+                                history: v1.history,
+                                selectedProvider: v1.lastUsedProvider ?? .openai,
+                                selectedModel: v1.lastUsedModel ?? "gpt-4o",
+                                lastUsedProvider: v1.lastUsedProvider,
+                                lastUsedModel: v1.lastUsedModel,
+                                isPrivate: false
+                            )
+                        }
+                        print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
+                        Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
+                        return migratedConversations.sorted { $0.lastAccessed > $1.lastAccessed }
+                    }
+
+                    print("❌ MIGRATION: Failed to decode with any known format - will attempt backup/versioned file migration")
                 }
             }
         } else {
@@ -231,7 +336,8 @@ class ChatModel: ObservableObject {
             print("⚠️ No conversations found to migrate")
         }
 
-        return migratedConversations
+        // Sort conversations by lastAccessed (most recent first)
+        return migratedConversations.sorted { $0.lastAccessed > $1.lastAccessed }
     }
     
     deinit {
@@ -562,9 +668,9 @@ if let contents = contents {
             }
         }
 
-        // Update in-memory conversations with merged result
-        self.conversations = Array(mergedConversations.values)
-        print("💾 SAVE: After merge, have \(self.conversations.count) total conversations")
+        // Update in-memory conversations with merged result, sorted by lastAccessed (most recent first)
+        self.conversations = Array(mergedConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
+        print("💾 SAVE: After merge, have \(self.conversations.count) total conversations (sorted by lastAccessed)")
 
         // Clean up duplicate empty conversations before saving
         var seenEmptyConversation = false
@@ -632,11 +738,51 @@ if let contents = contents {
         do {
             let encryptedData = try Data(contentsOf: privateConversationsURL)
             let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
-            let conversations = try JSONDecoder().decode([Conversation].self, from: decryptedData)
-            print("Loaded \(conversations.count) private conversations")
-            return conversations
+
+            // Try to decode with current format first
+            do {
+                let conversations = try JSONDecoder().decode([Conversation].self, from: decryptedData)
+                print("✅ Loaded \(conversations.count) private conversations with current format")
+                // Sort by lastAccessed (most recent first)
+                return conversations.sorted { $0.lastAccessed > $1.lastAccessed }
+            } catch {
+                print("⚠️ Failed to decode with current format, trying V2 migration: \(error)")
+
+                // Try to decode with V2 format (before lastAccessed was added)
+                do {
+                    let oldConversations = try JSONDecoder().decode([ConversationV2].self, from: decryptedData)
+                    print("✅ Successfully decoded with V2 format - found \(oldConversations.count) conversations")
+
+                    // Convert V2 format to current format
+                    let migratedConversations = oldConversations.map { oldConvo -> Conversation in
+                        return Conversation(
+                            id: oldConvo.id,
+                            title: oldConvo.title,
+                            messages: oldConvo.messages,
+                            history: oldConvo.history,
+                            lastUsedProvider: oldConvo.lastUsedProvider,
+                            lastUsedModel: oldConvo.lastUsedModel,
+                            isPrivate: oldConvo.isPrivate,
+                            lastModified: oldConvo.lastModified,
+                            lastAccessed: oldConvo.lastModified  // Use lastModified as initial lastAccessed
+                        )
+                    }
+
+                    // Save in new format
+                    print("💾 Saving \(migratedConversations.count) private conversations in new format")
+                    let jsonData = try JSONEncoder().encode(migratedConversations)
+                    let encryptedData = try EncryptionManager.shared.encrypt(jsonData)
+                    try encryptedData.write(to: privateConversationsURL)
+
+                    // Sort by lastAccessed (most recent first)
+                    return migratedConversations.sorted { $0.lastAccessed > $1.lastAccessed }
+                } catch {
+                    print("❌ Failed to decode with V2 format too: \(error)")
+                    return []
+                }
+            }
         } catch {
-            print("Error loading private conversations: \(error)")
+            print("Error loading/decrypting private conversations: \(error)")
             return []
         }
     }
@@ -726,8 +872,8 @@ if let contents = contents {
             }
         }
 
-        // Update in-memory private conversations with merged result
-        self.privateConversations = Array(mergedPrivateConversations.values)
+        // Update in-memory private conversations with merged result, sorted by lastAccessed (most recent first)
+        self.privateConversations = Array(mergedPrivateConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
         print("💾 SAVE PRIVATE: After merge, have \(self.privateConversations.count) total private conversations")
 
         // Filter out empty private conversations

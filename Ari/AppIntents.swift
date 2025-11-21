@@ -8,6 +8,94 @@
 import Foundation
 import AppIntents
 
+// MARK: - App Enum Definitions
+
+enum AIProviderEnum: String, AppEnum {
+    case openai = "OpenAI"
+    case anthropic = "Anthropic"
+    case grok = "Grok"
+    case ollama = "Ollama"
+    case local = "Local"
+
+    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "AI Provider")
+    static var caseDisplayRepresentations: [AIProviderEnum: DisplayRepresentation] = [
+        .openai: "OpenAI",
+        .anthropic: "Anthropic",
+        .grok: "Grok",
+        .ollama: "Ollama",
+        .local: "Local"
+    ]
+}
+
+enum OpenAIModelEnum: String, AppEnum {
+    case gpt5_1 = "gpt-5.1"
+    case gpt5 = "gpt-5"
+    case gpt5_mini = "gpt-5-mini"
+    case gpt5_nano = "gpt-5-nano"
+    case gpt4_1 = "gpt-4.1"
+    case gpt4o = "gpt-4o"
+    case gpt4o_mini = "gpt-4o-mini"
+    case gpt4_turbo = "gpt-4-turbo"
+    case o1 = "o1"
+    case o1_mini = "o1-mini"
+
+    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "OpenAI Model")
+    static var caseDisplayRepresentations: [OpenAIModelEnum: DisplayRepresentation] = [
+        .gpt5_1: "GPT-5.1",
+        .gpt5: "GPT-5",
+        .gpt5_mini: "GPT-5 Mini",
+        .gpt5_nano: "GPT-5 Nano",
+        .gpt4_1: "GPT-4.1",
+        .gpt4o: "GPT-4o",
+        .gpt4o_mini: "GPT-4o Mini",
+        .gpt4_turbo: "GPT-4 Turbo",
+        .o1: "O1",
+        .o1_mini: "O1 Mini"
+    ]
+}
+
+enum AnthropicModelEnum: String, AppEnum {
+    case sonnet4_5 = "claude-sonnet-4-5-20250929"
+    case opus4_1 = "claude-opus-4-1-20250805"
+    case opus4 = "claude-opus-4-20250514"
+    case sonnet4 = "claude-sonnet-4-20250514"
+    case sonnet3_5 = "claude-3-5-sonnet-20241022"
+    case haiku3_5 = "claude-3-5-haiku-20241022"
+    case opus3 = "claude-3-opus-20240229"
+
+    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Anthropic Model")
+    static var caseDisplayRepresentations: [AnthropicModelEnum: DisplayRepresentation] = [
+        .sonnet4_5: "Claude Sonnet 4.5",
+        .opus4_1: "Claude Opus 4.1",
+        .opus4: "Claude Opus 4",
+        .sonnet4: "Claude Sonnet 4",
+        .sonnet3_5: "Claude 3.5 Sonnet",
+        .haiku3_5: "Claude 3.5 Haiku",
+        .opus3: "Claude 3 Opus"
+    ]
+}
+
+enum GrokModelEnum: String, AppEnum {
+    case grok4 = "grok-4"
+    case grok4_fast = "grok-4-fast"
+    case grok4_heavy = "grok-4-heavy"
+    case grok_code_fast = "grok-code-fast"
+    case grok3 = "grok-3"
+    case grok3_mini = "grok-3-mini"
+
+    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Grok Model")
+    static var caseDisplayRepresentations: [GrokModelEnum: DisplayRepresentation] = [
+        .grok4: "Grok 4",
+        .grok4_fast: "Grok 4 Fast",
+        .grok4_heavy: "Grok 4 Heavy",
+        .grok_code_fast: "Grok Code Fast",
+        .grok3: "Grok 3",
+        .grok3_mini: "Grok 3 Mini"
+    ]
+}
+
+// MARK: - App Intent
+
 struct AskAri: AppIntent {
     static var title: LocalizedStringResource = "Ask Ari"
     static var description = IntentDescription("Ask Ari your AI assistant a question and get a response")
@@ -16,10 +104,19 @@ struct AskAri: AppIntent {
     var question: String
 
     @Parameter(title: "AI Provider", default: nil)
-    var providerOverride: String?
+    var providerOverride: AIProviderEnum?
 
-    @Parameter(title: "AI Model", default: nil)
-    var modelOverride: String?
+    @Parameter(title: "OpenAI Model", default: nil)
+    var openaiModel: OpenAIModelEnum?
+
+    @Parameter(title: "Anthropic Model", default: nil)
+    var anthropicModel: AnthropicModelEnum?
+
+    @Parameter(title: "Grok Model", default: nil)
+    var grokModel: GrokModelEnum?
+
+    @Parameter(title: "Ollama Model (enter name)", default: nil)
+    var ollamaModel: String?
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
@@ -34,9 +131,20 @@ struct AskAri: AppIntent {
         let provider: ModelProvider
 
         // Check if provider override is specified
-        if let providerStr = providerOverride, !providerStr.isEmpty {
+        if let providerEnum = providerOverride {
             // Override with specified provider
-            provider = ModelProvider(rawValue: providerStr.lowercased()) ?? .openai
+            switch providerEnum {
+            case .openai:
+                provider = .openai
+            case .anthropic:
+                provider = .anthropic
+            case .grok:
+                provider = .grok
+            case .ollama:
+                provider = .ollama
+            case .local:
+                provider = .local
+            }
             useCloudModel = provider != .local
         } else {
             // Use settings from UserDefaults
@@ -56,20 +164,12 @@ struct AskAri: AppIntent {
                 case .openai:
                     // Use model override if provided, otherwise use settings
                     var modelId: String
-                    if let override = modelOverride, !override.isEmpty {
-                        modelId = override
+                    if let override = openaiModel {
+                        modelId = override.rawValue
                     } else {
-                        modelId = UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-4"
+                        modelId = UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-4o"
                     }
-
-                    // Check if it's an image generation model and fallback for text
-                    if modelId == "dall-e-3" || modelId == "gpt-image-1" {
-                        modelId = "gpt-4o-mini"  // Fallback to mini model for text
-                        let originalModelName = getOpenAIDisplayName(modelOverride ?? UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "")
-                        modelDisplayName = "GPT-4o Mini (Fallback from \(originalModelName))"
-                    } else {
-                        modelDisplayName = getOpenAIDisplayName(modelId)
-                    }
+                    modelDisplayName = getOpenAIDisplayName(modelId)
                     
                     guard let apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !apiKey.isEmpty else {
                         response = "Please set your OpenAI API key in the app settings"
@@ -85,19 +185,12 @@ struct AskAri: AppIntent {
                 case .grok:
                     // Use model override if provided, otherwise use settings
                     var modelId: String
-                    if let override = modelOverride, !override.isEmpty {
-                        modelId = override
+                    if let override = grokModel {
+                        modelId = override.rawValue
                     } else {
                         modelId = UserDefaults.standard.string(forKey: "SelectedGrokModel") ?? "grok-4"
                     }
-
-                    // Check if it's an image generation model and fallback for text
-                    if modelId == "grok-2-image" {
-                        modelId = "grok-4"  // Fallback to grok-4 for text
-                        modelDisplayName = "Grok 4 (Fallback from Grok 2 Image)"
-                    } else {
-                        modelDisplayName = getGrokDisplayName(modelId)
-                    }
+                    modelDisplayName = getGrokDisplayName(modelId)
                     
                     guard let apiKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !apiKey.isEmpty else {
                         response = "Please set your Grok API key in the app settings"
@@ -116,8 +209,8 @@ struct AskAri: AppIntent {
                 case .anthropic:
                     // Use model override if provided, otherwise use settings
                     let modelId: String
-                    if let override = modelOverride, !override.isEmpty {
-                        modelId = override
+                    if let override = anthropicModel {
+                        modelId = override.rawValue
                     } else {
                         modelId = UserDefaults.standard.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-4-20250514"
                     }
@@ -136,7 +229,7 @@ struct AskAri: AppIntent {
                 case .ollama:
                     // Use model override if provided, otherwise use settings
                     let modelId: String
-                    if let override = modelOverride, !override.isEmpty {
+                    if let override = ollamaModel, !override.isEmpty {
                         modelId = override
                     } else {
                         modelId = UserDefaults.standard.string(forKey: "SelectedOllamaModel") ?? "llama3.2"
@@ -324,7 +417,10 @@ struct AskAri: AppIntent {
     static var parameterSummary: some ParameterSummary {
         Summary("Ask \(\.$question)") {
             \.$providerOverride
-            \.$modelOverride
+            \.$openaiModel
+            \.$anthropicModel
+            \.$grokModel
+            \.$ollamaModel
         }
     }
 }

@@ -28,7 +28,6 @@
         }
         
         .container {
-            max-width: 800px;
             margin: 0 auto;
             background: white;
             border-radius: 20px;
@@ -247,6 +246,7 @@
             display: block;
         }
 
+    .language-css .token.string, .style .token.string, .token.entity, .token.operator, .token.url { background: none !important; }
     </style>
 <meta name="robots" content="none"></meta></head>
 <body>
@@ -302,10 +302,11 @@ var _self="undefined"!=typeof window?window:"undefined"!=typeof WorkerGlobalScop
     <script>
         // Render markdown in assistant messages after page loads
         document.addEventListener('DOMContentLoaded', function() {
-            // Check if already rendered
-            if (document.querySelector('.token')) {
+            // Check if already rendered by looking for data attribute
+            if (document.body.getAttribute('data-markdown-rendered') === 'true') {
                 return;
             }
+
             marked.setOptions({
                 breaks: true,
                 gfm: true,
@@ -328,6 +329,9 @@ var _self="undefined"!=typeof window?window:"undefined"!=typeof WorkerGlobalScop
                     Prism.highlightElement(block);
                 });
             });
+
+            // Mark as rendered to prevent re-rendering if this HTML is loaded again
+            document.body.setAttribute('data-markdown-rendered', 'true');
         });
     </script>
 
