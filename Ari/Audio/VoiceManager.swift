@@ -18,28 +18,38 @@ class VoiceManager: NSObject, ObservableObject {
     @Published var conversationMode = false
     @Published var hasMicrophonePermission = false
     private var hasCompletedFirstInteraction = false
-    
+
     private var audioEngine = AVAudioEngine()
     private var speechRecognizer = SFSpeechRecognizer()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
-    
+
     private var silenceTimer: Timer?
     private var pauseThreshold: TimeInterval = 2.5  // 2-3 seconds as requested
     private var conversationTimeoutThreshold: TimeInterval = 25.0  // 20-30 seconds as requested
     private var conversationTimeoutTimer: Timer?
     private var lastSpeechTime = Date()
-    
+
     private var audioLevelTimer: Timer?
     private var currentAudioLevel: Float = 0.0
     private let silenceThreshold: Float = -40.0
-    
+
     var onTranscriptionComplete: ((String) -> Void)?
     var onConversationModeToggle: ((Bool) -> Void)?
     var onRealTimeTranscription: ((String) -> Void)?
-    
+
+    // Check if running in preview environment
+    private static var isPreview: Bool {
+        return ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+    }
+
     override init() {
         super.init()
+        // Skip audio setup in preview environment to prevent initialization failures
+        guard !Self.isPreview else {
+            print("VoiceManager: Running in preview mode, skipping audio setup")
+            return
+        }
         setupAudioSession()
         requestPermissions()
     }

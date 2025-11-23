@@ -4,6 +4,7 @@ struct Message: Identifiable, Hashable, Codable {
     var id = UUID()
     var content: String
     var isCurrentUser: Bool
+    var timestamp: Date = Date() // When the message was created
 
     // Store relative paths/filenames for local files
     var imageFilename: String? = nil  // Filename for AI-generated image
@@ -21,6 +22,7 @@ struct Message: Identifiable, Hashable, Codable {
         case id
         case content
         case isCurrentUser
+        case timestamp
         case imageFilename
         case remoteImageURL
         case userImageFilename
@@ -37,11 +39,14 @@ struct Message: Identifiable, Hashable, Codable {
     // Custom initializer from decoder for backward compatibility
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        
+
         // Decode basic properties
         id = try container.decode(UUID.self, forKey: .id)
         content = try container.decode(String.self, forKey: .content)
         isCurrentUser = try container.decode(Bool.self, forKey: .isCurrentUser)
+
+        // Decode timestamp with fallback to current date for old messages
+        timestamp = try container.decodeIfPresent(Date.self, forKey: .timestamp) ?? Date()
         
         // Try to decode new filename properties first
         imageFilename = try container.decodeIfPresent(String.self, forKey: .imageFilename)
@@ -92,6 +97,7 @@ struct Message: Identifiable, Hashable, Codable {
         try container.encode(id, forKey: .id)
         try container.encode(content, forKey: .content)
         try container.encode(isCurrentUser, forKey: .isCurrentUser)
+        try container.encode(timestamp, forKey: .timestamp)
         try container.encodeIfPresent(imageFilename, forKey: .imageFilename)
         try container.encodeIfPresent(remoteImageURL, forKey: .remoteImageURL)
         try container.encodeIfPresent(userImageFilename, forKey: .userImageFilename)

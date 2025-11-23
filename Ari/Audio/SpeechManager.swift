@@ -15,9 +15,19 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private var completionHandler: (() -> Void)?
     private var aiResponseComplete = false
     var onAllSpeechComplete: (() -> Void)?
-    
+
+    // Check if running in preview environment
+    private static var isPreview: Bool {
+        return ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+    }
+
     override init() {
         super.init()
+        // Skip delegate setup in preview environment to prevent initialization failures
+        guard !Self.isPreview else {
+            print("SpeechManager: Running in preview mode, skipping delegate setup")
+            return
+        }
         synthesizer.delegate = self
     }
     

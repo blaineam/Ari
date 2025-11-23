@@ -6,6 +6,8 @@
 //
 
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 #if os(iOS)
 import UIKit
@@ -163,7 +165,7 @@ class ImageEncryptionHelper {
     // MARK: - Generated Images
 
     /// Saves AI-generated image with encryption if in private conversation
-    func saveGeneratedImage(data: Data, isPrivate: Bool) throws -> String {
+    func saveGeneratedImage(data: Data, isPrivate: Bool, userPrompt: String? = nil, modelName: String? = nil) throws -> String {
         let documentsURL = getDocumentsDirectory()
         let timestamp = Int(Date().timeIntervalSince1970)
         let filename = "generated_\(timestamp).png"
@@ -176,16 +178,76 @@ class ImageEncryptionHelper {
             withIntermediateDirectories: true
         )
 
+        // Add EXIF metadata if user prompt is provided
+        let imageDataWithMetadata: Data
+        if let userPrompt = userPrompt {
+            imageDataWithMetadata = addEXIFMetadata(to: data, userPrompt: userPrompt, modelName: modelName) ?? data
+        } else {
+            imageDataWithMetadata = data
+        }
+
         if isPrivate {
-            // Encrypt the image data
-            let encryptedData = try EncryptionManager.shared.encrypt(data)
+            // Encrypt the image data (with metadata)
+            let encryptedData = try EncryptionManager.shared.encrypt(imageDataWithMetadata)
             try encryptedData.write(to: fileURL)
         } else {
             // Save normally
-            try data.write(to: fileURL)
+            try imageDataWithMetadata.write(to: fileURL)
         }
 
         return filename
+    }
+
+    /// Adds EXIF metadata to image data including user prompt and "Made with AI" tag
+    private func addEXIFMetadata(to imageData: Data, userPrompt: String, modelName: String?) -> Data? {
+        guard let imageSource = CGImageSourceCreateWithData(imageData as CFData, nil),
+              let imageType = CGImageSourceGetType(imageSource),
+              let cgImage = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
+            print("⚠️ Failed to create image source for EXIF metadata")
+            return nil
+        }
+
+        // Create mutable data for output
+        let mutableData = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(mutableData, imageType, 1, nil) else {
+            print("⚠️ Failed to create image destination for EXIF metadata")
+            return nil
+        }
+
+        // Prepare EXIF metadata
+        let exifDict: [String: Any] = [
+            kCGImagePropertyExifUserComment as String: userPrompt,
+            kCGImagePropertyExifDateTimeOriginal as String: ISO8601DateFormatter().string(from: Date())
+        ]
+
+        // Add software/model information
+        let softwareString = modelName.map { "Ari - \($0)" } ?? "Ari"
+
+        // Prepare metadata dictionary
+        let metadata: [String: Any] = [
+            kCGImagePropertyExifDictionary as String: exifDict,
+            kCGImagePropertyTIFFDictionary as String: [
+                kCGImagePropertyTIFFSoftware as String: softwareString,
+                kCGImagePropertyTIFFArtist as String: "AI Generated",
+                kCGImagePropertyTIFFCopyright as String: "Made with AI",
+                kCGImagePropertyTIFFImageDescription as String: userPrompt
+            ],
+            kCGImagePropertyIPTCDictionary as String: [
+                kCGImagePropertyIPTCCaptionAbstract as String: userPrompt,
+                kCGImagePropertyIPTCKeywords as String: ["AI Generated", "Made with AI"]
+            ]
+        ]
+
+        // Add the image with metadata
+        CGImageDestinationAddImage(destination, cgImage, metadata as CFDictionary)
+
+        guard CGImageDestinationFinalize(destination) else {
+            print("⚠️ Failed to finalize image with EXIF metadata")
+            return nil
+        }
+
+        print("✅ Added EXIF metadata to image: prompt length=\(userPrompt.count), model=\(modelName ?? "none")")
+        return mutableData as Data
     }
 
     /// Loads and decrypts generated image if needed
@@ -310,6 +372,70 @@ class ImageEncryptionHelper {
             // Fall back to local documents
             return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         }
+    }
+
+    // MARK: - EXIF Reading
+
+    /// Reads the user prompt from EXIF metadata
+    func readUserPromptFromEXIF(imageURL: URL) -> String? {
+        guard let imageSource = CGImageSourceCreateWithURL(imageURL as CFURL, nil) else {
+            print("⚠️ Failed to create image source for EXIF reading")
+            return nil
+        }
+
+        guard let imageProperties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [String: Any] else {
+            print("⚠️ Failed to read image properties")
+            return nil
+        }
+
+        // Try EXIF UserComment first
+        if let exifDict = imageProperties[kCGImagePropertyExifDictionary as String] as? [String: Any],
+           let userComment = exifDict[kCGImagePropertyExifUserComment as String] as? String,
+           !userComment.isEmpty {
+            print("✅ Read user prompt from EXIF UserComment: \(userComment.prefix(50))...")
+            return userComment
+        }
+
+        // Try TIFF ImageDescription
+        if let tiffDict = imageProperties[kCGImagePropertyTIFFDictionary as String] as? [String: Any],
+           let imageDescription = tiffDict[kCGImagePropertyTIFFImageDescription as String] as? String,
+           !imageDescription.isEmpty {
+            print("✅ Read user prompt from TIFF ImageDescription: \(imageDescription.prefix(50))...")
+            return imageDescription
+        }
+
+        // Try IPTC Caption
+        if let iptcDict = imageProperties[kCGImagePropertyIPTCDictionary as String] as? [String: Any],
+           let caption = iptcDict[kCGImagePropertyIPTCCaptionAbstract as String] as? String,
+           !caption.isEmpty {
+            print("✅ Read user prompt from IPTC Caption: \(caption.prefix(50))...")
+            return caption
+        }
+
+        print("📝 No user prompt found in EXIF metadata")
+        return nil
+    }
+
+    /// Reads the model name from EXIF metadata
+    func readModelNameFromEXIF(imageURL: URL) -> String? {
+        guard let imageSource = CGImageSourceCreateWithURL(imageURL as CFURL, nil) else {
+            return nil
+        }
+
+        guard let imageProperties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [String: Any] else {
+            return nil
+        }
+
+        // Try TIFF Software field
+        if let tiffDict = imageProperties[kCGImagePropertyTIFFDictionary as String] as? [String: Any],
+           let software = tiffDict[kCGImagePropertyTIFFSoftware as String] as? String,
+           software.hasPrefix("Ari - ") {
+            let modelName = software.replacingOccurrences(of: "Ari - ", with: "")
+            print("✅ Read model name from TIFF Software: \(modelName)")
+            return modelName
+        }
+
+        return nil
     }
 }
 

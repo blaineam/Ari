@@ -1,4 +1,5 @@
 import SwiftUI
+import MediaGallery
 #if os(iOS)
 import UIKit
 import QuickLook
@@ -203,8 +204,14 @@ struct MessageView: View {
     var onDelete: (() -> Void)? = nil
     var onRepeat: (() -> Void)? = nil
     var onSwitchModel: ((ModelProvider, String) -> Void)? = nil
+    var onOpenInGallery: ((String) -> Void)? = nil  // Takes image filename
     #if os(iOS)
     @State private var previewURL: URL?
+    @State private var showShareSheet = false
+    @State private var shareItem: Any?
+    #elseif os(macOS)
+    @State private var showShareSheet = false
+    @State private var shareItem: Any?
     #endif
 
     // Note: downloadFromiCloudIfNeeded is no longer needed as LocalImageView handles this
@@ -223,6 +230,7 @@ struct MessageView: View {
                 VStack(alignment: currentMessage.isCurrentUser ? .trailing : .leading, spacing: 4) {
                     MessageCell(contentMessage: currentMessage.content,
                                 isCurrentUser: currentMessage.isCurrentUser,
+                                timestamp: currentMessage.timestamp,
                                 onRetry: currentMessage.isCurrentUser ? onRetry : nil,
                                 onDelete: onDelete,
                                 onRepeat: currentMessage.isCurrentUser ? onRepeat : nil)
@@ -247,6 +255,22 @@ struct MessageView: View {
                                 await openImagePreview(url: userImageURL)
                             }
                         }
+                        #if os(macOS)
+                        .onDrag {
+                            if isPrivate {
+                                if let encryptedData = try? Data(contentsOf: userImageURL),
+                                   let decryptedData = try? EncryptionManager.shared.decrypt(encryptedData) {
+                                    let tempURL = FileManager.default.temporaryDirectory
+                                        .appendingPathComponent("drag_\(UUID().uuidString).png")
+                                    try? decryptedData.write(to: tempURL)
+                                    return NSItemProvider(object: tempURL as NSURL)
+                                }
+                                return NSItemProvider()
+                            } else {
+                                return NSItemProvider(object: userImageURL as NSURL)
+                            }
+                        }
+                        #endif
                         .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
                     } else {
                         // Remote URL - use AsyncImage
@@ -294,6 +318,22 @@ struct MessageView: View {
                                             await openImagePreview(url: userImageURL)
                                         }
                                     }
+                                    #if os(macOS)
+                                    .onDrag {
+                                        if isPrivate {
+                                            if let encryptedData = try? Data(contentsOf: userImageURL),
+                                               let decryptedData = try? EncryptionManager.shared.decrypt(encryptedData) {
+                                                let tempURL = FileManager.default.temporaryDirectory
+                                                    .appendingPathComponent("drag_\(UUID().uuidString).png")
+                                                try? decryptedData.write(to: tempURL)
+                                                return NSItemProvider(object: tempURL as NSURL)
+                                            }
+                                            return NSItemProvider()
+                                        } else {
+                                            return NSItemProvider(object: userImageURL as NSURL)
+                                        }
+                                    }
+                                    #endif
                                 } else {
                                     // Remote URL - use AsyncImage
                                     AsyncImage(url: userImageURL) { image in
@@ -365,8 +405,79 @@ struct MessageView: View {
                             isPrivate: isPrivate
                         )
                         .onTapGesture {
-                            Task {
-                                await openImagePreview(url: imageURL)
+                            // For bot-generated images, open in media gallery; for user images, use QuickLook
+                            if !currentMessage.isCurrentUser, let filename = currentMessage.imageFilename {
+                                onOpenInGallery?(filename)
+                            } else {
+                                Task {
+                                    await openImagePreview(url: imageURL)
+                                }
+                            }
+                        }
+                        #if os(macOS)
+                        .onDrag {
+                            // Prepare the image for dragging
+                            if isPrivate {
+                                // For private images, create a temporary decrypted file
+                                if let encryptedData = try? Data(contentsOf: imageURL),
+                                   let decryptedData = try? EncryptionManager.shared.decrypt(encryptedData) {
+                                    let tempURL = FileManager.default.temporaryDirectory
+                                        .appendingPathComponent("drag_\(UUID().uuidString).png")
+                                    try? decryptedData.write(to: tempURL)
+                                    return NSItemProvider(object: tempURL as NSURL)
+                                }
+                                return NSItemProvider()
+                            } else {
+                                return NSItemProvider(object: imageURL as NSURL)
+                            }
+                        }
+                        #endif
+                        .contextMenu {
+                            // Timestamp label at the top
+                            Label(formatTimestamp(currentMessage.timestamp), systemImage: "clock")
+
+                            Divider()
+
+                            Button(action: {
+                                if let filename = currentMessage.imageFilename {
+                                    onOpenInGallery?(filename)
+                                }
+                            }) {
+                                Label("Open in Media Gallery", systemImage: "photo.on.rectangle.angled")
+                            }
+
+                            Button(action: {
+                                Task {
+                                    await prepareAndShareBotImage(imageURL: imageURL)
+                                }
+                            }) {
+                                Label("Share", systemImage: "square.and.arrow.up")
+                            }
+
+                            if let provider = currentMessage.generatedByProvider,
+                               let model = currentMessage.generatedByModel {
+                                Button(action: {
+                                    onSwitchModel?(provider, model)
+                                }) {
+                                    Label("Switch to \(model)", systemImage: "arrow.triangle.2.circlepath")
+                                }
+                            }
+
+                            Button(action: {
+                                #if os(iOS)
+                                UIPasteboard.general.string = currentMessage.content
+                                #elseif os(macOS)
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(currentMessage.content, forType: .string)
+                                #endif
+                            }) {
+                                Label("Copy Message", systemImage: "doc.on.doc")
+                            }
+
+                            Button(action: {
+                                onDelete?()
+                            }) {
+                                Label("Delete", systemImage: "trash")
                             }
                         }
                         .padding(.horizontal, !currentMessage.isCurrentUser ? 0 : 50)
@@ -447,12 +558,70 @@ struct MessageView: View {
                     print("📱 Sheet: Creating QuickLookImageView with URL: \(url.path)")
                 }
         }
+        .sheet(isPresented: $showShareSheet) {
+            if let item = shareItem {
+                ShareSheet(items: [item])
+            }
+        }
+        #elseif os(macOS)
+        .background(
+            Group {
+                if showShareSheet, let item = shareItem {
+                    ShareSheetMac(items: [item], isPresented: $showShareSheet)
+                }
+            }
+        )
         #endif
     }
 
     // Helper function to get model display name
     private func getModelDisplayName(provider: ModelProvider, model: String) -> String {
         return ModelSelectionHelper.getDisplayName(for: model, provider: provider)
+    }
+
+    // Helper function to prepare bot image for sharing
+    @MainActor
+    private func prepareAndShareBotImage(imageURL: URL) async {
+        if isPrivate {
+            // Decrypt and save to temporary file for sharing
+            do {
+                let encryptedData = try Data(contentsOf: imageURL)
+                let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
+
+                // Save to temporary file
+                let tempDir = FileManager.default.temporaryDirectory
+                let tempURL = tempDir.appendingPathComponent("share_\(UUID().uuidString).png")
+                try decryptedData.write(to: tempURL)
+
+                shareItem = tempURL
+                showShareSheet = true
+            } catch {
+                print("❌ Failed to decrypt image for sharing: \(error)")
+            }
+        } else {
+            // Not encrypted, check if file exists
+            if FileManager.default.fileExists(atPath: imageURL.path) {
+                shareItem = imageURL
+                showShareSheet = true
+            } else {
+                // Try to download from iCloud first
+                do {
+                    try FileManager.default.startDownloadingUbiquitousItem(at: imageURL)
+
+                    // Wait a bit for download to start
+                    try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+
+                    if FileManager.default.fileExists(atPath: imageURL.path) {
+                        shareItem = imageURL
+                        showShareSheet = true
+                    } else {
+                        print("⚠️ Image file not available for sharing after iCloud download attempt")
+                    }
+                } catch {
+                    print("❌ Failed to prepare image for sharing: \(error)")
+                }
+            }
+        }
     }
 
     // Helper function to prepare image for preview (with decryption if needed)
@@ -501,6 +670,22 @@ struct MessageView: View {
             #else
             NSWorkspace.shared.open(url)
             #endif
+        }
+    }
+
+    private func formatTimestamp(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        let calendar = Calendar.current
+
+        if calendar.isDateInToday(date) {
+            formatter.dateFormat = "h:mm a"
+            return "Today at \(formatter.string(from: date))"
+        } else if calendar.isDateInYesterday(date) {
+            formatter.dateFormat = "h:mm a"
+            return "Yesterday at \(formatter.string(from: date))"
+        } else {
+            formatter.dateFormat = "MMM d, h:mm a"
+            return formatter.string(from: date)
         }
     }
 }

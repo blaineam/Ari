@@ -126,9 +126,30 @@ class DrawThingsGRPCClientV2 {
                 }
             }
         }
-        
+
+        // Filter out Clip variants if a non-Clip version exists
+        models = filterClipVariants(models)
+
         // Sort models alphabetically for better organization
         return models
+    }
+
+    /// Filter out all Clip models
+    private func filterClipVariants(_ models: [String: String]) -> [String: String] {
+        var filtered: [String: String] = [:]
+
+        // Filter out any model that contains "clip" in its name
+        for (rawName, cleanedName) in models {
+            let lowercaseCleaned = cleanedName.lowercased()
+
+            if !lowercaseCleaned.contains("clip") {
+                // Not a Clip variant, include it
+                filtered[rawName] = cleanedName
+            }
+            // Otherwise skip it (filter it out)
+        }
+
+        return filtered
     }
     
     /// Format model name to be more human-readable and remove duplicates

@@ -46,10 +46,10 @@ class iCloudManager {
     /// Gets the appropriate documents directory (iCloud if available, local otherwise)
     func getDocumentsDirectory() -> URL {
         if let iCloudURL = getICloudContainerURL() {
-            print("☁️ Using iCloud Documents directory")
+            // print("☁️ Using iCloud Documents directory")
             return iCloudURL
         } else {
-            print("📱 Using local Documents directory (iCloud not available)")
+            // print("📱 Using local Documents directory (iCloud not available)")
             return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         }
     }

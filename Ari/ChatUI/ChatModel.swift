@@ -44,6 +44,9 @@ struct Conversation: Identifiable, Hashable, Codable {
 
     // Draft prompt for this conversation (unsent text)
     var draftPrompt: String? = nil
+
+    // Media gallery state - remember last viewed slide
+    var lastViewedMediaIndex: Int? = nil
 }
 
 // V1 format (before isPrivate field was added) - for migration
@@ -512,13 +515,10 @@ if let contents = contents {
     }
     
     public func add(_ conversation: Conversation) {
-        print("💾 CHATMODEL: add() called - new conversation ID: \(conversation.id)")
-        print("💾 CHATMODEL: Current conversation ID before add: \(current?.id.uuidString ?? "nil")")
-        print("💾 CHATMODEL: Current conversation has \(current?.messages.count ?? 0) messages")
-
-        // Check if current conversation has any user messages
-        let hasUserMessages = current?.messages.contains { $0.isCurrentUser } ?? false
-        print("💾 CHATMODEL: Current conversation has user messages: \(hasUserMessages)")
+        // print("💾 CHATMODEL: add() called - new conversation ID: \(conversation.id)")
+        // print("💾 CHATMODEL: Current conversation ID before add: \(current?.id.uuidString ?? "nil")")
+        // print("💾 CHATMODEL: Current conversation has \(current?.messages.count ?? 0) messages")
+        // print("💾 CHATMODEL: Current conversation has user messages: \(hasUserMessages)")
 
         // Allow new conversation creation - this method is typically called by user actions
         // The race condition protection is now handled at the message processing level
@@ -528,7 +528,7 @@ if let contents = contents {
         let currentIsEmpty = current?.messages.count == 1 &&
                             current?.messages.first?.content == defaultMessage.content &&
                             current?.history.isEmpty == true
-        print("💾 CHATMODEL: Current conversation is empty: \(currentIsEmpty)")
+        // print("💾 CHATMODEL: Current conversation is empty: \(currentIsEmpty)")
 
         // Handle private conversations separately
         if conversation.isPrivate {
@@ -536,10 +536,10 @@ if let contents = contents {
                let existingEmpty = self.privateConversations.first(where: { convo in
                 convo.messages.count == 1 && convo.messages.first?.content == defaultMessage.content && convo.history.isEmpty
             }) {
-                print("💾 CHATMODEL: Using existing empty private conversation: \(existingEmpty.id)")
+                // print("💾 CHATMODEL: Using existing empty private conversation: \(existingEmpty.id)")
                 self.current = existingEmpty
             } else {
-                print("💾 CHATMODEL: Creating new private conversation: \(conversation.id)")
+                // print("💾 CHATMODEL: Creating new private conversation: \(conversation.id)")
                 self.privateConversations.insert(conversation, at: 0)
                 self.current = conversation
             }
@@ -550,17 +550,17 @@ if let contents = contents {
                 convo.messages.count == 1 && convo.messages.first?.content == defaultMessage.content && convo.history.isEmpty
             }) {
                 // Use the existing empty conversation instead of creating new
-                print("💾 CHATMODEL: Using existing empty conversation: \(existingEmpty.id)")
+                // print("💾 CHATMODEL: Using existing empty conversation: \(existingEmpty.id)")
                 self.current = existingEmpty
             } else {
                 // No empty conversation exists, or current conversation has content - create new one
-                print("💾 CHATMODEL: Creating new conversation: \(conversation.id)")
+                // print("💾 CHATMODEL: Creating new conversation: \(conversation.id)")
                 self.conversations.insert(conversation, at: 0)
                 self.current = conversation
             }
         }
 
-        print("💾 CHATMODEL: After add - current conversation ID: \(current?.id.uuidString ?? "nil")")
+        // print("💾 CHATMODEL: After add - current conversation ID: \(current?.id.uuidString ?? "nil")")
         save()
     }
     
@@ -635,12 +635,12 @@ if let contents = contents {
     }
     
     public func save(_ removal: Bool = false, _ addition: Bool = false, _ update: Bool = false) {
-        print("💾 SAVE: Starting save operation...")
+        // print("💾 SAVE: Starting save operation...")
 
         // CRITICAL: Load latest from disk first to avoid overwriting changes from other devices
         let diskConversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) ?? []
-        print("💾 SAVE: Loaded \(diskConversations.count) conversations from disk")
-        print("💾 SAVE: Current in-memory has \(conversations.count) conversations")
+        // print("💾 SAVE: Loaded \(diskConversations.count) conversations from disk")
+        // print("💾 SAVE: Current in-memory has \(conversations.count) conversations")
 
         // Merge disk and in-memory conversations
         var mergedConversations: [UUID: Conversation] = [:]
@@ -655,30 +655,30 @@ if let contents = contents {
             if let diskConvo = mergedConversations[memConvo.id] {
                 // Conversation exists in both - use timestamp and content to decide
                 if memConvo.lastModified > diskConvo.lastModified {
-                    print("💾 SAVE: In-memory version of \(memConvo.id) is newer (\(memConvo.lastModified) > \(diskConvo.lastModified))")
+                    // print("💾 SAVE: In-memory version of \(memConvo.id) is newer (\(memConvo.lastModified) > \(diskConvo.lastModified))")
                     mergedConversations[memConvo.id] = memConvo
                 } else if memConvo.lastModified < diskConvo.lastModified {
-                    print("💾 SAVE: Disk version of \(diskConvo.id) is newer (\(diskConvo.lastModified) > \(memConvo.lastModified))")
+                    // print("💾 SAVE: Disk version of \(diskConvo.id) is newer (\(diskConvo.lastModified) > \(memConvo.lastModified))")
                     // Keep disk version
                 } else {
                     // Same timestamp - prefer the one with more content
                     if hasMoreContent(memConvo, diskConvo) {
-                        print("💾 SAVE: Same timestamp, in-memory has more content for \(memConvo.id)")
+                        // print("💾 SAVE: Same timestamp, in-memory has more content for \(memConvo.id)")
                         mergedConversations[memConvo.id] = memConvo
                     } else {
-                        print("💾 SAVE: Same timestamp, disk has more content for \(diskConvo.id)")
+                        // print("💾 SAVE: Same timestamp, disk has more content for \(diskConvo.id)")
                     }
                 }
             } else {
                 // New conversation only in memory
-                print("💾 SAVE: New conversation from memory: \(memConvo.id)")
+                // print("💾 SAVE: New conversation from memory: \(memConvo.id)")
                 mergedConversations[memConvo.id] = memConvo
             }
         }
 
         // Update in-memory conversations with merged result, sorted by lastAccessed (most recent first)
         self.conversations = Array(mergedConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
-        print("💾 SAVE: After merge, have \(self.conversations.count) total conversations (sorted by lastAccessed)")
+        // print("💾 SAVE: After merge, have \(self.conversations.count) total conversations (sorted by lastAccessed)")
 
         // Clean up duplicate empty conversations before saving
         var seenEmptyConversation = false
@@ -702,9 +702,9 @@ if let contents = contents {
         // Create backup before saving (for migration safety)
         createBackupBeforeSaving()
 
-        print("💾 CHATMODEL: Storing \(conversations.count) conversations to conversations.json...")
+        // print("💾 CHATMODEL: Storing \(conversations.count) conversations to conversations.json...")
         Storage.store(conversations, to: .cloud, as: "conversations.json")
-        print("💾 CHATMODEL: Storage.store() completed")
+        // print("💾 CHATMODEL: Storage.store() completed")
 
         // Save private conversations encrypted (with same merge logic)
         savePrivateConversationsWithMerge()
@@ -832,7 +832,7 @@ if let contents = contents {
     }
 
     private func savePrivateConversationsWithMerge() {
-        print("💾 SAVE PRIVATE: Starting save operation for private conversations...")
+        // print("💾 SAVE PRIVATE: Starting save operation for private conversations...")
         let cloudURL = Storage.getCloudURL()
         let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
 
@@ -843,7 +843,7 @@ if let contents = contents {
                 let encryptedData = try Data(contentsOf: privateConversationsURL)
                 let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
                 diskPrivateConversations = try JSONDecoder().decode([Conversation].self, from: decryptedData)
-                print("💾 SAVE PRIVATE: Loaded \(diskPrivateConversations.count) private conversations from disk")
+                // print("💾 SAVE PRIVATE: Loaded \(diskPrivateConversations.count) private conversations from disk")
             } catch {
                 print("💾 SAVE PRIVATE: Error loading private conversations: \(error)")
             }
@@ -862,10 +862,10 @@ if let contents = contents {
             if let diskConvo = mergedPrivateConversations[memConvo.id] {
                 // Conversation exists in both - use timestamp and content to decide
                 if memConvo.lastModified > diskConvo.lastModified {
-                    print("💾 SAVE PRIVATE: In-memory version of \(memConvo.id) is newer")
+                    // print("💾 SAVE PRIVATE: In-memory version of \(memConvo.id) is newer")
                     mergedPrivateConversations[memConvo.id] = memConvo
                 } else if memConvo.lastModified < diskConvo.lastModified {
-                    print("💾 SAVE PRIVATE: Disk version of \(diskConvo.id) is newer")
+                    // print("💾 SAVE PRIVATE: Disk version of \(diskConvo.id) is newer")
                     // Keep disk version
                 } else {
                     // Same timestamp - prefer the one with more content
@@ -875,14 +875,14 @@ if let contents = contents {
                 }
             } else {
                 // New conversation only in memory
-                print("💾 SAVE PRIVATE: New private conversation from memory: \(memConvo.id)")
+                // print("💾 SAVE PRIVATE: New private conversation from memory: \(memConvo.id)")
                 mergedPrivateConversations[memConvo.id] = memConvo
             }
         }
 
         // Update in-memory private conversations with merged result, sorted by lastAccessed (most recent first)
         self.privateConversations = Array(mergedPrivateConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
-        print("💾 SAVE PRIVATE: After merge, have \(self.privateConversations.count) total private conversations")
+        // print("💾 SAVE PRIVATE: After merge, have \(self.privateConversations.count) total private conversations")
 
         // Filter out empty private conversations
         let nonEmptyPrivateConversations = privateConversations.filter { convo in

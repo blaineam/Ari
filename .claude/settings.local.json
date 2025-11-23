@@ -79,7 +79,8 @@
       "Bash(codesign:*)",
       "Bash(/usr/libexec/PlistBuddy:*)",
       "Bash(sqlite3:*)",
-      "Bash(pgrep:*)"
+      "Bash(pgrep:*)",
+      "Bash(mkdir:*)"
     ],
     "deny": [],
     "ask": [],
