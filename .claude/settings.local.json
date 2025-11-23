@@ -80,7 +80,13 @@
       "Bash(/usr/libexec/PlistBuddy:*)",
       "Bash(sqlite3:*)",
       "Bash(pgrep:*)",
-      "Bash(mkdir:*)"
+      "Bash(mkdir:*)",
+      "Bash(git ls-tree:*)",
+      "Bash(git init:*)",
+      "Bash(git remote add:*)",
+      "Bash(git branch:*)",
+      "Bash(git push:*)",
+      "Bash(git remote set-url:*)"
     ],
     "deny": [],
     "ask": [],

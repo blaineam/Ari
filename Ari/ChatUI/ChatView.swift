@@ -1782,17 +1782,26 @@ struct ChatView: View {
                         print("DEBUG: Displaying \(selectedImages.count) selected images in UI")
                     }
             }
-            
+
             if !attachedDocumentContents.isEmpty {
                 attachedDocumentsView
+                    .onAppear {
+                        print("📎 DEBUG: Displaying \(attachedDocumentContents.count) attached documents in UI")
+                    }
             }
             #elseif os(macOS)
             if !selectedImages.isEmpty {
                 selectedImagesViewMacOS(selectedImages)
+                    .onAppear {
+                        print("DEBUG: Displaying \(selectedImages.count) selected images in UI")
+                    }
             }
-            
+
             if !attachedDocumentContents.isEmpty {
                 attachedDocumentsView
+                    .onAppear {
+                        print("📎 DEBUG: Displaying \(attachedDocumentContents.count) attached documents in UI")
+                    }
             }
             #endif
 
@@ -1924,7 +1933,7 @@ struct ChatView: View {
                         }
                     }
                     .onDrop(of: [.fileURL, .image, .text], isTargeted: nil) { providers in
-                        handleDroppedItems(providers)
+                        _ = handleDroppedItems(providers)
                         return true
                     }
                 
@@ -2617,22 +2626,86 @@ struct ChatView: View {
     private func handleDroppedItems(_ providers: [NSItemProvider]) -> Bool {
         print("📥 Handling dropped items: \(providers.count)")
 
-        for provider in providers {
-            // Handle file URLs (images and text files)
-            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                _ = provider.loadObject(ofClass: URL.self) { url, error in
-                    guard let url = url, error == nil else {
-                        print("❌ Failed to load dropped URL: \(error?.localizedDescription ?? "unknown")")
+        for (index, provider) in providers.enumerated() {
+            print("📦 Provider \(index + 1): registeredTypeIdentifiers = \(provider.registeredTypeIdentifiers)")
+
+            // Try to get file representation for any registered type
+            // This handles files with specific UTTypes like "public.json", "public.plain-text", etc.
+            if let typeIdentifier = provider.registeredTypeIdentifiers.first {
+                print("✓ Provider \(index + 1) using type identifier: \(typeIdentifier)")
+
+                _ = provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
+                    if let error = error {
+                        print("❌ Failed to load file representation: \(error.localizedDescription)")
                         return
                     }
 
-                    Task { @MainActor in
-                        await self.handleDroppedFile(url)
+                    guard let url = url else {
+                        print("❌ File URL is nil after loading")
+                        return
+                    }
+
+                    print("📂 Loaded file URL: \(url.path)")
+
+                    let fileName = url.lastPathComponent
+
+                    // IMPORTANT: loadFileRepresentation provides a temporary file that gets deleted
+                    // We must read/copy it immediately before this closure returns
+
+                    // Check if it's an image
+                    let imageExtensions = ["png", "jpg", "jpeg", "gif", "heic", "heif", "webp"]
+                    if imageExtensions.contains(url.pathExtension.lowercased()) {
+                        // For images, read the data immediately
+                        if let data = try? Data(contentsOf: url) {
+                            Task { @MainActor in
+                                #if canImport(UIKit)
+                                if let image = UIImage(data: data) {
+                                    self.selectedImages.append(image)
+                                    print("✅ Added dropped image file: \(fileName)")
+                                    print("🔢 Total selected images: \(self.selectedImages.count)")
+                                    // Delay scroll to allow view to render and expand
+                                    try? await Task.sleep(nanoseconds: 100_000_000)
+                                    self.scrollID = UUID()
+                                }
+                                #elseif canImport(AppKit)
+                                if let image = NSImage(data: data) {
+                                    self.selectedImages.append(image)
+                                    print("✅ Added dropped image file: \(fileName)")
+                                    print("🔢 Total selected images: \(self.selectedImages.count)")
+                                    // Delay scroll to allow view to render and expand
+                                    try? await Task.sleep(nanoseconds: 100_000_000)
+                                    self.scrollID = UUID()
+                                }
+                                #endif
+                            }
+                        } else {
+                            print("❌ Failed to read image data from temporary file")
+                        }
+                    }
+                    // Handle text files
+                    else if ["txt", "md", "markdown", "swift", "py", "js", "json", "xml", "html", "css"].contains(url.pathExtension.lowercased()) {
+                        // For text files, read the content immediately
+                        if let content = try? String(contentsOf: url, encoding: .utf8) {
+                            Task { @MainActor in
+                                self.attachedDocumentContents.append((name: fileName, content: content))
+                                print("✅ Added dropped text file as attachment: \(fileName)")
+                                print("🔢 Total attached documents: \(self.attachedDocumentContents.count)")
+                                print("📄 Document names: \(self.attachedDocumentContents.map { $0.name })")
+                                // Delay scroll to allow view to render and expand
+                                try? await Task.sleep(nanoseconds: 100_000_000)
+                                self.scrollID = UUID()
+                            }
+                        } else {
+                            print("❌ Failed to read text content from temporary file")
+                        }
+                    } else {
+                        print("⚠️ Unsupported file type: \(url.pathExtension)")
                     }
                 }
             }
-            // Handle images directly (platform-specific)
+            // Fallback: Handle images directly (platform-specific)
             else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                print("✓ Provider \(index + 1) has image identifier")
                 #if canImport(UIKit)
                 _ = provider.loadObject(ofClass: UIImage.self) { image, error in
                     guard let image = image as? UIImage, error == nil else { return }
@@ -2640,6 +2713,10 @@ struct ChatView: View {
                     Task { @MainActor in
                         self.selectedImages.append(image)
                         print("✅ Added dropped image to selection")
+                        print("🔢 Total selected images: \(self.selectedImages.count)")
+                        // Delay scroll to allow view to render and expand
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        self.scrollID = UUID()
                     }
                 }
                 #elseif canImport(AppKit)
@@ -2649,6 +2726,10 @@ struct ChatView: View {
                     Task { @MainActor in
                         self.selectedImages.append(image)
                         print("✅ Added dropped image to selection")
+                        print("🔢 Total selected images: \(self.selectedImages.count)")
+                        // Delay scroll to allow view to render and expand
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        self.scrollID = UUID()
                     }
                 }
                 #endif
@@ -2671,11 +2752,23 @@ struct ChatView: View {
                 if let image = UIImage(data: data) {
                     selectedImages.append(image)
                     print("✅ Added dropped image file: \(url.lastPathComponent)")
+                    print("🔢 Total selected images: \(selectedImages.count)")
+                    // Delay scroll to allow view to render and expand
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        scrollID = UUID()
+                    }
                 }
                 #elseif canImport(AppKit)
                 if let image = NSImage(data: data) {
                     selectedImages.append(image)
                     print("✅ Added dropped image file: \(url.lastPathComponent)")
+                    print("🔢 Total selected images: \(selectedImages.count)")
+                    // Delay scroll to allow view to render and expand
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        scrollID = UUID()
+                    }
                 }
                 #endif
             } catch {
@@ -2686,13 +2779,16 @@ struct ChatView: View {
         else if ["txt", "md", "markdown", "swift", "py", "js", "json", "xml", "html", "css"].contains(url.pathExtension.lowercased()) {
             do {
                 let content = try String(contentsOf: url, encoding: .utf8)
-                // Append to input text
-                if inputText.isEmpty {
-                    inputText = content
-                } else {
-                    inputText += "\n\n" + content
+                // Add as document attachment instead of appending to input text
+                attachedDocumentContents.append((name: url.lastPathComponent, content: content))
+                print("✅ Added dropped text file as attachment: \(url.lastPathComponent)")
+                print("🔢 Total attached documents: \(attachedDocumentContents.count)")
+                print("📄 Document names: \(attachedDocumentContents.map { $0.name })")
+                // Delay scroll to allow view to render and expand
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                    scrollID = UUID()
                 }
-                print("✅ Added dropped text file content: \(url.lastPathComponent)")
             } catch {
                 print("❌ Failed to read text from dropped file: \(error)")
             }
@@ -8123,6 +8219,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                                 deleteSelectedMedia(selectedItems)
                             }
                         ],
+                        initialScrollIndex: conversation.lastViewedMediaIndex,
                         onSelect: { index in
                             chatModel.current?.lastViewedMediaIndex = index
                             chatModel.save()
@@ -8187,6 +8284,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                             deleteSelectedMedia(selectedItems)
                         }
                     ],
+                    initialScrollIndex: conversation.lastViewedMediaIndex,
                     onSelect: { index in
                         chatModel.current?.lastViewedMediaIndex = index
                         chatModel.save()
