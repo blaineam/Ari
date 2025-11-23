@@ -10,12 +10,402 @@ import Combine
 import SwiftUI
 import MarkdownUI
 import WebKit
+import MediaGallery
+import UniformTypeIdentifiers
 #if os(iOS)
 import Speech
 import AVFoundation
 import UIKit
 import QuickLook
 #endif
+
+#if canImport(AppKit)
+import AppKit
+#endif
+
+/// Extension to gather all media items from a conversation
+extension Conversation {
+    func getAllMediaItems() -> [any MediaItem] {
+        // Check if running in preview environment
+        let isPreview = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+
+        // Return empty array in preview to avoid file system access issues
+        guard !isPreview else {
+            print("📸 Running in preview mode, returning empty media items")
+            return []
+        }
+
+        var items: [any MediaItem] = []
+
+        for (index, message) in messages.enumerated() {
+            // Find the user prompt for generated images
+            var userPrompt: String? = nil
+            var modelName: String? = nil
+
+            // For bot messages with images, look for the previous user message
+            if !message.isCurrentUser && message.imageFilename != nil {
+                // Find the most recent user message before this bot message
+                for i in stride(from: index - 1, through: 0, by: -1) {
+                    if messages[i].isCurrentUser {
+                        userPrompt = messages[i].content
+                        break
+                    }
+                }
+
+                // Get model info from the message
+                if let provider = message.generatedByProvider,
+                   let model = message.generatedByModel {
+                    modelName = ModelSelectionHelper.getDisplayName(for: model, provider: provider)
+                }
+            }
+
+            if let imageFilename = message.imageFilename {
+                let documentsURL = Storage.getURL(for: .cloud)
+                let url = documentsURL
+                    .appendingPathComponent(isPrivate ? "PrivateGeneratedImages" : "GeneratedImages")
+                    .appendingPathComponent(imageFilename)
+
+                // Check if file exists before checking if animated
+                let isAnimated = FileManager.default.fileExists(atPath: url.path) && AnimatedImageHelper.isAnimatedImageFile(url)
+                print("📸 MediaGallery: Adding generated image '\(imageFilename)' with prompt: '\(userPrompt ?? "nil")' and model: '\(modelName ?? "nil")'")
+                items.append(AriMessageMediaItem(
+                    filename: imageFilename,
+                    isPrivate: isPrivate,
+                    isUserImage: false,
+                    isAnimated: isAnimated,
+                    userPrompt: userPrompt,
+                    modelName: modelName
+                ))
+            }
+
+            if let userImageFilename = message.userImageFilename {
+                let documentsURL = Storage.getURL(for: .cloud)
+                let url = documentsURL
+                    .appendingPathComponent(isPrivate ? "PrivateUserImages" : "UserImages")
+                    .appendingPathComponent(userImageFilename)
+
+                // Check if file exists before checking if animated
+                let isAnimated = FileManager.default.fileExists(atPath: url.path) && AnimatedImageHelper.isAnimatedImageFile(url)
+                items.append(AriMessageMediaItem(
+                    filename: userImageFilename,
+                    isPrivate: isPrivate,
+                    isUserImage: true,
+                    isAnimated: isAnimated
+                ))
+            }
+
+            if let userImageFilenames = message.userImageFilenames {
+                let documentsURL = Storage.getURL(for: .cloud)
+                for filename in userImageFilenames {
+                    let url = documentsURL
+                        .appendingPathComponent(isPrivate ? "PrivateUserImages" : "UserImages")
+                        .appendingPathComponent(filename)
+
+                    // Check if file exists before checking if animated
+                    let isAnimated = FileManager.default.fileExists(atPath: url.path) && AnimatedImageHelper.isAnimatedImageFile(url)
+                    items.append(AriMessageMediaItem(
+                        filename: filename,
+                        isPrivate: isPrivate,
+                        isUserImage: true,
+                        isAnimated: isAnimated
+                    ))
+                }
+            }
+        }
+
+        print("📸 Gathered \(items.count) media items from conversation")
+        return items
+    }
+}
+
+/// Ari-specific MediaItem implementation for message images
+struct AriMessageMediaItem: MediaItem {
+    let id: UUID
+    let type: MediaType
+    let filename: String
+    let isPrivate: Bool
+    let isUserImage: Bool
+    let userPrompt: String?
+    let modelName: String?
+
+    init(id: UUID = UUID(), filename: String, isPrivate: Bool, isUserImage: Bool = false, isAnimated: Bool = false, userPrompt: String? = nil, modelName: String? = nil) {
+        self.id = id
+        self.filename = filename
+        self.isPrivate = isPrivate
+        self.isUserImage = isUserImage
+        self.type = isAnimated ? .animatedImage : .image
+        self.userPrompt = userPrompt
+        self.modelName = modelName
+    }
+
+    func loadImage() async -> PlatformImage? {
+        print("🔍 [loadImage] Called for: \(filename), isPrivate: \(isPrivate)")
+
+        // Check if running in preview environment
+        let isPreview = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+        guard !isPreview else {
+            print("📸 Running in preview mode, skipping image load")
+            return nil
+        }
+
+        let url = getImageURL()
+        print("🔍 [loadImage] URL: \(url.path)")
+
+        // Check if file exists first, try iCloud download if needed
+        if !FileManager.default.fileExists(atPath: url.path) {
+            print("⚠️ [loadImage] File does not exist locally: \(url.path)")
+
+            // Try to download from iCloud
+            do {
+                print("📥 [loadImage] Attempting iCloud download...")
+                try FileManager.default.startDownloadingUbiquitousItem(at: url)
+
+                // Wait up to 5 seconds for download
+                for i in 1...10 {
+                    if FileManager.default.fileExists(atPath: url.path) {
+                        print("✅ [loadImage] iCloud download completed after \(i * 500)ms")
+                        break
+                    }
+                    try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+                }
+
+                // Final check
+                guard FileManager.default.fileExists(atPath: url.path) else {
+                    print("❌ [loadImage] File still unavailable after iCloud download attempt")
+                    return nil
+                }
+            } catch {
+                print("❌ [loadImage] iCloud download error: \(error)")
+                return nil
+            }
+        } else {
+            print("✅ [loadImage] File exists locally")
+        }
+
+        do {
+            let coordinator = NSFileCoordinator()
+            var coordinatedURL: URL?
+            var coordinationError: NSError?
+
+            coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { newURL in
+                coordinatedURL = newURL
+            }
+
+            guard coordinationError == nil, let fileURL = coordinatedURL else {
+                print("⚠️ File coordination error: \(coordinationError?.localizedDescription ?? "unknown")")
+                return nil
+            }
+
+            if isPrivate {
+                guard let data = try? Data(contentsOf: fileURL) else {
+                    print("⚠️ Failed to read encrypted image data from: \(fileURL.path)")
+                    return nil
+                }
+
+                guard let decryptedData = try? EncryptionManager.shared.decrypt(data) else {
+                    print("⚠️ Failed to decrypt image: \(filename)")
+                    return nil
+                }
+
+                #if canImport(UIKit)
+                guard let image = UIImage(data: decryptedData) else {
+                    print("⚠️ Failed to create UIImage from decrypted data: \(filename)")
+                    return nil
+                }
+                return image
+                #elseif canImport(AppKit)
+                guard let image = NSImage(data: decryptedData) else {
+                    print("⚠️ Failed to create NSImage from decrypted data: \(filename)")
+                    return nil
+                }
+                return image
+                #endif
+            } else {
+                #if canImport(UIKit)
+                guard let image = UIImage(contentsOfFile: fileURL.path) else {
+                    print("⚠️ Failed to load UIImage from file: \(fileURL.path)")
+                    return nil
+                }
+                return image
+                #elseif canImport(AppKit)
+                guard let image = NSImage(contentsOfFile: fileURL.path) else {
+                    print("⚠️ Failed to load NSImage from file: \(fileURL.path)")
+                    return nil
+                }
+                return image
+                #endif
+            }
+        }
+    }
+
+    func loadVideoURL() async -> URL? {
+        nil
+    }
+
+    func getAnimatedImageDuration() async -> TimeInterval? {
+        guard type == .animatedImage else { return nil }
+
+        let url = getImageURL()
+
+        do {
+            if isPrivate {
+                guard let data = try? Data(contentsOf: url),
+                      let decryptedData = try? EncryptionManager.shared.decrypt(data) else {
+                    return nil
+                }
+                return await AnimatedImageHelper.getAnimatedImageDuration(from: decryptedData)
+            } else {
+                return await AnimatedImageHelper.getAnimatedImageDuration(from: url)
+            }
+        }
+    }
+
+    func getVideoDuration() async -> TimeInterval? {
+        nil
+    }
+
+    func getShareableItem() async -> Any? {
+        print("🔍 AriMessageMediaItem.getShareableItem() called for: \(filename)")
+        let url = getImageURL()
+
+        // Check if file exists
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            print("⚠️ Image file does not exist for sharing: \(url.path)")
+            return nil
+        }
+
+        do {
+            let coordinator = NSFileCoordinator()
+            var coordinatedURL: URL?
+            var coordinationError: NSError?
+
+            coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { newURL in
+                coordinatedURL = newURL
+            }
+
+            guard coordinationError == nil, let fileURL = coordinatedURL else {
+                print("⚠️ File coordination error: \(coordinationError?.localizedDescription ?? "unknown")")
+                return nil
+            }
+
+            // Create a unique temporary file URL using UUID
+            let tempDir = FileManager.default.temporaryDirectory
+            let uniqueFilename = "\(UUID().uuidString)_\(filename)"
+            let tempURL = tempDir.appendingPathComponent(uniqueFilename)
+
+            print("🔍 Creating temp file: \(tempURL.path)")
+            print("🔍 Original file: \(url.path)")
+            print("🔍 Is private: \(isPrivate)")
+
+            // For non-private images, copy to temp and share the file
+            if !isPrivate {
+                let data = try Data(contentsOf: fileURL)
+                try data.write(to: tempURL)
+
+                // Verify the file was written
+                guard FileManager.default.fileExists(atPath: tempURL.path) else {
+                    print("⚠️ Failed to write temporary file for sharing")
+                    return nil
+                }
+
+                print("✅ AriMessageMediaItem: Returning file URL: \(tempURL.path)")
+                print("✅ File size: \(data.count) bytes")
+                return tempURL
+            }
+
+            // For private (encrypted) images, decrypt and create temporary file
+            guard let data = try? Data(contentsOf: fileURL),
+                  let decryptedData = try? EncryptionManager.shared.decrypt(data) else {
+                print("⚠️ Failed to decrypt image for sharing")
+                return nil
+            }
+
+            // Write the decrypted data to temporary file
+            try decryptedData.write(to: tempURL)
+
+            // Verify the file was written
+            guard FileManager.default.fileExists(atPath: tempURL.path) else {
+                print("⚠️ Failed to write temporary decrypted file for sharing")
+                return nil
+            }
+
+            print("✅ AriMessageMediaItem: Returning decrypted file URL: \(tempURL.path)")
+            print("✅ File size: \(decryptedData.count) bytes")
+            return tempURL
+        } catch {
+            print("⚠️ Failed to prepare file for sharing: \(error)")
+            return nil
+        }
+    }
+
+    func getCaption() async -> String? {
+        // Skip caption generation for user images
+        guard !isUserImage else {
+            return nil
+        }
+
+        var prompt: String?
+        var model: String?
+
+        // Try reading from EXIF metadata first
+        let imageURL = getImageURL()
+        if FileManager.default.fileExists(atPath: imageURL.path) {
+            // For non-private images, read EXIF directly
+            if !isPrivate {
+                prompt = ImageEncryptionHelper.shared.readUserPromptFromEXIF(imageURL: imageURL)
+                model = ImageEncryptionHelper.shared.readModelNameFromEXIF(imageURL: imageURL)
+            } else {
+                // For private images, decrypt first then read EXIF
+                if let decryptedData = try? ImageEncryptionHelper.shared.loadGeneratedImage(filename: filename, isPrivate: true) {
+                    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+                    try? decryptedData.write(to: tempURL)
+                    prompt = ImageEncryptionHelper.shared.readUserPromptFromEXIF(imageURL: tempURL)
+                    model = ImageEncryptionHelper.shared.readModelNameFromEXIF(imageURL: tempURL)
+                    try? FileManager.default.removeItem(at: tempURL)
+                }
+            }
+        }
+
+        // Fallback to stored userPrompt/modelName if EXIF reading failed
+        if prompt == nil {
+            prompt = userPrompt
+            model = modelName
+        }
+
+        // Format caption
+        if let prompt = prompt {
+            let caption: String
+            if let model = model {
+                caption = "\(prompt)\n\nModel: \(model)"
+            } else {
+                caption = prompt
+            }
+            print("📝 AriMediaItem: Returning caption for \(filename): \(caption.prefix(50))...")
+            return caption
+        }
+
+        print("📝 AriMediaItem: No caption for \(filename)")
+        return nil
+    }
+
+    func hasAudioTrack() async -> Bool {
+        false
+    }
+
+    private func getImageURL() -> URL {
+        // Use .cloud to get iCloud directory (same as where images are saved)
+        let documentsURL = Storage.getURL(for: .cloud)
+        let subdirectory: String
+
+        if isUserImage {
+            subdirectory = isPrivate ? "PrivateUserImages" : "UserImages"
+        } else {
+            subdirectory = isPrivate ? "PrivateGeneratedImages" : "GeneratedImages"
+        }
+
+        return documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+    }
+}
 
 struct ChatView: View {
     @ObservedObject var chatModel: ChatModel = ChatModel.shared
@@ -128,6 +518,16 @@ struct ChatView: View {
     @State private var shareItemURL: URL?
     @State private var showingShareFormatDialog = false
     @State private var imageGenerationHelper: ImageGenerationHelper?
+
+    // Media Gallery
+    @State private var showingMediaGallery = false
+    @State private var showMediaGrid = true
+    @AppStorage("MediaGallery_SlideshowDuration") private var slideshowDuration: Double = 5.0
+
+    // Template character escape dialog
+    @State private var showingTemplateEscapeDialog = false
+    @State private var unescapedTextToProcess = ""
+    @State private var isProcessingPaste = false
 
     @FocusState private var inputFocused: Bool
     @State private var scrollID = UUID()
@@ -348,8 +748,13 @@ struct ChatView: View {
                 // which are used when executing queries via overrideProvider/overrideModel parameters
             }
         }
-        .onChange(of: inputText) { _, newValue in
+        .onChange(of: inputText) { oldValue, newValue in
             updateConversationTitle(newValue)
+
+            // Check for unescaped template characters when text changes
+            if !isProcessingPaste && oldValue != newValue && !newValue.isEmpty {
+                checkForUnescapedTemplateCharacters(newValue, oldValue: oldValue)
+            }
         }
         .onChange(of: bot.response) { oldValue, newValue in
             // Only handle if the response actually changed
@@ -434,6 +839,18 @@ struct ChatView: View {
                 }
             )
         }
+        .sheet(isPresented: $showingTemplateEscapeDialog) {
+            TemplateEscapeDialogView(
+                unescapedText: unescapedTextToProcess,
+                onAutoEscape: {
+                    autoEscapeTemplateCharacters()
+                    showingTemplateEscapeDialog = false
+                },
+                onKeepAsIs: {
+                    showingTemplateEscapeDialog = false
+                }
+            )
+        }
         .alert(busyProviderTitle, isPresented: $showingProviderBusyDialog) {
             Button("Stop Other Conversation", role: .destructive) {
                 handleStopBusyConversation()
@@ -485,7 +902,7 @@ struct ChatView: View {
         }
         #else
         .sheet(item: $shareItemURL) { url in
-            ShareSheet(activityItems: [url])
+            ShareSheet(items: [url])
         }
         .onChange(of: shareItemURL) { _, newValue in
             if newValue == nil {
@@ -494,6 +911,14 @@ struct ChatView: View {
             }
         }
         #endif
+        .modifier(MediaGallerySheetModifier(
+            showingMediaGallery: $showingMediaGallery,
+            showMediaGrid: $showMediaGrid,
+            chatModel: chatModel,
+            slideshowDuration: slideshowDuration,
+            shareSelectedMedia: shareSelectedMedia,
+            deleteSelectedMedia: deleteSelectedMedia
+        ))
         .confirmationDialog("Choose Share Format", isPresented: $showingShareFormatDialog, titleVisibility: .visible) {
             Button("HTML File") {
                 Task {
@@ -887,6 +1312,16 @@ struct ChatView: View {
                         Label("Export Generated Images", systemImage: "square.and.arrow.up.on.square")
                     }
                 }
+
+                // Check if there are any media items (images or videos) in the conversation
+                if messages.contains(where: { $0.imageFilename != nil || $0.userImageFilename != nil || $0.userImageFilenames != nil }) {
+                    Button(action: {
+                        showingMediaGallery = true
+                        showMediaGrid = true
+                    }) {
+                        Label("View Media Gallery", systemImage: "photo.on.rectangle.angled")
+                    }
+                }
             }
 
             #if os(macOS)
@@ -1168,6 +1603,9 @@ struct ChatView: View {
                             } : nil,
                             onSwitchModel: { provider, model in
                                 switchToModel(provider: provider, model: model)
+                            },
+                            onOpenInGallery: { filename in
+                                openMediaGalleryAtImage(filename: filename)
                             }
                         )
                         .id(message)
@@ -1484,6 +1922,10 @@ struct ChatView: View {
                                 queryLLM()
                             }
                         }
+                    }
+                    .onDrop(of: [.fileURL, .image, .text], isTargeted: nil) { providers in
+                        handleDroppedItems(providers)
+                        return true
                     }
                 
                 // Microphone button
@@ -2168,6 +2610,94 @@ struct ChatView: View {
         let success = await chatModel.unlockPrivateSection()
         if !success {
             print("Failed to authenticate for private conversations")
+        }
+    }
+
+    // MARK: - Drag and Drop Support
+    private func handleDroppedItems(_ providers: [NSItemProvider]) -> Bool {
+        print("📥 Handling dropped items: \(providers.count)")
+
+        for provider in providers {
+            // Handle file URLs (images and text files)
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                _ = provider.loadObject(ofClass: URL.self) { url, error in
+                    guard let url = url, error == nil else {
+                        print("❌ Failed to load dropped URL: \(error?.localizedDescription ?? "unknown")")
+                        return
+                    }
+
+                    Task { @MainActor in
+                        await self.handleDroppedFile(url)
+                    }
+                }
+            }
+            // Handle images directly (platform-specific)
+            else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                #if canImport(UIKit)
+                _ = provider.loadObject(ofClass: UIImage.self) { image, error in
+                    guard let image = image as? UIImage, error == nil else { return }
+
+                    Task { @MainActor in
+                        self.selectedImages.append(image)
+                        print("✅ Added dropped image to selection")
+                    }
+                }
+                #elseif canImport(AppKit)
+                _ = provider.loadObject(ofClass: NSImage.self) { image, error in
+                    guard let image = image as? NSImage, error == nil else { return }
+
+                    Task { @MainActor in
+                        self.selectedImages.append(image)
+                        print("✅ Added dropped image to selection")
+                    }
+                }
+                #endif
+            }
+        }
+
+        return true
+    }
+
+    @MainActor
+    private func handleDroppedFile(_ url: URL) async {
+        print("📥 Handling dropped file: \(url.lastPathComponent)")
+
+        // Check if it's an image
+        let imageExtensions = ["png", "jpg", "jpeg", "gif", "heic", "heif", "webp"]
+        if imageExtensions.contains(url.pathExtension.lowercased()) {
+            do {
+                let data = try Data(contentsOf: url)
+                #if canImport(UIKit)
+                if let image = UIImage(data: data) {
+                    selectedImages.append(image)
+                    print("✅ Added dropped image file: \(url.lastPathComponent)")
+                }
+                #elseif canImport(AppKit)
+                if let image = NSImage(data: data) {
+                    selectedImages.append(image)
+                    print("✅ Added dropped image file: \(url.lastPathComponent)")
+                }
+                #endif
+            } catch {
+                print("❌ Failed to load image from dropped file: \(error)")
+            }
+        }
+        // Check if it's a text file
+        else if ["txt", "md", "markdown", "swift", "py", "js", "json", "xml", "html", "css"].contains(url.pathExtension.lowercased()) {
+            do {
+                let content = try String(contentsOf: url, encoding: .utf8)
+                // Append to input text
+                if inputText.isEmpty {
+                    inputText = content
+                } else {
+                    inputText += "\n\n" + content
+                }
+                print("✅ Added dropped text file content: \(url.lastPathComponent)")
+            } catch {
+                print("❌ Failed to read text from dropped file: \(error)")
+            }
+        } else {
+            print("⚠️ Unsupported file type: \(url.pathExtension)")
         }
     }
 
@@ -3013,6 +3543,141 @@ struct ChatView: View {
 
         chatModel.update(currentConversation)
         print("📝 Generated title from draft: \(currentConversation.title)")
+    }
+
+    private func checkForUnescapedTemplateCharacters(_ newValue: String, oldValue: String) {
+        // Don't check if already processing or if dialog is already showing
+        guard !showingTemplateEscapeDialog else { return }
+
+        // Check if text contains unescaped { or }
+        let hasUnescapedBrackets = containsUnescapedTemplateBrackets(newValue)
+
+        // Only show dialog if we detected unescaped characters
+        if hasUnescapedBrackets {
+            unescapedTextToProcess = newValue
+            showingTemplateEscapeDialog = true
+        }
+    }
+
+    private func containsUnescapedTemplateBrackets(_ text: String) -> Bool {
+        // If text starts with "templated:", it's intentional template syntax
+        if text.lowercased().hasPrefix("templated:") {
+            return false
+        }
+
+        // Check for unescaped {, }, or ,
+        // Escaped would be \{, \}, or \,
+        var index = text.startIndex
+        while index < text.endIndex {
+            let char = text[index]
+
+            if char == "{" || char == "}" || char == "," {
+                // Check if it's escaped
+                if index > text.startIndex {
+                    let prevIndex = text.index(before: index)
+                    if text[prevIndex] == "\\" {
+                        // This character is escaped, skip it
+                        index = text.index(after: index)
+                        continue
+                    }
+                }
+                // Found unescaped template character
+                return true
+            }
+
+            index = text.index(after: index)
+        }
+
+        return false
+    }
+
+    private func autoEscapeTemplateCharacters() {
+        isProcessingPaste = true
+        defer { isProcessingPaste = false }
+
+        let text = unescapedTextToProcess
+
+        // Check if text already has "templated:" prefix
+        let hasTemplatedPrefix = text.lowercased().hasPrefix("templated:")
+
+        if hasTemplatedPrefix {
+            // Just escape the brackets
+            let escaped = escapeTemplateBrackets(text)
+            inputText = escaped
+        } else {
+            // Format as CSV-style templated prompt
+            let formatted = formatAsTemplatedPrompt(text)
+            inputText = formatted
+        }
+
+        // Update draft
+        if var currentConversation = chatModel.current {
+            currentConversation.draftPrompt = inputText
+            chatModel.update(currentConversation)
+        }
+    }
+
+    private func escapeTemplateBrackets(_ text: String) -> String {
+        var result = ""
+        var index = text.startIndex
+
+        while index < text.endIndex {
+            let char = text[index]
+
+            if char == "{" || char == "}" || char == "," {
+                // Check if already escaped
+                if index > text.startIndex {
+                    let prevIndex = text.index(before: index)
+                    if text[prevIndex] == "\\" {
+                        // Already escaped
+                        result.append(char)
+                        index = text.index(after: index)
+                        continue
+                    }
+                }
+                // Escape it
+                result.append("\\")
+                result.append(char)
+            } else {
+                result.append(char)
+            }
+
+            index = text.index(after: index)
+        }
+
+        return result
+    }
+
+    private func formatAsTemplatedPrompt(_ text: String) -> String {
+        // Treat each line as a CSV row and wrap in brackets
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+
+        if lines.isEmpty {
+            return text
+        }
+
+        // Build templated prompt
+        var result = "templated: "
+
+        for (index, line) in lines.enumerated() {
+            // Remove newlines within the line and replace with spaces
+            let cleanedLine = line.replacingOccurrences(of: "\r", with: " ")
+                                 .replacingOccurrences(of: "\n", with: " ")
+                                 .trimmingCharacters(in: .whitespaces)
+
+            // Escape any existing brackets in the content
+            let escapedLine = escapeTemplateBrackets(cleanedLine)
+
+            // Wrap in brackets
+            result += "{\(escapedLine)}"
+
+            // Add space between bracket blocks (except after last one)
+            if index < lines.count - 1 {
+                result += " "
+            }
+        }
+
+        return result
     }
 
     private var busyProviderTitle: String {
@@ -4737,7 +5402,12 @@ struct ChatView: View {
                 let isCurrentlyViewed = targetResult.isCurrentlyViewed
 
                 let isPrivate = targetConversation.isPrivate
-                let filename = try ImageEncryptionHelper.shared.saveGeneratedImage(data: data, isPrivate: isPrivate)
+                let filename = try ImageEncryptionHelper.shared.saveGeneratedImage(
+                    data: data,
+                    isPrivate: isPrivate,
+                    userPrompt: prompt,
+                    modelName: imageModel
+                )
 
                 // Update the last AI message with the image
                 if let lastMessage = targetConversation.messages.last,
@@ -5558,6 +6228,188 @@ struct ChatView: View {
         }
     }
 
+    // MARK: - Media Gallery Multi-Select Functions
+
+    private func shareSelectedMedia(_ selectedItems: [any MediaItem]) {
+        print("📤 Sharing \(selectedItems.count) media items")
+
+        Task {
+            var urls: [URL] = []
+
+            for item in selectedItems {
+                // Get the shareable item for each media item
+                if let shareableItem = await item.getShareableItem() {
+                    if let url = shareableItem as? URL {
+                        urls.append(url)
+                    } else if let image = shareableItem as? PlatformImage {
+                        // Save image to temp file
+                        let tempDir = FileManager.default.temporaryDirectory
+                        let filename = "share_\(UUID().uuidString).png"
+                        let tempURL = tempDir.appendingPathComponent(filename)
+
+                        #if canImport(UIKit)
+                        if let data = image.pngData() {
+                            try? data.write(to: tempURL)
+                            urls.append(tempURL)
+                        }
+                        #elseif canImport(AppKit)
+                        if let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                           let dest = CGImageDestinationCreateWithURL(tempURL as CFURL, UTType.png.identifier as CFString, 1, nil) {
+                            CGImageDestinationAddImage(dest, cgImage, nil)
+                            CGImageDestinationFinalize(dest)
+                            urls.append(tempURL)
+                        }
+                        #endif
+                    }
+                }
+            }
+
+            await MainActor.run {
+                if !urls.isEmpty {
+                    #if os(iOS)
+                    let activityVC = UIActivityViewController(activityItems: urls, applicationActivities: nil)
+                    if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+                       let rootViewController = windowScene.windows.first?.rootViewController {
+                        rootViewController.present(activityVC, animated: true)
+                    }
+                    #elseif os(macOS)
+                    let picker = NSSharingServicePicker(items: urls)
+                    if let view = NSApp.keyWindow?.contentView {
+                        picker.show(relativeTo: .zero, of: view, preferredEdge: .minY)
+                    }
+                    #endif
+                }
+            }
+        }
+    }
+
+    private func deleteSelectedMedia(_ selectedItems: [any MediaItem]) {
+        print("📸 Deleting \(selectedItems.count) media items")
+
+        guard var conversation = chatModel.current else { return }
+
+        // Extract filenames from the selected items
+        var filenames: Set<String> = []
+        for item in selectedItems {
+            if let ariItem = item as? AriMessageMediaItem {
+                filenames.insert(ariItem.filename)
+            }
+        }
+
+        guard !filenames.isEmpty else { return }
+
+        // Delete the files from disk (use .cloud to match where files are stored)
+        let documentsURL = Storage.getURL(for: .cloud)
+        for filename in filenames {
+            // Try all possible locations
+            let locations = [
+                documentsURL
+                    .appendingPathComponent(conversation.isPrivate ? "PrivateGeneratedImages" : "GeneratedImages")
+                    .appendingPathComponent(filename),
+                documentsURL
+                    .appendingPathComponent(conversation.isPrivate ? "PrivateUserImages" : "UserImages")
+                    .appendingPathComponent(filename)
+            ]
+
+            for location in locations {
+                if FileManager.default.fileExists(atPath: location.path) {
+                    do {
+                        try FileManager.default.removeItem(at: location)
+                        print("✅ Deleted file: \(filename)")
+                    } catch {
+                        print("❌ Failed to delete file \(filename): \(error)")
+                    }
+                }
+            }
+        }
+
+        // Update messages to remove the deleted images
+        for i in 0..<conversation.messages.count {
+            var message = conversation.messages[i]
+            var modified = false
+
+            // Check and remove imageFilename
+            if let imageFilename = message.imageFilename, filenames.contains(imageFilename) {
+                message.imageFilename = nil
+                modified = true
+                print("📝 Removed imageFilename from message \(i)")
+            }
+
+            // Check and remove userImageFilename
+            if let userImageFilename = message.userImageFilename, filenames.contains(userImageFilename) {
+                message.userImageFilename = nil
+                modified = true
+                print("📝 Removed userImageFilename from message \(i)")
+            }
+
+            // Check and remove from userImageFilenames array
+            if let userImageFilenames = message.userImageFilenames {
+                let filtered = userImageFilenames.filter { !filenames.contains($0) }
+                if filtered.count != userImageFilenames.count {
+                    message.userImageFilenames = filtered.isEmpty ? nil : filtered
+                    modified = true
+                    print("📝 Removed \(userImageFilenames.count - filtered.count) images from userImageFilenames in message \(i)")
+                }
+            }
+
+            // If we modified this message and it was a bot message with only an image, delete the entire message
+            if modified {
+                let isEmptyBotMessage = !message.isCurrentUser &&
+                    (message.content.isEmpty || message.content == "Here's the generated image:" || message.content.starts(with: "Here's")) &&
+                    message.imageFilename == nil &&
+                    message.userImageFilename == nil &&
+                    (message.userImageFilenames ?? []).isEmpty
+
+                if isEmptyBotMessage {
+                    // Mark for deletion instead of modifying
+                    print("📝 Marking empty bot message \(i) for deletion")
+                    message.content = "[DELETED]" // Mark for deletion
+                }
+
+                conversation.messages[i] = message
+            }
+        }
+
+        // Remove messages marked for deletion
+        conversation.messages = conversation.messages.filter { $0.content != "[DELETED]" }
+
+        // Update the conversation in the model
+        chatModel.current = conversation
+        chatModel.save()
+
+        // Refresh the gallery
+        withAnimation {
+            // Force refresh by toggling the gallery
+            showingMediaGallery = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                self.showingMediaGallery = true
+            }
+        }
+
+        print("✅ Deleted \(filenames.count) media items and updated messages")
+    }
+
+    private func openMediaGalleryAtImage(filename: String) {
+        guard let conversation = chatModel.current else { return }
+        let mediaItems = conversation.getAllMediaItems()
+
+        // Find the index of this filename in the media items
+        if let index = mediaItems.firstIndex(where: { item in
+            if let ariItem = item as? AriMessageMediaItem {
+                return ariItem.filename == filename
+            }
+            return false
+        }) {
+            // Set the last viewed index and open directly in full view (not grid)
+            chatModel.current?.lastViewedMediaIndex = index
+            chatModel.save()
+            showMediaGrid = false  // Open directly in fullscreen gallery view
+            showingMediaGallery = true
+        } else {
+            print("📸 Could not find media item with filename: \(filename)")
+        }
+    }
+
     // MARK: - Share Conversation Functions
 
     private func shareConversation(asImage: Bool) async {
@@ -6045,10 +6897,10 @@ struct ChatView: View {
 #if os(iOS)
 // MARK: - iOS Share Sheet
 struct ShareSheet: UIViewControllerRepresentable {
-    let activityItems: [Any]
+    let items: [Any]
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
         return controller
     }
 
@@ -6444,6 +7296,96 @@ struct TemplateConfirmDialogView: View {
         }
         .padding(30)
         .frame(width: 450)
+    }
+}
+
+// MARK: - Template Escape Dialog
+
+struct TemplateEscapeDialogView: View {
+    let unescapedText: String
+    let onAutoEscape: () -> Void
+    let onKeepAsIs: () -> Void
+
+    var body: some View {
+        VStack(spacing: 20) {
+            // Header
+            HStack {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.largeTitle)
+                    .foregroundColor(.orange)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Unescaped Template Characters Detected")
+                        .font(.headline)
+                    Text("Your text contains {, }, or , characters")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+
+                Spacer()
+            }
+            .padding()
+
+            Divider()
+
+            // Preview
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Preview of pasted text:")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+
+                ScrollView {
+                    Text(unescapedText)
+                        .font(.system(.body, design: .monospaced))
+                        .padding()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.secondary.opacity(0.1))
+                        .cornerRadius(8)
+                }
+                .frame(maxHeight: 200)
+            }
+            .padding(.horizontal)
+
+            Divider()
+
+            // Explanation
+            VStack(alignment: .leading, spacing: 8) {
+                Text("What would you like to do?")
+                    .font(.headline)
+
+                Text("• Auto-escape: Wraps each line in brackets as a templated prompt")
+                    .font(.subheadline)
+                Text("• Keep as-is: Use the text exactly as pasted")
+                    .font(.subheadline)
+            }
+            .padding(.horizontal)
+            .foregroundColor(.secondary)
+
+            // Action buttons
+            HStack(spacing: 12) {
+                Button(action: onKeepAsIs) {
+                    Text("Keep As-Is")
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Color.secondary.opacity(0.2))
+                        .cornerRadius(8)
+                }
+                .buttonStyle(.plain)
+
+                Button(action: onAutoEscape) {
+                    Text("Auto-Escape")
+                        .frame(maxWidth: .infinity)
+                        .padding()
+                        .background(Color.accentColor)
+                        .foregroundColor(.white)
+                        .cornerRadius(8)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding()
+        }
+        .frame(width: 500)
+        .padding()
     }
 }
 
@@ -6965,6 +7907,327 @@ struct ModelSwitchAlertsModifier: ViewModifier {
             } message: {
                 Text("\(conversationsUsingLocalModel.count) \(conversationsUsingLocalModel.count == 1 ? "conversation is" : "conversations are") currently using the local model. Only one local model can run at a time.\n\nWould you like to stop the current local model processing and switch to the new model?")
             }
+    }
+}
+
+// MARK: - Media Gallery Window Manager
+
+#if os(macOS)
+class MediaGalleryWindowManager: NSObject, ObservableObject, NSWindowDelegate {
+    private var window: NSWindow?
+    private var showMediaGrid: Binding<Bool>?
+    var onWindowClose: (() -> Void)?
+
+    func openWindow<Content: View>(with content: Content, showMediaGrid: Binding<Bool>) {
+        self.showMediaGrid = showMediaGrid
+
+        // Close existing window if any
+        closeWindow()
+
+        let newWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+
+        newWindow.title = "Media Gallery"
+        newWindow.center()
+        newWindow.isReleasedWhenClosed = false
+        newWindow.delegate = self
+        newWindow.minSize = NSSize(width: 800, height: 600)
+        newWindow.contentMinSize = NSSize(width: 800, height: 600)
+
+        // Create hosting view with keyboard support
+        let hostingView = KeyboardAwareHostingView(rootView: content, showMediaGrid: showMediaGrid)
+        newWindow.contentView = hostingView
+
+        newWindow.makeKeyAndOrderFront(nil)
+
+        // Set focus for keyboard events - ensure view is in window first
+        DispatchQueue.main.async { [weak newWindow, weak hostingView] in
+            guard let window = newWindow,
+                  let view = hostingView,
+                  view.window == window else { return }
+            window.makeFirstResponder(view)
+        }
+
+        self.window = newWindow
+    }
+
+    func updateContent<Content: View>(_ content: Content) {
+        guard let window = window, let showMediaGrid = showMediaGrid else { return }
+
+        // Preserve the current window frame
+        let currentFrame = window.frame
+
+        // Remove old first responder before replacing content
+        window.makeFirstResponder(nil)
+
+        let hostingView = KeyboardAwareHostingView(rootView: content, showMediaGrid: showMediaGrid)
+        window.contentView = hostingView
+
+        // Restore the frame if it changed
+        if window.frame != currentFrame {
+            window.setFrame(currentFrame, display: true, animate: false)
+        }
+
+        // Restore focus only if view is properly in window
+        DispatchQueue.main.async { [weak window, weak hostingView] in
+            guard let window = window,
+                  let view = hostingView,
+                  view.window == window else { return }
+            window.makeFirstResponder(view)
+        }
+    }
+
+    func closeWindow() {
+        window?.close()
+        window = nil
+    }
+
+    // NSWindowDelegate methods
+    func windowWillClose(_ notification: Notification) {
+        window = nil
+        onWindowClose?()
+    }
+}
+
+class KeyboardAwareHostingView<Content: View>: NSHostingView<Content> {
+    private var showMediaGrid: Binding<Bool>
+
+    init(rootView: Content, showMediaGrid: Binding<Bool>) {
+        self.showMediaGrid = showMediaGrid
+        super.init(rootView: rootView)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    required init(rootView: Content) {
+        fatalError("init(rootView:) has not been implemented")
+    }
+
+    override var acceptsFirstResponder: Bool {
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // Only handle in slideshow view
+        guard !showMediaGrid.wrappedValue else {
+            super.keyDown(with: event)
+            return
+        }
+
+        let handled: Bool
+        switch event.keyCode {
+        case 49: // Space bar
+            NotificationCenter.default.post(name: .mediaGalleryToggleSlideshow, object: nil)
+            handled = true
+        case 123: // Left arrow
+            NotificationCenter.default.post(name: .mediaGalleryPreviousSlide, object: nil)
+            handled = true
+        case 124: // Right arrow
+            NotificationCenter.default.post(name: .mediaGalleryNextSlide, object: nil)
+            handled = true
+        default:
+            handled = false
+        }
+
+        if !handled {
+            super.keyDown(with: event)
+        }
+    }
+}
+
+extension Notification.Name {
+    static let mediaGalleryToggleSlideshow = Notification.Name("mediaGalleryToggleSlideshow")
+    static let mediaGalleryPreviousSlide = Notification.Name("mediaGalleryPreviousSlide")
+    static let mediaGalleryNextSlide = Notification.Name("mediaGalleryNextSlide")
+}
+#endif
+
+// MARK: - Media Gallery Sheet Modifier
+
+struct MediaGallerySheetModifier: ViewModifier {
+    @Binding var showingMediaGallery: Bool
+    @Binding var showMediaGrid: Bool
+    let chatModel: ChatModel
+    let slideshowDuration: Double
+    let shareSelectedMedia: ([any MediaItem]) -> Void
+    let deleteSelectedMedia: ([any MediaItem]) -> Void
+
+    #if os(macOS)
+    @StateObject private var windowManager = MediaGalleryWindowManager()
+    #endif
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .fullScreenCover(isPresented: $showingMediaGallery) {
+                galleryContent
+            }
+        #else
+        content
+            .onAppear {
+                windowManager.onWindowClose = {
+                    showingMediaGallery = false
+                    showMediaGrid = true
+                }
+            }
+            .onChange(of: showingMediaGallery) { _, isShowing in
+                if isShowing {
+                    windowManager.openWindow(with: galleryContent, showMediaGrid: $showMediaGrid)
+                } else {
+                    windowManager.closeWindow()
+                }
+            }
+            .onChange(of: showMediaGrid) { _, _ in
+                if showingMediaGallery {
+                    windowManager.updateContent(galleryContent)
+                }
+            }
+            .onDisappear {
+                windowManager.closeWindow()
+            }
+        #endif
+    }
+
+    @ViewBuilder
+    private var galleryContent: some View {
+        if let conversation = chatModel.current {
+            let mediaItems = conversation.getAllMediaItems()
+
+            #if os(iOS)
+            if showMediaGrid {
+                NavigationStack {
+                    MediaGalleryGridView(
+                        mediaItems: mediaItems,
+                        configuration: MediaGalleryConfiguration(
+                            slideshowDuration: slideshowDuration,
+                            customActions: [
+                                MediaGalleryAction(icon: "trash") { index in
+                                    if index < mediaItems.count {
+                                        deleteSelectedMedia([mediaItems[index]])
+                                    }
+                                }
+                            ]
+                        ),
+                        filterConfig: MediaGalleryFilterConfig(),
+                        multiSelectActions: [
+                            MediaGalleryMultiSelectAction(
+                                title: "Delete",
+                                icon: "trash"
+                            ) { selectedItems in
+                                deleteSelectedMedia(selectedItems)
+                            }
+                        ],
+                        onSelect: { index in
+                            chatModel.current?.lastViewedMediaIndex = index
+                            chatModel.save()
+                            showMediaGrid = false
+                        },
+                        onDismiss: {
+                            showingMediaGallery = false
+                            showMediaGrid = true
+                        }
+                    )
+                    .onAppear {
+                        print("📸 Media Gallery Grid opened with \(mediaItems.count) items")
+                    }
+                }
+            } else {
+                MediaGalleryView(
+                    mediaItems: mediaItems,
+                    initialIndex: conversation.lastViewedMediaIndex ?? 0,
+                    configuration: MediaGalleryConfiguration(
+                        slideshowDuration: slideshowDuration,
+                        customActions: [
+                            MediaGalleryAction(icon: "trash") { index in
+                                if index < mediaItems.count {
+                                    deleteSelectedMedia([mediaItems[index]])
+                                }
+                            }
+                        ]
+                    ),
+                    onDismiss: {
+                        showingMediaGallery = false
+                        showMediaGrid = true
+                    },
+                    onBackToGrid: {
+                        showMediaGrid = true
+                    }
+                )
+                .onAppear {
+                    print("📸 Media Gallery Slideshow opened at index \(conversation.lastViewedMediaIndex ?? 0)")
+                }
+            }
+            #else
+            // macOS: No NavigationStack - window has native controls, grid uses overlay toolbar
+            if showMediaGrid {
+                MediaGalleryGridView(
+                    mediaItems: mediaItems,
+                    configuration: MediaGalleryConfiguration(
+                        slideshowDuration: slideshowDuration,
+                        customActions: [
+                            MediaGalleryAction(icon: "trash") { index in
+                                if index < mediaItems.count {
+                                    deleteSelectedMedia([mediaItems[index]])
+                                }
+                            }
+                        ]
+                    ),
+                    filterConfig: MediaGalleryFilterConfig(),
+                    multiSelectActions: [
+                        MediaGalleryMultiSelectAction(
+                            title: "Delete",
+                            icon: "trash"
+                        ) { selectedItems in
+                            deleteSelectedMedia(selectedItems)
+                        }
+                    ],
+                    onSelect: { index in
+                        chatModel.current?.lastViewedMediaIndex = index
+                        chatModel.save()
+                        showMediaGrid = false
+                    },
+                    onDismiss: {
+                        showingMediaGallery = false
+                        showMediaGrid = true
+                    }
+                )
+                .onAppear {
+                    print("📸 Media Gallery Grid opened with \(mediaItems.count) items")
+                }
+            } else {
+                MediaGalleryView(
+                    mediaItems: mediaItems,
+                    initialIndex: conversation.lastViewedMediaIndex ?? 0,
+                    configuration: MediaGalleryConfiguration(
+                        slideshowDuration: slideshowDuration,
+                        customActions: [
+                            MediaGalleryAction(icon: "trash") { index in
+                                if index < mediaItems.count {
+                                    deleteSelectedMedia([mediaItems[index]])
+                                }
+                            }
+                        ]
+                    ),
+                    onDismiss: {
+                        showingMediaGallery = false
+                        showMediaGrid = true
+                    },
+                    onBackToGrid: {
+                        showMediaGrid = true
+                    }
+                )
+                .onAppear {
+                    print("📸 Media Gallery Slideshow opened at index \(conversation.lastViewedMediaIndex ?? 0)")
+                }
+            }
+            #endif
+        }
     }
 }
 

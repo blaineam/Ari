@@ -730,6 +730,59 @@ struct TemplatePromptsContent: View {
 
             Divider()
 
+            Text("Automatic Escape Detection")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Text("Ari automatically detects when you paste or type text containing unescaped template characters and offers to help:")
+                .font(.body)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Detects unescaped {, }, or , characters in your input")
+                BulletPoint(text: "Shows a dialog offering to auto-escape the text")
+                BulletPoint(text: "Converts each line into a separate bracket block")
+                BulletPoint(text: "Automatically escapes special characters in the content")
+            }
+
+            InfoBox(text: "If you paste CSV data or text with special characters, Ari will prompt you to automatically format it as a templated prompt with proper escaping.")
+
+            Text("Example Auto-Escape:")
+                .font(.body)
+                .fontWeight(.semibold)
+                .padding(.top, 8)
+
+            Text("If you paste:")
+                .font(.caption)
+
+            CodeBlock(code: """
+Product {A,B,C}
+Color {red, blue, green}
+Size small, medium, large
+""")
+
+            Text("Ari will offer to convert it to:")
+                .font(.caption)
+
+            CodeBlock(code: "templated: {Product \\{A\\,B\\,C\\}} {Color \\{red\\, blue\\, green\\}} {Size small\\, medium\\, large}")
+
+            VStack(alignment: .leading, spacing: 8) {
+                BulletPoint(text: "Each line becomes a separate {bracket block}")
+                BulletPoint(text: "Special characters (commas, braces) are automatically escaped")
+                BulletPoint(text: "Newlines are removed and replaced with spaces")
+                BulletPoint(text: "The templated: prefix is added automatically")
+            }
+
+            Text("You can choose to:")
+                .font(.body)
+                .padding(.top, 8)
+
+            VStack(alignment: .leading, spacing: 8) {
+                BulletPoint(text: "Auto-Escape: Apply automatic formatting and escaping")
+                BulletPoint(text: "Keep As-Is: Use the text exactly as pasted without modifications")
+            }
+
+            Divider()
+
             Text("How It Works")
                 .font(.title2)
                 .fontWeight(.semibold)

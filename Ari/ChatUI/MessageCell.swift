@@ -5,6 +5,7 @@ import Splash
 struct MessageCell: View {
     var contentMessage: String
     var isCurrentUser: Bool
+    var timestamp: Date? = nil
     var onRetry: (() -> Void)? = nil
     var onDelete: (() -> Void)? = nil
     var onRepeat: (() -> Void)? = nil
@@ -26,6 +27,12 @@ struct MessageCell: View {
             .background(isCurrentUser ? Color.accentColor : .gray.opacity(0.4))
             .cornerRadius(20)
             .contextMenu {
+                // Timestamp label at the top
+                if let timestamp = timestamp {
+                    Label(formatTimestamp(timestamp), systemImage: "clock")
+                    Divider()
+                }
+
                 Button {
                     #if os(macOS)
                         NSPasteboard.general.clearContents()
@@ -140,6 +147,22 @@ struct MessageCell: View {
           UIPasteboard.general.string = string
         #endif
       }
+
+    private func formatTimestamp(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        let calendar = Calendar.current
+
+        if calendar.isDateInToday(date) {
+            formatter.dateFormat = "h:mm a"
+            return "Today at \(formatter.string(from: date))"
+        } else if calendar.isDateInYesterday(date) {
+            formatter.dateFormat = "h:mm a"
+            return "Yesterday at \(formatter.string(from: date))"
+        } else {
+            formatter.dateFormat = "MMM d, h:mm a"
+            return formatter.string(from: date)
+        }
+    }
 }
 
 #Preview {
