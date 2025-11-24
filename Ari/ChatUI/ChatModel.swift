@@ -122,6 +122,7 @@ class ChatModel: ObservableObject {
     @Published var privateConversations: [Conversation] = []
     @Published var current: Conversation? {
         didSet {
+            print("🐛 [ChatModel.current didSet] New lastViewedMediaIndex = \(current?.lastViewedMediaIndex?.description ?? "nil"), Old = \(oldValue?.lastViewedMediaIndex?.description ?? "nil")")
             if let newID = current?.id, let oldID = oldValue?.id, newID != oldID {
                 print("🔄 CHATMODEL: Current conversation changed from \(oldID) to \(newID)")
                 print("🔄 CHATMODEL: New conversation has \(current?.messages.count ?? 0) messages")
@@ -658,22 +659,30 @@ if let contents = contents {
     public func update(_ conversation: Conversation?) {
         guard var convo = conversation else { return }
 
+        print("🐛 [ChatModel.update] Called with lastViewedMediaIndex = \(convo.lastViewedMediaIndex?.description ?? "nil")")
+
         // Update timestamp to track modification
         convo.lastModified = Date()
 
         // Update private conversation
         if convo.isPrivate {
             if let index = self.privateConversations.firstIndex(where: { $0.id == convo.id }) {
+                print("🐛 [ChatModel.update] Before update array: privateConversations[\(index)].lastViewedMediaIndex = \(self.privateConversations[index].lastViewedMediaIndex?.description ?? "nil")")
                 self.privateConversations[index] = convo
+                print("🐛 [ChatModel.update] After update array: privateConversations[\(index)].lastViewedMediaIndex = \(self.privateConversations[index].lastViewedMediaIndex?.description ?? "nil")")
                 if let currentId = current?.id, currentId == convo.id {
+                    print("🐛 [ChatModel.update] Setting current (private), lastViewedMediaIndex = \(convo.lastViewedMediaIndex?.description ?? "nil")")
                     current = convo
                 }
             }
         } else {
             // Update regular conversation
             if let index = self.conversations.firstIndex(where: { $0.id == convo.id}) {
+                print("🐛 [ChatModel.update] Before update array: conversations[\(index)].lastViewedMediaIndex = \(self.conversations[index].lastViewedMediaIndex?.description ?? "nil")")
                 self.conversations[index] = convo
+                print("🐛 [ChatModel.update] After update array: conversations[\(index)].lastViewedMediaIndex = \(self.conversations[index].lastViewedMediaIndex?.description ?? "nil")")
                 if let currentId = current?.id, currentId == convo.id {
+                    print("🐛 [ChatModel.update] Setting current (regular), lastViewedMediaIndex = \(convo.lastViewedMediaIndex?.description ?? "nil")")
                     current = convo
                 }
             }
@@ -741,6 +750,14 @@ if let contents = contents {
         // Update in-memory conversations with merged result, sorted by lastAccessed (most recent first)
         self.conversations = Array(mergedConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
         // print("💾 SAVE: After merge, have \(self.conversations.count) total conversations (sorted by lastAccessed)")
+
+        // Update current conversation from merged array if it exists
+        if let currentID = current?.id {
+            if let mergedCurrent = self.conversations.first(where: { $0.id == currentID }) {
+                print("🐛 [ChatModel.save] Refreshing current from merged array, lastViewedMediaIndex: \(current?.lastViewedMediaIndex?.description ?? "nil") -> \(mergedCurrent.lastViewedMediaIndex?.description ?? "nil")")
+                current = mergedCurrent
+            }
+        }
 
         // Clean up duplicate empty conversations before saving
         var seenEmptyConversation = false
@@ -945,6 +962,14 @@ if let contents = contents {
         // Update in-memory private conversations with merged result, sorted by lastAccessed (most recent first)
         self.privateConversations = Array(mergedPrivateConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
         // print("💾 SAVE PRIVATE: After merge, have \(self.privateConversations.count) total private conversations")
+
+        // Update current conversation from merged array if it's a private conversation
+        if let currentID = current?.id, current?.isPrivate == true {
+            if let mergedCurrent = self.privateConversations.first(where: { $0.id == currentID }) {
+                print("🐛 [ChatModel.savePrivate] Refreshing current from merged array, lastViewedMediaIndex: \(current?.lastViewedMediaIndex?.description ?? "nil") -> \(mergedCurrent.lastViewedMediaIndex?.description ?? "nil")")
+                current = mergedCurrent
+            }
+        }
 
         // Filter out empty private conversations
         let nonEmptyPrivateConversations = privateConversations.filter { convo in

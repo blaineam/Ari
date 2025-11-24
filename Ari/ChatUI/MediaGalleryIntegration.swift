@@ -319,7 +319,6 @@ extension Conversation {
 
                 // Check if file exists before checking if animated
                 let isAnimated = FileManager.default.fileExists(atPath: url.path) && AnimatedImageHelper.isAnimatedImageFile(url)
-                print("📸 MediaGallery: Adding generated image '\(imageFilename)' with prompt: '\(userPrompt ?? "nil")' and model: '\(modelName ?? "nil")'")
                 items.append(AriMessageMediaItem(
                     filename: imageFilename,
                     isPrivate: isPrivate,
