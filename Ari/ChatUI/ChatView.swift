@@ -67,7 +67,6 @@ extension Conversation {
 
                 // Check if file exists before checking if animated
                 let isAnimated = FileManager.default.fileExists(atPath: url.path) && AnimatedImageHelper.isAnimatedImageFile(url)
-                print("📸 MediaGallery: Adding generated image '\(imageFilename)' with prompt: '\(userPrompt ?? "nil")' and model: '\(modelName ?? "nil")'")
                 items.append(AriMessageMediaItem(
                     filename: imageFilename,
                     isPrivate: isPrivate,
@@ -667,8 +666,7 @@ struct ChatView: View {
                         // Close media gallery immediately for privacy protection
                         if showingMediaGallery {
                             showingMediaGallery = false
-                            showMediaGrid = true
-                            print("🔒 Closed media gallery for private conversation privacy")
+                            // Don't reset showMediaGrid - preserve state for next open
                         }
                     }
                     chatModel.lockPrivateSection()
@@ -682,9 +680,16 @@ struct ChatView: View {
                         let authenticated = await chatModel.unlockPrivateSection()
                         await MainActor.run {
                             if authenticated {
-                                print("✅ Re-authentication successful, keeping private conversation \(privateConvID)")
-                                // The conversation should already be current, just need to update UI
-                                bot.history = chatModel.current?.history ?? []
+                                print("✅ Re-authentication successful, restoring private conversation \(privateConvID)")
+                                // Restore the private conversation that was active before locking
+                                if let privateConv = chatModel.privateConversations.first(where: { $0.id == privateConvID }) {
+                                    print("🐛 [Background restore] Found private conversation, lastViewedMediaIndex = \(privateConv.lastViewedMediaIndex?.description ?? "nil")")
+                                    chatModel.current = privateConv
+                                    bot.history = privateConv.history
+                                } else {
+                                    print("❌ Could not find private conversation \(privateConvID)")
+                                    bot.history = chatModel.current?.history ?? []
+                                }
                             } else {
                                 print("❌ Re-authentication failed, switching to most recent non-private conversation")
                                 // Switch to the most recent non-private conversation
@@ -694,7 +699,7 @@ struct ChatView: View {
                                 }
                                 // Ensure media gallery stays closed after biometric failure
                                 showingMediaGallery = false
-                                showMediaGrid = true
+                                // Don't reset showMediaGrid - preserve state for next open
                             }
                             pendingPrivateConversationAuth = nil
                         }
@@ -1352,19 +1357,23 @@ struct ChatView: View {
                 // Check if there are any media items (images or videos) in the conversation
                 if messages.contains(where: { $0.imageFilename != nil || $0.userImageFilename != nil || $0.userImageFilenames != nil }) {
                     Button(action: {
-                        print("📸 [COG MENU] Button tapped, lastViewedMediaIndex = \(chatModel.current?.lastViewedMediaIndex?.description ?? "nil")")
-                        // If we have a last viewed media index, open directly to slideshow view
-                        // Otherwise, open to grid view
+                        print("🐛 [COG MENU] Button tapped")
+                        print("🐛 [COG MENU] lastViewedMediaIndex = \(chatModel.current?.lastViewedMediaIndex?.description ?? "nil")")
+                        print("🐛 [COG MENU] showMediaGrid before = \(showMediaGrid)")
+
+                        // Use the EXACT same approach as clicking on images in chat (no delay!)
                         if chatModel.current?.lastViewedMediaIndex != nil {
-                            print("📸 [COG MENU] Setting showMediaGrid = false (slideshow)")
-                            showMediaGrid = false  // Open in slideshow view
+                            // Open directly to slideshow at last viewed index
+                            print("🐛 [COG MENU] Setting showMediaGrid = false for slideshow")
+                            showMediaGrid = false
+                            showingMediaGallery = true
+                            print("🐛 [COG MENU] Opened gallery with showMediaGrid = \(showMediaGrid)")
                         } else {
-                            print("📸 [COG MENU] Setting showMediaGrid = true (grid)")
-                            showMediaGrid = true  // Open in grid view
+                            // No last viewed index, open to grid view
+                            print("🐛 [COG MENU] Setting showMediaGrid = true for grid")
+                            showMediaGrid = true
+                            showingMediaGallery = true
                         }
-                        print("📸 [COG MENU] showMediaGrid is now: \(showMediaGrid)")
-                        showingMediaGallery = true
-                        print("📸 [COG MENU] showingMediaGallery is now: \(showingMediaGallery)")
                     }) {
                         Label("View Media Gallery", systemImage: "photo.on.rectangle.angled")
                     }
@@ -6544,8 +6553,10 @@ struct ChatView: View {
             return false
         }) {
             // Set the last viewed index and open directly in full view (not grid)
-            chatModel.current?.lastViewedMediaIndex = index
-            chatModel.save()
+            if var conversation = chatModel.current {
+                conversation.lastViewedMediaIndex = index
+                chatModel.update(conversation)
+            }
             showMediaGrid = false  // Open directly in fullscreen gallery view
             showingMediaGallery = true
         } else {
@@ -8211,6 +8222,7 @@ struct MediaGallerySheetModifier: ViewModifier {
             .fullScreenCover(isPresented: $showingMediaGallery) {
                 PrivacyBlurWrapper {
                     galleryContent
+                        .id(showMediaGrid) // Force rebuild when showMediaGrid changes
                 }
             }
         #else
@@ -8218,7 +8230,7 @@ struct MediaGallerySheetModifier: ViewModifier {
             .onAppear {
                 windowManager.onWindowClose = {
                     showingMediaGallery = false
-                    showMediaGrid = true
+                    // Don't reset showMediaGrid - preserve state for next open
                 }
             }
             .onChange(of: showingMediaGallery) { _, isShowing in
@@ -8244,8 +8256,11 @@ struct MediaGallerySheetModifier: ViewModifier {
         if let conversation = chatModel.current {
             let mediaItems = conversation.getAllMediaItems()
 
+            // Decide which view to show based on showMediaGrid state
+            // showMediaGrid is now properly preserved between opens
+            let _ = print("🐛 [galleryContent] Building with showMediaGrid = \(showMediaGrid), lastViewedMediaIndex = \(conversation.lastViewedMediaIndex?.description ?? "nil")")
+
             #if os(iOS)
-            let _ = print("📸 [galleryContent] showMediaGrid = \(showMediaGrid), lastViewedMediaIndex = \(conversation.lastViewedMediaIndex?.description ?? "nil")")
             if showMediaGrid {
                 NavigationStack {
                     MediaGalleryGridView(
@@ -8271,18 +8286,18 @@ struct MediaGallerySheetModifier: ViewModifier {
                         ],
                         initialScrollIndex: conversation.lastViewedMediaIndex,
                         onSelect: { index in
-                            chatModel.current?.lastViewedMediaIndex = index
-                            chatModel.save()
+                            if var conversation = chatModel.current {
+                                conversation.lastViewedMediaIndex = index
+                                chatModel.update(conversation)
+                            }
                             showMediaGrid = false
                         },
                         onDismiss: {
+                            print("🐛 [iOS Grid] Dismissing")
                             showingMediaGallery = false
-                            showMediaGrid = true
+                            // Don't reset showMediaGrid here - let it persist for next open
                         }
                     )
-                    .onAppear {
-                        print("📸 Media Gallery Grid opened with \(mediaItems.count) items")
-                    }
                 }
             } else {
                 MediaGalleryView(
@@ -8299,21 +8314,23 @@ struct MediaGallerySheetModifier: ViewModifier {
                         ]
                     ),
                     onDismiss: {
+                        print("🐛 [iOS Slideshow] Dismissing")
                         showingMediaGallery = false
-                        showMediaGrid = true
+                        // Don't reset showMediaGrid here - let it persist for next open
                     },
                     onBackToGrid: {
+                        print("🐛 [iOS Slideshow] Back to grid")
                         showMediaGrid = true
                     },
                     onIndexChange: { index in
-                        chatModel.current?.lastViewedMediaIndex = index
-                        chatModel.save()
-                        print("📸 Updated lastViewedMediaIndex to: \(index)")
+                        print("🐛 [iOS Slideshow] Index changed to: \(index)")
+                        if var conversation = chatModel.current {
+                            conversation.lastViewedMediaIndex = index
+                            chatModel.update(conversation)
+                            print("🐛 [iOS Slideshow] Updated lastViewedMediaIndex = \(index)")
+                        }
                     }
                 )
-                .onAppear {
-                    print("📸 Media Gallery Slideshow opened at index \(conversation.lastViewedMediaIndex ?? 0)")
-                }
             }
             #else
             // macOS: No NavigationStack - window has native controls, grid uses overlay toolbar
@@ -8341,18 +8358,17 @@ struct MediaGallerySheetModifier: ViewModifier {
                     ],
                     initialScrollIndex: conversation.lastViewedMediaIndex,
                     onSelect: { index in
-                        chatModel.current?.lastViewedMediaIndex = index
-                        chatModel.save()
+                        if var conversation = chatModel.current {
+                            conversation.lastViewedMediaIndex = index
+                            chatModel.update(conversation)
+                        }
                         showMediaGrid = false
                     },
                     onDismiss: {
                         showingMediaGallery = false
-                        showMediaGrid = true
+                        // Don't reset showMediaGrid - preserve state for next open
                     }
                 )
-                .onAppear {
-                    print("📸 Media Gallery Grid opened with \(mediaItems.count) items")
-                }
             } else {
                 MediaGalleryView(
                     mediaItems: mediaItems,
@@ -8369,20 +8385,18 @@ struct MediaGallerySheetModifier: ViewModifier {
                     ),
                     onDismiss: {
                         showingMediaGallery = false
-                        showMediaGrid = true
+                        // Don't reset showMediaGrid here - let it persist for next open
                     },
                     onBackToGrid: {
                         showMediaGrid = true
                     },
                     onIndexChange: { index in
-                        chatModel.current?.lastViewedMediaIndex = index
-                        chatModel.save()
-                        print("📸 Updated lastViewedMediaIndex to: \(index)")
+                        if var conversation = chatModel.current {
+                            conversation.lastViewedMediaIndex = index
+                            chatModel.update(conversation)
+                        }
                     }
                 )
-                .onAppear {
-                    print("📸 Media Gallery Slideshow opened at index \(conversation.lastViewedMediaIndex ?? 0)")
-                }
             }
             #endif
         }
