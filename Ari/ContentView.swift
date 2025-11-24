@@ -91,16 +91,20 @@ struct ContentView: View {
                             // Try to find and select the private conversation
                             if let privateConvo = ChatModel.shared.privateConversations.first(where: { $0.id == lastConvoID }) {
                                 ChatModel.shared.select(privateConvo)
+                                // Update bot history
+                                bot?.history = privateConvo.history
                             } else {
                                 print("⚠️ Private conversation not found, falling back to most recent non-private")
                                 if let mostRecent = ChatModel.shared.conversations.first {
                                     ChatModel.shared.select(mostRecent)
+                                    bot?.history = mostRecent.history
                                 }
                             }
                         } else {
                             print("❌ Authentication failed, switching to most recent non-private conversation")
                             if let mostRecent = ChatModel.shared.conversations.first {
                                 ChatModel.shared.select(mostRecent)
+                                bot?.history = mostRecent.history
                             }
                         }
                     }
