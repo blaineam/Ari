@@ -109,9 +109,16 @@ struct ContentView: View {
                             }
                         } else {
                             print("❌ Authentication failed, switching to most recent non-private conversation")
+
+                            // CRITICAL: Clear UserDefaults so we don't keep retrying
+                            UserDefaults.standard.removeObject(forKey: "lastActiveConversationWasPrivate")
+                            print("🗑️ Cleared lastActiveConversationWasPrivate from UserDefaults to prevent retry loop")
+
+                            // Switch to non-private conversation
                             if let mostRecent = ChatModel.shared.conversations.first {
                                 ChatModel.shared.select(mostRecent)
                                 bot?.history = mostRecent.history
+                                print("✅ Switched to non-private conversation: \(mostRecent.id)")
                             }
                         }
                     }
@@ -316,12 +323,25 @@ struct ContentView: View {
                                 }
                             } else {
                                 print("❌ Re-authentication failed, switching to most recent non-private conversation")
+
+                                // CRITICAL: Clear UserDefaults so we don't keep retrying
+                                UserDefaults.standard.removeObject(forKey: "lastActiveConversationWasPrivate")
+                                print("🗑️ Cleared lastActiveConversationWasPrivate from UserDefaults to prevent retry loop")
+
+                                // Switch to non-private conversation
                                 if let mostRecentRegular = ChatModel.shared.conversations.first {
                                     ChatModel.shared.select(mostRecentRegular)
                                     bot?.history = mostRecentRegular.history
+                                    print("✅ Switched to non-private conversation: \(mostRecentRegular.id)")
                                 }
+
+                                // Ensure blur is removed after fallback
+                                showPrivacyBlur = false
+                                print("✅ Cleared privacy blur after authentication failure")
                             }
                         }
+                    } else {
+                        print("🔐 Conditions NOT met for biometric auth - no action taken")
                     }
                 }
 
