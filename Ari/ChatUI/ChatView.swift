@@ -139,7 +139,8 @@ struct AriMessageMediaItem: MediaItem {
     }
 
     func loadImage() async -> PlatformImage? {
-        print("🔍 [loadImage] Called for: \(filename), isPrivate: \(isPrivate)")
+        // Verbose logging disabled - uncomment for debugging
+        // print("🔍 [loadImage] Called for: \(filename), isPrivate: \(isPrivate)")
 
         // Check if running in preview environment
         let isPreview = ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
@@ -149,7 +150,8 @@ struct AriMessageMediaItem: MediaItem {
         }
 
         let url = getImageURL()
-        print("🔍 [loadImage] URL: \(url.path)")
+        // Verbose logging disabled - uncomment for debugging
+        // print("🔍 [loadImage] URL: \(url.path)")
 
         // Check if file exists first, try iCloud download if needed
         if !FileManager.default.fileExists(atPath: url.path) {
@@ -178,9 +180,11 @@ struct AriMessageMediaItem: MediaItem {
                 print("❌ [loadImage] iCloud download error: \(error)")
                 return nil
             }
-        } else {
-            print("✅ [loadImage] File exists locally")
         }
+        // Verbose logging disabled - file exists check
+        // else {
+        //     print("✅ [loadImage] File exists locally")
+        // }
 
         do {
             let coordinator = NSFileCoordinator()
@@ -1348,16 +1352,19 @@ struct ChatView: View {
                 // Check if there are any media items (images or videos) in the conversation
                 if messages.contains(where: { $0.imageFilename != nil || $0.userImageFilename != nil || $0.userImageFilenames != nil }) {
                     Button(action: {
+                        print("📸 [COG MENU] Button tapped, lastViewedMediaIndex = \(chatModel.current?.lastViewedMediaIndex?.description ?? "nil")")
                         // If we have a last viewed media index, open directly to slideshow view
                         // Otherwise, open to grid view
                         if chatModel.current?.lastViewedMediaIndex != nil {
+                            print("📸 [COG MENU] Setting showMediaGrid = false (slideshow)")
                             showMediaGrid = false  // Open in slideshow view
-                            print("📸 Opening media gallery to slideshow at last viewed index: \(chatModel.current?.lastViewedMediaIndex ?? 0)")
                         } else {
+                            print("📸 [COG MENU] Setting showMediaGrid = true (grid)")
                             showMediaGrid = true  // Open in grid view
-                            print("📸 Opening media gallery to grid view (no last viewed index)")
                         }
+                        print("📸 [COG MENU] showMediaGrid is now: \(showMediaGrid)")
                         showingMediaGallery = true
+                        print("📸 [COG MENU] showingMediaGallery is now: \(showingMediaGallery)")
                     }) {
                         Label("View Media Gallery", systemImage: "photo.on.rectangle.angled")
                     }
@@ -8238,6 +8245,7 @@ struct MediaGallerySheetModifier: ViewModifier {
             let mediaItems = conversation.getAllMediaItems()
 
             #if os(iOS)
+            let _ = print("📸 [galleryContent] showMediaGrid = \(showMediaGrid), lastViewedMediaIndex = \(conversation.lastViewedMediaIndex?.description ?? "nil")")
             if showMediaGrid {
                 NavigationStack {
                     MediaGalleryGridView(
