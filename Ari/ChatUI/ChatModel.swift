@@ -108,23 +108,32 @@ class ChatModel: ObservableObject {
             if let newID = current?.id, let oldID = oldValue?.id, newID != oldID {
                 print("🔄 CHATMODEL: Current conversation changed from \(oldID) to \(newID)")
                 print("🔄 CHATMODEL: New conversation has \(current?.messages.count ?? 0) messages")
-                // Save last active conversation
-                if let current = current {
+                // Save last active conversation ONLY if not currently locking
+                if let current = current, !isLockingPrivateSection {
                     UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
                     UserDefaults.standard.set(current.isPrivate, forKey: "lastActiveConversationWasPrivate")
+                    print("💾 [CHATMODEL] Saved conversation to UserDefaults: \(current.id), isPrivate: \(current.isPrivate)")
+                } else if isLockingPrivateSection {
+                    print("🚫 [CHATMODEL] NOT saving to UserDefaults (currently locking private section)")
                 }
             } else if current?.id != oldValue?.id {
                 print("🔄 CHATMODEL: Current conversation set to \(current?.id.uuidString ?? "nil")")
                 print("🔄 CHATMODEL: Conversation has \(current?.messages.count ?? 0) messages")
-                // Save last active conversation
-                if let current = current {
+                // Save last active conversation ONLY if not currently locking
+                if let current = current, !isLockingPrivateSection {
                     UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
                     UserDefaults.standard.set(current.isPrivate, forKey: "lastActiveConversationWasPrivate")
+                    print("💾 [CHATMODEL] Saved conversation to UserDefaults: \(current.id), isPrivate: \(current.isPrivate)")
+                } else if isLockingPrivateSection {
+                    print("🚫 [CHATMODEL] NOT saving to UserDefaults (currently locking private section)")
                 }
             }
         }
     }
     @Published var isPrivateSectionUnlocked: Bool = false
+
+    // Flag to prevent UserDefaults overwrite during locking
+    private var isLockingPrivateSection: Bool = false
 
     // MARK: - Prompt Queue Progress Tracking
     // These track progress for template and repeat prompt executions
@@ -980,7 +989,15 @@ if let contents = contents {
         isPrivateSectionUnlocked = false
         // If currently viewing a private conversation, switch to regular conversation
         if let current = current, current.isPrivate {
+            // Set flag to prevent didSet from overwriting UserDefaults
+            isLockingPrivateSection = true
+            print("🔒 [CHATMODEL] Setting isLockingPrivateSection = true before changing current")
+
             self.current = conversations.first
+
+            // Reset flag after changing current
+            isLockingPrivateSection = false
+            print("🔒 [CHATMODEL] Reset isLockingPrivateSection = false after changing current")
         }
     }
 }
