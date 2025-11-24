@@ -77,9 +77,16 @@ struct ContentView: View {
 
             // Check if last active conversation was private and attempt to restore it
             Task {
-                if let lastConvoIDString = UserDefaults.standard.string(forKey: "lastActiveConversationID"),
+                // Debug logging
+                let lastConvoIDString = UserDefaults.standard.string(forKey: "lastActiveConversationID")
+                let wasPrivate = UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate")
+                print("🔐 DEBUG - App startup:")
+                print("  - lastActiveConversationID: \(lastConvoIDString ?? "nil")")
+                print("  - lastActiveConversationWasPrivate: \(wasPrivate)")
+
+                if let lastConvoIDString = lastConvoIDString,
                    let lastConvoID = UUID(uuidString: lastConvoIDString),
-                   UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate") {
+                   wasPrivate {
                     print("🔐 App startup: Last conversation was private (\(lastConvoID)), attempting to authenticate")
 
                     // Try to unlock private section
@@ -232,6 +239,12 @@ struct ContentView: View {
 
                 // Lock private section if currently viewing a private conversation
                 if let current = ChatModel.shared.current, current.isPrivate {
+                    // CRITICAL: Save to UserDefaults BEFORE locking
+                    // lockPrivateSection() will change current, which would overwrite UserDefaults
+                    UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
+                    UserDefaults.standard.set(true, forKey: "lastActiveConversationWasPrivate")
+                    print("🔒 Saved private conversation \(current.id) to UserDefaults before locking")
+
                     ChatModel.shared.lockPrivateSection()
                 }
 
@@ -259,11 +272,20 @@ struct ContentView: View {
 
                 // Check if we need to re-authenticate for a private conversation
                 Task {
+                    // Debug logging
+                    let lastConvoIDString = UserDefaults.standard.string(forKey: "lastActiveConversationID")
+                    let wasPrivate = UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate")
+                    let isUnlocked = ChatModel.shared.isPrivateSectionUnlocked
+                    print("🔐 DEBUG - Returning from background:")
+                    print("  - lastActiveConversationID: \(lastConvoIDString ?? "nil")")
+                    print("  - lastActiveConversationWasPrivate: \(wasPrivate)")
+                    print("  - isPrivateSectionUnlocked: \(isUnlocked)")
+
                     // Check if last active conversation was private (stored when going to background)
-                    if let lastConvoIDString = UserDefaults.standard.string(forKey: "lastActiveConversationID"),
+                    if let lastConvoIDString = lastConvoIDString,
                        let lastConvoID = UUID(uuidString: lastConvoIDString),
-                       UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate"),
-                       !ChatModel.shared.isPrivateSectionUnlocked {
+                       wasPrivate,
+                       !isUnlocked {
 
                         print("🔐 Returning from background: Last conversation was private (\(lastConvoID)), attempting to authenticate")
 
