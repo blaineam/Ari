@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var bot: Bot? = nil
     @State private var previousLocalModel: String = ""
     @State private var isReloadingModel: Bool = false
+    @State private var showPrivacyBlur: Bool = false
     @Environment(\.scenePhase) private var scenePhase
     
     private func getModelPath(for modelName: String) -> String {
@@ -48,6 +49,21 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.black.opacity(0.9))
+            }
+        }
+        .overlay {
+            // Privacy blur overlay for app switcher/multitasking view
+            if showPrivacyBlur {
+                #if os(iOS)
+                Color.black
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                #elseif os(macOS)
+                Color.black.opacity(0.95)
+                    .blur(radius: 20)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                #endif
             }
         }
         .onAppear {
@@ -174,6 +190,11 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background:
+                // Show privacy blur for app switcher
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showPrivacyBlur = true
+                }
+
                 // Save conversations before going to background
                 ChatModel.shared.save()
 
@@ -199,6 +220,11 @@ struct ContentView: View {
                     // We'll recreate it when app becomes active again
                 }
             case .active:
+                // Hide privacy blur
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showPrivacyBlur = false
+                }
+
                 // ONLY unlock private section if the current conversation is actually private
                 // Don't prompt on app launch unless we need to
                 Task {
@@ -227,6 +253,11 @@ struct ContentView: View {
                     bot = Bot(modelPath, false, nil, false, forceCloudModel: false)
                 }
             case .inactive:
+                // Show privacy blur immediately when becoming inactive
+                withAnimation(.easeInOut(duration: 0.1)) {
+                    showPrivacyBlur = true
+                }
+
                 // Save conversations when app is about to terminate
                 // This is critical for preserving the most recent messages
                 ChatModel.shared.save()
