@@ -98,6 +98,23 @@ struct ConversationV4: Codable {
     var hasUnreadMessages: Bool
 }
 
+// V5 format (before lastViewedMediaIndex was added) - for migration
+struct ConversationV5: Codable {
+    var id: UUID
+    var title: String
+    var messages: [Message]
+    var history: [Chat]
+    var lastUsedProvider: ModelProvider?
+    var lastUsedModel: String?
+    var isPrivate: Bool
+    var lastModified: Date
+    var lastAccessed: Date
+    var hasUnreadMessages: Bool
+    var draftPrompt: String?
+    var selectedProvider: ModelProvider
+    var selectedModel: String
+}
+
 class ChatModel: ObservableObject {
     static let shared = ChatModel()
 
@@ -191,6 +208,32 @@ class ChatModel: ObservableObject {
                 print("⚠️ conversations.json exists but failed to decode with current format")
 
                 if let data = try? Data(contentsOf: conversationsURL) {
+                    // Try V5 format (before lastViewedMediaIndex was added)
+                    if let v5Conversations = try? JSONDecoder().decode([ConversationV5].self, from: data) {
+                        print("✅ MIGRATION: Successfully decoded with V5 format - found \(v5Conversations.count) conversations")
+                        let migratedConversations = v5Conversations.map { v5 -> Conversation in
+                            return Conversation(
+                                id: v5.id,
+                                title: v5.title,
+                                messages: v5.messages,
+                                history: v5.history,
+                                selectedProvider: v5.selectedProvider,
+                                selectedModel: v5.selectedModel,
+                                lastUsedProvider: v5.lastUsedProvider,
+                                lastUsedModel: v5.lastUsedModel,
+                                isPrivate: v5.isPrivate,
+                                lastModified: v5.lastModified,
+                                lastAccessed: v5.lastAccessed,
+                                hasUnreadMessages: v5.hasUnreadMessages,
+                                draftPrompt: v5.draftPrompt,
+                                lastViewedMediaIndex: nil  // New field defaults to nil
+                            )
+                        }
+                        print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
+                        Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
+                        return migratedConversations.sorted { $0.lastAccessed > $1.lastAccessed }
+                    }
+
                     // Try V4 format (before per-conversation model settings)
                     if let v4Conversations = try? JSONDecoder().decode([ConversationV4].self, from: data) {
                         print("✅ MIGRATION: Successfully decoded with V4 format - found \(v4Conversations.count) conversations")

@@ -1348,8 +1348,16 @@ struct ChatView: View {
                 // Check if there are any media items (images or videos) in the conversation
                 if messages.contains(where: { $0.imageFilename != nil || $0.userImageFilename != nil || $0.userImageFilenames != nil }) {
                     Button(action: {
+                        // If we have a last viewed media index, open directly to slideshow view
+                        // Otherwise, open to grid view
+                        if chatModel.current?.lastViewedMediaIndex != nil {
+                            showMediaGrid = false  // Open in slideshow view
+                            print("📸 Opening media gallery to slideshow at last viewed index: \(chatModel.current?.lastViewedMediaIndex ?? 0)")
+                        } else {
+                            showMediaGrid = true  // Open in grid view
+                            print("📸 Opening media gallery to grid view (no last viewed index)")
+                        }
                         showingMediaGallery = true
-                        showMediaGrid = true
                     }) {
                         Label("View Media Gallery", systemImage: "photo.on.rectangle.angled")
                     }
@@ -8288,6 +8296,11 @@ struct MediaGallerySheetModifier: ViewModifier {
                     },
                     onBackToGrid: {
                         showMediaGrid = true
+                    },
+                    onIndexChange: { index in
+                        chatModel.current?.lastViewedMediaIndex = index
+                        chatModel.save()
+                        print("📸 Updated lastViewedMediaIndex to: \(index)")
                     }
                 )
                 .onAppear {
@@ -8352,6 +8365,11 @@ struct MediaGallerySheetModifier: ViewModifier {
                     },
                     onBackToGrid: {
                         showMediaGrid = true
+                    },
+                    onIndexChange: { index in
+                        chatModel.current?.lastViewedMediaIndex = index
+                        chatModel.save()
+                        print("📸 Updated lastViewedMediaIndex to: \(index)")
                     }
                 )
                 .onAppear {
