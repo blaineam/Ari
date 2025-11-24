@@ -792,34 +792,43 @@ struct ChatView: View {
             }
         }
         .sheet(isPresented: $showingModelDownload) {
-            ModelManagementView(selectedLocalModel: $selectedLocalModel)
-                .onDisappear {
-                    // Refresh downloaded models when sheet closes
-                    downloadedModels = getDownloadedModels()
-                }
+            PrivacyBlurWrapper {
+                ModelManagementView(selectedLocalModel: $selectedLocalModel)
+                    .onDisappear {
+                        // Refresh downloaded models when sheet closes
+                        downloadedModels = getDownloadedModels()
+                    }
+            }
         }
         .sheet(isPresented: $showingAPISettings) {
-            APISettingsView()
+            PrivacyBlurWrapper {
+                APISettingsView()
+            }
         }
         .sheet(isPresented: $showingDocumentation) {
-            DocumentationView()
+            PrivacyBlurWrapper {
+                DocumentationView()
+            }
         }
         .sheet(isPresented: $showRepeatPromptDialog) {
-            RepeatPromptDialogView(
-                repeatCount: $repeatCount,
-                onConfirm: {
-                    // Don't initialize progress here - let repeatPrompt() do it after guard check passes
-                    repeatPrompt(count: Int(repeatCount))
-                    showRepeatPromptDialog = false
-                },
-                onCancel: {
-                    repeatPromptMessage = nil
-                    showRepeatPromptDialog = false
-                }
-            )
+            PrivacyBlurWrapper {
+                RepeatPromptDialogView(
+                    repeatCount: $repeatCount,
+                    onConfirm: {
+                        // Don't initialize progress here - let repeatPrompt() do it after guard check passes
+                        repeatPrompt(count: Int(repeatCount))
+                        showRepeatPromptDialog = false
+                    },
+                    onCancel: {
+                        repeatPromptMessage = nil
+                        showRepeatPromptDialog = false
+                    }
+                )
+            }
         }
         .sheet(isPresented: $showTemplateConfirmDialog) {
-            TemplateConfirmDialogView(
+            PrivacyBlurWrapper {
+                TemplateConfirmDialogView(
                 permutationCount: templatePermutations.count,
                 onConfirm: {
                     showTemplateConfirmDialog = false
@@ -848,18 +857,21 @@ struct ChatView: View {
                     showTemplateConfirmDialog = false
                 }
             )
+            }
         }
         .sheet(isPresented: $showingTemplateEscapeDialog) {
-            TemplateEscapeDialogView(
-                unescapedText: unescapedTextToProcess,
-                onAutoEscape: {
-                    autoEscapeTemplateCharacters()
-                    showingTemplateEscapeDialog = false
+            PrivacyBlurWrapper {
+                TemplateEscapeDialogView(
+                    unescapedText: unescapedTextToProcess,
+                    onAutoEscape: {
+                        autoEscapeTemplateCharacters()
+                        showingTemplateEscapeDialog = false
                 },
                 onKeepAsIs: {
                     showingTemplateEscapeDialog = false
                 }
             )
+            }
         }
         .alert(busyProviderTitle, isPresented: $showingProviderBusyDialog) {
             Button("Stop Other Conversation", role: .destructive) {
@@ -871,23 +883,31 @@ struct ChatView: View {
         }
         #if os(iOS)
         .sheet(isPresented: $showingImagePicker) {
-            ImagePicker(selectedImages: $selectedImages, sourceType: $imageSourceType)
-                .onDisappear {
-                    imageSourceType = nil
-                }
+            PrivacyBlurWrapper {
+                ImagePicker(selectedImages: $selectedImages, sourceType: $imageSourceType)
+                    .onDisappear {
+                        imageSourceType = nil
+                    }
+            }
         }
         .sheet(isPresented: $showingQuickLook) {
-            if let url = quickLookURL {
-                QuickLookView(url: url, isPresented: $showingQuickLook)
+            PrivacyBlurWrapper {
+                if let url = quickLookURL {
+                    QuickLookView(url: url, isPresented: $showingQuickLook)
+                }
             }
         }
         .sheet(isPresented: $showingDocumentPicker) {
-            DocumentPicker(documentURLs: $attachedDocumentURLs, documentContents: $attachedDocumentContents)
+            PrivacyBlurWrapper {
+                DocumentPicker(documentURLs: $attachedDocumentURLs, documentContents: $attachedDocumentContents)
+            }
         }
         .sheet(isPresented: $showingExportFolderPicker) {
-            ExportFolderPicker(isPresented: $showingExportFolderPicker) { url in
-                Task {
-                    await exportGeneratedImages(to: url)
+            PrivacyBlurWrapper {
+                ExportFolderPicker(isPresented: $showingExportFolderPicker) { url in
+                    Task {
+                        await exportGeneratedImages(to: url)
+                    }
                 }
             }
         }
@@ -912,7 +932,9 @@ struct ChatView: View {
         }
         #else
         .sheet(item: $shareItemURL) { url in
-            ShareSheet(items: [url])
+            PrivacyBlurWrapper {
+                ShareSheet(items: [url])
+            }
         }
         .onChange(of: shareItemURL) { _, newValue in
             if newValue == nil {
@@ -8172,7 +8194,9 @@ struct MediaGallerySheetModifier: ViewModifier {
         #if os(iOS)
         content
             .fullScreenCover(isPresented: $showingMediaGallery) {
-                galleryContent
+                PrivacyBlurWrapper {
+                    galleryContent
+                }
             }
         #else
         content
@@ -8336,6 +8360,47 @@ struct MediaGallerySheetModifier: ViewModifier {
             }
             #endif
         }
+    }
+}
+
+// MARK: - Privacy Blur Wrapper
+
+/// Wraps content with privacy blur that activates when app goes to background
+struct PrivacyBlurWrapper<Content: View>: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showPrivacyBlur: Bool = false
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .blur(radius: showPrivacyBlur ? 50 : 0)
+            .overlay {
+                if showPrivacyBlur {
+                    Rectangle()
+                        .fill(.black.opacity(0.5))
+                        .ignoresSafeArea()
+                        .blur(radius: 30)
+                        .transition(.opacity)
+                }
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                switch newPhase {
+                case .background, .inactive:
+                    withAnimation(.easeInOut(duration: 0.1)) {
+                        showPrivacyBlur = true
+                    }
+                case .active:
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showPrivacyBlur = false
+                    }
+                @unknown default:
+                    break
+                }
+            }
     }
 }
 

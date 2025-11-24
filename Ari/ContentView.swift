@@ -51,19 +51,15 @@ struct ContentView: View {
                 .background(Color.black.opacity(0.9))
             }
         }
+        .blur(radius: showPrivacyBlur ? 50 : 0)
         .overlay {
             // Privacy blur overlay for app switcher/multitasking view
             if showPrivacyBlur {
-                #if os(iOS)
-                Color.black
+                Rectangle()
+                    .fill(.black.opacity(0.5))
                     .ignoresSafeArea()
+                    .blur(radius: 30)
                     .transition(.opacity)
-                #elseif os(macOS)
-                Color.black.opacity(0.95)
-                    .blur(radius: 20)
-                    .ignoresSafeArea()
-                    .transition(.opacity)
-                #endif
             }
         }
         .onAppear {
