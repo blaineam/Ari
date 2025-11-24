@@ -257,22 +257,38 @@ struct ContentView: View {
                     showPrivacyBlur = false
                 }
 
-                // ONLY unlock private section if the current conversation is actually private
-                // Don't prompt on app launch unless we need to
+                // Check if we need to re-authenticate for a private conversation
                 Task {
-                    // Check if current conversation is private and section is locked
-                    if let current = ChatModel.shared.current,
-                       current.isPrivate && !ChatModel.shared.isPrivateSectionUnlocked {
+                    // Check if last active conversation was private (stored when going to background)
+                    if let lastConvoIDString = UserDefaults.standard.string(forKey: "lastActiveConversationID"),
+                       let lastConvoID = UUID(uuidString: lastConvoIDString),
+                       UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate"),
+                       !ChatModel.shared.isPrivateSectionUnlocked {
+
+                        print("🔐 Returning from background: Last conversation was private (\(lastConvoID)), attempting to authenticate")
+
                         // Try to unlock with biometrics
                         let success = await ChatModel.shared.unlockPrivateSection()
 
-                        // If unlock failed, switch to non-private conversation
-                        if !success {
-                            print("⚠️ Failed to unlock private section on app resume")
-                            // Switch to most recent non-private conversation
-                            await MainActor.run {
+                        await MainActor.run {
+                            if success {
+                                print("✅ Re-authentication successful, restoring private conversation")
+                                // Try to find and select the private conversation
+                                if let privateConvo = ChatModel.shared.privateConversations.first(where: { $0.id == lastConvoID }) {
+                                    ChatModel.shared.select(privateConvo)
+                                    bot?.history = privateConvo.history
+                                } else {
+                                    print("⚠️ Private conversation not found, falling back to most recent non-private")
+                                    if let mostRecentRegular = ChatModel.shared.conversations.first {
+                                        ChatModel.shared.select(mostRecentRegular)
+                                        bot?.history = mostRecentRegular.history
+                                    }
+                                }
+                            } else {
+                                print("❌ Re-authentication failed, switching to most recent non-private conversation")
                                 if let mostRecentRegular = ChatModel.shared.conversations.first {
                                     ChatModel.shared.select(mostRecentRegular)
+                                    bot?.history = mostRecentRegular.history
                                 }
                             }
                         }
