@@ -243,9 +243,14 @@ struct ContentView: View {
                     // lockPrivateSection() will change current, which would overwrite UserDefaults
                     UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
                     UserDefaults.standard.set(true, forKey: "lastActiveConversationWasPrivate")
-                    print("🔒 Saved private conversation \(current.id) to UserDefaults before locking")
+                    print("🔒 [BACKGROUND] Saved private conversation \(current.id) to UserDefaults before locking")
+
+                    // Force UserDefaults to save immediately
+                    UserDefaults.standard.synchronize()
 
                     ChatModel.shared.lockPrivateSection()
+                } else {
+                    print("🔒 [BACKGROUND] Current conversation is NOT private, not saving")
                 }
 
                 // Unload local model when entering background to free memory
@@ -276,10 +281,13 @@ struct ContentView: View {
                     let lastConvoIDString = UserDefaults.standard.string(forKey: "lastActiveConversationID")
                     let wasPrivate = UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate")
                     let isUnlocked = ChatModel.shared.isPrivateSectionUnlocked
-                    print("🔐 DEBUG - Returning from background:")
-                    print("  - lastActiveConversationID: \(lastConvoIDString ?? "nil")")
-                    print("  - lastActiveConversationWasPrivate: \(wasPrivate)")
-                    print("  - isPrivateSectionUnlocked: \(isUnlocked)")
+                    print("🔐 ========================================")
+                    print("🔐 [ACTIVE] Returning from background")
+                    print("🔐 ========================================")
+                    print("🔐 lastActiveConversationID: \(lastConvoIDString ?? "nil")")
+                    print("🔐 lastActiveConversationWasPrivate: \(wasPrivate)")
+                    print("🔐 isPrivateSectionUnlocked: \(isUnlocked)")
+                    print("🔐 ========================================")
 
                     // Check if last active conversation was private (stored when going to background)
                     if let lastConvoIDString = lastConvoIDString,
@@ -287,7 +295,7 @@ struct ContentView: View {
                        wasPrivate,
                        !isUnlocked {
 
-                        print("🔐 Returning from background: Last conversation was private (\(lastConvoID)), attempting to authenticate")
+                        print("🔐 ✅ ALL CONDITIONS MET - Attempting biometric authentication for private conversation: \(lastConvoID)")
 
                         // Try to unlock with biometrics
                         let success = await ChatModel.shared.unlockPrivateSection()
@@ -326,6 +334,14 @@ struct ContentView: View {
                 // Show privacy blur immediately when becoming inactive
                 withAnimation(.easeInOut(duration: 0.1)) {
                     showPrivacyBlur = true
+                }
+
+                // CRITICAL: Save private conversation state BEFORE any locking happens
+                // .inactive often happens before .background when user switches apps
+                if let current = ChatModel.shared.current, current.isPrivate {
+                    UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
+                    UserDefaults.standard.set(true, forKey: "lastActiveConversationWasPrivate")
+                    print("🔒 [INACTIVE] Saved private conversation \(current.id) to UserDefaults")
                 }
 
                 // Save conversations when app is about to terminate
