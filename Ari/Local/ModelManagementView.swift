@@ -80,10 +80,14 @@ struct ModelManagementView: View {
             Text("Download \(modelToDownload)? This may take several minutes and use significant storage space.")
         }
         .sheet(isPresented: $showingCustomURLSheet) {
-            customModelSheet
+            PrivacyBlurWrapper {
+                customModelSheet
+            }
         }
         .sheet(isPresented: $showingTemplateCustomization) {
-            TemplateCustomizationViewForModel(modelName: templateModelToCustomize)
+            PrivacyBlurWrapper {
+                TemplateCustomizationViewForModel(modelName: templateModelToCustomize)
+            }
         }
         #else
         NavigationView {
@@ -248,8 +252,9 @@ struct ModelManagementView: View {
                 Text("Download \(modelToDownload)? This may take several minutes and use significant storage space.")
             }
             .sheet(isPresented: $showingCustomURLSheet) {
-                NavigationView {
-                    Form {
+                PrivacyBlurWrapper {
+                    NavigationView {
+                        Form {
                         Section("Model Information") {
                             TextField("Model Name", text: $customModelName)
                                 #if os(iOS)
@@ -331,9 +336,12 @@ struct ModelManagementView: View {
                     }
                     #endif
                 }
+                }
             }
             .sheet(isPresented: $showingTemplateCustomization) {
-                TemplateCustomizationViewForModel(modelName: templateModelToCustomize)
+                PrivacyBlurWrapper {
+                    TemplateCustomizationViewForModel(modelName: templateModelToCustomize)
+                }
             }
         }
         #endif
