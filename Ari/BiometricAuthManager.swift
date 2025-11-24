@@ -25,8 +25,9 @@ class BiometricAuthManager {
 
         // Check if biometric authentication is available
         guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
-            // Biometrics not available, fall back to passcode
-            return await authenticateWithPasscode(reason: reason)
+            print("❌ Biometrics not available: \(error?.localizedDescription ?? "unknown")")
+            // Don't fall back to passcode - fail immediately
+            return false
         }
 
         do {
@@ -36,20 +37,26 @@ class BiometricAuthManager {
             )
             return success
         } catch let error {
-            print("Biometric authentication failed: \(error.localizedDescription)")
+            print("❌ Biometric authentication failed: \(error.localizedDescription)")
 
-            // If biometrics failed, offer passcode as fallback
+            // Log the specific error type
             if let laError = error as? LAError {
                 switch laError.code {
-                case .userFallback, .biometryNotAvailable, .biometryNotEnrolled:
-                    return await authenticateWithPasscode(reason: reason)
                 case .userCancel:
-                    return false
+                    print("❌ User cancelled biometric authentication")
+                case .authenticationFailed:
+                    print("❌ Biometric authentication failed (wrong face/finger)")
+                case .userFallback:
+                    print("❌ User selected fallback option")
+                case .systemCancel:
+                    print("❌ System cancelled authentication")
                 default:
-                    return await authenticateWithPasscode(reason: reason)
+                    print("❌ Biometric error code: \(laError.code.rawValue)")
                 }
             }
 
+            // IMPORTANT: Don't retry or show passcode - fail immediately
+            // User wants instant fallback to non-private conversation
             return false
         }
     }
