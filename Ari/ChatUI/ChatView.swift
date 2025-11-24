@@ -659,6 +659,13 @@ struct ChatView: View {
                     if let current = chatModel.current, current.isPrivate {
                         pendingPrivateConversationAuth = current.id
                         print("🔒 Storing private conversation \(current.id) for re-authentication")
+
+                        // Close media gallery immediately for privacy protection
+                        if showingMediaGallery {
+                            showingMediaGallery = false
+                            showMediaGrid = true
+                            print("🔒 Closed media gallery for private conversation privacy")
+                        }
                     }
                     chatModel.lockPrivateSection()
                     print("🔒 Locked private section due to app backgrounding")
@@ -681,6 +688,9 @@ struct ChatView: View {
                                     chatModel.select(mostRecentRegular)
                                     bot.history = chatModel.current?.history ?? []
                                 }
+                                // Ensure media gallery stays closed after biometric failure
+                                showingMediaGallery = false
+                                showMediaGrid = true
                             }
                             pendingPrivateConversationAuth = nil
                         }
