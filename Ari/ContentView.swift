@@ -74,6 +74,38 @@ struct ContentView: View {
                     previousLocalModel = selectedLocalModel
                 }
             }
+
+            // Check if last active conversation was private and attempt to restore it
+            Task {
+                if let lastConvoIDString = UserDefaults.standard.string(forKey: "lastActiveConversationID"),
+                   let lastConvoID = UUID(uuidString: lastConvoIDString),
+                   UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate") {
+                    print("🔐 App startup: Last conversation was private (\(lastConvoID)), attempting to authenticate")
+
+                    // Try to unlock private section
+                    let authenticated = await ChatModel.shared.unlockPrivateSection()
+
+                    await MainActor.run {
+                        if authenticated {
+                            print("✅ Authentication successful, restoring private conversation")
+                            // Try to find and select the private conversation
+                            if let privateConvo = ChatModel.shared.privateConversations.first(where: { $0.id == lastConvoID }) {
+                                ChatModel.shared.select(privateConvo)
+                            } else {
+                                print("⚠️ Private conversation not found, falling back to most recent non-private")
+                                if let mostRecent = ChatModel.shared.conversations.first {
+                                    ChatModel.shared.select(mostRecent)
+                                }
+                            }
+                        } else {
+                            print("❌ Authentication failed, switching to most recent non-private conversation")
+                            if let mostRecent = ChatModel.shared.conversations.first {
+                                ChatModel.shared.select(mostRecent)
+                            }
+                        }
+                    }
+                }
+            }
         }
         .onChange(of: useSelectedModel) { oldValue, newValue in
             // Preserve history

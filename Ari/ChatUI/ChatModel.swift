@@ -108,9 +108,19 @@ class ChatModel: ObservableObject {
             if let newID = current?.id, let oldID = oldValue?.id, newID != oldID {
                 print("🔄 CHATMODEL: Current conversation changed from \(oldID) to \(newID)")
                 print("🔄 CHATMODEL: New conversation has \(current?.messages.count ?? 0) messages")
+                // Save last active conversation
+                if let current = current {
+                    UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
+                    UserDefaults.standard.set(current.isPrivate, forKey: "lastActiveConversationWasPrivate")
+                }
             } else if current?.id != oldValue?.id {
                 print("🔄 CHATMODEL: Current conversation set to \(current?.id.uuidString ?? "nil")")
                 print("🔄 CHATMODEL: Conversation has \(current?.messages.count ?? 0) messages")
+                // Save last active conversation
+                if let current = current {
+                    UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
+                    UserDefaults.standard.set(current.isPrivate, forKey: "lastActiveConversationWasPrivate")
+                }
             }
         }
     }
