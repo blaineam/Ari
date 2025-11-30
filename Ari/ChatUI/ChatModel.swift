@@ -120,6 +120,10 @@ class ChatModel: ObservableObject {
 
     @Published var conversations: [Conversation] = []
     @Published var privateConversations: [Conversation] = []
+
+    // Track deleted conversation IDs to prevent resurrection during merge
+    private var deletedConversationIDs: Set<UUID> = []
+    private var deletedPrivateConversationIDs: Set<UUID> = []
     @Published var current: Conversation? {
         didSet {
             print("🐛 [ChatModel.current didSet] New lastViewedMediaIndex = \(current?.lastViewedMediaIndex?.description ?? "nil"), Old = \(oldValue?.lastViewedMediaIndex?.description ?? "nil")")
@@ -637,6 +641,9 @@ if let contents = contents {
             return
         }
 
+        // Track deleted ID to prevent resurrection during merge
+        deletedConversationIDs.insert(conversation.id)
+
         if let cid = current?.id, cid == conversation.id {
            if conversations.count > 1 {
                current = conversations.first(where: { $0.id != conversation.id })
@@ -716,8 +723,12 @@ if let contents = contents {
         // Merge disk and in-memory conversations
         var mergedConversations: [UUID: Conversation] = [:]
 
-        // First, add all disk conversations
+        // First, add all disk conversations (excluding deleted ones)
         for diskConvo in diskConversations {
+            // Skip conversations that were deleted in this session
+            if deletedConversationIDs.contains(diskConvo.id) {
+                continue
+            }
             mergedConversations[diskConvo.id] = diskConvo
         }
 
@@ -931,8 +942,12 @@ if let contents = contents {
         // Merge disk and in-memory private conversations
         var mergedPrivateConversations: [UUID: Conversation] = [:]
 
-        // First, add all disk conversations
+        // First, add all disk conversations (excluding deleted ones)
         for diskConvo in diskPrivateConversations {
+            // Skip conversations that were deleted in this session
+            if deletedPrivateConversationIDs.contains(diskConvo.id) {
+                continue
+            }
             mergedPrivateConversations[diskConvo.id] = diskConvo
         }
 
@@ -1013,6 +1028,9 @@ if let contents = contents {
 
     public func removePrivateConversation(_ conversation: Conversation) {
         cleanupConversationImages(conversation)
+
+        // Track deleted ID to prevent resurrection during merge
+        deletedPrivateConversationIDs.insert(conversation.id)
 
         if let cid = current?.id, cid == conversation.id {
             if !privateConversations.isEmpty && privateConversations.count > 1 {
