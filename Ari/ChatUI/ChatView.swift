@@ -3685,16 +3685,26 @@ struct ChatView: View {
 
     private func updateConversationTitle(_ newText: String) {
         guard var currentConversation = chatModel.current else { return }
-        guard currentConversation.title == "New Chat", !newText.isEmpty else { return }
+        guard !newText.isEmpty else { return }
 
-        let maxLength = 50
-        currentConversation.title = newText.count > maxLength
-            ? String(newText.prefix(maxLength)) + "..."
-            : newText
+        // Check if this is a new conversation (only has the default message, no user messages yet)
+        let isNewConversation = currentConversation.messages.count == 1 &&
+            currentConversation.messages.first?.content == defaultMessage.content &&
+            currentConversation.history.isEmpty
+
+        // Update title while typing in a new conversation (before first message is sent)
+        if isNewConversation {
+            let maxLength = 50
+            currentConversation.title = newText.count > maxLength
+                ? String(newText.prefix(maxLength)) + "..."
+                : newText
+        }
+
+        // Always update draft prompt so it's saved when switching conversations
         currentConversation.draftPrompt = newText
 
         chatModel.update(currentConversation)
-        print("📝 Generated title from draft: \(currentConversation.title)")
+        print("📝 Updated draft: \(newText.prefix(50)), title: \(currentConversation.title)")
     }
 
     private func checkForUnescapedTemplateCharacters(_ newValue: String, oldValue: String) {
