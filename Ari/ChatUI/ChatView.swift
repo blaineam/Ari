@@ -3701,6 +3701,14 @@ struct ChatView: View {
         // Don't check if already processing or if dialog is already showing
         guard !showingTemplateEscapeDialog else { return }
 
+        // Only check for paste operations, not manual typing
+        // A paste is detected when multiple characters are added at once (more than 1 character difference)
+        // and the new text contains the old text (i.e., characters were added, not replaced entirely)
+        let addedLength = newValue.count - oldValue.count
+        let isPasteOperation = addedLength > 1 && (oldValue.isEmpty || newValue.hasPrefix(oldValue) || newValue.hasSuffix(oldValue) || newValue.contains(oldValue))
+
+        guard isPasteOperation else { return }
+
         // Check if text contains unescaped { or }
         let hasUnescapedBrackets = containsUnescapedTemplateBrackets(newValue)
 
