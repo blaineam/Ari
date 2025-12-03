@@ -425,8 +425,8 @@ struct ChatView: View {
     @State private var waitingForTTSToFinish: Bool = false
     @State private var isTTSSpeaking: Bool = false
     @AppStorage("TTS") private var TTS: Bool = false
-    @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = true
-    @AppStorage("SelectedCloudProvider") private var selectedCloudProvider: ModelProvider = .openai
+    @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = false
+    @AppStorage("SelectedCloudProvider") private var selectedCloudProvider: ModelProvider = .local
     @AppStorage("AutoScroll") private var autoScroll: Bool = true
     @AppStorage("StartInConversationMode") private var startInConversationMode: Bool = false
     

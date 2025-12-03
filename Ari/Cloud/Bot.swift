@@ -154,8 +154,8 @@ class Bot: LLM {
     @Published private var instanceAutoSelectAnthropic: Bool?
 
     // AppStorage for global defaults (only used when no instance override exists)
-    @AppStorage("UseSelectedModel") private var appStorageUseSelectedModel: Bool = true
-    @AppStorage("SelectedCloudProvider") private var appStorageSelectedProvider: ModelProvider = .openai
+    @AppStorage("UseSelectedModel") private var appStorageUseSelectedModel: Bool = false
+    @AppStorage("SelectedCloudProvider") private var appStorageSelectedProvider: ModelProvider = .local
     @AppStorage("SelectedOpenAIModel") private var appStorageSelectedOpenAIModel: String = "gpt-4"
     @AppStorage("SelectedGrokModel") private var appStorageSelectedGrokModel: String = "grok-4"
     @AppStorage("SelectedAnthropicModel") private var appStorageSelectedAnthropicModel: String = "claude-sonnet-4-20250514"
