@@ -3144,7 +3144,11 @@ struct ChatView: View {
     // Handle bot response for a specific conversation (called after bot.respond() completes)
     private func handleBotResponseForConversation(conversationID: UUID, bot conversationBot: Bot) async {
         print("🤖 Handling bot response for conversation: \(conversationID)")
-
+        
+        #if os(iOS)
+        updateIdleTimerState()
+        #endif
+        
         // Get model info from the bot that actually generated the response
         let (provider, model) = await MainActor.run { (conversationBot.lastUsedProvider, conversationBot.lastUsedModel) }
 
@@ -3248,7 +3252,11 @@ struct ChatView: View {
     private func handleBotResponse() {
         // SIMPLE RULE: Always find the last AI message and update it
         // If there's no AI message after the last user message, create one
-
+        
+        #if os(iOS)
+        updateIdleTimerState()
+        #endif
+        
         // Get current model info for tracking
         let (provider, model) = getCurrentModelInfo()
 
@@ -3588,6 +3596,10 @@ struct ChatView: View {
             } else {
             }
         }
+        
+        #if os(iOS)
+        updateIdleTimerState()
+        #endif
     }
 
     private func updateMessageAtIndex(_ row: Int) {
@@ -5752,6 +5764,11 @@ struct ChatView: View {
             if self.voiceManager.conversationMode {
                 self.voiceManager.resumeListeningInConversationMode()
             }
+            
+            
+            #if os(iOS)
+            updateIdleTimerState()
+            #endif
         }
     }
     
