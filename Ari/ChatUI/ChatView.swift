@@ -2068,6 +2068,10 @@ struct ChatView: View {
                         } else {
                             queryLLM()
                         }
+                        
+                        #if os(iOS)
+                        updateIdleTimerState()
+                        #endif
                     }
                 }) {
                     // Check if current conversation is processing (either globally or via its bot)
@@ -2974,9 +2978,15 @@ struct ChatView: View {
     /// Updates the idle timer state based on bot working status and queue activity
     /// Disables idle timer (prevents sleep) when bot is working or any queue is actively running
     private func updateIdleTimerState() {
-        let shouldDisableIdleTimer = bot.working || chatModel.isAnyQueueActivelyRunning
-        UIApplication.shared.isIdleTimerDisabled = shouldDisableIdleTimer
-        print("💡 Idle timer disabled: \(shouldDisableIdleTimer) (bot working: \(bot.working), queue active: \(chatModel.isAnyQueueActivelyRunning))")
+        Task {
+            try? await Task.sleep(nanoseconds: 2000_000_000) // 2000 milliseconds
+            let isGloballyProcessing = loading && responseTargetConversationID == chatModel.current?.id
+            let isBotWorking = chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false
+            let isCurrentConversationProcessing = isGloballyProcessing || isBotWorking
+            let shouldDisableIdleTimer = isCurrentConversationProcessing || chatModel.isAnyQueueActivelyRunning
+            UIApplication.shared.isIdleTimerDisabled = shouldDisableIdleTimer
+            print("💡 Idle timer disabled: \(shouldDisableIdleTimer) (isCurrentConversationProcessing: \(isCurrentConversationProcessing), queue active: \(chatModel.isAnyQueueActivelyRunning))")
+        }
     }
     #endif
     
@@ -4225,6 +4235,10 @@ struct ChatView: View {
         
         // Execute the query with restored attachments
         queryLLM()
+        
+        #if os(iOS)
+        updateIdleTimerState()
+        #endif
     }
 
     func repeatPrompt(count: Int) {
