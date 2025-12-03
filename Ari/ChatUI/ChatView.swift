@@ -799,6 +799,9 @@ struct ChatView: View {
                     print("🤖 Bot started working")
                 }
             }
+            #if os(iOS)
+            updateIdleTimerState()
+            #endif
         }
         .sheet(isPresented: $showingModelDownload) {
             PrivacyBlurWrapper {
@@ -1883,6 +1886,9 @@ struct ChatView: View {
                             } else {
                                 chatModel.pausedTemplateExecutions.insert(currentConv.id)
                             }
+                            #if os(iOS)
+                            updateIdleTimerState()
+                            #endif
                         }) {
                             Image(systemName: chatModel.pausedTemplateExecutions.contains(currentConv.id) ? "play.fill" : "pause.fill")
                                 .font(.system(size: 14))
@@ -1896,6 +1902,9 @@ struct ChatView: View {
                             chatModel.templateExecutionProgress.removeValue(forKey: currentConv.id)
                             chatModel.pausedTemplateExecutions.remove(currentConv.id)
                             conversationsLoading.remove(currentConv.id)
+                            #if os(iOS)
+                            updateIdleTimerState()
+                            #endif
                         }) {
                             Image(systemName: "stop.fill")
                                 .font(.system(size: 14))
@@ -1932,6 +1941,9 @@ struct ChatView: View {
                             } else {
                                 chatModel.pausedRepeatExecutions.insert(currentConv.id)
                             }
+                            #if os(iOS)
+                            updateIdleTimerState()
+                            #endif
                         }) {
                             Image(systemName: chatModel.pausedRepeatExecutions.contains(currentConv.id) ? "play.fill" : "pause.fill")
                                 .font(.system(size: 14))
@@ -1951,6 +1963,9 @@ struct ChatView: View {
                             chatModel.repeatExecutionProgress.removeValue(forKey: currentConv.id)
                             chatModel.pausedRepeatExecutions.remove(currentConv.id)
                             conversationsLoading.remove(currentConv.id)
+                            #if os(iOS)
+                            updateIdleTimerState()
+                            #endif
                         }) {
                             Image(systemName: "stop.fill")
                                 .font(.system(size: 14))
@@ -2574,6 +2589,9 @@ struct ChatView: View {
                 if chatModel.pausedTemplateExecutions.contains(conversation.id) {
                     Button(action: {
                         chatModel.pausedTemplateExecutions.remove(conversation.id)
+                        #if os(iOS)
+                        updateIdleTimerState()
+                        #endif
                     }) {
                         HStack {
                             Image(systemName: "play.fill")
@@ -2583,6 +2601,9 @@ struct ChatView: View {
                 } else {
                     Button(action: {
                         chatModel.pausedTemplateExecutions.insert(conversation.id)
+                        #if os(iOS)
+                        updateIdleTimerState()
+                        #endif
                     }) {
                         HStack {
                             Image(systemName: "pause.fill")
@@ -2599,6 +2620,9 @@ struct ChatView: View {
                     chatModel.templateExecutionProgress.removeValue(forKey: conversation.id)
                     chatModel.pausedTemplateExecutions.remove(conversation.id)
                     conversationsLoading.remove(conversation.id)
+                    #if os(iOS)
+                    updateIdleTimerState()
+                    #endif
                 }) {
                     HStack {
                         Image(systemName: "stop.fill")
@@ -2614,6 +2638,9 @@ struct ChatView: View {
                 if chatModel.pausedRepeatExecutions.contains(conversation.id) {
                     Button(action: {
                         chatModel.pausedRepeatExecutions.remove(conversation.id)
+                        #if os(iOS)
+                        updateIdleTimerState()
+                        #endif
                     }) {
                         HStack {
                             Image(systemName: "play.fill")
@@ -2623,6 +2650,9 @@ struct ChatView: View {
                 } else {
                     Button(action: {
                         chatModel.pausedRepeatExecutions.insert(conversation.id)
+                        #if os(iOS)
+                        updateIdleTimerState()
+                        #endif
                     }) {
                         HStack {
                             Image(systemName: "pause.fill")
@@ -2645,6 +2675,9 @@ struct ChatView: View {
                     chatModel.repeatExecutionProgress.removeValue(forKey: conversation.id)
                     chatModel.pausedRepeatExecutions.remove(conversation.id)
                     conversationsLoading.remove(conversation.id)
+                    #if os(iOS)
+                    updateIdleTimerState()
+                    #endif
                 }) {
                     HStack {
                         Image(systemName: "stop.fill")
@@ -2936,6 +2969,16 @@ struct ChatView: View {
             print("📝 [onAppear] Restored draft: \(draft.prefix(50))")
         }
     }
+
+    #if os(iOS)
+    /// Updates the idle timer state based on bot working status and queue activity
+    /// Disables idle timer (prevents sleep) when bot is working or any queue is actively running
+    private func updateIdleTimerState() {
+        let shouldDisableIdleTimer = bot.working || chatModel.isAnyQueueActivelyRunning
+        UIApplication.shared.isIdleTimerDisabled = shouldDisableIdleTimer
+        print("💡 Idle timer disabled: \(shouldDisableIdleTimer) (bot working: \(bot.working), queue active: \(chatModel.isAnyQueueActivelyRunning))")
+    }
+    #endif
     
     private func updateSuggestedPrompts() {
         // Get prompts based on available APIs and model capabilities
@@ -4279,6 +4322,9 @@ struct ChatView: View {
                 // Initialize progress tracking (guard check has passed, so we can show progress now)
                 chatModel.repeatExecutionProgress[targetConversation.id] = (0, count)
                 print("🔒 Repeat progress initialized for conversation: \(targetConversation.id)")
+                #if os(iOS)
+                updateIdleTimerState()
+                #endif
             }
 
             print("🎯 Repeat execution targeting conversation: \(targetConversation.id)")
@@ -4413,6 +4459,9 @@ struct ChatView: View {
                 print("🏁 Repeat queue COMPLETED for conversation: \(targetConversation.id) - clearing progress")
                 chatModel.repeatExecutionProgress.removeValue(forKey: targetConversation.id)
                 chatModel.repeatExecutionTasks.removeValue(forKey: targetConversation.id)
+                #if os(iOS)
+                updateIdleTimerState()
+                #endif
             }
 
             print("✅ Completed repeating prompt \(count) times")
@@ -4524,6 +4573,9 @@ struct ChatView: View {
                 // Initialize progress tracking (guard check has passed, so we can show progress now)
                 chatModel.templateExecutionProgress[targetConversation.id] = (0, templatePermutations.count)
                 print("🔒 Template progress initialized for conversation: \(targetConversation.id)")
+                #if os(iOS)
+                updateIdleTimerState()
+                #endif
             }
 
             print("🎯 Template execution targeting conversation: \(targetConversation.id)")
@@ -4617,6 +4669,9 @@ struct ChatView: View {
                 print("🏁 Template queue COMPLETED for conversation: \(targetConversation.id) - clearing progress")
                 chatModel.templateExecutionProgress.removeValue(forKey: targetConversation.id)
                 chatModel.templateExecutionTasks.removeValue(forKey: targetConversation.id)
+                #if os(iOS)
+                updateIdleTimerState()
+                #endif
             }
 
             print("✅ Completed executing template permutations")
@@ -4723,6 +4778,9 @@ struct ChatView: View {
                 // Initialize with unknown total (0 means unknown/lazy mode)
                 chatModel.templateExecutionProgress[targetConversation.id] = (0, 0)
                 print("🔒 Lazy template progress initialized for conversation: \(targetConversation.id)")
+                #if os(iOS)
+                updateIdleTimerState()
+                #endif
             }
 
             print("🎯 Lazy template execution targeting conversation: \(targetConversation.id)")
@@ -4812,6 +4870,9 @@ struct ChatView: View {
                 print("🏁 Lazy template queue COMPLETED for conversation: \(targetConversation.id) - processed \(index) permutations")
                 chatModel.templateExecutionProgress.removeValue(forKey: targetConversation.id)
                 chatModel.templateExecutionTasks.removeValue(forKey: targetConversation.id)
+                #if os(iOS)
+                updateIdleTimerState()
+                #endif
             }
 
             print("✅ Completed executing lazy template permutations (\(index) total)")

@@ -168,6 +168,20 @@ class ChatModel: ObservableObject {
     @Published var pausedRepeatExecutions: Set<UUID> = []
     @Published var repeatExecutionTasks: [UUID: Task<Void, Never>] = [:]
 
+    /// Returns true if any prompt queue (template or repeat) is actively running and not paused
+    /// Used to prevent display sleep on iOS during active generation
+    var isAnyQueueActivelyRunning: Bool {
+        // Check for active template executions (running but not paused)
+        let hasActiveTemplate = templateExecutionProgress.keys.contains { !pausedTemplateExecutions.contains($0) }
+        if hasActiveTemplate {
+            return true
+        }
+
+        // Check for active repeat executions (running but not paused)
+        let hasActiveRepeat = repeatExecutionProgress.keys.contains { !pausedRepeatExecutions.contains($0) }
+        return hasActiveRepeat
+    }
+
     // MARK: - Local Model Usage Tracking
     // Track which conversations are actively using local models
     // This prevents premature model unloading when switching providers in other conversations
