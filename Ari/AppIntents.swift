@@ -149,7 +149,7 @@ struct AskAri: AppIntent {
         } else {
             // Use settings from UserDefaults
             useCloudModel = UserDefaults.standard.bool(forKey: "UseSelectedModel")
-            provider = ModelProvider(rawValue: UserDefaults.standard.string(forKey: "SelectedCloudProvider") ?? "openai") ?? .openai
+            provider = ModelProvider(rawValue: UserDefaults.standard.string(forKey: "SelectedCloudProvider") ?? "local") ?? .local
         }
 
         var modelDisplayName: String = ""

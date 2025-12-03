@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct ContentView: View {
-    @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = true
+    @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = false
     @AppStorage("SelectedLocalModel") private var selectedLocalModel: String = "gemma-3-4b-it-Q4_K_M"
     @State private var bot: Bot? = nil
     @State private var previousLocalModel: String = ""

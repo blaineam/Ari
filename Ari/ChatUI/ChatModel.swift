@@ -23,8 +23,8 @@ struct Conversation: Identifiable, Hashable, Codable {
 
     // Store model configuration for this conversation (ISOLATED STATE)
     // These settings are SPECIFIC to this conversation and won't affect others
-    var selectedProvider: ModelProvider = .openai  // Provider for this conversation
-    var selectedModel: String = "gpt-4o"  // Model for this conversation
+    var selectedProvider: ModelProvider = .local  // Provider for this conversation
+    var selectedModel: String = "gemma-3-4b-it-Q4_K_M.gguf"  // Model for this conversation
 
     // Legacy fields for migration (DEPRECATED - use above fields instead)
     var lastUsedProvider: ModelProvider?

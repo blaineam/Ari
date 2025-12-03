@@ -24,7 +24,7 @@ class BiometricAuthManager {
         var error: NSError?
 
         // Check if biometric authentication is available
-        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometricsOrCompanion, error: &error) else {
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
             print("❌ Biometrics not available: \(error?.localizedDescription ?? "unknown")")
             // Don't fall back to passcode - fail immediately
             return false
@@ -32,7 +32,7 @@ class BiometricAuthManager {
 
         do {
             let success = try await context.evaluatePolicy(
-                .deviceOwnerAuthenticationWithBiometricsOrCompanion,
+                .deviceOwnerAuthentication,
                 localizedReason: reason
             )
             return success
