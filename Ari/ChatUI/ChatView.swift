@@ -531,6 +531,7 @@ struct ChatView: View {
     @State private var showingTemplateEscapeDialog = false
     @State private var unescapedTextToProcess = ""
     @State private var isProcessingPaste = false
+    @State private var templateEscapeChoiceMadeForCurrentDraft = false
 
     @FocusState private var inputFocused: Bool
     @State private var scrollID = UUID()
@@ -753,6 +754,9 @@ struct ChatView: View {
                     print("📝 Restored draft: \(inputText.prefix(50))")
                 }
 
+                // Reset template escape choice when switching conversations
+                templateEscapeChoiceMadeForCurrentDraft = false
+
                 scrollID = UUID()
 
                 // CRITICAL: Do NOT restore global model state when switching conversations
@@ -769,6 +773,11 @@ struct ChatView: View {
         }
         .onChange(of: inputText) { oldValue, newValue in
             updateConversationTitle(newValue)
+
+            // Reset template escape choice when input is cleared
+            if newValue.isEmpty && !oldValue.isEmpty {
+                templateEscapeChoiceMadeForCurrentDraft = false
+            }
 
             // Check for unescaped template characters when text changes
             if !isProcessingPaste && oldValue != newValue && !newValue.isEmpty {
@@ -859,6 +868,9 @@ struct ChatView: View {
                     // Clear the input field
                     inputText = ""
 
+                    // Reset template escape choice for next draft
+                    templateEscapeChoiceMadeForCurrentDraft = false
+
                     // Don't initialize progress here - let executeTemplatePermutations() do it after guard check passes
                     // Execute the template permutations
                     executeTemplatePermutations()
@@ -876,10 +888,12 @@ struct ChatView: View {
                 TemplateEscapeDialogView(
                     unescapedText: unescapedTextToProcess,
                     onAutoEscape: {
+                        templateEscapeChoiceMadeForCurrentDraft = true
                         autoEscapeTemplateCharacters()
                         showingTemplateEscapeDialog = false
                 },
                 onKeepAsIs: {
+                    templateEscapeChoiceMadeForCurrentDraft = true
                     showingTemplateEscapeDialog = false
                 }
             )
@@ -3776,6 +3790,9 @@ struct ChatView: View {
         // Don't check if already processing or if dialog is already showing
         guard !showingTemplateEscapeDialog else { return }
 
+        // Don't check if user already made a choice for this draft
+        guard !templateEscapeChoiceMadeForCurrentDraft else { return }
+
         // Only check for paste operations, not manual typing
         // A paste is detected when multiple characters are added at once (more than 1 character difference)
         // and the new text contains the old text (i.e., characters were added, not replaced entirely)
@@ -5005,6 +5022,9 @@ struct ChatView: View {
                 // Clear input text now that it's been added to history
                 inputText = ""
 
+                // Reset template escape choice for next draft
+                templateEscapeChoiceMadeForCurrentDraft = false
+
                 // Store empty array to signal lazy mode
                 templatePermutations = []
                 // Execute immediately without dialog (since we don't know count)
@@ -5384,6 +5404,9 @@ struct ChatView: View {
                     pendingUserMessage = ""
                     self.spokenText = ""
                     self.spokenWordCount = 0
+
+                    // Reset template escape choice for next draft
+                    templateEscapeChoiceMadeForCurrentDraft = false
 
                     // CRITICAL: Clear draft from conversation after submission
                     currentConversation.draftPrompt = nil
