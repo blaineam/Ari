@@ -454,7 +454,13 @@ class Bot: LLM {
             lastUsedModel = self.localModelName
             await super.respond(to: input)
         }
-        
+
+        // Track successful bot response for app store rating
+        AppStoreRatingManager.shared.incrementSignificantActionCount()
+
+        // Request app store rating if appropriate (after successful interaction)
+        AppStoreRatingManager.shared.requestReviewIfAppropriate()
+
         working = false
     }
     
