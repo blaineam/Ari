@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
 		028B17103348499F8CCC678B /* iCloudManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0AD2A8ACC1D4937B82F1C48 /* iCloudManager.swift */; };
 		0D0ED0B02BB2894F009D69C2 /* AriApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */; };
 		0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B12BB2894F009D69C2 /* ContentView.swift */; };
@@ -81,6 +82,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreRatingManager.swift; sourceTree = "<group>"; };
 		009D4406B24F43FE8E37350C /* DocumentationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentationView.swift; sourceTree = "<group>"; };
 		0D0ED0AC2BB2894F009D69C2 /* Ari.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ari.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriApp.swift; sourceTree = "<group>"; };
@@ -175,6 +177,7 @@
 		0D0ED0AE2BB2894F009D69C2 /* Ari */ = {
 			isa = PBXGroup;
 			children = (
+				D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */,
 				0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */,
 				0D26740B2EA29F40005A432E /* PassphraseManagementView.swift */,
 				009D4406B24F43FE8E37350C /* DocumentationView.swift */,
@@ -378,6 +381,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */,
 				0D9BDEBD2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift in Sources */,
 				0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */,
 				0D685C072E6113420073E9B5 /* LLM.swift in Sources */,
