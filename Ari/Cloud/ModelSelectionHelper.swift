@@ -10,11 +10,14 @@ import Foundation
 struct ModelSelectionHelper {
     // Available models by provider (restricted to latest versions)
     static let openAIModels = [
+        "gpt-5.2",
+        "gpt-5.2-pro",
         "gpt-5.1",
         "gpt-5",
         "gpt-5-mini",
         "gpt-5-nano",
         "gpt-4.1",
+        "gpt-image-1.5",
         "gpt-image-1",
         "dall-e-3",
         "gpt-4o",
@@ -125,25 +128,25 @@ struct ModelSelectionHelper {
         
         switch provider {
         case .openai:
-            // GPT-5 models excel at reasoning and complex problem-solving
+            // GPT-5.2 is best for complex reasoning and agentic tasks
             if analysis.isReasoning || analysis.isMath {
-                return isComplex ? "gpt-5" : "gpt-5-mini"
+                return isComplex ? "gpt-5.2" : "gpt-5-mini"
             }
-            // GPT-4o is best for coding and technical tasks
+            // GPT-5.2 excels at coding and technical tasks
             else if analysis.isCoding {
-                return isComplex ? "gpt-4o" : "gpt-4o-mini"
+                return isComplex ? "gpt-5.2" : "gpt-4o-mini"
             }
-            // GPT-4-turbo is good for research and analysis
+            // GPT-5.2 is good for research and analysis
             else if analysis.isResearch || analysis.isAnalysis {
-                return "gpt-4-turbo"
+                return "gpt-5.2"
             }
             // Quick responses
             else if analysis.isQuick {
-                return "gpt-4o-mini"
+                return "gpt-5-nano"
             }
-            // Default to GPT-4o for general tasks
+            // Default to GPT-5.2 for general tasks
             else {
-                return "gpt-4o"
+                return "gpt-5.2"
             }
             
         case .grok:
@@ -208,11 +211,14 @@ struct ModelSelectionHelper {
         switch provider {
         case .openai:
             switch model {
+            case "gpt-5.2": return "GPT-5.2"
+            case "gpt-5.2-pro": return "GPT-5.2 Pro"
             case "gpt-5.1": return "GPT-5.1"
             case "gpt-5": return "GPT-5"
             case "gpt-5-mini": return "GPT-5 Mini"
             case "gpt-5-nano": return "GPT-5 Nano"
             case "gpt-4.1": return "GPT-4.1"
+            case "gpt-image-1.5": return "GPT Image 1.5"
             case "gpt-image-1": return "GPT Image 1"
             case "dall-e-3": return "DALL-E 3"
             case "gpt-4o": return "GPT-4o"
