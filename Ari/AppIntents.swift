@@ -28,11 +28,15 @@ enum AIProviderEnum: String, AppEnum {
 }
 
 enum OpenAIModelEnum: String, AppEnum {
+    case gpt5_2 = "gpt-5.2"
+    case gpt5_2_pro = "gpt-5.2-pro"
     case gpt5_1 = "gpt-5.1"
     case gpt5 = "gpt-5"
     case gpt5_mini = "gpt-5-mini"
     case gpt5_nano = "gpt-5-nano"
     case gpt4_1 = "gpt-4.1"
+    case gptImage1_5 = "gpt-image-1.5"
+    case gptImage1 = "gpt-image-1"
     case gpt4o = "gpt-4o"
     case gpt4o_mini = "gpt-4o-mini"
     case gpt4_turbo = "gpt-4-turbo"
@@ -41,11 +45,15 @@ enum OpenAIModelEnum: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "OpenAI Model")
     static var caseDisplayRepresentations: [OpenAIModelEnum: DisplayRepresentation] = [
+        .gpt5_2: "GPT-5.2",
+        .gpt5_2_pro: "GPT-5.2 Pro",
         .gpt5_1: "GPT-5.1",
         .gpt5: "GPT-5",
         .gpt5_mini: "GPT-5 Mini",
         .gpt5_nano: "GPT-5 Nano",
         .gpt4_1: "GPT-4.1",
+        .gptImage1_5: "GPT Image 1.5",
+        .gptImage1: "GPT Image 1",
         .gpt4o: "GPT-4o",
         .gpt4o_mini: "GPT-4o Mini",
         .gpt4_turbo: "GPT-4 Turbo",
@@ -371,6 +379,8 @@ struct AskAri: AppIntent {
     // Helper functions to get display names
     private func getOpenAIDisplayName(_ modelId: String) -> String {
         switch modelId {
+        case "gpt-5.2": return "GPT-5.2"
+        case "gpt-5.2-pro": return "GPT-5.2 Pro"
         case "gpt-5.1": return "GPT-5.1"
         case "gpt-5": return "GPT-5"
         case "gpt-5-mini": return "GPT-5 Mini"
@@ -383,6 +393,7 @@ struct AskAri: AppIntent {
         case "o1": return "O1"
         case "o1-mini": return "O1 Mini"
         case "dall-e-3": return "DALL-E 3"
+        case "gpt-image-1.5": return "GPT Image 1.5"
         case "gpt-image-1": return "GPT Image 1"
         default: return modelId
         }

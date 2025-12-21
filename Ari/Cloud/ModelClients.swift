@@ -88,7 +88,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
+           ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -107,8 +107,8 @@ extension CloudModelClient {
             "messages": messages
         ]
         
-        if ["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
-            // GPT-5 models only support temperature=1
+        if ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
+            // GPT-5 family models only support temperature=1
             requestBody["temperature"] = 1.0
         } else {
             // Other models support custom temperature
@@ -605,15 +605,17 @@ extension CloudModelClient {
         case .openai:
             urlString = "https://api.openai.com/v1/images/generations"
             // Use the selected OpenAI model for image generation
-            let selectedModel = UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-image-1"
+            let selectedModel = UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-image-1.5"
             // Check if an image generation model is selected
-            if selectedModel == "dall-e-3" {
+            if selectedModel == "gpt-image-1.5" {
+                model = "gpt-image-1.5"
+            } else if selectedModel == "dall-e-3" {
                 model = "dall-e-3"
             } else if selectedModel == "gpt-image-1" {
                 model = "gpt-image-1"
             } else {
-                // If a non-image model is selected (like gpt-4o), default to gpt-image-1
-                model = "gpt-image-1"
+                // If a non-image model is selected (like gpt-4o), default to gpt-image-1.5
+                model = "gpt-image-1.5"
             }
         default:
             // Other providers don't support image generation yet
@@ -646,9 +648,9 @@ extension CloudModelClient {
             requestBody["model"] = model
             requestBody["size"] = "1024x1024"
             
-            // gpt-image-1 only supports b64_json format
+            // gpt-image-1.5 and gpt-image-1 only support b64_json format
             // dall-e-2 and dall-e-3 support both url (default) and b64_json
-            if model != "gpt-image-1" {
+            if model != "gpt-image-1" && model != "gpt-image-1.5" {
                 // Use URL format for DALL-E models (faster and simpler)
                 requestBody["response_format"] = "url"
             }
