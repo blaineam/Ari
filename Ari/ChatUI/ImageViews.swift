@@ -247,7 +247,11 @@ struct ImagePicker: View {
             case .photoLibrary:
                 PhotoPicker(selectedImages: $selectedImages, sourceType: $sourceType)
             default:
-                Text("Media Source Not Specified")
+                // Auto-dismiss when sourceType becomes nil (after successful selection)
+                Color.clear
+                    .onAppear {
+                        dismiss()
+                    }
             }
         }
     }

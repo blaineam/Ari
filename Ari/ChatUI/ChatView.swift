@@ -3024,9 +3024,9 @@ struct ChatView: View {
     private func modelSupportsVision() -> Bool {
         switch selectedCloudProvider {
         case .openai:
-            return ["gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
+            return ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
         case .grok:
-            return ["grok-2-image", "grok-4", "grok-4-fast"].contains(selectedGrokModel)
+            return ["grok-2-image", "grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(selectedGrokModel)
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
         case .ollama:
