@@ -12,20 +12,32 @@ struct MessageCell: View {
 
     @Environment(\.colorScheme) var colorScheme
     var body: some View {
-        Markdown(contentMessage)
-            .textSelection(.enabled)
-            .padding(10)
-            .markdownBlockStyle(\.codeBlock) {
-                codeBlock($0)
+        Group {
+            if isCurrentUser {
+                // User messages: display as plain text (no markdown parsing)
+                Text(contentMessage)
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .font(.system(size: 14))
+            } else {
+                // Bot messages: parse as markdown for formatting
+                Markdown(contentMessage)
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .markdownBlockStyle(\.codeBlock) {
+                        codeBlock($0)
+                    }
+                    .markdownCodeSyntaxHighlighter(.splash(theme: self.theme))
+                    .markdownTextStyle(\.text) {
+                        FontFamilyVariant(.normal)
+                        FontSize(.em(0.85))
+                        ForegroundColor(Color.primary)
+                    }
             }
-            .markdownCodeSyntaxHighlighter(.splash(theme: self.theme))
-            .markdownTextStyle(\.text) {
-                FontFamilyVariant(.normal)
-                FontSize(.em(0.85))
-                ForegroundColor(isCurrentUser ? .white : Color.primary)
-            }
-            .background(isCurrentUser ? Color.accentColor : .gray.opacity(0.4))
-            .cornerRadius(20)
+        }
+        .background(isCurrentUser ? Color.accentColor : .gray.opacity(0.4))
+        .foregroundColor(isCurrentUser ? .white : Color.primary)
+        .cornerRadius(20)
             .contextMenu {
                 // Timestamp label at the top
                 if let timestamp = timestamp {
