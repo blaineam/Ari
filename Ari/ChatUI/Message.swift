@@ -13,6 +13,13 @@ struct Message: Identifiable, Hashable, Codable {
     var userImageFilenames: [String]? = nil  // Filenames for multiple user-provided images
     var attachedDocumentFilenames: [String]? = nil  // Document filenames
 
+    // Video generation support (Sora 2)
+    var videoFilename: String? = nil  // Filename for AI-generated video
+    var videoThumbnailFilename: String? = nil  // Filename for video thumbnail
+    var videoGenerationJobId: String? = nil  // OpenAI video job ID for polling
+    var videoGenerationStatus: VideoGenerationStatus? = nil  // Current status
+    var videoGenerationProgress: Int? = nil  // Progress percentage (0-100)
+
     // Track which model generated this response (for AI messages only)
     var generatedByProvider: ModelProvider? = nil
     var generatedByModel: String? = nil
@@ -28,6 +35,11 @@ struct Message: Identifiable, Hashable, Codable {
         case userImageFilename
         case userImageFilenames
         case attachedDocumentFilenames
+        case videoFilename
+        case videoThumbnailFilename
+        case videoGenerationJobId
+        case videoGenerationStatus
+        case videoGenerationProgress
         case generatedByProvider
         case generatedByModel
         // Legacy keys for backward compatibility
@@ -54,6 +66,13 @@ struct Message: Identifiable, Hashable, Codable {
         userImageFilename = try container.decodeIfPresent(String.self, forKey: .userImageFilename)
         userImageFilenames = try container.decodeIfPresent([String].self, forKey: .userImageFilenames)
         attachedDocumentFilenames = try container.decodeIfPresent([String].self, forKey: .attachedDocumentFilenames)
+
+        // Decode video generation fields
+        videoFilename = try container.decodeIfPresent(String.self, forKey: .videoFilename)
+        videoThumbnailFilename = try container.decodeIfPresent(String.self, forKey: .videoThumbnailFilename)
+        videoGenerationJobId = try container.decodeIfPresent(String.self, forKey: .videoGenerationJobId)
+        videoGenerationStatus = try container.decodeIfPresent(VideoGenerationStatus.self, forKey: .videoGenerationStatus)
+        videoGenerationProgress = try container.decodeIfPresent(Int.self, forKey: .videoGenerationProgress)
 
         // Decode model tracking fields
         generatedByProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .generatedByProvider)
@@ -103,6 +122,11 @@ struct Message: Identifiable, Hashable, Codable {
         try container.encodeIfPresent(userImageFilename, forKey: .userImageFilename)
         try container.encodeIfPresent(userImageFilenames, forKey: .userImageFilenames)
         try container.encodeIfPresent(attachedDocumentFilenames, forKey: .attachedDocumentFilenames)
+        try container.encodeIfPresent(videoFilename, forKey: .videoFilename)
+        try container.encodeIfPresent(videoThumbnailFilename, forKey: .videoThumbnailFilename)
+        try container.encodeIfPresent(videoGenerationJobId, forKey: .videoGenerationJobId)
+        try container.encodeIfPresent(videoGenerationStatus, forKey: .videoGenerationStatus)
+        try container.encodeIfPresent(videoGenerationProgress, forKey: .videoGenerationProgress)
         try container.encodeIfPresent(generatedByProvider, forKey: .generatedByProvider)
         try container.encodeIfPresent(generatedByModel, forKey: .generatedByModel)
     }
@@ -177,11 +201,45 @@ struct Message: Identifiable, Hashable, Codable {
         guard let docsDir = Self.getDocumentsDirectory() else { return nil }
         return filenames.map { docsDir.appendingPathComponent("AttachedDocuments").appendingPathComponent($0) }
     }
-    
+
+    // MARK: - Video URLs
+
+    var videoURL: URL? {
+        guard let filename = videoFilename else { return nil }
+        return Self.getDocumentsDirectory()?.appendingPathComponent("GeneratedVideos").appendingPathComponent(filename)
+    }
+
+    var videoThumbnailURL: URL? {
+        guard let filename = videoThumbnailFilename else { return nil }
+        return Self.getDocumentsDirectory()?.appendingPathComponent("GeneratedVideos").appendingPathComponent(filename)
+    }
+
+    func getVideoURL(isPrivate: Bool) -> URL? {
+        guard let filename = videoFilename else { return nil }
+        guard let docsDir = Self.getDocumentsDirectory() else { return nil }
+        let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
+        return docsDir.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+    }
+
+    func getVideoThumbnailURL(isPrivate: Bool) -> URL? {
+        guard let filename = videoThumbnailFilename else { return nil }
+        guard let docsDir = Self.getDocumentsDirectory() else { return nil }
+        let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
+        return docsDir.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+    }
+
     // Helper to get documents directory (iCloud if available, local otherwise)
     private static func getDocumentsDirectory() -> URL? {
         return iCloudManager.shared.getDocumentsDirectory()
     }
+}
+
+// Video generation status for Sora 2
+enum VideoGenerationStatus: String, Codable {
+    case queued = "queued"
+    case inProgress = "in_progress"
+    case completed = "completed"
+    case failed = "failed"
 }
 
 let defaultMessage = Message(content: "How can I help?", isCurrentUser: false)

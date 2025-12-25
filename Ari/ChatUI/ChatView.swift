@@ -10,7 +10,7 @@ import Combine
 import SwiftUI
 import MarkdownUI
 import WebKit
-import MediaGallery
+import MediaStream
 import UniformTypeIdentifiers
 #if os(iOS)
 import Speech
@@ -467,6 +467,7 @@ struct ChatView: View {
     @State private var shouldStopTemplate = false
     @State private var templateTargetConversationID: UUID? = nil  // Track which conversation template belongs to
     @State private var pendingIsImageRequest = false
+    @State private var pendingIsVideoRequest = false
     @State private var hasShownPrivacyWarningThisSession = false
     @State private var hasUsedNonCloudModel = true  // Start as true to not show on first cloud use
     @State private var pendingPrivateConversationAuth: UUID? = nil  // Track if we need to re-authenticate for a private conversation
@@ -3024,7 +3025,7 @@ struct ChatView: View {
     private func modelSupportsVision() -> Bool {
         switch selectedCloudProvider {
         case .openai:
-            return ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
+            return ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
         case .grok:
             return ["grok-2-image", "grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(selectedGrokModel)
         case .anthropic:
@@ -5036,29 +5037,35 @@ struct ChatView: View {
             }
         }
 
-        // Check if input is an image generation request
-        // CRITICAL: Use conversation-specific settings to check image request
+        // Check if input is an image or video generation request
+        // CRITICAL: Use conversation-specific settings to check request type
         guard let currentConv = chatModel.current else { return }
         let isImageRequest = isImageGenerationRequest(inputText, conversation: currentConv)
+        let isVideoRequest = isVideoGenerationRequest(inputText, conversation: currentConv)
 
         // Use CONVERSATION-SPECIFIC settings to determine model type
         let currentConvProvider = currentConv.selectedProvider
 
-        // If using local model but requesting image generation, warn about cloud API usage
-        if currentConvProvider == .local && isImageRequest {
-            // Image generation always requires cloud API
+        // If using local model but requesting image/video generation, warn about cloud API usage
+        if currentConvProvider == .local && (isImageRequest || isVideoRequest) {
+            // Image/video generation always requires cloud API
             pendingUserMessage = inputText
-            pendingIsImageRequest = true
+            pendingIsImageRequest = isImageRequest
+            pendingIsVideoRequest = isVideoRequest
 
-            // Choose provider based on available API keys (prefer Grok, then OpenAI)
-            if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
+            // Choose provider based on request type and available API keys
+            if isVideoRequest {
+                // Video generation requires OpenAI (Sora)
+                pendingCloudProvider = .openai
+                pendingCloudModel = "sora-2"
+            } else if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
                 pendingCloudProvider = .grok
                 pendingCloudModel = selectedGrokModel
             } else {
                 pendingCloudProvider = .openai
                 pendingCloudModel = selectedOpenAIModel
             }
-            
+
             // Only show privacy warning if we haven't shown it since using a non-cloud model
             if hasUsedNonCloudModel && !hasShownPrivacyWarningThisSession {
                 showCloudRequestPrivacyWarning = true
@@ -5072,7 +5079,7 @@ struct ChatView: View {
                 return
             }
         }
-        
+
         // Check if using cloud model and show privacy warning only on first use after local/self-hosted
         // Exclude Ollama and Draw Things as they are self-hosted like local models
         if useSelectedModel && selectedCloudProvider != .ollama && selectedCloudProvider != .drawThings {
@@ -5080,6 +5087,7 @@ struct ChatView: View {
             if hasUsedNonCloudModel && !hasShownPrivacyWarningThisSession {
                 pendingUserMessage = inputText
                 pendingIsImageRequest = isImageRequest
+                pendingIsVideoRequest = isVideoRequest
                 showCloudRequestPrivacyWarning = true
                 hasShownPrivacyWarningThisSession = true
                 return
@@ -5089,7 +5097,7 @@ struct ChatView: View {
             hasUsedNonCloudModel = true
             hasShownPrivacyWarningThisSession = false
         }
-        
+
         // Continue with execution
         executeQuery()
     }
@@ -5468,23 +5476,27 @@ struct ChatView: View {
             }
 
             // IMPORTANT: Save the AI message to chatModel before proceeding
-            // This ensures handleImageGeneration can find and update the AI message
+            // This ensures handleImageGeneration/handleVideoGeneration can find and update the AI message
             chatModel.update(currentConversation)
 
-            // Check if this is an image request - preserve pendingIsImageRequest flag
+            // Check if this is an image or video request - preserve pending flags
             // CRITICAL: Use conversation-specific settings, not global settings
             let isImageReq = pendingIsImageRequest || isImageGenerationRequest(temporaryInput, conversation: currentConversation)
+            let isVideoReq = pendingIsVideoRequest || isVideoGenerationRequest(temporaryInput, conversation: currentConversation)
 
             print("🤖 About to process query - conversation provider: \(conversationProvider.rawValue), model: \(conversationModel)")
 
-            if isImageReq {
+            if isVideoReq {
+                await handleVideoGeneration(temporaryInput, conversationID: currentConversation.id)
+            } else if isImageReq {
                 await handleImageGeneration(temporaryInput, conversationID: currentConversation.id)
             } else {
                 await handleTextGeneration(temporaryInput, with: imagesToProcess, conversationID: currentConversation.id)
             }
-            
+
             pendingIsImageRequest = false
-            
+            pendingIsVideoRequest = false
+
             // Note: loading = false is now handled in handleBotResponse when bot finishes
         }
     }
@@ -5794,7 +5806,248 @@ struct ChatView: View {
             #endif
         }
     }
-    
+
+    // MARK: - Video Generation with Sora 2
+    private func handleVideoGeneration(_ prompt: String, conversationID: UUID) async {
+        // CRITICAL: Get the target conversation and use ITS settings
+        guard let targetResult = getTargetConversation(conversationID: conversationID) else {
+            print("⚠️ Cannot find target conversation for video generation")
+            await MainActor.run {
+                self.loading = false
+            }
+            return
+        }
+
+        var targetConversation = targetResult.conversation
+        let conversationModel = targetConversation.selectedModel
+        let isCurrentlyViewed = targetResult.isCurrentlyViewed
+
+        print("🎬 ======== VIDEO GENERATION DEBUG ========")
+        print("🎬 Conversation model: \(conversationModel)")
+        print("🎬 ========================================")
+
+        // Determine Sora model (default to sora-2)
+        let soraModel: SoraModel = conversationModel == "sora-2-pro" ? .sora2Pro : .sora2
+
+        // Get OpenAI API key (Sora requires OpenAI)
+        guard let apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !apiKey.isEmpty else {
+            if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+                let lastIndex = targetConversation.messages.count - 1
+                targetConversation.messages[lastIndex].content = "⚠️ Please configure OpenAI API key for video generation"
+                await MainActor.run {
+                    chatModel.update(targetConversation)
+                    if isCurrentlyViewed {
+                        chatModel.current = targetConversation
+                        scrollID = UUID()
+                    }
+                    self.loading = false
+                }
+            }
+            return
+        }
+
+        // Update message to show video generation is starting
+        if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+            let lastIndex = targetConversation.messages.count - 1
+            targetConversation.messages[lastIndex].content = "🎬 Generating video with \(soraModel.displayName)..."
+            targetConversation.messages[lastIndex].videoGenerationStatus = .queued
+            targetConversation.messages[lastIndex].videoGenerationProgress = 0
+
+            await MainActor.run {
+                chatModel.update(targetConversation)
+                if isCurrentlyViewed {
+                    chatModel.current = targetConversation
+                    scrollID = UUID()
+                }
+            }
+        }
+
+        // Get attached image for reference frame if present
+        var inputImage: Data? = nil
+        if !selectedImages.isEmpty {
+            #if os(iOS)
+            inputImage = selectedImages.first?.jpegData(compressionQuality: 0.9)
+            #endif
+        }
+
+        let client = CloudModelClient()
+
+        do {
+            // Create video job and poll for completion
+            let createResponse = try await client.createSoraVideo(
+                prompt: prompt,
+                apiKey: apiKey,
+                model: soraModel,
+                size: .hd720,
+                seconds: 5,
+                inputImageData: inputImage
+            )
+
+            let videoId = createResponse.id
+            print("🎬 Sora video job created: \(videoId)")
+
+            // Update message with job ID
+            if var targetConv = getTargetConversation(conversationID: conversationID)?.conversation {
+                if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
+                    let lastIndex = targetConv.messages.count - 1
+                    targetConv.messages[lastIndex].videoGenerationJobId = videoId
+                    targetConv.messages[lastIndex].videoGenerationStatus = .inProgress
+                    await MainActor.run {
+                        chatModel.update(targetConv)
+                    }
+                }
+            }
+
+            // Poll for completion
+            var attempts = 0
+            let maxAttempts = 180  // 30 minutes with 10-second intervals
+            var status: SoraVideoResponse?
+
+            while attempts < maxAttempts {
+                try await Task.sleep(nanoseconds: 10_000_000_000)  // 10 seconds
+                status = try await client.getSoraVideoStatus(videoId: videoId, apiKey: apiKey)
+                let progress = status?.progress ?? 0
+
+                print("🎬 Sora video status: \(status?.status ?? "unknown"), progress: \(progress)%")
+
+                // Update progress in UI
+                if var targetConv = getTargetConversation(conversationID: conversationID)?.conversation {
+                    if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
+                        let lastIndex = targetConv.messages.count - 1
+                        targetConv.messages[lastIndex].videoGenerationProgress = progress
+                        targetConv.messages[lastIndex].content = "🎬 Generating video... \(progress)%"
+                        await MainActor.run {
+                            chatModel.update(targetConv)
+                            if self.chatModel.current?.id == conversationID {
+                                self.chatModel.current = targetConv
+                            }
+                        }
+                    }
+                }
+
+                if status?.status == "completed" {
+                    break
+                } else if status?.status == "failed" {
+                    throw ModelError.apiError(status?.error?.message ?? "Video generation failed")
+                }
+
+                attempts += 1
+            }
+
+            guard status?.status == "completed" else {
+                throw ModelError.apiError("Video generation timed out")
+            }
+
+            // Download video and thumbnail
+            print("🎬 Sora video completed! Downloading...")
+            let videoData = try await client.downloadSoraVideo(videoId: videoId, apiKey: apiKey)
+
+            var thumbnailData: Data? = nil
+            do {
+                thumbnailData = try await client.downloadSoraVideoThumbnail(videoId: videoId, apiKey: apiKey)
+            } catch {
+                print("⚠️ Failed to download thumbnail: \(error)")
+            }
+
+            // Save video locally
+            guard var targetConv = getTargetConversation(conversationID: conversationID)?.conversation else {
+                print("⚠️ Cannot find target conversation for saving video")
+                return
+            }
+            let isPrivate = targetConv.isPrivate
+            let isCurrentlyViewedNow = chatModel.current?.id == conversationID
+
+            // Create GeneratedVideos directory
+            guard let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+                print("⚠️ Cannot get documents directory")
+                return
+            }
+            let videosDir = docsDir.appendingPathComponent(isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos")
+            try FileManager.default.createDirectory(at: videosDir, withIntermediateDirectories: true)
+
+            // Save video file
+            let videoFilename = "\(UUID().uuidString).mp4"
+            let videoURL = videosDir.appendingPathComponent(videoFilename)
+
+            let finalVideoData: Data
+            if isPrivate {
+                finalVideoData = try EncryptionManager.shared.encrypt(videoData)
+            } else {
+                finalVideoData = videoData
+            }
+            try finalVideoData.write(to: videoURL)
+
+            // Save thumbnail if available
+            var thumbnailFilename: String? = nil
+            if let thumbData = thumbnailData {
+                thumbnailFilename = "\(UUID().uuidString).webp"
+                let thumbnailURL = videosDir.appendingPathComponent(thumbnailFilename!)
+                let finalThumbData: Data
+                if isPrivate {
+                    finalThumbData = try EncryptionManager.shared.encrypt(thumbData)
+                } else {
+                    finalThumbData = thumbData
+                }
+                try finalThumbData.write(to: thumbnailURL)
+            }
+
+            // Update message with video info
+            if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
+                let lastIndex = targetConv.messages.count - 1
+                targetConv.messages[lastIndex].videoFilename = videoFilename
+                targetConv.messages[lastIndex].videoThumbnailFilename = thumbnailFilename
+                targetConv.messages[lastIndex].videoGenerationStatus = .completed
+                targetConv.messages[lastIndex].videoGenerationProgress = 100
+                targetConv.messages[lastIndex].content = "✨ Video generated successfully!"
+                targetConv.messages[lastIndex].generatedByProvider = .openai
+                targetConv.messages[lastIndex].generatedByModel = soraModel.rawValue
+
+                await MainActor.run {
+                    chatModel.update(targetConv)
+                    if isCurrentlyViewedNow {
+                        chatModel.current = targetConv
+                        scrollID = UUID()
+                    }
+                }
+            }
+
+            print("🎬 Video saved to: \(videoFilename)")
+
+        } catch {
+            print("🔴 Video generation error: \(error)")
+            // Update message with error
+            if var targetConv = getTargetConversation(conversationID: conversationID)?.conversation {
+                if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
+                    let lastIndex = targetConv.messages.count - 1
+                    targetConv.messages[lastIndex].videoGenerationStatus = .failed
+                    targetConv.messages[lastIndex].content = "❌ Video generation failed: \(error.localizedDescription)"
+                    await MainActor.run {
+                        chatModel.update(targetConv)
+                        if chatModel.current?.id == conversationID {
+                            chatModel.current = targetConv
+                            scrollID = UUID()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Clean up
+        await MainActor.run {
+            self.loading = false
+            self.conversationsLoading.remove(conversationID)
+            self.selectedImages = []
+
+            if self.voiceManager.conversationMode {
+                self.voiceManager.resumeListeningInConversationMode()
+            }
+
+            #if os(iOS)
+            updateIdleTimerState()
+            #endif
+        }
+    }
+
     private func handleTextGeneration(_ prompt: String, with images: Any, conversationID: UUID) async {
         var finalPrompt = prompt
 
@@ -5913,7 +6166,31 @@ struct ChatView: View {
 
         return hasImageAction && hasImageNoun
     }
-    
+
+    private func isVideoGenerationRequest(_ text: String, conversation: Conversation) -> Bool {
+        // CRITICAL: Use CONVERSATION-SPECIFIC settings, never global settings
+        let conversationProvider = conversation.selectedProvider
+        let conversationModel = conversation.selectedModel
+
+        // Check if a video-only model is selected FOR THIS CONVERSATION
+        if conversationProvider == .openai {
+            // Check if sora-2 or sora-2-pro is selected
+            if ["sora-2", "sora-2-pro"].contains(conversationModel) {
+                return true
+            }
+        }
+
+        // Otherwise, detect based on keywords
+        let lowercaseText = text.lowercased()
+        let videoKeywords = ["generate", "create", "make", "produce", "render"]
+        let videoNouns = ["video", "clip", "animation", "movie", "film", "footage"]
+
+        let hasVideoAction = videoKeywords.contains { lowercaseText.contains($0) }
+        let hasVideoNoun = videoNouns.contains { lowercaseText.contains($0) }
+
+        return hasVideoAction && hasVideoNoun
+    }
+
     private func fetchOllamaModels() async {
         let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? ""
         guard !baseURL.isEmpty else { return }

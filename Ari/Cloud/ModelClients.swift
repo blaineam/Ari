@@ -88,7 +88,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
+           ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -492,96 +492,327 @@ extension CloudModelClient {
     }
 }
 
-// MARK: - Video Generation
+// MARK: - Sora 2 Video Generation
+
+/// Video generation model options
+enum SoraModel: String, CaseIterable {
+    case sora2 = "sora-2"
+    case sora2Pro = "sora-2-pro"
+
+    var displayName: String {
+        switch self {
+        case .sora2: return "Sora 2 (Fast)"
+        case .sora2Pro: return "Sora 2 Pro (High Quality)"
+        }
+    }
+}
+
+/// Video size options
+enum SoraVideoSize: String, CaseIterable {
+    case hd720 = "1280x720"
+    case hd1080 = "1920x1080"
+    case square = "1080x1080"
+    case portrait = "720x1280"
+
+    var displayName: String {
+        switch self {
+        case .hd720: return "720p (1280x720)"
+        case .hd1080: return "1080p (1920x1080)"
+        case .square: return "Square (1080x1080)"
+        case .portrait: return "Portrait (720x1280)"
+        }
+    }
+}
+
+/// Response from Sora video creation
+struct SoraVideoResponse: Codable {
+    let id: String
+    let object: String
+    let createdAt: Int
+    let status: String
+    let model: String
+    let progress: Int?
+    let seconds: String?
+    let size: String?
+    let error: SoraError?
+
+    enum CodingKeys: String, CodingKey {
+        case id, object, status, model, progress, seconds, size, error
+        case createdAt = "created_at"
+    }
+}
+
+struct SoraError: Codable {
+    let message: String?
+    let type: String?
+    let code: String?
+}
+
 extension CloudModelClient {
-    func generateVideo(from prompt: String, apiKey: String, duration: Int = 5, provider: ModelProvider = .openai) async -> URL? {
-        // Currently only Runway is supported for video generation
-        guard provider == .openai else { // We'll use OpenAI provider for now, can add Runway later
-            return nil
+
+    // MARK: - Sora 2 Video Generation
+
+    /// Creates a new video generation job with Sora 2
+    /// Returns the job ID for polling
+    func createSoraVideo(
+        prompt: String,
+        apiKey: String,
+        model: SoraModel = .sora2,
+        size: SoraVideoSize = .hd720,
+        seconds: Int = 5,
+        inputImageData: Data? = nil
+    ) async throws -> SoraVideoResponse {
+        guard let url = URL(string: "https://api.openai.com/v1/videos") else {
+            throw ModelError.invalidURL
         }
-        
-        // Runway API endpoint
-        guard let url = URL(string: "https://api.runway.ml/v1/video/generate") else {
-            return nil
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 120
+
+        // Use multipart/form-data for image uploads, JSON otherwise
+        if let imageData = inputImageData {
+            // Create multipart form data
+            let boundary = UUID().uuidString
+            request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+
+            var body = Data()
+
+            // Add prompt
+            body.append("--\(boundary)\r\n".data(using: .utf8)!)
+            body.append("Content-Disposition: form-data; name=\"prompt\"\r\n\r\n".data(using: .utf8)!)
+            body.append("\(prompt)\r\n".data(using: .utf8)!)
+
+            // Add model
+            body.append("--\(boundary)\r\n".data(using: .utf8)!)
+            body.append("Content-Disposition: form-data; name=\"model\"\r\n\r\n".data(using: .utf8)!)
+            body.append("\(model.rawValue)\r\n".data(using: .utf8)!)
+
+            // Add size
+            body.append("--\(boundary)\r\n".data(using: .utf8)!)
+            body.append("Content-Disposition: form-data; name=\"size\"\r\n\r\n".data(using: .utf8)!)
+            body.append("\(size.rawValue)\r\n".data(using: .utf8)!)
+
+            // Add seconds
+            body.append("--\(boundary)\r\n".data(using: .utf8)!)
+            body.append("Content-Disposition: form-data; name=\"seconds\"\r\n\r\n".data(using: .utf8)!)
+            body.append("\(seconds)\r\n".data(using: .utf8)!)
+
+            // Add input reference image
+            body.append("--\(boundary)\r\n".data(using: .utf8)!)
+            body.append("Content-Disposition: form-data; name=\"input_reference\"; filename=\"reference.jpg\"\r\n".data(using: .utf8)!)
+            body.append("Content-Type: image/jpeg\r\n\r\n".data(using: .utf8)!)
+            body.append(imageData)
+            body.append("\r\n".data(using: .utf8)!)
+
+            // End boundary
+            body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+
+            request.httpBody = body
+        } else {
+            // Use JSON for text-only requests
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+            let requestBody: [String: Any] = [
+                "model": model.rawValue,
+                "prompt": prompt,
+                "size": size.rawValue,
+                "seconds": "\(seconds)"
+            ]
+
+            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         }
-        
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 201 {
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                print("Sora API Error \(httpResponse.statusCode): \(errorMessage)")
+                throw ModelError.apiError("Sora API Error: \(errorMessage)")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        let decoder = JSONDecoder()
+        return try decoder.decode(SoraVideoResponse.self, from: data)
+    }
+
+    /// Gets the current status of a video generation job
+    func getSoraVideoStatus(videoId: String, apiKey: String) async throws -> SoraVideoResponse {
+        guard let url = URL(string: "https://api.openai.com/v1/videos/\(videoId)") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 30
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                throw ModelError.apiError("Sora API Error: \(errorMessage)")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        let decoder = JSONDecoder()
+        return try decoder.decode(SoraVideoResponse.self, from: data)
+    }
+
+    /// Downloads the video content once generation is complete
+    func downloadSoraVideo(videoId: String, apiKey: String, variant: String = "video") async throws -> Data {
+        guard let url = URL(string: "https://api.openai.com/v1/videos/\(videoId)/content?variant=\(variant)") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 300  // 5 minutes for large video downloads
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        return data
+    }
+
+    /// Downloads the video thumbnail
+    func downloadSoraVideoThumbnail(videoId: String, apiKey: String) async throws -> Data {
+        return try await downloadSoraVideo(videoId: videoId, apiKey: apiKey, variant: "thumbnail")
+    }
+
+    /// Polls for video completion and returns the final video data
+    func generateSoraVideoAndWait(
+        prompt: String,
+        apiKey: String,
+        model: SoraModel = .sora2,
+        size: SoraVideoSize = .hd720,
+        seconds: Int = 5,
+        inputImageData: Data? = nil,
+        onProgress: ((Int, String) -> Void)? = nil
+    ) async throws -> (videoData: Data, thumbnailData: Data?) {
+        // Create the video job
+        let createResponse = try await createSoraVideo(
+            prompt: prompt,
+            apiKey: apiKey,
+            model: model,
+            size: size,
+            seconds: seconds,
+            inputImageData: inputImageData
+        )
+
+        let videoId = createResponse.id
+        print("🎬 Sora video job created: \(videoId)")
+        onProgress?(0, "queued")
+
+        // Poll for completion
+        var attempts = 0
+        let maxAttempts = 180  // 30 minutes max (10s intervals)
+
+        while attempts < maxAttempts {
+            try await Task.sleep(nanoseconds: 10_000_000_000)  // 10 seconds between polls
+            attempts += 1
+
+            let status = try await getSoraVideoStatus(videoId: videoId, apiKey: apiKey)
+            let progress = status.progress ?? 0
+
+            print("🎬 Sora video status: \(status.status), progress: \(progress)%")
+            onProgress?(progress, status.status)
+
+            switch status.status {
+            case "completed":
+                print("🎬 Sora video completed! Downloading...")
+                let videoData = try await downloadSoraVideo(videoId: videoId, apiKey: apiKey)
+
+                // Try to download thumbnail
+                var thumbnailData: Data? = nil
+                do {
+                    thumbnailData = try await downloadSoraVideoThumbnail(videoId: videoId, apiKey: apiKey)
+                } catch {
+                    print("⚠️ Failed to download thumbnail: \(error)")
+                }
+
+                return (videoData, thumbnailData)
+
+            case "failed":
+                let errorMessage = status.error?.message ?? "Video generation failed"
+                throw ModelError.apiError(errorMessage)
+
+            case "queued", "in_progress":
+                continue
+
+            default:
+                print("⚠️ Unknown status: \(status.status)")
+                continue
+            }
+        }
+
+        throw ModelError.apiError("Video generation timed out after 30 minutes")
+    }
+
+    /// Remixes an existing video with a new prompt
+    func remixSoraVideo(
+        videoId: String,
+        prompt: String,
+        apiKey: String
+    ) async throws -> SoraVideoResponse {
+        guard let url = URL(string: "https://api.openai.com/v1/videos/\(videoId)/remix") else {
+            throw ModelError.invalidURL
+        }
+
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.timeoutInterval = 600  // 10 minutes timeout
-        
+        request.timeoutInterval = 120
+
         let requestBody: [String: Any] = [
-            "model": "gen-3-turbo",  // Using Gen-3 Turbo for faster generation
-            "prompt": prompt,
-            "duration": duration,  // Video duration in seconds
-            "resolution": "1280x720",
-            "aspect_ratio": "16:9"
+            "prompt": prompt
         ]
-        
-        do {
-            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-            let (data, response) = try await URLSession.shared.data(for: request)
-            
-            if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
-                if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                    print("Video generation error: \(errorJson)")
-                }
-                return nil
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 201 {
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                throw ModelError.apiError("Sora Remix Error: \(errorMessage)")
             }
-            
-            // Runway typically returns a task ID that needs to be polled
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let taskId = json["task_id"] as? String else {
-                return nil
-            }
-            
-            // Poll for video completion
-            return await pollVideoGeneration(taskId: taskId, apiKey: apiKey)
-        } catch {
-            print("Video generation error: \(error)")
-            return nil
+            throw ModelError.httpError(httpResponse.statusCode)
         }
+
+        let decoder = JSONDecoder()
+        return try decoder.decode(SoraVideoResponse.self, from: data)
     }
-    
-    private func pollVideoGeneration(taskId: String, apiKey: String, maxAttempts: Int = 60) async -> URL? {
-        guard let url = URL(string: "https://api.runway.ml/v1/tasks/\(taskId)") else {
-            return nil
+
+    /// Deletes a video from OpenAI's storage
+    func deleteSoraVideo(videoId: String, apiKey: String) async throws {
+        guard let url = URL(string: "https://api.openai.com/v1/videos/\(videoId)") else {
+            throw ModelError.invalidURL
         }
-        
-        for _ in 0..<maxAttempts {
-            var request = URLRequest(url: url)
-            request.httpMethod = "GET"
-            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-            request.timeoutInterval = 600  // 10 minutes timeout
-            
-            do {
-                let (data, response) = try await URLSession.shared.data(for: request)
-                
-                if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200,
-                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let status = json["status"] as? String {
-                    
-                    if status == "completed" {
-                        if let videoUrlString = json["video_url"] as? String,
-                           let videoURL = URL(string: videoUrlString) {
-                            return videoURL
-                        }
-                    } else if status == "failed" {
-                        print("Video generation failed")
-                        return nil
-                    }
-                }
-                
-                // Wait 2 seconds before next poll
-                try await Task.sleep(nanoseconds: 2_000_000_000)
-            } catch {
-                print("Polling error: \(error)")
-                return nil
-            }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "DELETE"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 30
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 204 {
+            throw ModelError.httpError(httpResponse.statusCode)
         }
-        
-        return nil
     }
 }
 

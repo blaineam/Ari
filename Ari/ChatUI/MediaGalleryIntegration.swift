@@ -1,6 +1,6 @@
 import Foundation
 import SwiftUI
-import MediaGallery
+import MediaStream
 
 #if canImport(UIKit)
 import UIKit

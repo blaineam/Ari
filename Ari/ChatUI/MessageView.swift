@@ -1,5 +1,6 @@
 import SwiftUI
-import MediaGallery
+import MediaStream
+import AVKit
 #if os(iOS)
 import UIKit
 import QuickLook
@@ -192,6 +193,94 @@ struct LocalImageView: View {
                         self.isLoading = false
                     }
                 }
+            }
+        }
+    }
+}
+
+// Helper view for loading videos from local files (including encrypted)
+struct LocalVideoView: View {
+    let url: URL
+    let isPrivate: Bool
+
+    @State private var player: AVPlayer?
+    @State private var isLoading = true
+    @State private var loadError = false
+
+    var body: some View {
+        Group {
+            if let player = player {
+                VideoPlayer(player: player)
+                    .onAppear {
+                        player.play()
+                    }
+                    .onDisappear {
+                        player.pause()
+                    }
+            } else if isLoading {
+                ZStack {
+                    Color.black.opacity(0.1)
+                    ProgressView()
+                }
+            } else {
+                ZStack {
+                    Color.black.opacity(0.1)
+                    VStack {
+                        Image(systemName: "video.slash")
+                            .font(.largeTitle)
+                            .foregroundColor(.secondary)
+                        Text("Video unavailable")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            loadVideo()
+        }
+    }
+
+    private func loadVideo() {
+        Task {
+            await loadVideoAsync()
+        }
+    }
+
+    private func loadVideoAsync() async {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            DispatchQueue.main.async {
+                self.isLoading = false
+                self.loadError = true
+            }
+            return
+        }
+
+        if isPrivate {
+            // Decrypt video to temporary file
+            do {
+                let encryptedData = try Data(contentsOf: url)
+                let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
+
+                let tempURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("video_\(UUID().uuidString).mp4")
+                try decryptedData.write(to: tempURL)
+
+                DispatchQueue.main.async {
+                    self.player = AVPlayer(url: tempURL)
+                    self.isLoading = false
+                }
+            } catch {
+                print("Failed to decrypt video: \(error)")
+                DispatchQueue.main.async {
+                    self.isLoading = false
+                    self.loadError = true
+                }
+            }
+        } else {
+            DispatchQueue.main.async {
+                self.player = AVPlayer(url: self.url)
+                self.isLoading = false
             }
         }
     }
@@ -548,6 +637,84 @@ struct MessageView: View {
                     .buttonStyle(PlainButtonStyle())
                 }
             }
+
+            // Display AI-generated video if present
+            if let videoURL = currentMessage.getVideoURL(isPrivate: isPrivate) {
+                VStack(alignment: .leading, spacing: 8) {
+                    LocalVideoView(
+                        url: videoURL,
+                        isPrivate: isPrivate
+                    )
+                    .frame(width: 300, height: 170)
+                    .cornerRadius(15)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 15)
+                            .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
+                    )
+                    .contextMenu {
+                        Label(formatTimestamp(currentMessage.timestamp), systemImage: "clock")
+                        Divider()
+
+                        Button(action: {
+                            Task {
+                                await prepareAndShareVideo(videoURL: videoURL)
+                            }
+                        }) {
+                            Label("Share Video", systemImage: "square.and.arrow.up")
+                        }
+
+                        #if os(macOS)
+                        Button(action: {
+                            NSWorkspace.shared.activateFileViewerSelecting([videoURL])
+                        }) {
+                            Label("Show in Finder", systemImage: "folder")
+                        }
+                        #endif
+                    }
+
+                    // Display model information below the video
+                    if !currentMessage.isCurrentUser,
+                       let provider = currentMessage.generatedByProvider,
+                       let model = currentMessage.generatedByModel {
+                        Button(action: {
+                            onSwitchModel?(provider, model)
+                        }) {
+                            Text(getModelDisplayName(provider: provider, model: model))
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color.secondary.opacity(0.15))
+                                .cornerRadius(8)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                }
+                .padding(.horizontal, !currentMessage.isCurrentUser ? 50 : 0)
+            }
+
+            // Display video generation progress if in progress
+            if let status = currentMessage.videoGenerationStatus,
+               status == .queued || status == .inProgress {
+                HStack(spacing: 10) {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Generating video...")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if let progress = currentMessage.videoGenerationProgress {
+                            ProgressView(value: Double(progress) / 100.0)
+                                .progressViewStyle(LinearProgressViewStyle())
+                                .frame(width: 100)
+                            Text("\(progress)%")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 50)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding()
@@ -620,6 +787,36 @@ struct MessageView: View {
                 } catch {
                     print("❌ Failed to prepare image for sharing: \(error)")
                 }
+            }
+        }
+    }
+
+    // Helper function to prepare video for sharing
+    @MainActor
+    private func prepareAndShareVideo(videoURL: URL) async {
+        if isPrivate {
+            // Decrypt and save to temporary file for sharing
+            do {
+                let encryptedData = try Data(contentsOf: videoURL)
+                let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
+
+                // Save to temporary file
+                let tempDir = FileManager.default.temporaryDirectory
+                let tempURL = tempDir.appendingPathComponent("share_\(UUID().uuidString).mp4")
+                try decryptedData.write(to: tempURL)
+
+                shareItem = tempURL
+                showShareSheet = true
+            } catch {
+                print("❌ Failed to decrypt video for sharing: \(error)")
+            }
+        } else {
+            // Not encrypted, share directly
+            if FileManager.default.fileExists(atPath: videoURL.path) {
+                shareItem = videoURL
+                showShareSheet = true
+            } else {
+                print("⚠️ Video file not available for sharing")
             }
         }
     }

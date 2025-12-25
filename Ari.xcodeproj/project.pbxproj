@@ -19,7 +19,7 @@
 		0D26740D2EA29F40005A432E /* PassphraseManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26740C2EA29F40005A432E /* PassphraseManager.swift */; };
 		0D26740E2EA29F40005A432E /* PassphraseManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26740B2EA29F40005A432E /* PassphraseManagementView.swift */; };
 		0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */; };
-		0D4BEDED2ED27F6500966750 /* MediaGallery in Frameworks */ = {isa = PBXBuildFile; productRef = 0D4BEDEC2ED27F6500966750 /* MediaGallery */; };
+		0D4BEDED2ED27F6500966750 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0D4BEDEC2ED27F6500966750 /* MediaStream */; };
 		0D5335042E80A5CA00D6C0C8 /* gemma-3-4b-it-Q4_K_M.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0D5335032E80A5CA00D6C0C8 /* gemma-3-4b-it-Q4_K_M.gguf */; };
 		0D685BCC2E5F0F090073E9B5 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BCB2E5F0F090073E9B5 /* MarkdownUI */; };
 		0D685BCF2E5F0F5C0073E9B5 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BCE2E5F0F5C0073E9B5 /* Splash */; };
@@ -147,7 +147,7 @@
 				0D685BCC2E5F0F090073E9B5 /* MarkdownUI in Frameworks */,
 				0D685BE82E5FB8CE0073E9B5 /* GRPCInProcessTransport in Frameworks */,
 				0D94C8822E5EDC830029A9C6 /* GRPCInProcessTransport in Frameworks */,
-				0D4BEDED2ED27F6500966750 /* MediaGallery in Frameworks */,
+				0D4BEDED2ED27F6500966750 /* MediaStream in Frameworks */,
 				0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */,
 				0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */,
 				0DFF79D62E7A3280001CD0C6 /* llama.xcframework in Frameworks */,
@@ -313,7 +313,7 @@
 				0D685BE52E5FB8CE0073E9B5 /* GRPCCore */,
 				0D685BE72E5FB8CE0073E9B5 /* GRPCInProcessTransport */,
 				0D685BF92E5FD9020073E9B5 /* FlatBuffers */,
-				0D4BEDEC2ED27F6500966750 /* MediaGallery */,
+				0D4BEDEC2ED27F6500966750 /* MediaStream */,
 			);
 			productName = Ari;
 			productReference = 0D0ED0AC2BB2894F009D69C2 /* Ari.app */;
@@ -348,7 +348,7 @@
 				0D685BCD2E5F0F5C0073E9B5 /* XCRemoteSwiftPackageReference "Splash" */,
 				0D685BE22E5FB8CE0073E9B5 /* XCRemoteSwiftPackageReference "grpc-swift-2" */,
 				0D685BF82E5FD4B50073E9B5 /* XCRemoteSwiftPackageReference "flatbuffers" */,
-				0D4BEDEB2ED27F6500966750 /* XCLocalSwiftPackageReference "../Packages/MediaGallery" */,
+				0D4BEDEB2ED27F6500966750 /* XCLocalSwiftPackageReference "../Packages/MediaStream" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0D0ED0AD2BB2894F009D69C2 /* Products */;
@@ -722,9 +722,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		0D4BEDEB2ED27F6500966750 /* XCLocalSwiftPackageReference "../Packages/MediaGallery" */ = {
+		0D4BEDEB2ED27F6500966750 /* XCLocalSwiftPackageReference "../Packages/MediaStream" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = ../Packages/MediaGallery;
+			relativePath = ../Packages/MediaStream;
 		};
 /* End XCLocalSwiftPackageReference section */
 
@@ -780,9 +780,9 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		0D4BEDEC2ED27F6500966750 /* MediaGallery */ = {
+		0D4BEDEC2ED27F6500966750 /* MediaStream */ = {
 			isa = XCSwiftPackageProductDependency;
-			productName = MediaGallery;
+			productName = MediaStream;
 		};
 		0D685BCB2E5F0F090073E9B5 /* MarkdownUI */ = {
 			isa = XCSwiftPackageProductDependency;
