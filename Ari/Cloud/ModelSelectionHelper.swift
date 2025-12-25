@@ -20,6 +20,8 @@ struct ModelSelectionHelper {
         "gpt-image-1.5",
         "gpt-image-1",
         "dall-e-3",
+        "sora-2",
+        "sora-2-pro",
         "gpt-4o",
         "gpt-4o-mini",
         "gpt-4-turbo"
@@ -221,6 +223,8 @@ struct ModelSelectionHelper {
             case "gpt-image-1.5": return "GPT Image 1.5"
             case "gpt-image-1": return "GPT Image 1"
             case "dall-e-3": return "DALL-E 3"
+            case "sora-2": return "Sora 2 (Fast)"
+            case "sora-2-pro": return "Sora 2 Pro (HQ)"
             case "gpt-4o": return "GPT-4o"
             case "gpt-4o-mini": return "GPT-4o Mini"
             case "gpt-4-turbo": return "GPT-4 Turbo"

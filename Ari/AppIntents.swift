@@ -37,6 +37,8 @@ enum OpenAIModelEnum: String, AppEnum {
     case gpt4_1 = "gpt-4.1"
     case gptImage1_5 = "gpt-image-1.5"
     case gptImage1 = "gpt-image-1"
+    case sora2 = "sora-2"
+    case sora2_pro = "sora-2-pro"
     case gpt4o = "gpt-4o"
     case gpt4o_mini = "gpt-4o-mini"
     case gpt4_turbo = "gpt-4-turbo"
@@ -54,6 +56,8 @@ enum OpenAIModelEnum: String, AppEnum {
         .gpt4_1: "GPT-4.1",
         .gptImage1_5: "GPT Image 1.5",
         .gptImage1: "GPT Image 1",
+        .sora2: "Sora 2 (Fast)",
+        .sora2_pro: "Sora 2 Pro (HQ)",
         .gpt4o: "GPT-4o",
         .gpt4o_mini: "GPT-4o Mini",
         .gpt4_turbo: "GPT-4 Turbo",

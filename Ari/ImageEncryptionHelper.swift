@@ -324,9 +324,131 @@ class ImageEncryptionHelper {
         return content
     }
 
+    // MARK: - Video Storage (Sora 2)
+
+    /// Saves AI-generated video with encryption if in private conversation
+    func saveGeneratedVideo(data: Data, isPrivate: Bool, userPrompt: String? = nil, modelName: String? = nil) throws -> String {
+        let documentsURL = getDocumentsDirectory()
+        let timestamp = Int(Date().timeIntervalSince1970)
+        let filename = "generated_\(timestamp).mp4"
+        let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
+        let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+
+        // Create directory if it doesn't exist
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+
+        if isPrivate {
+            // Encrypt the video data
+            let encryptedData = try EncryptionManager.shared.encrypt(data)
+            try encryptedData.write(to: fileURL)
+        } else {
+            // Save normally
+            try data.write(to: fileURL)
+        }
+
+        print("🎬 Saved video: \(filename) (encrypted: \(isPrivate))")
+        return filename
+    }
+
+    /// Saves video thumbnail with encryption if in private conversation
+    func saveVideoThumbnail(data: Data, isPrivate: Bool) throws -> String {
+        let documentsURL = getDocumentsDirectory()
+        let timestamp = Int(Date().timeIntervalSince1970)
+        let filename = "thumbnail_\(timestamp).webp"
+        let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
+        let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+
+        // Create directory if it doesn't exist
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+
+        if isPrivate {
+            // Encrypt the thumbnail data
+            let encryptedData = try EncryptionManager.shared.encrypt(data)
+            try encryptedData.write(to: fileURL)
+        } else {
+            // Save normally
+            try data.write(to: fileURL)
+        }
+
+        print("🎬 Saved video thumbnail: \(filename) (encrypted: \(isPrivate))")
+        return filename
+    }
+
+    /// Loads and decrypts generated video if needed
+    func loadGeneratedVideo(filename: String, isPrivate: Bool) throws -> Data {
+        let documentsURL = getDocumentsDirectory()
+        let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
+        let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            throw ImageEncryptionError.fileNotFound
+        }
+
+        if isPrivate {
+            let encryptedData = try Data(contentsOf: fileURL)
+            return try EncryptionManager.shared.decrypt(encryptedData)
+        } else {
+            return try Data(contentsOf: fileURL)
+        }
+    }
+
+    /// Loads and decrypts video thumbnail if needed
+    func loadVideoThumbnail(filename: String, isPrivate: Bool) throws -> Data {
+        return try loadGeneratedVideo(filename: filename, isPrivate: isPrivate)
+    }
+
+    /// Gets the URL for a video file (for playback)
+    /// Note: For private videos, this returns the encrypted file URL.
+    /// Use loadGeneratedVideo() to get decrypted data for playback.
+    func getVideoURL(filename: String, isPrivate: Bool) -> URL? {
+        let documentsURL = getDocumentsDirectory()
+        let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
+        let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return nil
+        }
+
+        return fileURL
+    }
+
+    /// Creates a temporary decrypted video file for playback (for private videos)
+    /// Returns the temporary file URL that should be cleaned up after playback
+    func createTemporaryVideoForPlayback(filename: String, isPrivate: Bool) throws -> URL {
+        guard isPrivate else {
+            // For non-private videos, return the original URL
+            if let url = getVideoURL(filename: filename, isPrivate: false) {
+                return url
+            }
+            throw ImageEncryptionError.fileNotFound
+        }
+
+        // Decrypt the video
+        let decryptedData = try loadGeneratedVideo(filename: filename, isPrivate: true)
+
+        // Write to a temporary file
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("temp_video_\(UUID().uuidString).mp4")
+        try decryptedData.write(to: tempURL)
+
+        return tempURL
+    }
+
+    /// Cleans up temporary video file after playback
+    func cleanupTemporaryVideo(at url: URL) {
+        if url.path.contains(FileManager.default.temporaryDirectory.path) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     // MARK: - Cleanup
 
-    /// Cleans up image files for a message
+    /// Cleans up image and video files for a message
     func cleanupMessageImages(message: Message, isPrivate: Bool) {
         let documentsURL = getDocumentsDirectory()
 
@@ -348,6 +470,20 @@ class ImageEncryptionHelper {
         // Clean up generated images
         if let filename = message.imageFilename {
             let subdirectory = isPrivate ? "PrivateGeneratedImages" : "GeneratedImages"
+            let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+            try? FileManager.default.removeItem(at: fileURL)
+        }
+
+        // Clean up generated videos
+        if let filename = message.videoFilename {
+            let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
+            let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+            try? FileManager.default.removeItem(at: fileURL)
+        }
+
+        // Clean up video thumbnails
+        if let filename = message.videoThumbnailFilename {
+            let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
             let fileURL = documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
             try? FileManager.default.removeItem(at: fileURL)
         }
