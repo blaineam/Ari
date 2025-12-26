@@ -59,6 +59,9 @@ struct ModelManagementView: View {
                     availableModelsSection
                     customModelSection
                     // Download progress is shown inline with download buttons
+
+                    // Vision/Multimodal mmproj Section
+                    mmprojSection
                 }
                 .padding()
             }
@@ -229,7 +232,10 @@ struct ModelManagementView: View {
                         }
                     }
                 }
-                
+
+                // Vision/Multimodal mmproj Section
+                MmprojManagementSection()
+
                 // Download progress is shown inline with the download buttons
             }
             .navigationTitle("Model Management")
@@ -286,7 +292,7 @@ struct ModelManagementView: View {
                         }
                         
                         Section {
-                            Text("Enter a direct download URL to a GGUF model file")
+                            Text("Enter a direct download URL to a GGUF model or mmproj file. Files with 'mmproj' in the name will be saved as vision projections.")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -497,7 +503,7 @@ struct ModelManagementView: View {
             Text("Custom Model")
                 .font(.headline)
                 .padding(.horizontal)
-            
+
             Button {
                 showingCustomURLSheet = true
             } label: {
@@ -518,7 +524,21 @@ struct ModelManagementView: View {
             .buttonStyle(.plain)
         }
     }
-    
+
+    private var mmprojSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Vision Support (mmproj)")
+                    .font(.headline)
+                Image(systemName: "eye.circle")
+                    .foregroundColor(.blue)
+            }
+            .padding(.horizontal)
+
+            MmprojListView()
+        }
+    }
+
     private var customModelSheet: some View {
         VStack(spacing: 0) {
             // Title bar
@@ -586,7 +606,7 @@ struct ModelManagementView: View {
                 }
                 
                 Section {
-                    Text("Enter a direct download URL to a GGUF model file")
+                    Text("Enter a direct download URL to a GGUF model or mmproj file. Files with 'mmproj' in the name will be saved as vision projections.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -594,7 +614,7 @@ struct ModelManagementView: View {
             .formStyle(.grouped)
             .padding()
         }
-        .frame(width: 500, height: 300)
+        .frame(width: 500, height: 350)
     }
     #endif
     
@@ -646,28 +666,47 @@ struct ModelManagementView: View {
     
     private func downloadModel(name: String, url: String) async {
         guard let downloadURL = URL(string: url) else { return }
-        
-        let fileName = "\(name).gguf"
-        
+
+        // Detect if this is an mmproj file based on name or URL
+        let isMmproj = name.lowercased().contains("mmproj") || url.lowercased().contains("mmproj")
+
+        // Determine filename - use .gguf extension (mmproj files are also .gguf format)
+        let fileName = name.hasSuffix(".gguf") ? name : "\(name).gguf"
+
         // Check if already downloading this model
         if activeDownloads[fileName] != nil {
             print("Already downloading \(fileName)")
             return
         }
-        
+
         // Add to active downloads
         await MainActor.run {
             activeDownloads[fileName] = 0
         }
-        
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let destinationURL = documentsPath.appendingPathComponent(fileName)
+
+        // Determine destination directory based on file type
+        let destinationURL: URL
+        if isMmproj {
+            // Save to mmproj directory
+            let mmprojDir = LlamaMultimodalManager.shared.mmprojDirectory()
+            try? FileManager.default.createDirectory(at: mmprojDir, withIntermediateDirectories: true)
+            destinationURL = mmprojDir.appendingPathComponent(fileName)
+            print("Downloading mmproj to: \(destinationURL.path)")
+        } else {
+            // Save to documents directory for regular models
+            let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            destinationURL = documentsPath.appendingPathComponent(fileName)
+        }
         
         // Check if file already exists
         if FileManager.default.fileExists(atPath: destinationURL.path) {
             await MainActor.run {
                 self.activeDownloads.removeValue(forKey: fileName)
-                self.loadDownloadedModels()
+                if isMmproj {
+                    LlamaMultimodalManager.shared.refreshMmprojList()
+                } else {
+                    self.loadDownloadedModels()
+                }
             }
             return
         }
@@ -755,9 +794,13 @@ struct ModelManagementView: View {
         
         await MainActor.run {
             self.activeDownloads.removeValue(forKey: fileName)
-            self.loadDownloadedModels()
+            if isMmproj {
+                LlamaMultimodalManager.shared.refreshMmprojList()
+            } else {
+                self.loadDownloadedModels()
+            }
         }
-        
+
         session.invalidateAndCancel()
     }
 }

@@ -176,6 +176,133 @@ extension CloudModelClient {
 
         return trimmedContent
     }
+
+    /// Streaming version of OpenAI request - updates output progressively as tokens arrive
+    func makeOpenAIRequestStreaming(
+        prompt: String,
+        model: String,
+        apiKey: String,
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
+    ) async throws -> String {
+        guard let url = URL(string: "https://api.openai.com/v1/chat/completions") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
+
+        var messages: [[String: Any]] = [
+            ["role": "system", "content": "You are a helpful assistant named Ari."]
+        ]
+
+        for chat in history.suffix(20) {
+            let role = chat.role == .user ? "user" : "assistant"
+            messages.append(["role": role, "content": chat.content])
+        }
+
+        // Add current prompt with optional images
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        if !imagesToProcess.isEmpty &&
+           ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
+            var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
+
+            for imageData in imagesToProcess {
+                let base64Image = imageData.base64EncodedString()
+                contentArray.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(base64Image)"]])
+            }
+
+            messages.append(["role": "user", "content": contentArray])
+        } else {
+            messages.append(["role": "user", "content": prompt])
+        }
+
+        // Build request body with streaming enabled
+        var requestBody: [String: Any] = [
+            "model": model,
+            "messages": messages,
+            "stream": true  // Enable streaming
+        ]
+
+        if ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
+            // GPT-5 family models only support temperature=1
+            requestBody["temperature"] = 1.0
+        } else {
+            // Other models support custom temperature
+            requestBody["temperature"] = 0.7
+        }
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        // Clear output before starting
+        await setOutput(to: "")
+
+        // Use bytes stream for SSE parsing
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            // For streaming errors, we need to collect the error data
+            var errorData = Data()
+            for try await byte in bytes {
+                errorData.append(byte)
+            }
+
+            if let errorJson = try? JSONSerialization.jsonObject(with: errorData) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                throw ModelError.apiError("OpenAI API Error: \(errorMessage) (Model: \(model))")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        var fullContent = ""
+        var buffer = ""
+
+        // Parse SSE stream
+        for try await byte in bytes {
+            buffer.append(Character(UnicodeScalar(byte)))
+
+            // Process complete lines
+            while let newlineIndex = buffer.firstIndex(of: "\n") {
+                let line = String(buffer[..<newlineIndex])
+                buffer = String(buffer[buffer.index(after: newlineIndex)...])
+
+                // Skip empty lines and comments
+                guard !line.isEmpty, line.hasPrefix("data: ") else { continue }
+
+                let jsonString = String(line.dropFirst(6)) // Remove "data: " prefix
+
+                // Check for stream end
+                if jsonString == "[DONE]" {
+                    break
+                }
+
+                // Parse JSON chunk
+                guard let jsonData = jsonString.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+                      let choices = json["choices"] as? [[String: Any]],
+                      let firstChoice = choices.first,
+                      let delta = firstChoice["delta"] as? [String: Any],
+                      let content = delta["content"] as? String else {
+                    continue
+                }
+
+                // Append content and update output
+                fullContent += content
+                await setOutput(to: fullContent)
+            }
+        }
+
+        let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
+
+        return trimmedContent.isEmpty ? "..." : trimmedContent
+    }
 }
 
 // MARK: - Anthropic Client Extension
@@ -251,8 +378,135 @@ extension CloudModelClient {
               let text = firstContent["text"] as? String else {
             throw ModelError.invalidResponse
         }
-        
+
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Streaming version of Anthropic request - updates output progressively as tokens arrive
+    func makeAnthropicRequestStreaming(
+        prompt: String,
+        model: String,
+        apiKey: String,
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
+    ) async throws -> String {
+        guard let url = URL(string: "https://api.anthropic.com/v1/messages") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        request.timeoutInterval = 600  // 10 minutes timeout
+
+        var messages: [[String: Any]] = []
+
+        for chat in history.suffix(20) {
+            let role = chat.role == .user ? "user" : "assistant"
+            messages.append(["role": role, "content": chat.content])
+        }
+
+        // Add current prompt with optional images
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        if !imagesToProcess.isEmpty {
+            var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
+
+            for imageData in imagesToProcess {
+                let base64Image = imageData.base64EncodedString()
+                contentArray.append(["type": "image", "source": [
+                    "type": "base64",
+                    "media_type": "image/jpeg",
+                    "data": base64Image
+                ]])
+            }
+
+            messages.append(["role": "user", "content": contentArray])
+        } else {
+            messages.append(["role": "user", "content": prompt])
+        }
+
+        // Build request body with streaming enabled
+        let requestBody: [String: Any] = [
+            "model": model,
+            "messages": messages,
+            "max_tokens": 4096,
+            "temperature": 0.7,
+            "stream": true  // Enable streaming
+        ]
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        // Clear output before starting
+        await setOutput(to: "")
+
+        // Use bytes stream for SSE parsing
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            // For streaming errors, we need to collect the error data
+            var errorData = Data()
+            for try await byte in bytes {
+                errorData.append(byte)
+            }
+
+            if let errorJson = try? JSONSerialization.jsonObject(with: errorData) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                throw ModelError.apiError("Anthropic API Error: \(errorMessage) (Model: \(model))")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        var fullContent = ""
+        var buffer = ""
+
+        // Parse SSE stream - Anthropic uses different event format
+        for try await byte in bytes {
+            buffer.append(Character(UnicodeScalar(byte)))
+
+            // Process complete lines
+            while let newlineIndex = buffer.firstIndex(of: "\n") {
+                let line = String(buffer[..<newlineIndex])
+                buffer = String(buffer[buffer.index(after: newlineIndex)...])
+
+                // Skip empty lines
+                guard !line.isEmpty else { continue }
+
+                // Anthropic SSE format: "event: <type>" followed by "data: <json>"
+                if line.hasPrefix("data: ") {
+                    let jsonString = String(line.dropFirst(6)) // Remove "data: " prefix
+
+                    // Parse JSON chunk
+                    guard let jsonData = jsonString.data(using: .utf8),
+                          let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+                        continue
+                    }
+
+                    // Handle content_block_delta events - this is where the text comes
+                    if let eventType = json["type"] as? String, eventType == "content_block_delta" {
+                        if let delta = json["delta"] as? [String: Any],
+                           let text = delta["text"] as? String {
+                            fullContent += text
+                            await setOutput(to: fullContent)
+                        }
+                    }
+
+                    // Check for message_stop to end parsing
+                    if let eventType = json["type"] as? String, eventType == "message_stop" {
+                        break
+                    }
+                }
+            }
+        }
+
+        let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
+
+        return trimmedContent.isEmpty ? "..." : trimmedContent
     }
 }
 
@@ -346,8 +600,150 @@ extension CloudModelClient {
                 citations = citationsList
             }
         }
-        
+
         return (content: content.trimmingCharacters(in: .whitespacesAndNewlines), citations: citations)
+    }
+
+    /// Streaming version of Grok request - updates output progressively as tokens arrive
+    func makeGrokRequestStreaming(
+        prompt: String,
+        model: String,
+        apiKey: String,
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = [],
+        enableWebSearch: Bool = false,
+        maxSearchResults: Int = 10
+    ) async throws -> (content: String, citations: [String]?) {
+        guard let url = URL(string: "https://api.x.ai/v1/chat/completions") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
+
+        var messages: [[String: Any]] = [
+            ["role": "system", "content": "You are Grok, a helpful AI assistant."]
+        ]
+
+        for chat in history.suffix(20) {
+            let role = chat.role == .user ? "user" : "assistant"
+            messages.append(["role": role, "content": chat.content])
+        }
+
+        // Add current prompt with optional images for vision models
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        if !imagesToProcess.isEmpty &&
+           ["grok-2-image", "grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(model) {
+            var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
+
+            for imageData in imagesToProcess {
+                let base64Image = imageData.base64EncodedString()
+                contentArray.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(base64Image)"]])
+            }
+
+            messages.append(["role": "user", "content": contentArray])
+        } else {
+            messages.append(["role": "user", "content": prompt])
+        }
+
+        var requestBody: [String: Any] = [
+            "model": model,
+            "messages": messages,
+            "temperature": 0.7,
+            "stream": true  // Enable streaming
+        ]
+
+        // Add web search support for Grok models with user-configurable limit
+        if enableWebSearch {
+            requestBody["search_parameters"] = [
+                "mode": "auto",
+                "return_citations": true,
+                "max_search_results": maxSearchResults,
+                "sources": [
+                    ["type": "web"],
+                    ["type": "x"],
+                    ["type": "news"]
+                ]
+            ]
+        }
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        // Clear output before starting
+        await setOutput(to: "")
+
+        // Use bytes stream for SSE parsing
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            // For streaming errors, we need to collect the error data
+            var errorData = Data()
+            for try await byte in bytes {
+                errorData.append(byte)
+            }
+
+            if let errorJson = try? JSONSerialization.jsonObject(with: errorData) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                throw ModelError.apiError("Grok API Error: \(errorMessage) (Model: \(model))")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        var fullContent = ""
+        var buffer = ""
+        var citations: [String]? = nil
+
+        // Parse SSE stream
+        for try await byte in bytes {
+            buffer.append(Character(UnicodeScalar(byte)))
+
+            // Process complete lines
+            while let newlineIndex = buffer.firstIndex(of: "\n") {
+                let line = String(buffer[..<newlineIndex])
+                buffer = String(buffer[buffer.index(after: newlineIndex)...])
+
+                // Skip empty lines and comments
+                guard !line.isEmpty, line.hasPrefix("data: ") else { continue }
+
+                let jsonString = String(line.dropFirst(6)) // Remove "data: " prefix
+
+                // Check for stream end
+                if jsonString == "[DONE]" {
+                    break
+                }
+
+                // Parse JSON chunk
+                guard let jsonData = jsonString.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+                      let choices = json["choices"] as? [[String: Any]],
+                      let firstChoice = choices.first else {
+                    continue
+                }
+
+                // Extract content from delta
+                if let delta = firstChoice["delta"] as? [String: Any],
+                   let content = delta["content"] as? String {
+                    fullContent += content
+                    await setOutput(to: fullContent)
+                }
+
+                // Extract citations if available (usually in final message)
+                if enableWebSearch, let citationsList = firstChoice["citations"] as? [String] {
+                    citations = citationsList
+                }
+            }
+        }
+
+        let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
+
+        return (content: trimmedContent.isEmpty ? "..." : trimmedContent, citations: citations)
     }
 }
 
@@ -421,7 +817,205 @@ extension CloudModelClient {
 
         return content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
-    
+
+    /// Streaming version of Ollama request - updates output progressively as tokens arrive
+    func makeOllamaRequestStreaming(
+        prompt: String,
+        model: String,
+        baseURL: String,
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
+    ) async throws -> String {
+        guard let url = URL(string: "\(baseURL)/api/chat") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
+
+        // Build messages array for chat endpoint
+        var messages: [[String: Any]] = []
+
+        // Add conversation history
+        for chat in history.suffix(20) {
+            let role = chat.role == .user ? "user" : "assistant"
+            messages.append(["role": role, "content": chat.content])
+        }
+
+        // Add current user message with optional images
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        var userMessage: [String: Any] = ["role": "user", "content": prompt]
+
+        // Add images as base64-encoded strings if provided
+        if !imagesToProcess.isEmpty {
+            let base64Images = imagesToProcess.map { $0.base64EncodedString() }
+            userMessage["images"] = base64Images
+        }
+
+        messages.append(userMessage)
+
+        let requestBody: [String: Any] = [
+            "model": model,
+            "messages": messages,
+            "stream": true  // Enable streaming
+        ]
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        // Clear output before starting
+        await setOutput(to: "")
+
+        // Use bytes stream for NDJSON parsing
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            // If chat endpoint fails, try the older generate endpoint with streaming
+            return try await makeOllamaGenerateRequestStreaming(
+                prompt: prompt,
+                model: model,
+                baseURL: baseURL,
+                history: history,
+                imageData: imageData,
+                imageDataArray: imageDataArray
+            )
+        }
+
+        var fullContent = ""
+        var buffer = ""
+
+        // Parse NDJSON stream - each line is a complete JSON object
+        for try await byte in bytes {
+            buffer.append(Character(UnicodeScalar(byte)))
+
+            // Process complete lines
+            while let newlineIndex = buffer.firstIndex(of: "\n") {
+                let line = String(buffer[..<newlineIndex])
+                buffer = String(buffer[buffer.index(after: newlineIndex)...])
+
+                // Skip empty lines
+                guard !line.isEmpty else { continue }
+
+                // Parse JSON chunk
+                guard let jsonData = line.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+                    continue
+                }
+
+                // Extract content from message
+                if let message = json["message"] as? [String: Any],
+                   let content = message["content"] as? String {
+                    fullContent += content
+                    await setOutput(to: fullContent)
+                }
+
+                // Check if done
+                if let done = json["done"] as? Bool, done {
+                    break
+                }
+            }
+        }
+
+        let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
+
+        return trimmedContent.isEmpty ? "..." : trimmedContent
+    }
+
+    // Fallback to older generate endpoint for compatibility with streaming
+    private func makeOllamaGenerateRequestStreaming(
+        prompt: String,
+        model: String,
+        baseURL: String,
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
+    ) async throws -> String {
+        guard let url = URL(string: "\(baseURL)/api/generate") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
+
+        // Build conversation context
+        var contextPrompt = ""
+        for chat in history.suffix(20) {
+            let role = chat.role == .user ? "User" : "Assistant"
+            contextPrompt += "\(role): \(chat.content)\n"
+        }
+        contextPrompt += "User: \(prompt)\nAssistant: "
+
+        var requestBody: [String: Any] = [
+            "model": model,
+            "prompt": contextPrompt,
+            "stream": true  // Enable streaming
+        ]
+
+        // Add images as base64-encoded strings if provided
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+        if !imagesToProcess.isEmpty {
+            let base64Images = imagesToProcess.map { $0.base64EncodedString() }
+            requestBody["images"] = base64Images
+        }
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        // Clear output before starting
+        await setOutput(to: "")
+
+        // Use bytes stream for NDJSON parsing
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        var fullContent = ""
+        var buffer = ""
+
+        // Parse NDJSON stream - each line is a complete JSON object
+        for try await byte in bytes {
+            buffer.append(Character(UnicodeScalar(byte)))
+
+            // Process complete lines
+            while let newlineIndex = buffer.firstIndex(of: "\n") {
+                let line = String(buffer[..<newlineIndex])
+                buffer = String(buffer[buffer.index(after: newlineIndex)...])
+
+                // Skip empty lines
+                guard !line.isEmpty else { continue }
+
+                // Parse JSON chunk
+                guard let jsonData = line.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+                    continue
+                }
+
+                // Extract response text
+                if let responseText = json["response"] as? String {
+                    fullContent += responseText
+                    await setOutput(to: fullContent)
+                }
+
+                // Check if done
+                if let done = json["done"] as? Bool, done {
+                    break
+                }
+            }
+        }
+
+        let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
+
+        return trimmedContent.isEmpty ? "..." : trimmedContent
+    }
+
     // Fallback to older generate endpoint for compatibility
     private func makeOllamaGenerateRequest(
         prompt: String,
@@ -559,7 +1153,7 @@ extension CloudModelClient {
         apiKey: String,
         model: SoraModel = .sora2,
         size: SoraVideoSize = .hd720,
-        seconds: Int = 5,
+        seconds: Int = 8,
         inputImageData: Data? = nil
     ) async throws -> SoraVideoResponse {
         guard let url = URL(string: "https://api.openai.com/v1/videos") else {

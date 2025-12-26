@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import MediaStream
+import AVFoundation
 
 #if canImport(UIKit)
 import UIKit
@@ -8,8 +9,170 @@ import UIKit
 import AppKit
 #endif
 
+/// Protocol for Ari media items that have a filename
+protocol AriMediaItemWithFilename {
+    var filename: String { get }
+}
+
+/// Ari-specific MediaItem implementation for message videos
+struct AriVideoMediaItem: MediaItem, AriMediaItemWithFilename {
+    let id: UUID
+    let type: MediaType = .video
+    let filename: String
+    let isPrivate: Bool
+    let userPrompt: String?
+    let modelName: String?
+
+    init(id: UUID = UUID(), filename: String, isPrivate: Bool, userPrompt: String? = nil, modelName: String? = nil) {
+        self.id = id
+        self.filename = filename
+        self.isPrivate = isPrivate
+        self.userPrompt = userPrompt
+        self.modelName = modelName
+    }
+
+    func loadImage() async -> PlatformImage? {
+        // Return thumbnail if available
+        let thumbnailFilename = filename.replacingOccurrences(of: ".mp4", with: "_thumb.jpg")
+        let thumbnailURL = getVideoDirectory().appendingPathComponent(thumbnailFilename)
+
+        if FileManager.default.fileExists(atPath: thumbnailURL.path) {
+            if isPrivate {
+                if let data = try? Data(contentsOf: thumbnailURL),
+                   let decryptedData = EncryptionManager.shared.decryptData(data) {
+                    #if canImport(UIKit)
+                    return UIImage(data: decryptedData)
+                    #elseif canImport(AppKit)
+                    return NSImage(data: decryptedData)
+                    #endif
+                }
+            } else {
+                #if canImport(UIKit)
+                return UIImage(contentsOfFile: thumbnailURL.path)
+                #elseif canImport(AppKit)
+                return NSImage(contentsOfFile: thumbnailURL.path)
+                #endif
+            }
+        }
+
+        // Generate thumbnail from video if not available
+        let videoURL = getVideoURL()
+        return await generateThumbnail(from: videoURL)
+    }
+
+    func loadVideoURL() async -> URL? {
+        let videoURL = getVideoURL()
+
+        guard FileManager.default.fileExists(atPath: videoURL.path) else {
+            print("⚠️ Video file does not exist: \(videoURL.path)")
+            return nil
+        }
+
+        if isPrivate {
+            // Decrypt video to temporary file
+            do {
+                let encryptedData = try Data(contentsOf: videoURL)
+                guard let decryptedData = EncryptionManager.shared.decryptData(encryptedData) else {
+                    print("⚠️ Failed to decrypt video: \(filename)")
+                    return nil
+                }
+
+                let tempURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("gallery_video_\(UUID().uuidString).mp4")
+                try decryptedData.write(to: tempURL)
+                return tempURL
+            } catch {
+                print("⚠️ Failed to prepare video for gallery: \(error)")
+                return nil
+            }
+        } else {
+            return videoURL
+        }
+    }
+
+    func getAnimatedImageDuration() async -> TimeInterval? {
+        nil
+    }
+
+    func getVideoDuration() async -> TimeInterval? {
+        guard let url = await loadVideoURL() else { return nil }
+        let asset = AVURLAsset(url: url)
+        do {
+            let duration = try await asset.load(.duration)
+            return CMTimeGetSeconds(duration)
+        } catch {
+            print("⚠️ Failed to get video duration: \(error)")
+            return nil
+        }
+    }
+
+    func getShareableItem() async -> Any? {
+        guard let url = await loadVideoURL() else { return nil }
+
+        // For non-private, return the URL directly
+        // For private, loadVideoURL already returns a decrypted temp file
+        return url
+    }
+
+    func getCaption() async -> String? {
+        var prompt = userPrompt
+        var model = modelName
+
+        // Format caption
+        if let prompt = prompt {
+            if let model = model {
+                return "\(prompt)\n\nModel: \(model)"
+            }
+            return prompt
+        }
+
+        return nil
+    }
+
+    func hasAudioTrack() async -> Bool {
+        guard let url = await loadVideoURL() else { return false }
+        let asset = AVURLAsset(url: url)
+        do {
+            let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+            return !audioTracks.isEmpty
+        } catch {
+            return false
+        }
+    }
+
+    private func getVideoURL() -> URL {
+        let documentsURL = Storage.getURL(for: .cloud)
+        let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
+        return documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+    }
+
+    private func getVideoDirectory() -> URL {
+        let documentsURL = Storage.getURL(for: .cloud)
+        let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
+        return documentsURL.appendingPathComponent(subdirectory)
+    }
+
+    private func generateThumbnail(from videoURL: URL) async -> PlatformImage? {
+        let asset = AVURLAsset(url: videoURL)
+        let imageGenerator = AVAssetImageGenerator(asset: asset)
+        imageGenerator.appliesPreferredTrackTransform = true
+
+        do {
+            let cgImage = try await imageGenerator.image(at: .zero).image
+            #if canImport(UIKit)
+            return UIImage(cgImage: cgImage)
+            #elseif canImport(AppKit)
+            return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+            #endif
+        } catch {
+            print("⚠️ Failed to generate video thumbnail: \(error)")
+            return nil
+        }
+    }
+}
+
 /// Ari-specific MediaItem implementation for message images
-struct AriMessageMediaItem: MediaItem {
+struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
     let id: UUID
     let type: MediaType
     let filename: String
@@ -285,7 +448,13 @@ extension Conversation {
 
         var items: [any MediaItem] = []
 
+        print("📸 getAllMediaItems: conversation has \(messages.count) messages, isPrivate=\(isPrivate)")
+
         for (index, message) in messages.enumerated() {
+            // Debug: log video filenames
+            if let videoFilename = message.videoFilename {
+                print("📸 Found video in message \(index): \(videoFilename)")
+            }
             // Find the user prompt for generated images
             var userPrompt: String? = nil
             var modelName: String? = nil
@@ -362,9 +531,38 @@ extension Conversation {
                     ))
                 }
             }
+
+            // Add video if present
+            if let videoFilename = message.videoFilename {
+                // Find the user prompt for the video
+                var videoUserPrompt: String? = nil
+                var videoModelName: String? = nil
+
+                if !message.isCurrentUser {
+                    // Find the most recent user message before this bot message
+                    for i in stride(from: index - 1, through: 0, by: -1) {
+                        if messages[i].isCurrentUser {
+                            videoUserPrompt = messages[i].content
+                            break
+                        }
+                    }
+
+                    // Get model name from message metadata
+                    if let model = message.generatedByModel {
+                        videoModelName = model
+                    }
+                }
+
+                items.append(AriVideoMediaItem(
+                    filename: videoFilename,
+                    isPrivate: isPrivate,
+                    userPrompt: videoUserPrompt,
+                    modelName: videoModelName
+                ))
+            }
         }
 
-        print("📸 Gathered \(items.count) media items from conversation")
+        print("📸 Gathered \(items.count) media items from conversation (including videos)")
         return items
     }
 }
