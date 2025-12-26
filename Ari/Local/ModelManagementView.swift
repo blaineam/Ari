@@ -61,8 +61,8 @@ struct ModelManagementView: View {
                     customModelSection
                     // Download progress is shown inline with download buttons
 
-                    // Vision/Multimodal mmproj Section
-                    mmprojSection
+                    // Vision/Multimodal mmproj Section - TEMPORARILY DISABLED pending llama.cpp multimodal update
+                    // mmprojSection
                 }
                 .padding()
             }
@@ -171,8 +171,8 @@ struct ModelManagementView: View {
                     }
                 }
 
-                // Vision/Multimodal mmproj Section
-                MmprojManagementSection()
+                // Vision/Multimodal mmproj Section - TEMPORARILY DISABLED pending llama.cpp multimodal update
+                // MmprojManagementSection()
 
                 // Download progress is shown inline with the download buttons
             }
@@ -322,8 +322,9 @@ struct ModelManagementView: View {
     }
 
     private func modelRow(name: String, displayName: String, size: String, isBundled: Bool) -> some View {
-        let associatedMmproj = mmprojManager.getAssociatedMmproj(forModel: name)
-        let compatibleMmproj = mmprojManager.compatibleMmprojList(forModel: name)
+        // TEMPORARILY DISABLED - these are unused while vision support is disabled
+        // let associatedMmproj = mmprojManager.getAssociatedMmproj(forModel: name)
+        // let compatibleMmproj = mmprojManager.compatibleMmprojList(forModel: name)
 
         return HStack {
             VStack(alignment: .leading, spacing: 4) {
@@ -341,6 +342,8 @@ struct ModelManagementView: View {
                     Text(size)
                         .font(.caption)
                         .foregroundColor(.secondary)
+                    // Vision indicators - TEMPORARILY DISABLED pending llama.cpp multimodal update
+                    /*
                     if let mmproj = associatedMmproj {
                         Text("•")
                             .font(.caption)
@@ -364,6 +367,7 @@ struct ModelManagementView: View {
                         }
                         .foregroundColor(.orange)
                     }
+                    */
                 }
             }
             Spacer()
@@ -393,7 +397,8 @@ struct ModelManagementView: View {
                 }
             }
 
-            // Vision/mmproj association submenu
+            // Vision/mmproj association submenu - TEMPORARILY DISABLED pending llama.cpp multimodal update
+            /*
             if !mmprojManager.downloadedMmproj.isEmpty {
                 Divider()
                 Menu {
@@ -426,6 +431,7 @@ struct ModelManagementView: View {
                     }
                 }
             }
+            */
 
             if !isBundled {
                 Divider()
@@ -442,8 +448,9 @@ struct ModelManagementView: View {
     // MARK: - iOS Model Row with Vision Association
     @ViewBuilder
     private func iOSModelRow(name: String, displayName: String, size: String, isBundled: Bool) -> some View {
-        let associatedMmproj = mmprojManager.getAssociatedMmproj(forModel: name)
-        let compatibleMmproj = mmprojManager.compatibleMmprojList(forModel: name)
+        // TEMPORARILY DISABLED - these are unused while vision support is disabled
+        // let associatedMmproj = mmprojManager.getAssociatedMmproj(forModel: name)
+        // let compatibleMmproj = mmprojManager.compatibleMmprojList(forModel: name)
 
         HStack {
             VStack(alignment: .leading, spacing: 2) {
@@ -460,6 +467,8 @@ struct ModelManagementView: View {
                     Text(size)
                         .font(.caption)
                         .foregroundColor(.secondary)
+                    // Vision indicators - TEMPORARILY DISABLED pending llama.cpp multimodal update
+                    /*
                     if let mmproj = associatedMmproj {
                         Text("•")
                             .font(.caption)
@@ -484,6 +493,7 @@ struct ModelManagementView: View {
                         }
                         .foregroundColor(.orange)
                     }
+                    */
                 }
             }
             Spacer()
@@ -510,7 +520,8 @@ struct ModelManagementView: View {
                 }
             }
 
-            // Vision/mmproj association submenu
+            // Vision/mmproj association submenu - TEMPORARILY DISABLED pending llama.cpp multimodal update
+            /*
             if !mmprojManager.downloadedMmproj.isEmpty {
                 Divider()
                 Menu {
@@ -543,6 +554,7 @@ struct ModelManagementView: View {
                     }
                 }
             }
+            */
 
             if !isBundled {
                 Divider()

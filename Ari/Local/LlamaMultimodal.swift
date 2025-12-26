@@ -7,12 +7,11 @@
 //
 //  This uses llama.cpp's built-in multimodal support (no MLX required)
 //
+//  NOTE: mtmd functionality is currently stubbed out pending proper C++ integration
 
 import Foundation
 import SwiftUI
 import llama
-import llama.mtmd
-import llama.clip
 import Accelerate
 import CoreImage
 
@@ -22,10 +21,11 @@ import UIKit
 import AppKit
 #endif
 
-// MARK: - Multimodal Context
+// MARK: - Multimodal Context (Stubbed)
 
 /// Wrapper for llama.cpp's multimodal context (mtmd)
 /// Handles CLIP image encoding for vision language models
+/// NOTE: Currently stubbed - mtmd integration pending
 public class MultimodalContext: @unchecked Sendable {
 
     private var mtmdContext: OpaquePointer?
@@ -34,393 +34,51 @@ public class MultimodalContext: @unchecked Sendable {
     public var isLoaded: Bool { mtmdContext != nil }
 
     /// Initialize multimodal context from mmproj file
-    /// - Parameters:
-    ///   - mmprojPath: Path to the multimodal projection file (.gguf)
-    ///   - model: Pointer to the loaded llama model
-    ///   - useGPU: Whether to use GPU acceleration (Metal)
-    ///   - threads: Number of threads for processing
+    /// NOTE: Currently stubbed - always fails until mtmd is properly integrated
     public init?(mmprojPath: String, model: OpaquePointer, useGPU: Bool = true, threads: Int32 = 4) {
-        var params = mtmd_context_params_default()
-        params.use_gpu = useGPU
-        params.n_threads = threads
-
-        guard let ctx = mtmd_init_from_file(mmprojPath, model, params) else {
-            print("❌ Failed to load mmproj file: \(mmprojPath)")
-            return nil
-        }
-
-        self.mtmdContext = ctx
-        print("✅ Multimodal context loaded from: \(mmprojPath)")
+        // STUB: mtmd integration pending
+        print("⚠️ Multimodal context initialization stubbed - mtmd integration pending")
+        return nil
     }
 
     deinit {
-        if let ctx = mtmdContext {
-            mtmd_free(ctx)
-        }
+        // STUB: mtmd_free would be called here
     }
 
-    // MARK: - Image Processing
+    // MARK: - Image Processing (Stubbed)
 
-    /// Create a bitmap from image data for multimodal processing
-    /// - Parameter imageData: JPEG or PNG image data
-    /// - Returns: Tuple of (bitmap pointer, width, height) or nil on failure
     public func createBitmap(from imageData: Data) -> (bitmap: OpaquePointer, width: Int, height: Int)? {
-        guard let (bytes, width, height) = imageDataToRGBBytes(imageData: imageData) else {
-            print("❌ Failed to convert image to RGB bytes")
-            return nil
-        }
-
-        defer {
-            bytes.deallocate()
-        }
-
-        guard let bitmap = mtmd_bitmap_init(UInt32(width), UInt32(height), bytes.assumingMemoryBound(to: UInt8.self)) else {
-            print("❌ Failed to create mtmd bitmap")
-            return nil
-        }
-
-        return (bitmap, width, height)
+        // STUB: mtmd_bitmap_init would be called here
+        return nil
     }
 
-    /// Tokenize text with image for multimodal processing
-    /// - Parameters:
-    ///   - text: The text prompt
-    ///   - bitmap: The image bitmap from createBitmap
-    /// - Returns: Chunks ready for processing, or nil on failure
     public func tokenize(text: String, bitmap: OpaquePointer) -> OpaquePointer? {
-        guard let ctx = mtmdContext else { return nil }
-
-        // Get the default image marker
-        let marker = String(cString: mtmd_default_marker())
-
-        // Format text with image marker
-        let formattedText = "    \(marker)    \(text)"
-
-        // Create input text struct
-        var inputText = mtmd_input_text(
-            text: formattedText.withCString { strdup($0) },
-            add_special: true,
-            parse_special: true
-        )
-
-        defer {
-            free(UnsafeMutablePointer(mutating: inputText.text))
-        }
-
-        // Create chunks output
-        guard let chunks = mtmd_input_chunks_init() else {
-            print("❌ Failed to create input chunks")
-            return nil
-        }
-
-        // Create array of bitmap pointers
-        var bitmapPtr: OpaquePointer? = bitmap
-
-        let result = withUnsafePointer(to: &inputText) { textPtr in
-            withUnsafeMutablePointer(to: &bitmapPtr) { bitmapPtrPtr in
-                mtmd_tokenize(ctx, chunks, textPtr, bitmapPtrPtr, 1)
-            }
-        }
-
-        if result != 0 {
-            print("❌ Failed to tokenize multimodal input: \(result)")
-            mtmd_input_chunks_free(chunks)
-            return nil
-        }
-
-        return chunks
+        // STUB: mtmd_tokenize would be called here
+        return nil
     }
 
-    /// Encode image chunks into embeddings (legacy method - use evalChunks instead)
-    /// - Parameter chunks: The tokenized chunks from tokenize()
-    /// - Returns: true on success
     public func encode(chunks: OpaquePointer) -> Bool {
-        guard let ctx = mtmdContext else { return false }
-
-        let nChunks = mtmd_input_chunks_size(chunks)
-
-        for i in 0..<nChunks {
-            let chunk = mtmd_input_chunks_get(chunks, i)
-            let chunkType = mtmd_input_chunk_get_type(chunk)
-
-            if chunkType == MTMD_INPUT_CHUNK_TYPE_IMAGE {
-                let imageTokens = mtmd_input_chunk_get_tokens_image(chunk)
-                if mtmd_encode(ctx, imageTokens) != 0 {
-                    print("❌ Failed to encode image chunk \(i)")
-                    return false
-                }
-            }
-        }
-
-        return true
+        // STUB: mtmd_encode would be called here
+        return false
     }
 
-    /// Evaluate chunks by manually processing text and image chunks
-    /// This is the correct way to process multimodal input - it:
-    /// 1. Runs llama_decode() on text chunks
-    /// 2. Runs mtmd_encode_chunk() on image chunks, then feeds embeddings to llama_decode()
-    /// - Parameters:
-    ///   - chunks: The tokenized chunks from tokenize()
-    ///   - llamaContext: The llama context for text generation
-    ///   - position: Current position in the context
-    ///   - batchSize: Batch size for processing
-    /// - Returns: New position after processing, or -1 on failure
     public func evalChunks(chunks: OpaquePointer, llamaContext: OpaquePointer, position: Int32, batchSize: Int32 = 512) -> Int32 {
-        guard let ctx = mtmdContext else { return -1 }
-
-        let nChunks = mtmd_input_chunks_size(chunks)
-        var currentPos = position
-
-        print("📦 Processing \(nChunks) chunks starting at position \(position)")
-
-        for i in 0..<nChunks {
-            guard let chunk = mtmd_input_chunks_get(chunks, i) else {
-                print("❌ Failed to get chunk \(i)")
-                return -1
-            }
-
-            let chunkType = mtmd_input_chunk_get_type(chunk)
-            let nTokens = mtmd_input_chunk_get_n_tokens(chunk)
-
-            print("  Chunk \(i): type=\(chunkType.rawValue), tokens=\(nTokens)")
-
-            if chunkType == MTMD_INPUT_CHUNK_TYPE_TEXT {
-                // Process text chunk - decode tokens directly
-                var nTokensOut: Int = 0
-                guard let tokensPtr = mtmd_input_chunk_get_tokens_text(chunk, &nTokensOut) else {
-                    print("❌ Failed to get text tokens for chunk \(i)")
-                    return -1
-                }
-
-                print("  📝 Text chunk with \(nTokensOut) tokens")
-
-                // Process tokens in batches
-                var tokenIdx = 0
-                while tokenIdx < nTokensOut {
-                    let batchTokens = min(Int(batchSize), nTokensOut - tokenIdx)
-
-                    // Create batch for text tokens
-                    var batch = llama_batch_init(Int32(batchTokens), 0, 1)
-                    defer { llama_batch_free(batch) }
-
-                    for j in 0..<batchTokens {
-                        let token = tokensPtr[tokenIdx + j]
-                        let isLast = (tokenIdx + j == nTokensOut - 1) && (i == nChunks - 1)
-                        batch.token[j] = token
-                        batch.pos[j] = currentPos + Int32(tokenIdx + j)
-                        batch.n_seq_id[j] = 1
-                        batch.seq_id[j]![0] = 0
-                        batch.logits[j] = isLast ? 1 : 0
-                    }
-                    batch.n_tokens = Int32(batchTokens)
-
-                    if llama_decode(llamaContext, batch) != 0 {
-                        print("❌ Failed to decode text batch at position \(currentPos)")
-                        return -1
-                    }
-
-                    tokenIdx += batchTokens
-                }
-
-                currentPos += Int32(nTokensOut)
-
-            } else if chunkType == MTMD_INPUT_CHUNK_TYPE_IMAGE {
-                // Process image chunk - encode through CLIP then feed embeddings
-                print("  🖼️ Image chunk with \(nTokens) tokens")
-
-                // Encode the image chunk to get embeddings
-                if mtmd_encode_chunk(ctx, chunk) != 0 {
-                    print("❌ Failed to encode image chunk \(i)")
-                    return -1
-                }
-
-                // Get the output embeddings
-                guard let embeddings = mtmd_get_output_embd(ctx) else {
-                    print("❌ Failed to get embeddings for image chunk \(i)")
-                    return -1
-                }
-
-                // Get embedding dimension from the model
-                let nEmbd = llama_model_n_embd(llama_get_model(llamaContext))
-                let numImageTokens = Int(nTokens)
-
-                print("  📊 Got \(numImageTokens) image embeddings of dimension \(nEmbd)")
-
-                // Process embeddings in batches
-                var embIdx = 0
-                while embIdx < numImageTokens {
-                    let batchEmbs = min(Int(batchSize), numImageTokens - embIdx)
-
-                    // Create batch for embeddings (with embd instead of tokens)
-                    var batch = llama_batch_init(Int32(batchEmbs), Int32(nEmbd), 1)
-                    defer { llama_batch_free(batch) }
-
-                    // Copy embeddings to batch
-                    for j in 0..<batchEmbs {
-                        let srcOffset = (embIdx + j) * Int(nEmbd)
-                        let dstOffset = j * Int(nEmbd)
-
-                        // Copy embedding vector
-                        for k in 0..<Int(nEmbd) {
-                            batch.embd[dstOffset + k] = embeddings[srcOffset + k]
-                        }
-
-                        batch.pos[j] = currentPos + Int32(embIdx + j)
-                        batch.n_seq_id[j] = 1
-                        batch.seq_id[j]![0] = 0
-                        // Set logits=1 for the last token of the last chunk
-                        let isLast = (embIdx + j == numImageTokens - 1) && (i == nChunks - 1)
-                        batch.logits[j] = isLast ? 1 : 0
-                    }
-                    batch.n_tokens = Int32(batchEmbs)
-
-                    if llama_decode(llamaContext, batch) != 0 {
-                        print("❌ Failed to decode embedding batch at position \(currentPos)")
-                        return -1
-                    }
-
-                    embIdx += batchEmbs
-                }
-
-                currentPos += Int32(numImageTokens)
-
-            } else if chunkType == MTMD_INPUT_CHUNK_TYPE_AUDIO {
-                print("  🔊 Audio chunk (not supported yet)")
-                // Skip audio chunks for now
-                currentPos += Int32(nTokens)
-            }
-        }
-
-        print("✅ Finished processing chunks, new position: \(currentPos)")
-        return currentPos
+        // STUB: would process chunks here
+        return -1
     }
 
-    /// Get the output embeddings after encoding
-    /// - Returns: Pointer to float embeddings, or nil
     public func getEmbeddings() -> UnsafeMutablePointer<Float>? {
-        guard let ctx = mtmdContext else { return nil }
-        return mtmd_get_output_embd(ctx)
+        // STUB: mtmd_get_output_embd would be called here
+        return nil
     }
 
-    /// Free chunks after processing
     public func freeChunks(_ chunks: OpaquePointer) {
-        mtmd_input_chunks_free(chunks)
+        // STUB: mtmd_input_chunks_free would be called here
     }
 
-    /// Free a bitmap after processing
     public func freeBitmap(_ bitmap: OpaquePointer) {
-        mtmd_bitmap_free(bitmap)
+        // STUB: mtmd_bitmap_free would be called here
     }
-}
-
-// MARK: - Image Conversion Utilities
-
-/// Convert image data to RGB bytes for llama.cpp multimodal processing
-/// Uses CoreImage and Accelerate for efficient conversion
-private func imageDataToRGBBytes(imageData: Data) -> (bytes: UnsafeMutableRawPointer, width: Int, height: Int)? {
-    let context = CIContext()
-
-    guard let ciImage = CIImage(data: imageData) else {
-        print("❌ Failed to create CIImage from data")
-        return nil
-    }
-
-    guard let cgImage = context.createCGImage(ciImage, from: ciImage.extent) else {
-        print("❌ Failed to create CGImage")
-        return nil
-    }
-
-    let width = cgImage.width
-    let height = cgImage.height
-
-    // Create RGB format (no alpha)
-    guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
-        return nil
-    }
-
-    var format = vImage_CGImageFormat(
-        bitsPerComponent: 8,
-        bitsPerPixel: 8 * 3,
-        colorSpace: Unmanaged.passRetained(colorSpace),
-        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
-        version: 0,
-        decode: nil,
-        renderingIntent: .defaultIntent
-    )
-
-    var sourceBuffer = vImage_Buffer()
-    let error = vImageBuffer_InitWithCGImage(
-        &sourceBuffer,
-        &format,
-        nil,
-        cgImage,
-        vImage_Flags(kvImageNoFlags)
-    )
-
-    if error != kvImageNoError {
-        // Fallback: Convert via RGBA then strip alpha
-        return imageDataToRGBBytesFallback(cgImage: cgImage)
-    }
-
-    defer {
-        free(sourceBuffer.data)
-    }
-
-    // Allocate result buffer
-    let byteCount = width * height * 3
-    let result = UnsafeMutableRawPointer.allocate(byteCount: byteCount, alignment: MemoryLayout<UInt8>.alignment)
-
-    // Copy RGB data
-    memcpy(result, sourceBuffer.data, byteCount)
-
-    return (result, width, height)
-}
-
-/// Fallback RGB conversion using manual pixel processing
-private func imageDataToRGBBytesFallback(cgImage: CGImage) -> (bytes: UnsafeMutableRawPointer, width: Int, height: Int)? {
-    let width = cgImage.width
-    let height = cgImage.height
-
-    // Create RGBA buffer first
-    let bytesPerPixel = 4
-    let bytesPerRow = width * bytesPerPixel
-    let totalBytes = bytesPerRow * height
-
-    guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else {
-        return nil
-    }
-
-    let rgbaData = UnsafeMutablePointer<UInt8>.allocate(capacity: totalBytes)
-    defer { rgbaData.deallocate() }
-
-    guard let context = CGContext(
-        data: rgbaData,
-        width: width,
-        height: height,
-        bitsPerComponent: 8,
-        bytesPerRow: bytesPerRow,
-        space: colorSpace,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ) else {
-        return nil
-    }
-
-    context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-    // Convert RGBA to RGB
-    let rgbByteCount = width * height * 3
-    let rgbData = UnsafeMutableRawPointer.allocate(byteCount: rgbByteCount, alignment: MemoryLayout<UInt8>.alignment)
-    let rgbBytes = rgbData.assumingMemoryBound(to: UInt8.self)
-
-    var rgbIndex = 0
-    for i in stride(from: 0, to: totalBytes, by: 4) {
-        rgbBytes[rgbIndex] = rgbaData[i]       // R
-        rgbBytes[rgbIndex + 1] = rgbaData[i + 1] // G
-        rgbBytes[rgbIndex + 2] = rgbaData[i + 2] // B
-        rgbIndex += 3
-    }
-
-    return (rgbData, width, height)
 }
 
 // MARK: - Multimodal Manager
@@ -462,15 +120,11 @@ public class LlamaMultimodalManager: ObservableObject {
     }
 
     /// Associate an mmproj with a local model
-    /// - Parameters:
-    ///   - mmprojName: Name of the mmproj file (without .gguf extension)
-    ///   - modelName: Name of the local model (without path, e.g., "gemma-3-4b-it-Q4_K_M.gguf")
     public func associateMmproj(_ mmprojName: String, withModel modelName: String) {
         modelMmprojAssociations[modelName] = mmprojName
         saveModelAssociations()
         print("✅ Associated mmproj '\(mmprojName)' with model '\(modelName)'")
 
-        // If this model is currently selected, immediately load the new mmproj
         let currentLocalModel = UserDefaults.standard.string(forKey: "SelectedLocalModel") ?? ""
         if currentLocalModel == modelName {
             let path = mmprojDirectory().appendingPathComponent("\(mmprojName).gguf").path
@@ -486,7 +140,6 @@ public class LlamaMultimodalManager: ObservableObject {
         modelMmprojAssociations.removeValue(forKey: modelName)
         saveModelAssociations()
 
-        // If this model is currently selected, clear the mmproj
         let currentLocalModel = UserDefaults.standard.string(forKey: "SelectedLocalModel") ?? ""
         if currentLocalModel == modelName {
             currentMmprojPath = nil
@@ -502,10 +155,8 @@ public class LlamaMultimodalManager: ObservableObject {
     }
 
     /// Auto-select the appropriate mmproj for a model
-    /// Returns true if an mmproj was selected, false if none available
     @discardableResult
     public func autoSelectMmproj(forModel modelName: String) -> Bool {
-        // First check for explicit association
         if let associatedMmproj = modelMmprojAssociations[modelName] {
             let path = mmprojDirectory().appendingPathComponent("\(associatedMmproj).gguf").path
             if FileManager.default.fileExists(atPath: path) {
@@ -515,7 +166,6 @@ public class LlamaMultimodalManager: ObservableObject {
             }
         }
 
-        // Try to auto-detect based on model name patterns
         if let detectedMmproj = detectCompatibleMmproj(forModel: modelName) {
             let path = mmprojDirectory().appendingPathComponent("\(detectedMmproj).gguf").path
             if FileManager.default.fileExists(atPath: path) {
@@ -532,7 +182,6 @@ public class LlamaMultimodalManager: ObservableObject {
     private func detectCompatibleMmproj(forModel modelName: String) -> String? {
         let lowerName = modelName.lowercased()
 
-        // Gemma 3 models
         if lowerName.contains("gemma-3-4b") || lowerName.contains("gemma3-4b") {
             if downloadedMmproj.contains("gemma-3-4b-mmproj") {
                 return "gemma-3-4b-mmproj"
@@ -549,7 +198,6 @@ public class LlamaMultimodalManager: ObservableObject {
             }
         }
 
-        // LLaVA models
         if lowerName.contains("llava") {
             if lowerName.contains("13b") && downloadedMmproj.contains("llava-v1.5-13b-mmproj") {
                 return "llava-v1.5-13b-mmproj"
@@ -562,7 +210,7 @@ public class LlamaMultimodalManager: ObservableObject {
         return nil
     }
 
-    /// Get list of downloaded mmproj names suitable for a model (for UI picker)
+    /// Get list of downloaded mmproj names suitable for a model
     public func compatibleMmprojList(forModel modelName: String) -> [String] {
         let lowerName = modelName.lowercased()
         var compatible: [String] = []
@@ -570,25 +218,21 @@ public class LlamaMultimodalManager: ObservableObject {
         for mmproj in downloadedMmproj {
             let lowerMmproj = mmproj.lowercased()
 
-            // Gemma 3 models work with Gemma 3 mmproj
             if (lowerName.contains("gemma-3") || lowerName.contains("gemma3")) &&
                lowerMmproj.contains("gemma-3") {
                 compatible.append(mmproj)
             }
-            // LLaVA models work with LLaVA mmproj
             else if lowerName.contains("llava") && lowerMmproj.contains("llava") {
                 compatible.append(mmproj)
             }
         }
 
-        // If no compatible found, return all downloaded (user might know better)
         return compatible.isEmpty ? downloadedMmproj : compatible
     }
 
     // MARK: - mmproj Management
 
     /// Available mmproj files for different vision models
-    /// Using public repositories that don't require authentication (unsloth)
     public static let availableMmproj: [(name: String, url: String, modelFamily: String)] = [
         ("gemma-3-4b-mmproj", "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/mmproj-F16.gguf", "Gemma 3"),
         ("gemma-3-12b-mmproj", "https://huggingface.co/unsloth/gemma-3-12b-it-GGUF/resolve/main/mmproj-F16.gguf", "Gemma 3"),
@@ -611,7 +255,6 @@ public class LlamaMultimodalManager: ObservableObject {
     public func selectMmproj(_ path: String) {
         currentMmprojPath = path
         UserDefaults.standard.set(path, forKey: selectedMmprojKey)
-        // Reset context so it gets reloaded with new mmproj
         multimodalContext = nil
     }
 
@@ -637,9 +280,7 @@ public class LlamaMultimodalManager: ObservableObject {
 
         let destinationURL = mmprojDirectory().appendingPathComponent("\(name).gguf")
 
-        // Check if already exists and is valid
         if FileManager.default.fileExists(atPath: destinationURL.path) {
-            // Validate existing file
             if isValidGGUF(at: destinationURL) {
                 if !downloadedMmproj.contains(name) {
                     downloadedMmproj.append(name)
@@ -647,7 +288,6 @@ public class LlamaMultimodalManager: ObservableObject {
                 }
                 return
             } else {
-                // Invalid file, delete and re-download
                 print("⚠️ Existing mmproj file is invalid, re-downloading: \(name)")
                 try? FileManager.default.removeItem(at: destinationURL)
             }
@@ -657,7 +297,6 @@ public class LlamaMultimodalManager: ObservableObject {
             downloadProgress[name] = 0
         }
 
-        // Use URLSessionDownloadTask with delegate for progress tracking
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let delegate = MmprojDownloadDelegate(
                 name: name,
@@ -696,19 +335,17 @@ public class LlamaMultimodalManager: ObservableObject {
         }
     }
 
-    /// Check if a file is a valid GGUF file by checking its magic bytes
+    /// Check if a file is a valid GGUF file
     private func isValidGGUF(at url: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url) else {
             return false
         }
         defer { try? handle.close() }
 
-        // Read first 4 bytes and check for GGUF magic
         guard let data = try? handle.read(upToCount: 4), data.count == 4 else {
             return false
         }
 
-        // GGUF magic bytes: "GGUF" (0x47 0x47 0x55 0x46)
         let magic = String(data: data, encoding: .ascii)
         return magic == "GGUF"
     }
@@ -720,7 +357,6 @@ public class LlamaMultimodalManager: ObservableObject {
         downloadedMmproj.removeAll { $0 == name }
         saveDownloadedMmproj()
 
-        // Remove associations from any models that had this mmproj assigned
         let modelsToUpdate = modelMmprojAssociations.filter { $0.value == name }.map { $0.key }
         for modelName in modelsToUpdate {
             modelMmprojAssociations.removeValue(forKey: modelName)
@@ -730,16 +366,14 @@ public class LlamaMultimodalManager: ObservableObject {
             print("🗑️ Removed mmproj association from models: \(modelsToUpdate)")
         }
 
-        // Always clear multimodal context if the deleted mmproj was in use
         if currentMmprojPath?.contains(name) == true {
             currentMmprojPath = nil
             UserDefaults.standard.removeObject(forKey: selectedMmprojKey)
         }
-        // Always clear the loaded context to ensure vision is disabled
         multimodalContext = nil
     }
 
-    /// Refresh the list of downloaded mmproj files by scanning the directory
+    /// Refresh the list of downloaded mmproj files
     public func refreshMmprojList() {
         let dir = mmprojDirectory()
         do {
@@ -747,7 +381,6 @@ public class LlamaMultimodalManager: ObservableObject {
             let mmprojFiles = files.filter { $0.pathExtension == "gguf" }
                 .map { $0.deletingPathExtension().lastPathComponent }
 
-            // Merge with existing list (in case UserDefaults has entries we don't have files for)
             var updated = Set(downloadedMmproj)
             for file in mmprojFiles {
                 updated.insert(file)
@@ -763,6 +396,7 @@ public class LlamaMultimodalManager: ObservableObject {
     // MARK: - Context Management
 
     /// Initialize multimodal context for a model
+    /// NOTE: Currently stubbed - always returns false
     public func initializeContext(model: OpaquePointer, mmprojPath: String? = nil) -> Bool {
         let path = mmprojPath ?? currentMmprojPath
 
@@ -790,59 +424,19 @@ public class LlamaMultimodalManager: ObservableObject {
 
     #if os(iOS)
     /// Process an image with a text prompt
+    /// NOTE: Currently stubbed
     public func processImage(_ image: UIImage, prompt: String, model: OpaquePointer, context: OpaquePointer) async throws -> String {
-        guard let imageData = image.jpegData(compressionQuality: 0.9) else {
-            throw MultimodalError.invalidImageData
-        }
-        return try await processImageData(imageData, prompt: prompt, model: model, context: context)
+        throw MultimodalError.contextNotInitialized
     }
     #endif
 
     #if os(macOS)
     /// Process an image with a text prompt
+    /// NOTE: Currently stubbed
     public func processImage(_ image: NSImage, prompt: String, model: OpaquePointer, context: OpaquePointer) async throws -> String {
-        guard let tiffData = image.tiffRepresentation,
-              let bitmap = NSBitmapImageRep(data: tiffData),
-              let imageData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.9]) else {
-            throw MultimodalError.invalidImageData
-        }
-        return try await processImageData(imageData, prompt: prompt, model: model, context: context)
+        throw MultimodalError.contextNotInitialized
     }
     #endif
-
-    /// Process image data with prompt
-    private func processImageData(_ imageData: Data, prompt: String, model: OpaquePointer, context: OpaquePointer) async throws -> String {
-        guard let mmCtx = multimodalContext else {
-            throw MultimodalError.contextNotInitialized
-        }
-
-        isProcessing = true
-        defer { isProcessing = false }
-
-        // Create bitmap from image
-        guard let (bitmap, width, height) = mmCtx.createBitmap(from: imageData) else {
-            throw MultimodalError.bitmapCreationFailed
-        }
-        defer { mmCtx.freeBitmap(bitmap) }
-
-        print("📷 Created bitmap: \(width)x\(height)")
-
-        // Tokenize with image
-        guard let chunks = mmCtx.tokenize(text: prompt, bitmap: bitmap) else {
-            throw MultimodalError.tokenizationFailed
-        }
-        defer { mmCtx.freeChunks(chunks) }
-
-        // Encode image
-        guard mmCtx.encode(chunks: chunks) else {
-            throw MultimodalError.encodingFailed
-        }
-
-        // The actual LLM inference would happen here using the encoded embeddings
-        // This integrates with the existing LLM.swift respond() flow
-
-        return "Image processed successfully"
-    }
 }
 
 // MARK: - Errors
@@ -865,7 +459,7 @@ public enum MultimodalError: LocalizedError {
         case .invalidImageData:
             return "Could not convert image to valid data format"
         case .contextNotInitialized:
-            return "Multimodal context not initialized. Load an mmproj file first."
+            return "Multimodal context not initialized. Vision support is currently not available."
         case .bitmapCreationFailed:
             return "Failed to create image bitmap for processing"
         case .tokenizationFailed:
@@ -884,7 +478,7 @@ public enum MultimodalError: LocalizedError {
 
 // MARK: - mmproj List View (macOS)
 
-/// Inline list view for mmproj files (used in ModelManagementView on macOS)
+/// Inline list view for mmproj files
 public struct MmprojListView: View {
     @ObservedObject private var manager = LlamaMultimodalManager.shared
     @State private var showingDeleteAlert = false
@@ -896,7 +490,6 @@ public struct MmprojListView: View {
 
     public var body: some View {
         VStack(spacing: 8) {
-            // Info if empty
             if manager.downloadedMmproj.isEmpty && LlamaMultimodalManager.availableMmproj.allSatisfy({ !manager.isMmprojDownloaded($0.name) }) {
                 HStack {
                     Image(systemName: "info.circle")
@@ -910,12 +503,10 @@ public struct MmprojListView: View {
                 .padding(.vertical, 8)
             }
 
-            // Downloaded mmproj
             ForEach(manager.downloadedMmproj, id: \.self) { name in
                 downloadedRow(name)
             }
 
-            // Available to download
             ForEach(LlamaMultimodalManager.availableMmproj.filter { !manager.isMmprojDownloaded($0.name) }, id: \.name) { mmproj in
                 availableRow(mmproj)
             }
@@ -1029,7 +620,7 @@ public struct MmprojListView: View {
 
 // MARK: - mmproj Management View
 
-/// View for managing mmproj files (download, delete, select)
+/// View for managing mmproj files
 public struct MmprojManagementSection: View {
     @ObservedObject private var manager = LlamaMultimodalManager.shared
     @State private var showingDeleteAlert = false
@@ -1041,7 +632,6 @@ public struct MmprojManagementSection: View {
 
     public var body: some View {
         Section("Vision Model Projections (mmproj)") {
-            // Info text
             if manager.downloadedMmproj.isEmpty {
                 HStack {
                     Image(systemName: "info.circle")
@@ -1052,12 +642,10 @@ public struct MmprojManagementSection: View {
                 }
             }
 
-            // Downloaded mmproj files
             ForEach(manager.downloadedMmproj, id: \.self) { name in
                 downloadedRow(name)
             }
 
-            // Available mmproj files
             ForEach(LlamaMultimodalManager.availableMmproj.filter { !manager.isMmprojDownloaded($0.name) }, id: \.name) { mmproj in
                 availableRow(mmproj)
             }
@@ -1163,7 +751,6 @@ public struct MmprojManagementSection: View {
 
 // MARK: - Download Delegate for mmproj files
 
-/// URLSession delegate that tracks download progress for mmproj files
 private class MmprojDownloadDelegate: NSObject, URLSessionDownloadDelegate {
     let name: String
     let destinationURL: URL
@@ -1194,7 +781,6 @@ private class MmprojDownloadDelegate: NSObject, URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        // Check HTTP response
         if let httpResponse = downloadTask.response as? HTTPURLResponse {
             guard httpResponse.statusCode == 200 else {
                 try? FileManager.default.removeItem(at: location)
@@ -1204,7 +790,6 @@ private class MmprojDownloadDelegate: NSObject, URLSessionDownloadDelegate {
             }
         }
 
-        // Validate GGUF
         guard validateGGUF(location) else {
             try? FileManager.default.removeItem(at: location)
             completionHandler(.failure(MultimodalError.invalidGGUFFile))
@@ -1212,9 +797,7 @@ private class MmprojDownloadDelegate: NSObject, URLSessionDownloadDelegate {
             return
         }
 
-        // Move to destination
         do {
-            // Remove existing file if present
             if FileManager.default.fileExists(atPath: destinationURL.path) {
                 try FileManager.default.removeItem(at: destinationURL)
             }
