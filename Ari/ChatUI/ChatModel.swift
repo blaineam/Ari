@@ -365,13 +365,16 @@ class ChatModel: ObservableObject {
             print("🔍 MIGRATION: No backup file found")
         }
 
-        // Try to load from versioned files (conversations 2.json, conversations 3.json, etc.)
+        // Try to load from versioned files (conversations 2.json, Conversations 2.json, etc.)
+        // iCloud creates versioned files with various patterns when conflicts occur
         do {
             let contents = try FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: [.contentModificationDateKey], options: [])
 
             let versionedFiles = contents.filter { url in
                 let name = url.lastPathComponent
-                let isVersioned = (name.hasPrefix("conversations ") || name.hasPrefix("conversations-")) && name.hasSuffix(".json")
+                let lowercaseName = name.lowercased()
+                // Match both "conversations 2.json", "conversations-2.json", "Conversations 2.json", etc.
+                let isVersioned = (lowercaseName.hasPrefix("conversations ") || lowercaseName.hasPrefix("conversations-") || lowercaseName.hasPrefix("conversations_")) && lowercaseName.hasSuffix(".json") && lowercaseName != "conversations.json"
                 if isVersioned {
                     print("🔍 MIGRATION: Found versioned file: \(name)")
                 }
@@ -476,14 +479,16 @@ public func load() {
         allConversations.append(contentsOf: mainConvos)
     }
     
-    // Load from versioned files
+    // Load from versioned files (iCloud conflict copies)
     let cloudURL = Storage.getCloudURL()
     do {
         let contents = try FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: [.contentModificationDateKey], options: [])
-        
+
         let versionedFiles = contents.filter { url in
             let name = url.lastPathComponent
-            return name.hasPrefix("conversations ") && name.hasSuffix(".json")  // Note the space before number
+            let lowercaseName = name.lowercased()
+            // Match various versioned file patterns created by iCloud
+            return (lowercaseName.hasPrefix("conversations ") || lowercaseName.hasPrefix("conversations-") || lowercaseName.hasPrefix("conversations_")) && lowercaseName.hasSuffix(".json") && lowercaseName != "conversations.json"
         }
         
         for fileURL in versionedFiles {
@@ -526,7 +531,9 @@ let contents = try? FileManager.default.contentsOfDirectory(at: cloudURL, includ
 if let contents = contents {
     let versionedFiles = contents.filter { url in
         let name = url.lastPathComponent
-        return name.hasPrefix("conversations ") && name.hasSuffix(".json")
+        let lowercaseName = name.lowercased()
+        // Match various versioned file patterns created by iCloud
+        return (lowercaseName.hasPrefix("conversations ") || lowercaseName.hasPrefix("conversations-") || lowercaseName.hasPrefix("conversations_")) && lowercaseName.hasSuffix(".json") && lowercaseName != "conversations.json"
     }
     
     for fileURL in versionedFiles {
@@ -562,15 +569,16 @@ if let contents = contents {
 }
     
     private func loadFromLatestVersion() -> [Conversation]? {
-        // Check for iCloud versioned files like "conversations 2.json", "conversations 3.json", etc.
+        // Check for iCloud versioned files like "conversations 2.json", "Conversations 2.json", etc.
         let cloudURL = Storage.getCloudURL()
-        
+
         do {
             let contents = try FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: [.contentModificationDateKey], options: [])
-            
+
             let conversationFiles = contents.filter { url in
                 let name = url.lastPathComponent
-                return name.hasPrefix("conversations") && name.hasSuffix(".json")
+                let lowercaseName = name.lowercased()
+                return lowercaseName.hasPrefix("conversations") && lowercaseName.hasSuffix(".json")
             }
             
             // Sort by modification date to get the latest

@@ -994,6 +994,49 @@ struct ImageGenerationContent: View {
             }
 
             InfoBox(text: "Draw Things requires the Draw Things app to be installed on your Mac. Models are downloaded and run locally.")
+
+            Divider()
+
+            Text("Video Generation with Sora 2")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Text("Ari supports AI video generation using OpenAI's Sora 2 model, allowing you to create videos from text descriptions.")
+                .font(.body)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Sora 2 (Fast) - Quick video generation, 720p")
+                BulletPoint(text: "Sora 2 Pro (High Quality) - Higher quality, more detailed videos")
+            }
+
+            Text("How to Generate Videos")
+                .font(.headline)
+                .padding(.top, 8)
+
+            VStack(alignment: .leading, spacing: 8) {
+                NumberedStep(number: 1, text: "Select 'Sora 2' or 'Sora 2 Pro' from the OpenAI models in the model selector")
+                NumberedStep(number: 2, text: "Enter your video description prompt")
+                NumberedStep(number: 3, text: "Send the prompt - video generation will begin")
+                NumberedStep(number: 4, text: "Progress is shown as the video generates (may take several minutes)")
+                NumberedStep(number: 5, text: "The completed video appears in the conversation and can be played or shared")
+            }
+
+            InfoBox(text: "Video generation requires an OpenAI API key and is only triggered when you explicitly select a Sora model.")
+
+            Text("Image-to-Video")
+                .font(.headline)
+                .padding(.top, 8)
+
+            Text("You can attach an image to your prompt to use it as the starting frame for your video. The AI will animate from your image based on your text description.")
+                .font(.body)
+
+            Text("Video Pricing Note")
+                .font(.headline)
+                .padding(.top, 8)
+
+            Text("Video generation uses significantly more API credits than text or image generation. Check OpenAI's pricing for current Sora 2 rates.")
+                .font(.body)
+                .foregroundColor(.secondary)
         }
     }
 }

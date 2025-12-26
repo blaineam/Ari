@@ -10,6 +10,7 @@ import SwiftUI
 struct ModelManagementView: View {
     @Environment(\.dismiss) var dismiss
     @Binding var selectedLocalModel: String
+    @ObservedObject private var mmprojManager = LlamaMultimodalManager.shared
     @State private var downloadedModels: [(name: String, size: String)] = []
     @State private var activeDownloads: [String: Float] = [:] // Track multiple downloads
     @State private var showingDownloadAlert = false
@@ -21,10 +22,10 @@ struct ModelManagementView: View {
     @State private var templateModelToCustomize = ""
     @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-Q4_K_M.gguf"
     
-    // Popular models list
+    // Popular models list - Gemma 3 4B is the recommended default model
     let availableModels = [
+        ("gemma-3-4b-it-Q4_K_M", "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf?download=true"),
         ("phi-4-mini", "https://huggingface.co/unsloth/Phi-4-mini-reasoning-GGUF/resolve/main/Phi-4-mini-reasoning-Q5_K_M.gguf?download=true"),
-        //("gemma-3-4b", "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf?download=true"),
         ("qwen-3-4b", "https://huggingface.co/mradermacher/Huihui-Qwen3-4B-Thinking-2507-abliterated-GGUF/resolve/main/Huihui-Qwen3-4B-Thinking-2507-abliterated.Q5_K_S.gguf?download=true"),
         ("deepseek-r1-1.5b", "https://huggingface.co/mradermacher/DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q5_K_S.gguf?download=true"),
         ("rocket-3b", "https://huggingface.co/TheBloke/rocket-3B-GGUF/resolve/main/rocket-3b.Q5_K_S.gguf?download=true")
@@ -59,6 +60,9 @@ struct ModelManagementView: View {
                     availableModelsSection
                     customModelSection
                     // Download progress is shown inline with download buttons
+
+                    // Vision/Multimodal mmproj Section
+                    mmprojSection
                 }
                 .padding()
             }
@@ -94,83 +98,20 @@ struct ModelManagementView: View {
             List {
                 Section("Downloaded Models") {
                     // Show bundled model first
-                    HStack {
-                        VStack(alignment: .leading) {
-                            HStack {
-                                Text("Gemma 3 4B")
-                                    .font(.headline)
-                                if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.purple)
-                                        .font(.caption)
-                                }
-                            }
-                            Text("~2.5 GB • Bundled")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .padding(.vertical, 2)
-                    .contextMenu {
-                        Button {
-                            appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
-                            UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
-                        } label: {
-                            if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
-                                Label("Using for Siri & Shortcuts", systemImage: "checkmark")
-                            } else {
-                                Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
-                            }
-                        }
-                    }
+                    iOSModelRow(
+                        name: "gemma-3-4b-it-Q4_K_M.gguf",
+                        displayName: "Gemma 3 4B",
+                        size: "~2.5 GB • Bundled",
+                        isBundled: true
+                    )
                     
                     ForEach(downloadedModels, id: \.name) { model in
-                        HStack {
-                            VStack(alignment: .leading) {
-                                HStack {
-                                    Text(model.name.replacingOccurrences(of: ".gguf", with: ""))
-                                        .font(.headline)
-                                    if appIntentsModel == model.name {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundColor(.purple)
-                                            .font(.caption)
-                                    }
-                                }
-                                Text(model.size)
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                        }
-                        .contextMenu {
-                            Button {
-                                appIntentsModel = model.name
-                                UserDefaults.standard.set(model.name, forKey: "AppIntentsModel")
-                            } label: {
-                                if appIntentsModel == model.name {
-                                    Label("Using for Siri & Shortcuts", systemImage: "checkmark")
-                                } else {
-                                    Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
-                                }
-                            }
-                            
-                            Button {
-                                // Store model name for template customization without changing selection
-                                templateModelToCustomize = model.name
-                                showingTemplateCustomization = true
-                            } label: {
-                                Label("Customize Template", systemImage: "text.alignleft")
-                            }
-                            
-                            Divider()
-                            
-                            Button(role: .destructive) {
-                                deleteModel(model.name)
-                            } label: {
-                                Label("Delete", systemImage: "trash")
-                            }
-                        }
+                        iOSModelRow(
+                            name: model.name,
+                            displayName: model.name.replacingOccurrences(of: ".gguf", with: ""),
+                            size: model.size,
+                            isBundled: false
+                        )
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button(role: .destructive) {
                                 deleteModel(model.name)
@@ -229,7 +170,10 @@ struct ModelManagementView: View {
                         }
                     }
                 }
-                
+
+                // Vision/Multimodal mmproj Section
+                MmprojManagementSection()
+
                 // Download progress is shown inline with the download buttons
             }
             .navigationTitle("Model Management")
@@ -286,7 +230,7 @@ struct ModelManagementView: View {
                         }
                         
                         Section {
-                            Text("Enter a direct download URL to a GGUF model file")
+                            Text("Enter a direct download URL to a GGUF model or mmproj file. Files with 'mmproj' in the name will be saved as vision projections.")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -355,98 +299,265 @@ struct ModelManagementView: View {
             Text("Downloaded Models")
                 .font(.headline)
                 .padding(.horizontal)
-            
+
             // Show bundled model first
-            HStack {
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text("Gemma 3 4B")
-                            .font(.system(.body, design: .default))
-                            .fontWeight(.medium)
-                        if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(.purple)
-                                .font(.caption)
-                        }
-                    }
-                    Text("~2.5 GB • Bundled")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                Spacer()
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .background(Color.secondary.opacity(0.1))
-            .cornerRadius(8)
-            .contextMenu {
-                Button {
-                    appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
-                    UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
-                } label: {
-                    if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
-                        Label("Using for Siri & Shortcuts", systemImage: "checkmark")
-                    } else {
-                        Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
-                    }
-                }
-            }
-            
+            modelRow(
+                name: "gemma-3-4b-it-Q4_K_M.gguf",
+                displayName: "Gemma 3 4B",
+                size: "~2.5 GB • Bundled",
+                isBundled: true
+            )
+
             ForEach(downloadedModels, id: \.name) { model in
-                HStack {
-                    VStack(alignment: .leading) {
-                        HStack {
-                            Text(model.name.replacingOccurrences(of: ".gguf", with: ""))
-                                .font(.system(.body, design: .monospaced))
-                            if appIntentsModel == model.name {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.purple)
-                                    .font(.caption)
-                            }
-                        }
-                        Text(model.size)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(Color.secondary.opacity(0.1))
-                .cornerRadius(8)
-                .contextMenu {
-                    Button {
-                        appIntentsModel = model.name
-                        UserDefaults.standard.set(model.name, forKey: "AppIntentsModel")
-                    } label: {
-                        if appIntentsModel == model.name {
-                            Label("Using for Siri & Shortcuts", systemImage: "checkmark")
-                        } else {
-                            Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
-                        }
-                    }
-                    
-                    Button {
-                        templateModelToCustomize = model.name
-                        showingTemplateCustomization = true
-                    } label: {
-                        Label("Customize Template", systemImage: "text.alignleft")
-                    }
-                    
-                    Divider()
-                    
-                    Button(role: .destructive) {
-                        deleteModel(model.name)
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                }
+                modelRow(
+                    name: model.name,
+                    displayName: model.name.replacingOccurrences(of: ".gguf", with: ""),
+                    size: model.size,
+                    isBundled: false
+                )
             }
-            
+
             // Don't show "No additional models" message since we always have the bundled model
         }
     }
-    
+
+    private func modelRow(name: String, displayName: String, size: String, isBundled: Bool) -> some View {
+        let associatedMmproj = mmprojManager.getAssociatedMmproj(forModel: name)
+        let compatibleMmproj = mmprojManager.compatibleMmprojList(forModel: name)
+
+        return HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(displayName)
+                        .font(.system(.body, design: isBundled ? .default : .monospaced))
+                        .fontWeight(isBundled ? .medium : .regular)
+                    if appIntentsModel == name {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.purple)
+                            .font(.caption)
+                    }
+                }
+                HStack(spacing: 4) {
+                    Text(size)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    if let mmproj = associatedMmproj {
+                        Text("•")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        HStack(spacing: 2) {
+                            Image(systemName: "eye.fill")
+                                .font(.caption2)
+                            Text(mmproj)
+                                .font(.caption)
+                        }
+                        .foregroundColor(.blue)
+                    } else if !compatibleMmproj.isEmpty {
+                        Text("•")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        HStack(spacing: 2) {
+                            Image(systemName: "eye")
+                                .font(.caption2)
+                            Text("Vision available")
+                                .font(.caption)
+                        }
+                        .foregroundColor(.orange)
+                    }
+                }
+            }
+            Spacer()
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(Color.secondary.opacity(0.1))
+        .cornerRadius(8)
+        .contextMenu {
+            Button {
+                appIntentsModel = name
+                UserDefaults.standard.set(name, forKey: "AppIntentsModel")
+            } label: {
+                if appIntentsModel == name {
+                    Label("Using for Siri & Shortcuts", systemImage: "checkmark")
+                } else {
+                    Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
+                }
+            }
+
+            if !isBundled {
+                Button {
+                    templateModelToCustomize = name
+                    showingTemplateCustomization = true
+                } label: {
+                    Label("Customize Template", systemImage: "text.alignleft")
+                }
+            }
+
+            // Vision/mmproj association submenu
+            if !mmprojManager.downloadedMmproj.isEmpty {
+                Divider()
+                Menu {
+                    // Show all downloaded mmproj files
+                    ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmproj in
+                        Button {
+                            mmprojManager.associateMmproj(mmproj, withModel: name)
+                        } label: {
+                            if associatedMmproj == mmproj {
+                                Label(mmproj, systemImage: "checkmark")
+                            } else {
+                                Text(mmproj)
+                            }
+                        }
+                    }
+
+                    if associatedMmproj != nil {
+                        Divider()
+                        Button(role: .destructive) {
+                            mmprojManager.removeAssociation(forModel: name)
+                        } label: {
+                            Label("Remove Association", systemImage: "xmark")
+                        }
+                    }
+                } label: {
+                    if let mmproj = associatedMmproj {
+                        Label("Vision: \(mmproj)", systemImage: "eye.fill")
+                    } else {
+                        Label("Set Vision Model", systemImage: "eye")
+                    }
+                }
+            }
+
+            if !isBundled {
+                Divider()
+
+                Button(role: .destructive) {
+                    deleteModel(name)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+        }
+    }
+    #else
+    // MARK: - iOS Model Row with Vision Association
+    @ViewBuilder
+    private func iOSModelRow(name: String, displayName: String, size: String, isBundled: Bool) -> some View {
+        let associatedMmproj = mmprojManager.getAssociatedMmproj(forModel: name)
+        let compatibleMmproj = mmprojManager.compatibleMmprojList(forModel: name)
+
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text(displayName)
+                        .font(.headline)
+                    if appIntentsModel == name {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.purple)
+                            .font(.caption)
+                    }
+                }
+                HStack(spacing: 4) {
+                    Text(size)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    if let mmproj = associatedMmproj {
+                        Text("•")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        HStack(spacing: 2) {
+                            Image(systemName: "eye.fill")
+                                .font(.caption2)
+                            Text(mmproj)
+                                .font(.caption)
+                                .lineLimit(1)
+                        }
+                        .foregroundColor(.blue)
+                    } else if !compatibleMmproj.isEmpty {
+                        Text("•")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        HStack(spacing: 2) {
+                            Image(systemName: "eye")
+                                .font(.caption2)
+                            Text("Vision available")
+                                .font(.caption)
+                        }
+                        .foregroundColor(.orange)
+                    }
+                }
+            }
+            Spacer()
+        }
+        .padding(.vertical, 2)
+        .contextMenu {
+            Button {
+                appIntentsModel = name
+                UserDefaults.standard.set(name, forKey: "AppIntentsModel")
+            } label: {
+                if appIntentsModel == name {
+                    Label("Using for Siri & Shortcuts", systemImage: "checkmark")
+                } else {
+                    Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
+                }
+            }
+
+            if !isBundled {
+                Button {
+                    templateModelToCustomize = name
+                    showingTemplateCustomization = true
+                } label: {
+                    Label("Customize Template", systemImage: "text.alignleft")
+                }
+            }
+
+            // Vision/mmproj association submenu
+            if !mmprojManager.downloadedMmproj.isEmpty {
+                Divider()
+                Menu {
+                    // Show all downloaded mmproj files
+                    ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmproj in
+                        Button {
+                            mmprojManager.associateMmproj(mmproj, withModel: name)
+                        } label: {
+                            if associatedMmproj == mmproj {
+                                Label(mmproj, systemImage: "checkmark")
+                            } else {
+                                Text(mmproj)
+                            }
+                        }
+                    }
+
+                    if associatedMmproj != nil {
+                        Divider()
+                        Button(role: .destructive) {
+                            mmprojManager.removeAssociation(forModel: name)
+                        } label: {
+                            Label("Remove Association", systemImage: "xmark")
+                        }
+                    }
+                } label: {
+                    if let mmproj = associatedMmproj {
+                        Label("Vision: \(mmproj)", systemImage: "eye.fill")
+                    } else {
+                        Label("Set Vision Model", systemImage: "eye")
+                    }
+                }
+            }
+
+            if !isBundled {
+                Divider()
+
+                Button(role: .destructive) {
+                    deleteModel(name)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+        }
+    }
+    #endif
+
+    #if os(macOS)
     private var availableModelsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Available Models")
@@ -497,7 +608,7 @@ struct ModelManagementView: View {
             Text("Custom Model")
                 .font(.headline)
                 .padding(.horizontal)
-            
+
             Button {
                 showingCustomURLSheet = true
             } label: {
@@ -518,7 +629,65 @@ struct ModelManagementView: View {
             .buttonStyle(.plain)
         }
     }
-    
+
+    private var mmprojSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Vision Support (mmproj)")
+                    .font(.headline)
+                Image(systemName: "eye.circle")
+                    .foregroundColor(.blue)
+            }
+            .padding(.horizontal)
+
+            // Show helpful message about mmproj
+            if mmprojManager.downloadedMmproj.isEmpty {
+                HStack {
+                    Image(systemName: "info.circle")
+                        .foregroundColor(.orange)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Download an mmproj file to enable image understanding")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        #if os(macOS)
+                        Text("After downloading, right-click a model above to associate it with the mmproj for automatic vision support.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        #else
+                        Text("After downloading, long-press a model above to associate it with the mmproj for automatic vision support.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        #endif
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(Color.orange.opacity(0.1))
+                .cornerRadius(8)
+            } else {
+                HStack {
+                    Image(systemName: "lightbulb")
+                        .foregroundColor(.blue)
+                    #if os(macOS)
+                    Text("Tip: Right-click a model above to associate it with a vision mmproj. Vision will auto-enable when you select that model.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    #else
+                    Text("Tip: Long-press a model above to associate it with a vision mmproj. Vision will auto-enable when you select that model.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    #endif
+                    Spacer()
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+            }
+
+            MmprojListView()
+        }
+    }
+
     private var customModelSheet: some View {
         VStack(spacing: 0) {
             // Title bar
@@ -586,7 +755,7 @@ struct ModelManagementView: View {
                 }
                 
                 Section {
-                    Text("Enter a direct download URL to a GGUF model file")
+                    Text("Enter a direct download URL to a GGUF model or mmproj file. Files with 'mmproj' in the name will be saved as vision projections.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -594,7 +763,7 @@ struct ModelManagementView: View {
             .formStyle(.grouped)
             .padding()
         }
-        .frame(width: 500, height: 300)
+        .frame(width: 500, height: 350)
     }
     #endif
     
@@ -632,6 +801,8 @@ struct ModelManagementView: View {
             if name == selectedLocalModel {
                 selectedLocalModel = "gemma-3-4b-it-Q4_K_M.gguf"
                 UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "SelectedLocalModel")
+                // Auto-select mmproj for the new default model
+                LlamaMultimodalManager.shared.autoSelectMmproj(forModel: "gemma-3-4b-it-Q4_K_M.gguf")
             }
             
             // If deleted model was the App Intents model, reset to bundled model
@@ -646,28 +817,47 @@ struct ModelManagementView: View {
     
     private func downloadModel(name: String, url: String) async {
         guard let downloadURL = URL(string: url) else { return }
-        
-        let fileName = "\(name).gguf"
-        
+
+        // Detect if this is an mmproj file based on name or URL
+        let isMmproj = name.lowercased().contains("mmproj") || url.lowercased().contains("mmproj")
+
+        // Determine filename - use .gguf extension (mmproj files are also .gguf format)
+        let fileName = name.hasSuffix(".gguf") ? name : "\(name).gguf"
+
         // Check if already downloading this model
         if activeDownloads[fileName] != nil {
             print("Already downloading \(fileName)")
             return
         }
-        
+
         // Add to active downloads
         await MainActor.run {
             activeDownloads[fileName] = 0
         }
-        
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let destinationURL = documentsPath.appendingPathComponent(fileName)
+
+        // Determine destination directory based on file type
+        let destinationURL: URL
+        if isMmproj {
+            // Save to mmproj directory
+            let mmprojDir = LlamaMultimodalManager.shared.mmprojDirectory()
+            try? FileManager.default.createDirectory(at: mmprojDir, withIntermediateDirectories: true)
+            destinationURL = mmprojDir.appendingPathComponent(fileName)
+            print("Downloading mmproj to: \(destinationURL.path)")
+        } else {
+            // Save to documents directory for regular models
+            let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            destinationURL = documentsPath.appendingPathComponent(fileName)
+        }
         
         // Check if file already exists
         if FileManager.default.fileExists(atPath: destinationURL.path) {
             await MainActor.run {
                 self.activeDownloads.removeValue(forKey: fileName)
-                self.loadDownloadedModels()
+                if isMmproj {
+                    LlamaMultimodalManager.shared.refreshMmprojList()
+                } else {
+                    self.loadDownloadedModels()
+                }
             }
             return
         }
@@ -755,9 +945,13 @@ struct ModelManagementView: View {
         
         await MainActor.run {
             self.activeDownloads.removeValue(forKey: fileName)
-            self.loadDownloadedModels()
+            if isMmproj {
+                LlamaMultimodalManager.shared.refreshMmprojList()
+            } else {
+                self.loadDownloadedModels()
+            }
         }
-        
+
         session.invalidateAndCancel()
     }
 }

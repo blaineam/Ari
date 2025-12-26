@@ -32,6 +32,7 @@
 		0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BF92E5FD9020073E9B5 /* FlatBuffers */; };
 		0D685BFC2E5FDEA60073E9B5 /* configuration_generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */; };
 		0D685C072E6113420073E9B5 /* LLM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685C062E6113420073E9B5 /* LLM.swift */; };
+		0D123ABC2ECDAB120073E9B5 /* LlamaMultimodal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */; };
 		0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = 0D72AB432E5F0A450009AC72 /* GRPCProtobuf */; };
 		0D85A6752EA00C13004AD636 /* ImageEncryptionHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A6742EA00C13004AD636 /* ImageEncryptionHelper.swift */; };
 		0D85A6762EA00C13004AD636 /* EncryptionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A6732EA00C13004AD636 /* EncryptionManager.swift */; };
@@ -102,6 +103,7 @@
 		0D685BF32E5FB92D0073E9B5 /* ProperFlatBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProperFlatBuffer.swift; sourceTree = "<group>"; };
 		0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = configuration_generated.swift; sourceTree = "<group>"; };
 		0D685C062E6113420073E9B5 /* LLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLM.swift; sourceTree = "<group>"; };
+		0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LlamaMultimodal.swift; sourceTree = "<group>"; };
 		0D85A6722EA00C13004AD636 /* BiometricAuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricAuthManager.swift; sourceTree = "<group>"; };
 		0D85A6732EA00C13004AD636 /* EncryptionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncryptionManager.swift; sourceTree = "<group>"; };
 		0D85A6742EA00C13004AD636 /* ImageEncryptionHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageEncryptionHelper.swift; sourceTree = "<group>"; };
@@ -229,6 +231,7 @@
 			isa = PBXGroup;
 			children = (
 				0D685C062E6113420073E9B5 /* LLM.swift */,
+				0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */,
 				0D5335032E80A5CA00D6C0C8 /* gemma-3-4b-it-Q4_K_M.gguf */,
 				0D94C87A2E5EBBA50029A9C6 /* TemplateCustomizationView.swift */,
 				0D94C8632E5E25E30029A9C6 /* ModelManagementView.swift */,
@@ -385,6 +388,7 @@
 				0D9BDEBD2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift in Sources */,
 				0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */,
 				0D685C072E6113420073E9B5 /* LLM.swift in Sources */,
+				0D123ABC2ECDAB120073E9B5 /* LlamaMultimodal.swift in Sources */,
 				0D94C87B2E5EBBA50029A9C6 /* TemplateCustomizationView.swift in Sources */,
 				0D85A6752EA00C13004AD636 /* ImageEncryptionHelper.swift in Sources */,
 				0D85A6762EA00C13004AD636 /* EncryptionManager.swift in Sources */,

@@ -172,14 +172,14 @@ open class LLM: ObservableObject {
         modelParams.use_mmap = true     // Use memory mapping for efficient loading
         modelParams.use_mlock = false   // Don't lock memory pages to allow OS to manage memory
         
-#if targetEnvironment(simulator)
-        modelParams.n_gpu_layers = 0
-#else
-        // Try to use Metal GPU on real devices to reduce CPU memory pressure
-        #if os(macOS)
-        modelParams.n_gpu_layers = 1  // Use partial GPU offloading on macOS
+        // Offload ALL layers to Metal GPU for maximum performance on Apple Silicon
+        // Apple Silicon uses unified memory so the entire model can run on GPU
+        // Using llama.cpp b6488 which has working Metal shaders for iOS 18.2+/A19 Pro
+        #if targetEnvironment(simulator)
+        modelParams.n_gpu_layers = 0  // No GPU on simulator
+        #else
+        modelParams.n_gpu_layers = 99  // Use Metal GPU on all devices
         #endif
-#endif
         
         // Initialize values
         self.seed = seed
@@ -258,19 +258,35 @@ open class LLM: ObservableObject {
         }
         params = llama_context_default_params()
         let processorCount = Int32(ProcessInfo().processorCount)
-        
+
         // Set maxTokenCount based on model context limits and runtime environment
+        // Use platform limit as the primary determinant, ignoring the passed maxTokenCount default
         let modelContextLimit = Int(llama_model_n_ctx_train(model))
         let platformContextLimit = LLM.getPlatformContextLimit()
-        self.maxTokenCount = min(Int(maxTokenCount), min(platformContextLimit, modelContextLimit))
-        
+        // Use platform limit (which is memory-aware) rather than the arbitrary default
+        self.maxTokenCount = min(platformContextLimit, modelContextLimit)
+
+        print("📊 Context configuration:")
+        print("   Model context limit: \(modelContextLimit)")
+        print("   Platform context limit: \(platformContextLimit)")
+        print("   Using context size: \(self.maxTokenCount)")
+
         params.n_ctx = UInt32(self.maxTokenCount)
-        // Use smaller batch size to reduce memory usage
+
         #if os(macOS)
         params.n_batch = min(512, params.n_ctx)
+        params.n_ubatch = min(512, params.n_ctx)
         #else
-        params.n_batch = min(256, params.n_ctx)  // Even smaller batch on iOS
+        // iOS optimizations for memory efficiency
+        params.n_batch = min(128, params.n_ctx)   // Smaller batch for iOS
+        params.n_ubatch = min(128, params.n_ctx)  // Smaller micro-batch
+
+        // Flash attention enabled - using llama.cpp b6488 which works on iOS 26+/A19 Pro
+        params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED
+        print("   Flash attention: enabled")
+        print("   Batch size: \(params.n_batch)")
         #endif
+
         params.n_threads = processorCount
         params.n_threads_batch = processorCount
         self.model = model
@@ -478,34 +494,71 @@ open class LLM: ObservableObject {
         
         batch.clear()
         batch.add(token, currentCount, [0], true)
-        guard context.decode(batch) else { 
+        guard context.decode(batch) else {
             return 0  // Return end token on decode failure
         }
         return token
     }
-    
+
+    /// Predict next token for vision/multimodal generation
+    /// Used after evalChunks which has already decoded all input chunks
+    @InferenceActor
+    private func predictNextTokenForVision() async -> Token {
+        guard shouldContinuePredicting, let model = model else { return 0 }
+        let samplerParams = llama_sampler_chain_default_params()
+        let sampler = llama_sampler_chain_init(samplerParams)
+
+        llama_sampler_chain_add(sampler, llama_sampler_init_top_k(topK))
+        llama_sampler_chain_add(sampler, llama_sampler_init_min_p(0.0, 1))
+        llama_sampler_chain_add(sampler, llama_sampler_init_top_p(topP, 1))
+        llama_sampler_chain_add(sampler, llama_sampler_init_temp(temp))
+        llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed))
+
+        // Add DRY sampler
+        let modelNameStr = String(cString: path).lowercased()
+        if modelNameStr.contains("deepseek") || modelNameStr.contains("qwen") {
+            llama_sampler_chain_add(sampler, llama_sampler_init_dry(llama_model_get_vocab(model), 8, 2.5, 5.0, 4, 512, nil, 0))
+        } else {
+            llama_sampler_chain_add(sampler, llama_sampler_init_dry(llama_model_get_vocab(model), 4, 1.75, 3.0, 2, 256, nil, 0))
+        }
+
+        // Sample from position -1 (last logits position after evalChunks)
+        let token = llama_sampler_sample(sampler, context.pointer, -1)
+        llama_sampler_free(sampler)
+
+        // Add the token to batch and decode for next iteration
+        batch.clear()
+        batch.add(token, currentCount, [0], true)
+        guard context.decode(batch) else {
+            return 0
+        }
+        return token
+    }
+
     private var currentCount: Int32!
     private var decoded = ""
     
     // Repetition detection variables
     private var recentTokens: [String] = []
     private var recentPhrases: [String] = []
-    private let maxRecentTokens = 100
-    private let maxRecentPhrases = 20
-    private let repetitionThreshold = 3  // Number of times a phrase can repeat
+    private var recentOutput: String = ""  // Track raw output for character-level detection
+    private let maxRecentTokens = 150
+    private let maxRecentPhrases = 30
+    private let maxRecentOutput = 2000  // Characters to track
+    private let repetitionThreshold = 2  // Lowered - catch loops faster
     private let phraseLength = 5  // Length of phrase to check for repetition
-    
+
     open func recoverFromLengthy(_ input: borrowing String, to output:  borrowing AsyncStream<String>.Continuation) {
         output.yield("tl;dr")
     }
-    
+
     private func detectRepetition() -> Bool {
         // Check for exact token repetition
         guard recentTokens.count >= phraseLength else { return false }
-        
+
         // Get the last phrase
         let lastPhrase = recentTokens.suffix(phraseLength).joined()
-        
+
         // Check for phrase-level repetition
         var repetitionCount = 0
         for phrase in recentPhrases {
@@ -517,41 +570,92 @@ open class LLM: ObservableObject {
                 }
             }
         }
-        
+
         // Check for immediate repetition pattern (e.g., "the the the")
         if recentTokens.count >= phraseLength * 2 {
             let recentWords = Array(recentTokens.suffix(phraseLength * 2))
             let firstHalf = recentWords.prefix(phraseLength).joined()
             let secondHalf = recentWords.suffix(phraseLength).joined()
-            
+
             if firstHalf == secondHalf {
                 print("Immediate repetition detected: '\(firstHalf)'")
                 return true
             }
         }
-        
+
         // Check for single token repetition (e.g., same word repeated many times)
         if recentTokens.count >= 10 {
             let lastToken = recentTokens.last!
             let lastTenTokens = recentTokens.suffix(10)
             let sameTokenCount = lastTenTokens.filter { $0 == lastToken }.count
-            
-            if sameTokenCount >= 7 {
+
+            if sameTokenCount >= 6 {  // Lowered threshold
                 print("Single token repetition detected: '\(lastToken)' repeated \(sameTokenCount) times in last 10 tokens")
                 return true
             }
         }
-        
+
+        // Check for longer pattern repetition (10-20 tokens)
+        if recentTokens.count >= 40 {
+            for patternLength in [10, 15, 20] {
+                let lastPattern = Array(recentTokens.suffix(patternLength))
+                let precedingTokens = Array(recentTokens.suffix(patternLength * 2).prefix(patternLength))
+                if lastPattern == precedingTokens {
+                    print("Long pattern repetition detected: \(patternLength) tokens repeating")
+                    return true
+                }
+            }
+        }
+
+        // Check for character-level repetition (catches "..." loops, emoji loops, etc.)
+        if recentOutput.count >= 100 {
+            // Check for repeating substrings of various lengths
+            for substringLength in [10, 20, 30, 50] {
+                if recentOutput.count >= substringLength * 3 {
+                    let lastChunk = String(recentOutput.suffix(substringLength))
+                    let searchRange = String(recentOutput.suffix(substringLength * 3).prefix(substringLength * 2))
+                    // Count occurrences
+                    var count = 0
+                    var searchStart = searchRange.startIndex
+                    while let range = searchRange.range(of: lastChunk, range: searchStart..<searchRange.endIndex) {
+                        count += 1
+                        searchStart = range.upperBound
+                        if count >= 2 {
+                            print("Character-level repetition detected: '\(lastChunk.prefix(30))...' repeated \(count + 1) times")
+                            return true
+                        }
+                    }
+                }
+            }
+        }
+
+        // Check for alternating pattern (A B A B A B)
+        if recentTokens.count >= 6 {
+            let last6 = Array(recentTokens.suffix(6))
+            if last6[0] == last6[2] && last6[2] == last6[4] &&
+               last6[1] == last6[3] && last6[3] == last6[5] &&
+               last6[0] != last6[1] {
+                print("Alternating pattern detected: '\(last6[0])' and '\(last6[1])' alternating")
+                return true
+            }
+        }
+
         return false
     }
-    
+
     private func updateRepetitionTracking(_ token: String) {
         // Add token to recent tokens
         recentTokens.append(token)
         if recentTokens.count > maxRecentTokens {
             recentTokens.removeFirst()
         }
-        
+
+        // Track raw output for character-level detection
+        recentOutput += token
+        if recentOutput.count > maxRecentOutput {
+            recentOutput = String(recentOutput.suffix(maxRecentOutput))
+        }
+
         // Update phrase tracking
         if recentTokens.count >= phraseLength {
             let phrase = recentTokens.suffix(phraseLength).joined()
@@ -561,10 +665,11 @@ open class LLM: ObservableObject {
             }
         }
     }
-    
+
     private func clearRepetitionTracking() {
         recentTokens.removeAll()
         recentPhrases.removeAll()
+        recentOutput = ""
     }
     
     private func prepare(from input: borrowing String, to output: borrowing AsyncStream<String>.Continuation) -> Bool {
@@ -771,36 +876,17 @@ open class LLM: ObservableObject {
                 // Process image for embedding
                 if let imageData = resizedImage?.jpegData(compressionQuality: 0.9) {
                     imageEmbedding = imageData
-                    
-                    // Format the prompt according to model requirements
-                    if modelName.contains("gemma") {
-                        // Gemma vision models use special tokens
-                        processedInput = "<image>\n\(input)"
-                    } else if modelName.contains("llava-v1.6") {
-                        // LLaVA 1.6 format
-                        processedInput = "<|im_start|>user\n<image>\n\(input)<|im_end|>\n<|im_start|>assistant\n"
-                    } else if modelName.contains("llava") {
-                        // Standard LLaVA format
-                        processedInput = "USER: <image>\n\(input)\nASSISTANT:"
-                    } else if modelName.contains("minicpm") {
-                        // MiniCPM-V format
-                        processedInput = "<image>\n\(input)"
-                    } else if modelName.contains("qwen2-vl") {
-                        // Qwen2-VL format
-                        processedInput = "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\n<image>\n\(input)<|im_end|>\n<|im_start|>assistant\n"
-                    } else if modelName.contains("llama-3.2-vision") {
-                        // Llama 3.2 Vision format
-                        processedInput = "<|image|>\n\(input)"
-                    } else {
-                        // Generic format for other vision models
-                        processedInput = "<image>\n\(input)"
-                    }
-                    
+
+                    // DON'T add image markers here - mtmd tokenizer handles marker placement
+                    // The marker (<__media__>) is added by mtmd_tokenize in LlamaMultimodal.swift
+                    // Adding markers here would create double markers and confuse the model
+                    processedInput = input
+
                     // Log for debugging
                     print("Processing image for vision model: \(modelName)")
                     print("Image size: \(targetSize)")
-                    print("Prompt format: \(processedInput.prefix(100))...")
-                    
+                    print("Prompt (markers added by mtmd): \(processedInput.prefix(100))...")
+
                     // Clear repetition detection for image queries
                     self.recentTokens.removeAll()
                     self.recentPhrases.removeAll()
@@ -911,36 +997,17 @@ open class LLM: ObservableObject {
                    let bitmap = NSBitmapImageRep(data: tiffData),
                    let imageData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.9]) {
                     imageEmbedding = imageData
-                    
-                    // Format the prompt according to model requirements
-                    if modelName.contains("gemma") {
-                        // Gemma vision models use special tokens
-                        processedInput = "<image>\n\(input)"
-                    } else if modelName.contains("llava-v1.6") {
-                        // LLaVA 1.6 format
-                        processedInput = "<|im_start|>user\n<image>\n\(input)<|im_end|>\n<|im_start|>assistant\n"
-                    } else if modelName.contains("llava") {
-                        // Standard LLaVA format
-                        processedInput = "USER: <image>\n\(input)\nASSISTANT:"
-                    } else if modelName.contains("minicpm") {
-                        // MiniCPM-V format
-                        processedInput = "<image>\n\(input)"
-                    } else if modelName.contains("qwen2-vl") {
-                        // Qwen2-VL format
-                        processedInput = "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\n<image>\n\(input)<|im_end|>\n<|im_start|>assistant\n"
-                    } else if modelName.contains("llama-3.2-vision") {
-                        // Llama 3.2 Vision format
-                        processedInput = "<|image|>\n\(input)"
-                    } else {
-                        // Generic format for other vision models
-                        processedInput = "<image>\n\(input)"
-                    }
-                    
+
+                    // DON'T add image markers here - mtmd tokenizer handles marker placement
+                    // The marker (<__media__>) is added by mtmd_tokenize in LlamaMultimodal.swift
+                    // Adding markers here would create double markers and confuse the model
+                    processedInput = input
+
                     // Log for debugging
                     print("Processing image for vision model: \(modelName)")
                     print("Image size: \(targetSize)")
-                    print("Prompt format: \(processedInput.prefix(100))...")
-                    
+                    print("Prompt (markers added by mtmd): \(processedInput.prefix(100))...")
+
                     // Clear repetition detection for image queries
                     self.recentTokens.removeAll()
                     self.recentPhrases.removeAll()
@@ -1003,51 +1070,199 @@ open class LLM: ObservableObject {
     }
     #endif
     
-    // Multimodal response method with image embedding
+    // MARK: - Multimodal/Vision Support
+    //
+    // Uses llama.cpp native multimodal APIs (mtmd/clip) for vision processing
+    // Requires: 1) llama.xcframework built with multimodal support
+    //           2) mmproj file downloaded for the vision model
+    //
+
+    /// Multimodal context for vision processing
+    private var multimodalContext: MultimodalContext?
+    /// Track which mmproj was used to create the context (to detect changes)
+    private var loadedMmprojPath: String?
+
+    /// Initialize multimodal context if mmproj is available
+    /// Also reinitializes if the mmproj path has changed since last load
+    @MainActor
+    private func initializeMultimodalIfNeeded() -> Bool {
+        guard let model = model else { return false }
+
+        let manager = LlamaMultimodalManager.shared
+        guard let mmprojPath = manager.currentMmprojPath else {
+            print("⚠️ No mmproj file selected for vision")
+            return false
+        }
+
+        // Check if we need to (re)initialize - either no context or mmproj changed
+        if multimodalContext != nil && loadedMmprojPath == mmprojPath {
+            return true  // Already loaded with correct mmproj
+        }
+
+        // Clear old context if mmproj changed
+        if loadedMmprojPath != nil && loadedMmprojPath != mmprojPath {
+            print("🔄 mmproj changed from '\(loadedMmprojPath!)' to '\(mmprojPath)' - reinitializing vision")
+            multimodalContext = nil
+        }
+
+        // Use CPU for vision encoder on iOS to avoid Metal buffer allocation issues
+        // The 800MB+ mmproj model exceeds iOS Metal buffer limits
+        #if os(iOS)
+        let useGPUForVision = false
+        print("📱 iOS: Using CPU for vision encoder (Metal buffer size limit)")
+        #else
+        let useGPUForVision = true
+        #endif
+
+        multimodalContext = MultimodalContext(
+            mmprojPath: mmprojPath,
+            model: model,
+            useGPU: useGPUForVision,
+            threads: Int32(ProcessInfo.processInfo.activeProcessorCount)
+        )
+
+        if multimodalContext != nil {
+            loadedMmprojPath = mmprojPath
+            print("✅ Loaded vision context with mmproj: \(mmprojPath)")
+        }
+
+        return multimodalContext != nil
+    }
+
+    /// Check if vision/multimodal is available
+    @MainActor
+    public var isVisionAvailable: Bool {
+        let manager = LlamaMultimodalManager.shared
+        return manager.currentMmprojPath != nil && model != nil
+    }
+
+    /// Respond to a prompt with an attached image
+    /// Uses llama.cpp's native multimodal support (mtmd/clip)
+    /// This properly uses mtmd_helper_eval_chunks to integrate both text and image into the context
     private func respondWithImage(to input: String, imageData: Data) async {
-        guard model != nil, clipModel != nil else { 
-            // Fallback to text-only if no vision model loaded
-            await respond(to: input)
+        // Check if multimodal is available
+        let initialized = await MainActor.run { initializeMultimodalIfNeeded() }
+        guard initialized, let mmCtx = multimodalContext else {
+            // No vision support - show clear message and don't process
+            let modelName = String(cString: path).components(separatedBy: "/").last ?? "this model"
+            await setOutput(to: """
+            ⚠️ Vision not available for \(modelName)
+
+            To enable image understanding:
+            1. Go to Model Management
+            2. Download an mmproj file (e.g., gemma-3-4b-mmproj)
+            3. Right-click your model and select "Set Vision Model"
+            4. Try your prompt again
+
+            Your prompt: "\(input)"
+            """)
             return
         }
-        
-        // Process image through the vision encoder
-        // For Gemma 3, this creates 256 image tokens
-        _ = processImageWithClip(imageData)
-        
-        // Format the prompt with image placeholder
-        let formattedInput = formatPromptForVision(input)
-        
-        // Create a batch with both image tokens and text tokens
-        await respond(to: formattedInput) { [self] response in
-            await setOutput(to: "")
-            for await responseDelta in response {
-                update(responseDelta)
-                await setOutput(to: output + responseDelta)
-            }
-            update(nil)
-            let trimmedOutput = output.trimmingCharacters(in: .whitespacesAndNewlines)
-            await setOutput(to: trimmedOutput.isEmpty ? "..." : trimmedOutput)
-            return output
+
+        guard let model = model else {
+            await setOutput(to: "❌ Model not loaded")
+            return
         }
+
+        // Create bitmap from image data
+        guard let (bitmap, width, height) = mmCtx.createBitmap(from: imageData) else {
+            await setOutput(to: "❌ Failed to process image")
+            return
+        }
+        defer { mmCtx.freeBitmap(bitmap) }
+
+        print("📷 Processing image: \(width)x\(height)")
+
+        // Tokenize text with image - mtmd handles the image marker
+        guard let chunks = mmCtx.tokenize(text: input, bitmap: bitmap) else {
+            await setOutput(to: "❌ Failed to tokenize image and text")
+            return
+        }
+        defer { mmCtx.freeChunks(chunks) }
+
+        // Create a fresh context for this generation
+        guard let newContext = Context(model, params) else {
+            await setOutput(to: "❌ Failed to create context")
+            return
+        }
+        context = newContext
+
+        // Reset prediction state
+        shouldContinuePredicting = true
+        clearRepetitionTracking()
+
+        // Use evalChunks to properly process both text and image chunks through llama_decode
+        // This is the key fix - it runs:
+        // 1. llama_decode() on text chunks
+        // 2. mtmd_encode() on image chunks, then feeds embeddings to llama_decode()
+        let newPosition = mmCtx.evalChunks(
+            chunks: chunks,
+            llamaContext: context.pointer,
+            position: 0,
+            batchSize: Int32(min(512, params.n_batch))
+        )
+
+        if newPosition < 0 {
+            await setOutput(to: "❌ Failed to evaluate multimodal chunks")
+            context = nil
+            return
+        }
+
+        print("✅ Multimodal chunks evaluated, starting generation from position \(newPosition)")
+        currentCount = newPosition
+
+        // Initialize batch for token generation
+        // After evalChunks, logits are ready at position (newPosition - 1)
+        // Set up batch.n_tokens so predictNextToken can sample correctly
+        batch.clear()
+        batch.n_tokens = 1  // Set to 1 so predictNextToken samples at index 0
+
+        // Now generate tokens using the normal sampling loop
+        await setOutput(to: "")
+        var generatedOutput = ""
+
+        while currentCount < maxTokenCount && shouldContinuePredicting {
+            let token = await predictNextTokenForVision()
+            guard shouldContinuePredicting else { break }
+
+            // Check for end token
+            guard token != model.endToken else { break }
+
+            let word = decode(token)
+
+            // Track for repetition detection
+            updateRepetitionTracking(word)
+            if detectRepetition() {
+                print("Stopping generation due to repetition")
+                break
+            }
+
+            // Check for stop sequence
+            if let stopSeq = stopSequence, word.utf8CString.starts(with: stopSeq.dropLast()) {
+                break
+            }
+
+            generatedOutput += word
+            update(word)
+            await setOutput(to: generatedOutput)
+            currentCount += 1
+        }
+
+        update(nil)
+        context = nil
+
+        let trimmedOutput = generatedOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        await setOutput(to: trimmedOutput.isEmpty ? "..." : trimmedOutput)
+
+        // Add to history
+        history.append(Chat(role: .user, content: "[Image attached] \(input)"))
+        history.append(Chat(role: .bot, content: trimmedOutput))
     }
-    
-    private func processImageWithClip(_ imageData: Data) -> [Token] {
-        // Process image through CLIP encoder
-        // This would use the mmproj model to encode the image
-        // Returns 256 tokens for Gemma 3 vision
-        
-        // For now, return placeholder tokens
-        // In production, this would:
-        // 1. Convert image data to proper format
-        // 2. Pass through CLIP encoder 
-        // 3. Generate 256 embedding tokens
-        return Array(repeating: Token(0), count: 256)
-    }
-    
+
     private func formatPromptForVision(_ input: String) -> String {
-        // Format prompt for Gemma 3 vision model
-        return "<image>\n\(input)"
+        // Format prompt for vision models
+        // The image marker is added by the multimodal tokenizer
+        return input
     }
     
     open func respond(to input: String) async {
@@ -1095,7 +1310,22 @@ open class LLM: ObservableObject {
         if isRunningInAppIntent() {
             return 2048   // 2k tokens for Siri
         } else {
-            return 5120   // 5k tokens for iOS app
+            // Scale context based on device memory for optimal performance
+            let physicalMemory = ProcessInfo.processInfo.physicalMemory
+            let memoryGB = Double(physicalMemory) / (1024 * 1024 * 1024)
+
+            print("📱 Device memory: \(String(format: "%.1f", memoryGB)) GB")
+
+            // Note: iPhone reports slightly less than marketed RAM (e.g., 11.3GB for 12GB device)
+            if memoryGB >= 10 {
+                return 8192   // 8k tokens for 12GB devices (iPhone 15/16/17 Pro Max report ~11GB)
+            } else if memoryGB >= 7 {
+                return 6144   // 6k tokens for 8GB devices (iPhone 15/16/17 Pro report ~7GB)
+            } else if memoryGB >= 5 {
+                return 4096   // 4k tokens for 6GB devices
+            } else {
+                return 2048   // 2k tokens for older devices
+            }
         }
         #endif
     }
@@ -1166,9 +1396,18 @@ extension Model {
 private class Context {
     let pointer: OpaquePointer
     init?(_ model: Model, _ params: llama_context_params) {
+        print("🔄 Creating llama context with params:")
+        print("   n_ctx: \(params.n_ctx)")
+        print("   n_batch: \(params.n_batch)")
+        print("   n_ubatch: \(params.n_ubatch)")
+        print("   n_threads: \(params.n_threads)")
+        print("   flash_attn_type: \(params.flash_attn_type.rawValue)")
+
         guard let ptr = llama_init_from_model(model, params) else {
+            print("❌ llama_init_from_model returned nil - insufficient memory or invalid params")
             return nil
         }
+        print("✅ Context created successfully")
         self.pointer = ptr
     }
     deinit {

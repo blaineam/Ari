@@ -258,20 +258,20 @@ struct AskAri: AppIntent {
                 case .drawThings:
                     // Draw Things is image generation only, fallback to App Intents model
                     let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-Q4_K_M.gguf"
-                    
+                    let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+
                     // Get model path - check if it's bundled or downloaded
                     var modelPath: String
                     if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
-                        modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
+                        modelPath = Self.getIOSSafeModelPath(documentsPath: documentsPath, modelName: appIntentsModel)
                         modelDisplayName = "Gemma 3 4B (Fallback from Draw Things)"
                     } else {
-                        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
                         modelPath = documentsPath.appendingPathComponent(appIntentsModel).path
-                        
+
                         // Check if the App Intents model exists
                         if !FileManager.default.fileExists(atPath: modelPath) {
                             // Fallback to bundled model if App Intents model doesn't exist
-                            modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
+                            modelPath = Self.getIOSSafeModelPath(documentsPath: documentsPath, modelName: "gemma-3-4b-it-Q4_K_M.gguf")
                             modelDisplayName = "Gemma 3 4B (Fallback from Draw Things)"
                         } else {
                             let cleanName = appIntentsModel
@@ -298,18 +298,18 @@ struct AskAri: AppIntent {
             // Local model - always use the App Intents model for Siri/Shortcuts
             let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-Q4_K_M.gguf"
-            
+
             // Always use the App Intents model for consistency with Siri/Shortcuts
             var modelPath: String
             if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
-                modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
+                modelPath = Self.getIOSSafeModelPath(documentsPath: documentsPath, modelName: appIntentsModel)
                 modelDisplayName = "Gemma 3 4B"
             } else {
                 modelPath = documentsPath.appendingPathComponent(appIntentsModel).path
                 // Check if the App Intents model file exists
                 if !FileManager.default.fileExists(atPath: modelPath) {
                     // Fallback to bundled model if App Intents model doesn't exist
-                    modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
+                    modelPath = Self.getIOSSafeModelPath(documentsPath: documentsPath, modelName: "gemma-3-4b-it-Q4_K_M.gguf")
                     modelDisplayName = "Gemma 3 4B (Fallback)"
                 } else {
                     // Extract display name from model filename
@@ -428,7 +428,32 @@ struct AskAri: AppIntent {
         default: return modelId
         }
     }
-    
+
+    // Helper to get iOS-safe model path (copies from bundle to Documents for mmap)
+    private static func getIOSSafeModelPath(documentsPath: URL, modelName: String) -> String {
+        let documentsModelPath = documentsPath.appendingPathComponent(modelName).path
+        let resourceName = modelName.replacingOccurrences(of: ".gguf", with: "")
+
+        #if os(iOS)
+        // On iOS, mmap from app bundle fails for large files
+        // Copy bundled model to Documents on first launch
+        if FileManager.default.fileExists(atPath: documentsModelPath) {
+            return documentsModelPath
+        }
+
+        if let bundlePath = Bundle.main.path(forResource: resourceName, ofType: "gguf") {
+            do {
+                try FileManager.default.copyItem(atPath: bundlePath, toPath: documentsModelPath)
+                return documentsModelPath
+            } catch {
+                print("❌ iOS: Failed to copy model: \(error)")
+            }
+        }
+        #endif
+
+        return Bundle.main.path(forResource: resourceName, ofType: "gguf") ?? ""
+    }
+
     static var parameterSummary: some ParameterSummary {
         Summary("Ask \(\.$question)") {
             \.$providerOverride
