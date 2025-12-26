@@ -212,6 +212,13 @@ struct LocalVideoView: View {
             if let player = player {
                 VideoPlayer(player: player)
                     .onAppear {
+                        // Configure audio session for playback
+                        #if os(iOS)
+                        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+                        try? AVAudioSession.sharedInstance().setActive(true)
+                        #endif
+                        player.isMuted = false
+                        player.volume = 1.0
                         player.play()
                     }
                     .onDisappear {
@@ -286,6 +293,112 @@ struct LocalVideoView: View {
     }
 }
 
+// Video thumbnail view with play button overlay (for gallery tap)
+struct VideoThumbnailView: View {
+    let url: URL
+    let isPrivate: Bool
+
+    @State private var thumbnail: Image?
+    @State private var isLoading = true
+    @State private var loadError = false
+
+    var body: some View {
+        ZStack {
+            if let thumbnail = thumbnail {
+                thumbnail
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else if isLoading {
+                Color.black.opacity(0.1)
+                ProgressView()
+            } else {
+                Color.black.opacity(0.1)
+                VStack {
+                    Image(systemName: "video.slash")
+                        .font(.largeTitle)
+                        .foregroundColor(.secondary)
+                    Text("Video unavailable")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            // Play button overlay
+            if thumbnail != nil || !isLoading {
+                Circle()
+                    .fill(Color.black.opacity(0.5))
+                    .frame(width: 50, height: 50)
+                    .overlay(
+                        Image(systemName: "play.fill")
+                            .foregroundColor(.white)
+                            .font(.title2)
+                            .offset(x: 2)
+                    )
+            }
+        }
+        .clipped()
+        .onAppear {
+            loadThumbnail()
+        }
+    }
+
+    private func loadThumbnail() {
+        Task {
+            await loadThumbnailAsync()
+        }
+    }
+
+    private func loadThumbnailAsync() async {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            await MainActor.run {
+                self.isLoading = false
+                self.loadError = true
+            }
+            return
+        }
+
+        var videoURL = url
+
+        if isPrivate {
+            do {
+                let encryptedData = try Data(contentsOf: url)
+                let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
+                let tempURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("thumb_\(UUID().uuidString).mp4")
+                try decryptedData.write(to: tempURL)
+                videoURL = tempURL
+            } catch {
+                await MainActor.run {
+                    self.isLoading = false
+                    self.loadError = true
+                }
+                return
+            }
+        }
+
+        let asset = AVURLAsset(url: videoURL)
+        let imageGenerator = AVAssetImageGenerator(asset: asset)
+        imageGenerator.appliesPreferredTrackTransform = true
+
+        do {
+            let cgImage = try await imageGenerator.image(at: .zero).image
+            await MainActor.run {
+                #if os(iOS)
+                self.thumbnail = Image(uiImage: UIImage(cgImage: cgImage))
+                #else
+                self.thumbnail = Image(nsImage: NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height)))
+                #endif
+                self.isLoading = false
+            }
+        } catch {
+            await MainActor.run {
+                self.isLoading = false
+                self.loadError = true
+            }
+        }
+    }
+}
+
 struct MessageView: View {
     var currentMessage: Message
     var isPrivate: Bool = false
@@ -294,6 +407,7 @@ struct MessageView: View {
     var onRepeat: (() -> Void)? = nil
     var onSwitchModel: ((ModelProvider, String) -> Void)? = nil
     var onOpenInGallery: ((String) -> Void)? = nil  // Takes image filename
+    var onOpenVideoInGallery: ((String) -> Void)? = nil  // Takes video filename
     #if os(iOS)
     @State private var previewURL: URL?
     @State private var showShareSheet = false
@@ -641,7 +755,7 @@ struct MessageView: View {
             // Display AI-generated video if present
             if let videoURL = currentMessage.getVideoURL(isPrivate: isPrivate) {
                 VStack(alignment: .leading, spacing: 8) {
-                    LocalVideoView(
+                    VideoThumbnailView(
                         url: videoURL,
                         isPrivate: isPrivate
                     )
@@ -651,9 +765,23 @@ struct MessageView: View {
                         RoundedRectangle(cornerRadius: 15)
                             .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
                     )
+                    .onTapGesture {
+                        // Open in media gallery
+                        if let filename = currentMessage.videoFilename {
+                            onOpenVideoInGallery?(filename)
+                        }
+                    }
                     .contextMenu {
                         Label(formatTimestamp(currentMessage.timestamp), systemImage: "clock")
                         Divider()
+
+                        Button(action: {
+                            if let filename = currentMessage.videoFilename {
+                                onOpenVideoInGallery?(filename)
+                            }
+                        }) {
+                            Label("Open in Media Gallery", systemImage: "play.rectangle.on.rectangle")
+                        }
 
                         Button(action: {
                             Task {
@@ -690,7 +818,7 @@ struct MessageView: View {
                         .buttonStyle(PlainButtonStyle())
                     }
                 }
-                .padding(.horizontal, !currentMessage.isCurrentUser ? 50 : 0)
+                .padding(.horizontal, currentMessage.isCurrentUser ? 50 : 0)
             }
 
             // Display video generation progress if in progress

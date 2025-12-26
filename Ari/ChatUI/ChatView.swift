@@ -23,6 +23,116 @@ import QuickLook
 import AppKit
 #endif
 
+import AVFoundation
+
+// MARK: - Video Media Item for ChatView
+// Defined here to avoid cross-file visibility issues
+struct ChatViewVideoMediaItem: MediaItem {
+    let id: UUID
+    let type: MediaType = .video
+    let filename: String
+    let isPrivate: Bool
+    let userPrompt: String?
+    let modelName: String?
+
+    init(id: UUID = UUID(), filename: String, isPrivate: Bool, userPrompt: String? = nil, modelName: String? = nil) {
+        self.id = id
+        self.filename = filename
+        self.isPrivate = isPrivate
+        self.userPrompt = userPrompt
+        self.modelName = modelName
+    }
+
+    func loadImage() async -> PlatformImage? {
+        // Generate thumbnail from video
+        let videoURL = getVideoURL()
+        guard FileManager.default.fileExists(atPath: videoURL.path) else { return nil }
+
+        var urlToUse = videoURL
+        if isPrivate {
+            if let data = try? Data(contentsOf: videoURL),
+               let decrypted = try? EncryptionManager.shared.decrypt(data) {
+                let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("thumb_\(UUID().uuidString).mp4")
+                try? decrypted.write(to: tempURL)
+                urlToUse = tempURL
+            } else {
+                return nil
+            }
+        }
+
+        let asset = AVURLAsset(url: urlToUse)
+        let imageGenerator = AVAssetImageGenerator(asset: asset)
+        imageGenerator.appliesPreferredTrackTransform = true
+
+        do {
+            let cgImage = try await imageGenerator.image(at: .zero).image
+            #if canImport(UIKit)
+            return UIImage(cgImage: cgImage)
+            #elseif canImport(AppKit)
+            return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+            #endif
+        } catch {
+            return nil
+        }
+    }
+
+    func loadVideoURL() async -> URL? {
+        let videoURL = getVideoURL()
+        guard FileManager.default.fileExists(atPath: videoURL.path) else { return nil }
+
+        if isPrivate {
+            if let data = try? Data(contentsOf: videoURL),
+               let decrypted = try? EncryptionManager.shared.decrypt(data) {
+                let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("video_\(UUID().uuidString).mp4")
+                try? decrypted.write(to: tempURL)
+                return tempURL
+            }
+            return nil
+        }
+        return videoURL
+    }
+
+    func getAnimatedImageDuration() async -> TimeInterval? { nil }
+
+    func getVideoDuration() async -> TimeInterval? {
+        guard let url = await loadVideoURL() else { return nil }
+        let asset = AVURLAsset(url: url)
+        if let duration = try? await asset.load(.duration) {
+            return CMTimeGetSeconds(duration)
+        }
+        return nil
+    }
+
+    func getShareableItem() async -> Any? {
+        await loadVideoURL()
+    }
+
+    func getCaption() async -> String? {
+        if let prompt = userPrompt {
+            if let model = modelName {
+                return "\(prompt)\n\nModel: \(model)"
+            }
+            return prompt
+        }
+        return nil
+    }
+
+    func hasAudioTrack() async -> Bool {
+        guard let url = await loadVideoURL() else { return false }
+        let asset = AVURLAsset(url: url)
+        if let tracks = try? await asset.loadTracks(withMediaType: .audio) {
+            return !tracks.isEmpty
+        }
+        return false
+    }
+
+    private func getVideoURL() -> URL {
+        let documentsURL = Storage.getURL(for: .cloud)
+        let subdirectory = isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos"
+        return documentsURL.appendingPathComponent(subdirectory).appendingPathComponent(filename)
+    }
+}
+
 /// Extension to gather all media items from a conversation
 extension Conversation {
     func getAllMediaItems() -> [any MediaItem] {
@@ -439,6 +549,7 @@ struct ChatView: View {
     @State private var lastUserQuery: String = ""
     @State private var responseTargetConversationID: UUID? = nil  // Track which conversation the response belongs to (DEPRECATED - use conversationBots)
     @State private var conversationBots: [UUID: Bot] = [:]  // Separate Bot instance for each parallel execution
+    @State private var conversationBotCancellables: [UUID: AnyCancellable] = [:]  // Combine subscriptions for streaming updates
     // NOTE: conversationsUsingLocalModel moved to ChatModel.shared for access from ContentView
     @State private var showingModelDownload = false
     @State private var showingAPISettings = false
@@ -1250,6 +1361,14 @@ struct ChatView: View {
             Button(action: {
                 withAnimation {
                     self.TTS.toggle()
+                    // Stop TTS immediately when disabled - check actual synthesizer state
+                    if !self.TTS && (isTTSSpeaking || speechManager.isSpeaking) {
+                        speechManager.stopSpeaking()
+                        isTTSSpeaking = false
+                        spokenWordCount = 0
+                        spokenText = ""
+                        waitingForTTSToFinish = false
+                    }
                 }
             }) {
                 Label(TTS ? "Disable Text-to-Speech" : "Enable Text-to-Speech",
@@ -1440,8 +1559,8 @@ struct ChatView: View {
     // MARK: - Model Selection Menu
     private var modelSelectionMenu: some View {
         Menu("Select Model") {
-            // Local Models
-            Section("Local Models") {
+            // Local Models - always available
+            Menu {
                 // Bundled model (always available, cannot be deleted)
                 Button(action: {
                     switchToModel(provider: .local, model: "gemma-3-4b-it-Q4_K_M.gguf")
@@ -1453,25 +1572,38 @@ struct ChatView: View {
                         }
                     }
                 }
-                
-                // Downloaded models
-                ForEach(downloadedModels, id: \.self) { model in
-                    Button(action: {
-                        switchToModel(provider: .local, model: model)
-                    }) {
-                        HStack {
-                            Text(model.replacingOccurrences(of: ".gguf", with: ""))
-                            if !useSelectedModel && selectedLocalModel == model {
-                                Image(systemName: "checkmark")
+
+                if !downloadedModels.isEmpty {
+                    Divider()
+
+                    // Downloaded models
+                    ForEach(downloadedModels, id: \.self) { model in
+                        Button(action: {
+                            switchToModel(provider: .local, model: model)
+                        }) {
+                            HStack {
+                                Text(model.replacingOccurrences(of: ".gguf", with: ""))
+                                if !useSelectedModel && selectedLocalModel == model {
+                                    Image(systemName: "checkmark")
+                                }
                             }
                         }
                     }
                 }
+            } label: {
+                HStack {
+                    Label("Local Models", systemImage: "cpu")
+                    if !useSelectedModel {
+                        Spacer()
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.accentColor)
+                    }
+                }
             }
-            
+
             // OpenAI Models - only show if API key is configured
             if let apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !apiKey.isEmpty {
-                Section("OpenAI Models") {
+                Menu {
                     // Auto-select option
                     Button(action: {
                         if !useSelectedModel {
@@ -1496,7 +1628,9 @@ struct ChatView: View {
                             }
                         }
                     }
-                    
+
+                    Divider()
+
                     ForEach(ModelSelectionHelper.openAIModels, id: \.self) { model in
                         Button(action: {
                             if !useSelectedModel {
@@ -1517,12 +1651,21 @@ struct ChatView: View {
                             }
                         }
                     }
+                } label: {
+                    HStack {
+                        Label("OpenAI", systemImage: "cloud")
+                        if useSelectedModel && selectedCloudProvider == .openai {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
                 }
             }
-            
+
             // Grok Models - only show if API key is configured
             if let apiKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !apiKey.isEmpty {
-                Section("Grok Models") {
+                Menu {
                     // Auto-select option
                     Button(action: {
                         // Check for running queue before switching
@@ -1541,7 +1684,9 @@ struct ChatView: View {
                             }
                         }
                     }
-                    
+
+                    Divider()
+
                     ForEach(ModelSelectionHelper.grokModels, id: \.self) { model in
                         Button(action: {
                             autoSelectGrok = false
@@ -1555,12 +1700,21 @@ struct ChatView: View {
                             }
                         }
                     }
+                } label: {
+                    HStack {
+                        Label("Grok (xAI)", systemImage: "xmark.octagon")
+                        if useSelectedModel && selectedCloudProvider == .grok {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
                 }
             }
-            
+
             // Anthropic Models - only show if API key is configured
             if let apiKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key"), !apiKey.isEmpty {
-                Section("Anthropic Models") {
+                Menu {
                     // Auto-select option
                     Button(action: {
                         // Check for running queue before switching
@@ -1579,7 +1733,9 @@ struct ChatView: View {
                             }
                         }
                     }
-                    
+
+                    Divider()
+
                     ForEach(ModelSelectionHelper.anthropicModels, id: \.self) { model in
                         Button(action: {
                             autoSelectAnthropic = false
@@ -1593,33 +1749,50 @@ struct ChatView: View {
                             }
                         }
                     }
+                } label: {
+                    HStack {
+                        Label("Anthropic", systemImage: "brain")
+                        if useSelectedModel && selectedCloudProvider == .anthropic {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
                 }
             }
-            
-            // Ollama Models
+
+            // Ollama Models - only show if configured and models available
             let ollamaURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? ""
             if !ollamaURL.isEmpty && !availableOllamaModels.isEmpty {
-                Section("Ollama Models (Self-hosted)") {
+                Menu {
                     ForEach(availableOllamaModels, id: \.self) { model in
                         Button(action: {
                             switchToModel(provider: .ollama, model: model)
                         }) {
                             HStack {
                                 Text(model)
-                                Spacer()
                                 if useSelectedModel && selectedCloudProvider == .ollama && selectedOllamaModel == model {
                                     Image(systemName: "checkmark")
                                 }
                             }
                         }
                     }
+                } label: {
+                    HStack {
+                        Label("Ollama (Self-hosted)", systemImage: "server.rack")
+                        if useSelectedModel && selectedCloudProvider == .ollama {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
                 }
             }
-            
-            // Draw Things Models (Image Generation)
+
+            // Draw Things Models - only show if configured and models available
             let drawThingsURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? ""
             if !drawThingsURL.isEmpty && !availableDrawThingsModels.isEmpty {
-                Section("Draw Things Models (Image Gen)") {
+                Menu {
                     ForEach(availableDrawThingsModels, id: \.self) { model in
                         Button(action: {
                             UserDefaults.standard.set(model, forKey: "SelectedDrawThingsModel")
@@ -1627,11 +1800,19 @@ struct ChatView: View {
                         }) {
                             HStack {
                                 Text(model)
-                                Spacer()
                                 if useSelectedModel && selectedCloudProvider == .drawThings && selectedDrawThingsModel == model {
                                     Image(systemName: "checkmark")
                                 }
                             }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Label("Draw Things (Images)", systemImage: "paintbrush")
+                        if useSelectedModel && selectedCloudProvider == .drawThings {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
                         }
                     }
                 }
@@ -1680,6 +1861,9 @@ struct ChatView: View {
                             },
                             onOpenInGallery: { filename in
                                 openMediaGalleryAtImage(filename: filename)
+                            },
+                            onOpenVideoInGallery: { filename in
+                                openMediaGalleryAtVideo(filename: filename)
                             }
                         )
                         .id(message)
@@ -2073,26 +2257,29 @@ struct ChatView: View {
                 Button(action: {
                     withAnimation {
                         isDrawerOpen = false
-                        // Check if current conversation is processing (either globally or via its bot)
+                        // Check if current conversation is processing (either globally or via its bot) or TTS is speaking
                         let isGloballyProcessing = loading && responseTargetConversationID == chatModel.current?.id
                         let isBotWorking = chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false
-                        let isCurrentConversationProcessing = isGloballyProcessing || isBotWorking
+                        let isSpeaking = isTTSSpeaking || speechManager.isSpeaking
+                        let isCurrentConversationProcessing = isGloballyProcessing || isBotWorking || isSpeaking
 
                         if isCurrentConversationProcessing {
                             stop()
                         } else {
                             queryLLM()
                         }
-                        
+
                         #if os(iOS)
                         updateIdleTimerState()
                         #endif
                     }
                 }) {
-                    // Check if current conversation is processing (either globally or via its bot)
+                    // Check if current conversation is processing (either globally or via its bot) or TTS is speaking
                     let isGloballyProcessing = loading && responseTargetConversationID == chatModel.current?.id
                     let isBotWorking = chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false
-                    let isCurrentConversationProcessing = isGloballyProcessing || isBotWorking
+                    // Include both tracked state and actual synthesizer state for reliability
+                    let isSpeaking = isTTSSpeaking || speechManager.isSpeaking
+                    let isCurrentConversationProcessing = isGloballyProcessing || isBotWorking || isSpeaking
 
                     Image(systemName: isCurrentConversationProcessing ? "stop.fill" : "paperplane.fill")
                         .font(.system(size: 20))
@@ -2100,7 +2287,7 @@ struct ChatView: View {
                         .padding(10)
                         .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer), options: .nonRepeating))
                 }
-                .disabled(inputText.isEmpty && !((loading && responseTargetConversationID == chatModel.current?.id) || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false)))
+                .disabled(inputText.isEmpty && !((loading && responseTargetConversationID == chatModel.current?.id) || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false) || isTTSSpeaking || speechManager.isSpeaking))
                 .background(Color.accentColor)
                 .cornerRadius(30)
                 .glassEffect(.regular, in: .circle)
@@ -3033,7 +3220,8 @@ struct ChatView: View {
         case .ollama:
             return true // Ollama supports vision with multimodal models like llava, llava-phi3, bakllava, etc.
         case .local:
-            return false // Vision support disabled for local models
+            // Vision is available for local models if an mmproj file is selected
+            return LlamaMultimodalManager.shared.currentMmprojPath != nil
         case .drawThings:
             return false // Draw Things is for image generation, not vision input
         }
@@ -3089,6 +3277,8 @@ struct ChatView: View {
                             print("🎤 Conversation mode ended - cleaning up Bot instance for conversation: \(convID)")
                             // Remove from tracking sets
                             self.chatModel.conversationsUsingLocalModel.remove(convID)
+                            // Cancel streaming subscription
+                            self.conversationBotCancellables.removeValue(forKey: convID)
                             // Remove the bot to trigger cleanup
                             self.conversationBots.removeValue(forKey: convID)
                         }
@@ -3378,6 +3568,73 @@ struct ChatView: View {
                 self.scrollID = UUID()
             }
         }
+
+        // Handle TTS in chunks - start speaking after a sentence or two for faster response
+        let responseContent = conversationBot.response
+        if TTS && !responseContent.isEmpty {
+            let allWords = responseContent.split(separator: " ", omittingEmptySubsequences: true)
+            let totalWords = allWords.count
+
+            // Use conversation-specific bot's working state
+            let isBotWorking = conversationBot.working
+
+            if totalWords > spokenWordCount {
+                let unspokenWords = allWords.dropFirst(spokenWordCount)
+                let unspokenText = unspokenWords.joined(separator: " ")
+                let unspokenCount = unspokenWords.count
+
+                // Check if we have a complete sentence (ends with . ! or ?)
+                let hasSentenceEnd = unspokenText.contains(".") || unspokenText.contains("!") || unspokenText.contains("?")
+
+                // Start speaking early: after 1 sentence OR 8+ words, whichever comes first
+                let shouldSpeak = (hasSentenceEnd && unspokenCount >= 3) || unspokenCount >= 8 || (!isBotWorking && unspokenCount > 0)
+
+                if shouldSpeak {
+                    var chunkToSpeak = ""
+                    var wordsToMark = 0
+
+                    if !isBotWorking {
+                        // Response complete - speak everything remaining
+                        chunkToSpeak = unspokenText
+                        wordsToMark = unspokenCount
+                    } else if hasSentenceEnd {
+                        // Find the last sentence boundary and speak up to there
+                        let words = Array(unspokenWords)
+                        var lastSentenceEnd = 0
+
+                        for (i, word) in words.enumerated() {
+                            let wordStr = String(word)
+                            if wordStr.hasSuffix(".") || wordStr.hasSuffix("!") || wordStr.hasSuffix("?") ||
+                               wordStr.hasSuffix(".\"") || wordStr.hasSuffix("!\"") || wordStr.hasSuffix("?\"") {
+                                lastSentenceEnd = i + 1
+                            }
+                        }
+
+                        if lastSentenceEnd > 0 {
+                            chunkToSpeak = words.prefix(lastSentenceEnd).joined(separator: " ")
+                            wordsToMark = lastSentenceEnd
+                        } else {
+                            // No sentence end found, speak up to 15 words
+                            let chunkSize = min(unspokenCount, 15)
+                            chunkToSpeak = words.prefix(chunkSize).joined(separator: " ")
+                            wordsToMark = chunkSize
+                        }
+                    } else {
+                        // No sentence end yet, speak a small chunk to get started
+                        let chunkSize = min(unspokenCount, 10)
+                        chunkToSpeak = Array(unspokenWords).prefix(chunkSize).joined(separator: " ")
+                        wordsToMark = chunkSize
+                    }
+
+                    if !chunkToSpeak.isEmpty && wordsToMark > 0 {
+                        self.spokenText = chunkToSpeak
+                        self.spokenWordCount += wordsToMark
+                        self.waitingForTTSToFinish = true
+                        self.speak()
+                    }
+                }
+            }
+        }
     }
 
     // Check if any template or repeat queues are currently running
@@ -3431,10 +3688,12 @@ struct ChatView: View {
             if hasTemplateQueue || hasRepeatQueue {
                 print("⚠️ Conversation \(convID) has active queue - preserving progress and loading state")
                 // Only remove the bot, don't touch loading state or progress
+                conversationBotCancellables.removeValue(forKey: convID)
                 conversationBots.removeValue(forKey: convID)
             } else {
                 // No queue - safe to remove completely
                 conversationsLoading.remove(convID)
+                conversationBotCancellables.removeValue(forKey: convID)
                 conversationBots.removeValue(forKey: convID)
                 print("🛑 Stopped local model for conversation: \(convID)")
             }
@@ -3578,8 +3837,9 @@ struct ChatView: View {
                         print("🟢 ✅ Conversation \(convID) removed from local model set. Current set: \(self.chatModel.conversationsUsingLocalModel)")
                     }
 
-                    // Clean up the bot instance for this conversation
+                    // Clean up the bot instance and streaming subscription for this conversation
                     print("🗑️ Cleaning up Bot instance for conversation: \(convID)")
+                    self.conversationBotCancellables.removeValue(forKey: convID)
                     self.conversationBots.removeValue(forKey: convID)
                 }
 
@@ -3602,13 +3862,13 @@ struct ChatView: View {
             // Reset for next response
             self.spokenWordCount = 0
 
-            // Reset TTS state
-            self.isTTSSpeaking = false
+            // DON'T reset isTTSSpeaking here - let onAllSpeechComplete handle it
+            // The TTS might still be speaking the final chunks after the bot finishes
+            // isTTSSpeaking will be set to false by speechManager.onAllSpeechComplete
 
-            // Resume conversation mode if not using TTS
-            if !self.TTS && self.voiceManager.conversationMode {
+            // Resume conversation mode if not using TTS (and TTS isn't currently speaking)
+            if !self.TTS && !self.speechManager.isSpeaking && self.voiceManager.conversationMode {
                 self.voiceManager.resumeListeningInConversationMode()
-            } else {
             }
         }
         
@@ -3644,8 +3904,29 @@ struct ChatView: View {
             return
         }
 
-        // Update the message content
-        let responseContent = bot.response
+        // Get response content from the CONVERSATION-SPECIFIC bot, not global bot
+        let targetID = self.responseTargetConversationID
+        let conversationBot = targetID.flatMap { conversationBots[$0] }
+
+        // Check selectedModelClient.output first (for cloud streaming), then fall back to response (for local models)
+        var responseContent = ""
+        if let cBot = conversationBot {
+            let cloudOutput = cBot.selectedModelClient.output
+            if !cloudOutput.isEmpty {
+                responseContent = cloudOutput
+            } else {
+                responseContent = cBot.response
+            }
+        } else {
+            // Fallback to global bot
+            let cloudOutput = bot.selectedModelClient.output
+            if !cloudOutput.isEmpty {
+                responseContent = cloudOutput
+            } else {
+                responseContent = bot.response
+            }
+        }
+
         targetChat.messages[row].content = responseContent
 
         // Update the conversation in the model
@@ -3661,31 +3942,68 @@ struct ChatView: View {
             self.chatModel.objectWillChange.send()
         }
         
-        // Handle TTS in chunks for smoother experience
+        // Handle TTS in chunks - start speaking after a sentence or two for faster response
         if TTS && !responseContent.isEmpty {
             let allWords = responseContent.split(separator: " ", omittingEmptySubsequences: true)
             let totalWords = allWords.count
-            
+
+            // Use conversation-specific bot's working state, fall back to global bot
+            let isBotWorking = conversationBot?.working ?? bot.working
+
             if totalWords > spokenWordCount {
                 let unspokenWords = allWords.dropFirst(spokenWordCount)
+                let unspokenText = unspokenWords.joined(separator: " ")
                 let unspokenCount = unspokenWords.count
-                
-                // Speak if we have 15+ unspoken words OR if the response is complete with any remaining words
-                if unspokenCount >= 15 || (!bot.working && unspokenCount > 0) {
-                    var wordsToSpeakNow = min(unspokenCount, 20) // Default chunk size
-                    
-                    // If response is complete, speak everything remaining
-                    if !bot.working {
-                        wordsToSpeakNow = unspokenCount
+
+                // Check if we have a complete sentence (ends with . ! or ?)
+                let hasSentenceEnd = unspokenText.contains(".") || unspokenText.contains("!") || unspokenText.contains("?")
+
+                // Start speaking early: after 1 sentence OR 8+ words, whichever comes first
+                // This ensures TTS starts quickly while still having natural breaks
+                let shouldSpeak = (hasSentenceEnd && unspokenCount >= 3) || unspokenCount >= 8 || (!isBotWorking && unspokenCount > 0)
+
+                if shouldSpeak {
+                    var chunkToSpeak = ""
+                    var wordsToMark = 0
+
+                    if !isBotWorking {
+                        // Response complete - speak everything remaining
+                        chunkToSpeak = unspokenText
+                        wordsToMark = unspokenCount
+                    } else if hasSentenceEnd {
+                        // Find the last sentence boundary and speak up to there
+                        let words = Array(unspokenWords)
+                        var lastSentenceEnd = 0
+                        var currentText = ""
+
+                        for (i, word) in words.enumerated() {
+                            currentText += (i > 0 ? " " : "") + word
+                            let wordStr = String(word)
+                            if wordStr.hasSuffix(".") || wordStr.hasSuffix("!") || wordStr.hasSuffix("?") ||
+                               wordStr.hasSuffix(".\"") || wordStr.hasSuffix("!\"") || wordStr.hasSuffix("?\"") {
+                                lastSentenceEnd = i + 1
+                            }
+                        }
+
+                        if lastSentenceEnd > 0 {
+                            chunkToSpeak = words.prefix(lastSentenceEnd).joined(separator: " ")
+                            wordsToMark = lastSentenceEnd
+                        } else {
+                            // No sentence end found, speak up to 15 words
+                            let chunkSize = min(unspokenCount, 15)
+                            chunkToSpeak = words.prefix(chunkSize).joined(separator: " ")
+                            wordsToMark = chunkSize
+                        }
+                    } else {
+                        // No sentence end yet, speak a small chunk to get started
+                        let chunkSize = min(unspokenCount, 10)
+                        chunkToSpeak = Array(unspokenWords).prefix(chunkSize).joined(separator: " ")
+                        wordsToMark = chunkSize
                     }
-                    
-                    // Build the chunk to speak
-                    let chunkWords = unspokenWords.prefix(wordsToSpeakNow)
-                    let chunkToSpeak = chunkWords.joined(separator: " ")
-                    
-                    if !chunkToSpeak.isEmpty {
+
+                    if !chunkToSpeak.isEmpty && wordsToMark > 0 {
                         self.spokenText = chunkToSpeak
-                        self.spokenWordCount += chunkWords.count
+                        self.spokenWordCount += wordsToMark
                         self.waitingForTTSToFinish = true
                         self.speak()
                     }
@@ -4027,12 +4345,14 @@ struct ChatView: View {
     func stop() {
         print("🛑 Stop called - cleaning up state")
         bot.stop()
+        bot.working = false  // Immediately mark as not working for UI update
 
         // Also stop the conversation-specific bot if one exists
         if let currentConv = chatModel.current {
             if let conversationBot = conversationBots[currentConv.id] {
                 print("🛑 Stopping conversation-specific bot for \(currentConv.id)")
                 conversationBot.stop()
+                conversationBot.working = false  // Immediately mark as not working for UI update
             }
 
             // Stop any running queues (template or repeat) for the current conversation
@@ -5219,16 +5539,32 @@ struct ChatView: View {
                 if conversationBots[targetConversationID] == nil {
                     print("🤖 Creating new Bot instance for conversation: \(targetConversationID)")
                     // Create a new bot with the conversation's history
+                    let newBot: Bot
                     if isUsingLocalModel {
                         // Local model - need to provide model path
                         let modelPath = getModelPath(for: selectedLocalModel)
                         print("🤖 Creating Bot with LOCAL model at path: \(modelPath)")
-                        conversationBots[targetConversationID] = Bot(modelPath, false, nil, false, history: currentConversation.history, forceCloudModel: false)
+                        newBot = Bot(modelPath, false, nil, false, history: currentConversation.history, forceCloudModel: false)
                     } else {
                         // Cloud model - no path needed
                         print("🤖 Creating Bot with CLOUD model: \(conversationProvider.rawValue)")
-                        conversationBots[targetConversationID] = Bot(nil, false, nil, false, history: currentConversation.history, forceCloudModel: true)
+                        newBot = Bot(nil, false, nil, false, history: currentConversation.history, forceCloudModel: true)
                     }
+                    conversationBots[targetConversationID] = newBot
+
+                    // Set up Combine subscription for streaming updates
+                    // This monitors the bot's response and triggers UI updates in real-time
+                    let convID = targetConversationID
+                    conversationBotCancellables[convID] = newBot.$response
+                        .receive(on: DispatchQueue.main)
+                        .sink { [weak newBot] newResponse in
+                            guard newBot != nil, !newResponse.isEmpty else { return }
+                            // Only update if this is the currently viewed conversation
+                            if self.chatModel.current?.id == convID {
+                                self.handleBotResponse()
+                            }
+                        }
+                    print("🔗 Set up streaming subscription for conversation: \(targetConversationID)")
                 } else {
                     print("🤖 Reusing existing Bot instance for conversation: \(targetConversationID)")
                 }
@@ -5879,7 +6215,7 @@ struct ChatView: View {
                 apiKey: apiKey,
                 model: soraModel,
                 size: .hd720,
-                seconds: 5,
+                seconds: 8,  // Sora only supports 4, 8, or 12 seconds
                 inputImageData: inputImage
             )
 
@@ -5957,11 +6293,8 @@ struct ChatView: View {
             let isPrivate = targetConv.isPrivate
             let isCurrentlyViewedNow = chatModel.current?.id == conversationID
 
-            // Create GeneratedVideos directory
-            guard let docsDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-                print("⚠️ Cannot get documents directory")
-                return
-            }
+            // Create GeneratedVideos directory (use iCloud if available, same as Message.getVideoURL)
+            let docsDir = iCloudManager.shared.getDocumentsDirectory()
             let videosDir = docsDir.appendingPathComponent(isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos")
             try FileManager.default.createDirectory(at: videosDir, withIntermediateDirectories: true)
 
@@ -6108,6 +6441,7 @@ struct ChatView: View {
     }
     
     func speak() {
+        guard !spokenText.isEmpty else { return }
         isTTSSpeaking = true
         speechManager.speak(spokenText)
         spokenText = ""
@@ -6140,6 +6474,23 @@ struct ChatView: View {
         let conversationProvider = conversation.selectedProvider
         let conversationModel = conversation.selectedModel
 
+        let lowercaseText = text.lowercased()
+
+        // EXCLUSION: If user is asking to write/create a PROMPT, not generate actual image/video
+        // e.g., "write a sora 2 video ai prompt", "create a prompt for image generation"
+        let promptWritingPatterns = [
+            "write a prompt", "write me a prompt", "write a video prompt", "write an image prompt",
+            "create a prompt", "create me a prompt", "make a prompt",
+            "generate a prompt", "come up with a prompt", "suggest a prompt",
+            "video ai prompt", "image ai prompt", "sora prompt", "sora 2 prompt", "video prompt",
+            "prompt for sora", "prompt for video", "prompt for image", "prompt that will",
+            "write a sora", "write me a sora", "dalle prompt", "dall-e prompt", "midjourney prompt"
+        ]
+        let isAskingForPrompt = promptWritingPatterns.contains { lowercaseText.contains($0) }
+        if isAskingForPrompt {
+            return false
+        }
+
         // Check if an image-only model is selected FOR THIS CONVERSATION
         if conversationProvider == .drawThings {
             // Draw Things is always for image generation
@@ -6157,7 +6508,6 @@ struct ChatView: View {
         }
 
         // Otherwise, detect based on keywords
-        let lowercaseText = text.lowercased()
         let imageKeywords = ["generate", "create", "draw", "make", "produce", "design"]
         let imageNouns = ["image", "picture", "photo", "artwork", "illustration", "drawing", "painting", "graphic"]
 
@@ -6172,7 +6522,8 @@ struct ChatView: View {
         let conversationProvider = conversation.selectedProvider
         let conversationModel = conversation.selectedModel
 
-        // Check if a video-only model is selected FOR THIS CONVERSATION
+        // ONLY trigger video generation when a Sora model is explicitly selected
+        // Video generation is expensive and should never auto-trigger based on keywords
         if conversationProvider == .openai {
             // Check if sora-2 or sora-2-pro is selected
             if ["sora-2", "sora-2-pro"].contains(conversationModel) {
@@ -6180,15 +6531,9 @@ struct ChatView: View {
             }
         }
 
-        // Otherwise, detect based on keywords
-        let lowercaseText = text.lowercased()
-        let videoKeywords = ["generate", "create", "make", "produce", "render"]
-        let videoNouns = ["video", "clip", "animation", "movie", "film", "footage"]
-
-        let hasVideoAction = videoKeywords.contains { lowercaseText.contains($0) }
-        let hasVideoNoun = videoNouns.contains { lowercaseText.contains($0) }
-
-        return hasVideoAction && hasVideoNoun
+        // Never trigger video generation automatically based on keywords
+        // User must explicitly select a Sora model to generate videos
+        return false
     }
 
     private func fetchOllamaModels() async {
@@ -6952,22 +7297,97 @@ struct ChatView: View {
     }
 
     private func openMediaGalleryAtImage(filename: String) {
-        guard let conversation = chatModel.current else { return }
-        let mediaItems = conversation.getAllMediaItems()
+        openMediaGalleryAtMedia(filename: filename)
+    }
 
-        // Find the index of this filename in the media items
+    private func openMediaGalleryAtVideo(filename: String) {
+        openMediaGalleryAtMedia(filename: filename)
+    }
+
+    private func openMediaGalleryAtMedia(filename: String) {
+        guard let conversation = chatModel.current else {
+            print("📸 openMediaGalleryAtMedia: No current conversation!")
+            return
+        }
+
+        // Build media items directly here to ensure videos are included
+        var mediaItems: [any MediaItem] = []
+
+        for (index, message) in conversation.messages.enumerated() {
+            // Add generated images
+            if let imageFilename = message.imageFilename {
+                // Find user prompt from previous message
+                var userPrompt: String? = nil
+                for i in stride(from: index - 1, through: 0, by: -1) {
+                    if conversation.messages[i].isCurrentUser {
+                        userPrompt = conversation.messages[i].content
+                        break
+                    }
+                }
+                mediaItems.append(AriMessageMediaItem(
+                    filename: imageFilename,
+                    isPrivate: conversation.isPrivate,
+                    isUserImage: false,
+                    userPrompt: userPrompt,
+                    modelName: message.generatedByModel
+                ))
+            }
+
+            // Add user images
+            if let userImageFilename = message.userImageFilename {
+                mediaItems.append(AriMessageMediaItem(
+                    filename: userImageFilename,
+                    isPrivate: conversation.isPrivate,
+                    isUserImage: true
+                ))
+            }
+
+            if let userImageFilenames = message.userImageFilenames {
+                for imgFilename in userImageFilenames {
+                    mediaItems.append(AriMessageMediaItem(
+                        filename: imgFilename,
+                        isPrivate: conversation.isPrivate,
+                        isUserImage: true
+                    ))
+                }
+            }
+
+            // Add videos
+            if let videoFilename = message.videoFilename {
+                var userPrompt: String? = nil
+                for i in stride(from: index - 1, through: 0, by: -1) {
+                    if conversation.messages[i].isCurrentUser {
+                        userPrompt = conversation.messages[i].content
+                        break
+                    }
+                }
+                mediaItems.append(ChatViewVideoMediaItem(
+                    filename: videoFilename,
+                    isPrivate: conversation.isPrivate,
+                    userPrompt: userPrompt,
+                    modelName: message.generatedByModel
+                ))
+            }
+        }
+
+        print("📸 Built \(mediaItems.count) media items directly")
+
+        // Find the index of this filename
         if let index = mediaItems.firstIndex(where: { item in
-            if let ariItem = item as? AriMessageMediaItem {
-                return ariItem.filename == filename
+            let mirror = Mirror(reflecting: item)
+            for child in mirror.children {
+                if child.label == "filename", let itemFilename = child.value as? String {
+                    return itemFilename == filename
+                }
             }
             return false
         }) {
             // Set the last viewed index and open directly in full view (not grid)
-            if var conversation = chatModel.current {
-                conversation.lastViewedMediaIndex = index
-                chatModel.update(conversation)
+            if var conv = chatModel.current {
+                conv.lastViewedMediaIndex = index
+                chatModel.update(conv)
             }
-            showMediaGrid = false  // Open directly in fullscreen gallery view
+            showMediaGrid = false
             showingMediaGallery = true
         } else {
             print("📸 Could not find media item with filename: \(filename)")
@@ -7133,7 +7553,19 @@ struct ChatView: View {
                     messagesHTML += "<img src=\"\(imageDataURI)\" class=\"message-image\">"
                 }
             }
-            
+
+            // Add AI-generated video if present
+            if let videoURL = message.getVideoURL(isPrivate: isPrivate) {
+                if let videoDataURI = await loadVideoAsDataURI(url: videoURL, isPrivate: isPrivate) {
+                    messagesHTML += """
+                        <video controls class="message-video" style="max-width: 100%; border-radius: 8px; margin-top: 8px;">
+                            <source src="\(videoDataURI)" type="video/mp4">
+                            Your browser does not support the video tag.
+                        </video>
+                    """
+                }
+            }
+
             messagesHTML += """
                     </div>
                 </div>
@@ -7435,6 +7867,48 @@ struct ChatView: View {
 
         } catch {
             print("Failed to load image as data URI: \(error)")
+            return nil
+        }
+    }
+
+    private func loadVideoAsDataURI(url: URL, isPrivate: Bool) async -> String? {
+        do {
+            var videoData: Data
+
+            // Load and decrypt if private
+            if isPrivate {
+                let encryptedData = try Data(contentsOf: url)
+                videoData = try EncryptionManager.shared.decrypt(encryptedData)
+            } else {
+                videoData = try Data(contentsOf: url)
+            }
+
+            // Determine MIME type from file extension and magic bytes
+            let mimeType: String
+            let ext = url.pathExtension.lowercased()
+            if ext == "mp4" || ext == "m4v" {
+                mimeType = "video/mp4"
+            } else if ext == "mov" {
+                mimeType = "video/quicktime"
+            } else if ext == "webm" {
+                mimeType = "video/webm"
+            } else if videoData.count >= 12 {
+                // Check for ftyp box (MP4/MOV)
+                let bytes = [UInt8](videoData.prefix(12))
+                if bytes[4] == 0x66 && bytes[5] == 0x74 && bytes[6] == 0x79 && bytes[7] == 0x70 {
+                    mimeType = "video/mp4"
+                } else {
+                    mimeType = "video/mp4" // Default
+                }
+            } else {
+                mimeType = "video/mp4"
+            }
+
+            let base64String = videoData.base64EncodedString()
+            return "data:\(mimeType);base64,\(base64String)"
+
+        } catch {
+            print("Failed to load video as data URI: \(error)")
             return nil
         }
     }
@@ -8664,7 +9138,7 @@ struct MediaGallerySheetModifier: ViewModifier {
     @ViewBuilder
     private var galleryContent: some View {
         if let conversation = chatModel.current {
-            let mediaItems = conversation.getAllMediaItems()
+            let mediaItems = buildMediaItems(for: conversation)
 
             // Decide which view to show based on showMediaGrid state
             // showMediaGrid is now properly preserved between opens
@@ -8810,6 +9284,70 @@ struct MediaGallerySheetModifier: ViewModifier {
             }
             #endif
         }
+    }
+
+    // Build media items directly to ensure videos are included
+    private func buildMediaItems(for conversation: Conversation) -> [any MediaItem] {
+        var items: [any MediaItem] = []
+
+        for (index, message) in conversation.messages.enumerated() {
+            // Add generated images
+            if let imageFilename = message.imageFilename {
+                var userPrompt: String? = nil
+                for i in stride(from: index - 1, through: 0, by: -1) {
+                    if conversation.messages[i].isCurrentUser {
+                        userPrompt = conversation.messages[i].content
+                        break
+                    }
+                }
+                items.append(AriMessageMediaItem(
+                    filename: imageFilename,
+                    isPrivate: conversation.isPrivate,
+                    isUserImage: false,
+                    userPrompt: userPrompt,
+                    modelName: message.generatedByModel
+                ))
+            }
+
+            // Add user images
+            if let userImageFilename = message.userImageFilename {
+                items.append(AriMessageMediaItem(
+                    filename: userImageFilename,
+                    isPrivate: conversation.isPrivate,
+                    isUserImage: true
+                ))
+            }
+
+            if let userImageFilenames = message.userImageFilenames {
+                for imgFilename in userImageFilenames {
+                    items.append(AriMessageMediaItem(
+                        filename: imgFilename,
+                        isPrivate: conversation.isPrivate,
+                        isUserImage: true
+                    ))
+                }
+            }
+
+            // Add videos
+            if let videoFilename = message.videoFilename {
+                var userPrompt: String? = nil
+                for i in stride(from: index - 1, through: 0, by: -1) {
+                    if conversation.messages[i].isCurrentUser {
+                        userPrompt = conversation.messages[i].content
+                        break
+                    }
+                }
+                items.append(ChatViewVideoMediaItem(
+                    filename: videoFilename,
+                    isPrivate: conversation.isPrivate,
+                    userPrompt: userPrompt,
+                    modelName: message.generatedByModel
+                ))
+            }
+        }
+
+        print("📸 buildMediaItems: Built \(items.count) media items")
+        return items
     }
 }
 

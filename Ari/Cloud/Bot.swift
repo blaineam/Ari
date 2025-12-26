@@ -360,7 +360,7 @@ class Bot: LLM {
                     let modelToUse = autoSelectOpenAI ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .openai) : selectedOpenAIModel
                     lastUsedProvider = .openai
                     lastUsedModel = modelToUse
-                    response = try await selectedModelClient.makeOpenAIRequest(
+                    response = try await selectedModelClient.makeOpenAIRequestStreaming(
                         prompt: input,
                         model: modelToUse,
                         apiKey: apiKey,
@@ -379,7 +379,7 @@ class Bot: LLM {
                     lastUsedModel = modelToUse
                     let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
                     let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
-                    let grokResponse = try await selectedModelClient.makeGrokRequest(
+                    let grokResponse = try await selectedModelClient.makeGrokRequestStreaming(
                         prompt: input,
                         model: modelToUse,
                         apiKey: apiKey,
@@ -406,7 +406,7 @@ class Bot: LLM {
                     let modelToUse = autoSelectAnthropic ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .anthropic) : selectedAnthropicModel
                     lastUsedProvider = .anthropic
                     lastUsedModel = modelToUse
-                    response = try await selectedModelClient.makeAnthropicRequest(
+                    response = try await selectedModelClient.makeAnthropicRequestStreaming(
                         prompt: input,
                         model: modelToUse,
                         apiKey: apiKey,
@@ -417,7 +417,7 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
-                    response = try await selectedModelClient.makeOllamaRequest(
+                    response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,
@@ -511,7 +511,7 @@ class Bot: LLM {
                     apiKey = key
                     lastUsedProvider = .openai
                     lastUsedModel = selectedOpenAIModel
-                    response = try await selectedModelClient.makeOpenAIRequest(
+                    response = try await selectedModelClient.makeOpenAIRequestStreaming(
                         prompt: input,
                         model: selectedOpenAIModel,
                         apiKey: apiKey,
@@ -532,8 +532,8 @@ class Bot: LLM {
                     lastUsedModel = selectedGrokModel
                     let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
                     let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
-                    print("🤖 BOT: Calling makeGrokRequest - webSearch: \(webSearchEnabled), maxResults: \(maxSearchResults)")
-                    let grokResponse = try await selectedModelClient.makeGrokRequest(
+                    print("🤖 BOT: Calling makeGrokRequestStreaming - webSearch: \(webSearchEnabled), maxResults: \(maxSearchResults)")
+                    let grokResponse = try await selectedModelClient.makeGrokRequestStreaming(
                         prompt: input,
                         model: selectedGrokModel,
                         apiKey: apiKey,
@@ -562,7 +562,7 @@ class Bot: LLM {
                     apiKey = key
                     lastUsedProvider = .anthropic
                     lastUsedModel = selectedAnthropicModel
-                    response = try await selectedModelClient.makeAnthropicRequest(
+                    response = try await selectedModelClient.makeAnthropicRequestStreaming(
                         prompt: input,
                         model: selectedAnthropicModel,
                         apiKey: apiKey,
@@ -574,7 +574,7 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
-                    response = try await selectedModelClient.makeOllamaRequest(
+                    response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,
@@ -673,7 +673,7 @@ class Bot: LLM {
                     lastUsedProvider = .openai
                     lastUsedModel = selectedOpenAIModel
 
-                    response = try await selectedModelClient.makeOpenAIRequest(
+                    response = try await selectedModelClient.makeOpenAIRequestStreaming(
                         prompt: input,
                         model: selectedOpenAIModel,
                         apiKey: apiKey,
@@ -693,7 +693,7 @@ class Bot: LLM {
 
                     let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
                     let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
-                    let grokResponse = try await selectedModelClient.makeGrokRequest(
+                    let grokResponse = try await selectedModelClient.makeGrokRequestStreaming(
                         prompt: input,
                         model: selectedGrokModel,
                         apiKey: apiKey,
@@ -721,7 +721,7 @@ class Bot: LLM {
                     lastUsedProvider = .anthropic
                     lastUsedModel = selectedAnthropicModel
 
-                    response = try await selectedModelClient.makeAnthropicRequest(
+                    response = try await selectedModelClient.makeAnthropicRequestStreaming(
                         prompt: input,
                         model: selectedAnthropicModel,
                         apiKey: apiKey,
@@ -733,7 +733,7 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
-                    response = try await selectedModelClient.makeOllamaRequest(
+                    response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,

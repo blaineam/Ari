@@ -15,22 +15,10 @@
     <key>CFBundlePackageType</key>
     <string>FMWK</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0</string>
+    <string>e68c19b</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>MinimumOSVersion</key>
-    <string>16.4</string>
-    <key>CFBundleSupportedPlatforms</key>
-    <array>
-        <string>iPhoneOS</string>
-    </array>    <key>UIDeviceFamily</key>
-    <array>
-        <integer>1</integer>
-        <integer>2</integer>
-    </array>
-    <key>DTPlatformName</key>
-    <string>iphoneos</string>
-    <key>DTSDKName</key>
-    <string>iphoneos16.4</string>
+    <string>17.0</string>
 </dict>
 </plist>
