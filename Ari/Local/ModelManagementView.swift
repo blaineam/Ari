@@ -19,8 +19,12 @@ struct ModelManagementView: View {
     @State private var customModelName = ""
     @State private var showingTemplateCustomization = false
     @State private var templateModelToCustomize = ""
+    @State private var showingMmprojPicker = false
+    @State private var modelForMmprojAssociation = ""
     @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-Q4_K_M.gguf"
-    
+    #if os(macOS)
+    @ObservedObject private var mmprojManager = LlamaMultimodalManager.shared
+    #endif
     // Popular models list
     let availableModels = [
         ("phi-4-mini", "https://huggingface.co/unsloth/Phi-4-mini-reasoning-GGUF/resolve/main/Phi-4-mini-reasoning-Q5_K_M.gguf?download=true"),
@@ -107,15 +111,72 @@ struct ModelManagementView: View {
                                         .foregroundColor(.purple)
                                         .font(.caption)
                                 }
+                                #if os(macOS)
+                                if mmprojManager.modelHasVisionSupport("gemma-3-4b-it-Q4_K_M.gguf") {
+                                    Image(systemName: "eye.circle.fill")
+                                        .foregroundColor(.blue)
+                                        .font(.caption)
+                                }
+                                #endif
                             }
-                            Text("~2.5 GB • Bundled")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                            HStack {
+                                Text("~2.5 GB • Bundled")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                #if os(macOS)
+                                if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
+                                    Text("• \(mmprojName)")
+                                        .font(.caption)
+                                        .foregroundColor(.blue)
+                                }
+                                #endif
+                            }
                         }
                         Spacer()
                     }
                     .padding(.vertical, 2)
                     .contextMenu {
+                        #if os(macOS)
+                        // Vision/mmproj association menu
+                        if mmprojManager.downloadedMmproj.isEmpty {
+                            Button {
+                            } label: {
+                                Label("Download an mmproj for vision", systemImage: "info.circle")
+                            }
+                            .disabled(true)
+                        } else {
+                            Menu {
+                                ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
+                                    Button {
+                                        mmprojManager.setMmproj(mmprojName, forModel: "gemma-3-4b-it-Q4_K_M.gguf")
+                                    } label: {
+                                        if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") == mmprojName {
+                                            Label(mmprojName, systemImage: "checkmark")
+                                        } else {
+                                            Text(mmprojName)
+                                        }
+                                    }
+                                }
+
+                                if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") != nil {
+                                    Divider()
+                                    Button(role: .destructive) {
+                                        mmprojManager.removeMmprojAssociation(forModel: "gemma-3-4b-it-Q4_K_M.gguf")
+                                    } label: {
+                                        Label("Remove Vision", systemImage: "eye.slash")
+                                    }
+                                }
+                            } label: {
+                                if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
+                                    Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
+                                } else {
+                                    Label("Set Vision Model", systemImage: "eye.circle")
+                                }
+                            }
+                        }
+
+                        Divider()
+                        #endif
                         Button {
                             appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
                             UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
@@ -127,7 +188,6 @@ struct ModelManagementView: View {
                             }
                         }
                     }
-                    
                     ForEach(downloadedModels, id: \.name) { model in
                         HStack {
                             VStack(alignment: .leading) {
@@ -139,14 +199,74 @@ struct ModelManagementView: View {
                                             .foregroundColor(.purple)
                                             .font(.caption)
                                     }
+                                    #if os(macOS)
+                                    if mmprojManager.modelHasVisionSupport(model.name) {
+                                        Image(systemName: "eye.circle.fill")
+                                            .foregroundColor(.blue)
+                                            .font(.caption)
+                                    }
+                                    #endif
                                 }
-                                Text(model.size)
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
+                                HStack {
+                                    Text(model.size)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                    
+                                    #if os(macOS)
+                                    if let mmprojName = mmprojManager.getMmprojName(forModel: model.name) {
+                                        Text("• \(mmprojName)")
+                                            .font(.caption)
+                                            .foregroundColor(.blue)
+                                    }
+                                    #endif
+                                }
                             }
                             Spacer()
                         }
                         .contextMenu {
+                            
+                            #if os(macOS)
+                            // Vision/mmproj association menu
+                            if mmprojManager.downloadedMmproj.isEmpty {
+                                Button {
+                                    // No action - just informational
+                                } label: {
+                                    Label("Download an mmproj for vision", systemImage: "info.circle")
+                                }
+                                .disabled(true)
+                            } else {
+                                Menu {
+                                    ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
+                                        Button {
+                                            mmprojManager.setMmproj(mmprojName, forModel: model.name)
+                                        } label: {
+                                            if mmprojManager.getMmprojName(forModel: model.name) == mmprojName {
+                                                Label(mmprojName, systemImage: "checkmark")
+                                            } else {
+                                                Text(mmprojName)
+                                            }
+                                        }
+                                    }
+
+                                    if mmprojManager.getMmprojName(forModel: model.name) != nil {
+                                        Divider()
+                                        Button(role: .destructive) {
+                                            mmprojManager.removeMmprojAssociation(forModel: model.name)
+                                        } label: {
+                                            Label("Remove Vision", systemImage: "eye.slash")
+                                        }
+                                    }
+                                } label: {
+                                    if let mmprojName = mmprojManager.getMmprojName(forModel: model.name) {
+                                        Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
+                                    } else {
+                                        Label("Set Vision Model", systemImage: "eye.circle")
+                                    }
+                                }
+                            }
+
+                            Divider()
+                            #endif
                             Button {
                                 appIntentsModel = model.name
                                 UserDefaults.standard.set(model.name, forKey: "AppIntentsModel")
@@ -157,7 +277,7 @@ struct ModelManagementView: View {
                                     Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
                                 }
                             }
-                            
+
                             Button {
                                 // Store model name for template customization without changing selection
                                 templateModelToCustomize = model.name
@@ -165,9 +285,9 @@ struct ModelManagementView: View {
                             } label: {
                                 Label("Customize Template", systemImage: "text.alignleft")
                             }
-                            
+
                             Divider()
-                            
+
                             Button(role: .destructive) {
                                 deleteModel(model.name)
                             } label: {
@@ -232,9 +352,10 @@ struct ModelManagementView: View {
                         }
                     }
                 }
-
+                #if os(macOS)
                 // Vision/Multimodal mmproj Section
                 MmprojManagementSection()
+                #endif
 
                 // Download progress is shown inline with the download buttons
             }
@@ -361,7 +482,7 @@ struct ModelManagementView: View {
             Text("Downloaded Models")
                 .font(.headline)
                 .padding(.horizontal)
-            
+
             // Show bundled model first
             HStack {
                 VStack(alignment: .leading) {
@@ -374,10 +495,22 @@ struct ModelManagementView: View {
                                 .foregroundColor(.purple)
                                 .font(.caption)
                         }
+                        if mmprojManager.modelHasVisionSupport("gemma-3-4b-it-Q4_K_M.gguf") {
+                            Image(systemName: "eye.circle.fill")
+                                .foregroundColor(.blue)
+                                .font(.caption)
+                        }
                     }
-                    Text("~2.5 GB • Bundled")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    HStack {
+                        Text("~2.5 GB • Bundled")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
+                            Text("• \(mmprojName)")
+                                .font(.caption)
+                                .foregroundColor(.blue)
+                        }
+                    }
                 }
                 Spacer()
             }
@@ -386,6 +519,42 @@ struct ModelManagementView: View {
             .background(Color.secondary.opacity(0.1))
             .cornerRadius(8)
             .contextMenu {
+                // Vision/mmproj association menu
+                if mmprojManager.downloadedMmproj.isEmpty {
+                    Button { } label: {
+                        Label("Download an mmproj for vision", systemImage: "info.circle")
+                    }
+                    .disabled(true)
+                } else {
+                    Menu {
+                        ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
+                            Button {
+                                mmprojManager.setMmproj(mmprojName, forModel: "gemma-3-4b-it-Q4_K_M.gguf")
+                            } label: {
+                                if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") == mmprojName {
+                                    Label(mmprojName, systemImage: "checkmark")
+                                } else {
+                                    Text(mmprojName)
+                                }
+                            }
+                        }
+                        if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") != nil {
+                            Divider()
+                            Button(role: .destructive) {
+                                mmprojManager.removeMmprojAssociation(forModel: "gemma-3-4b-it-Q4_K_M.gguf")
+                            } label: {
+                                Label("Remove Vision", systemImage: "eye.slash")
+                            }
+                        }
+                    } label: {
+                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
+                            Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
+                        } else {
+                            Label("Set Vision Model", systemImage: "eye.circle")
+                        }
+                    }
+                }
+                Divider()
                 Button {
                     appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
                     UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
@@ -397,7 +566,7 @@ struct ModelManagementView: View {
                     }
                 }
             }
-            
+
             ForEach(downloadedModels, id: \.name) { model in
                 HStack {
                     VStack(alignment: .leading) {
@@ -409,10 +578,22 @@ struct ModelManagementView: View {
                                     .foregroundColor(.purple)
                                     .font(.caption)
                             }
+                            if mmprojManager.modelHasVisionSupport(model.name) {
+                                Image(systemName: "eye.circle.fill")
+                                    .foregroundColor(.blue)
+                                    .font(.caption)
+                            }
                         }
-                        Text(model.size)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                        HStack {
+                            Text(model.size)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            if let mmprojName = mmprojManager.getMmprojName(forModel: model.name) {
+                                Text("• \(mmprojName)")
+                                    .font(.caption)
+                                    .foregroundColor(.blue)
+                            }
+                        }
                     }
                     Spacer()
                 }
@@ -421,6 +602,42 @@ struct ModelManagementView: View {
                 .background(Color.secondary.opacity(0.1))
                 .cornerRadius(8)
                 .contextMenu {
+                    // Vision/mmproj association menu
+                    if mmprojManager.downloadedMmproj.isEmpty {
+                        Button { } label: {
+                            Label("Download an mmproj for vision", systemImage: "info.circle")
+                        }
+                        .disabled(true)
+                    } else {
+                        Menu {
+                            ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
+                                Button {
+                                    mmprojManager.setMmproj(mmprojName, forModel: model.name)
+                                } label: {
+                                    if mmprojManager.getMmprojName(forModel: model.name) == mmprojName {
+                                        Label(mmprojName, systemImage: "checkmark")
+                                    } else {
+                                        Text(mmprojName)
+                                    }
+                                }
+                            }
+                            if mmprojManager.getMmprojName(forModel: model.name) != nil {
+                                Divider()
+                                Button(role: .destructive) {
+                                    mmprojManager.removeMmprojAssociation(forModel: model.name)
+                                } label: {
+                                    Label("Remove Vision", systemImage: "eye.slash")
+                                }
+                            }
+                        } label: {
+                            if let mmprojName = mmprojManager.getMmprojName(forModel: model.name) {
+                                Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
+                            } else {
+                                Label("Set Vision Model", systemImage: "eye.circle")
+                            }
+                        }
+                    }
+                    Divider()
                     Button {
                         appIntentsModel = model.name
                         UserDefaults.standard.set(model.name, forKey: "AppIntentsModel")
@@ -431,16 +648,13 @@ struct ModelManagementView: View {
                             Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
                         }
                     }
-                    
                     Button {
                         templateModelToCustomize = model.name
                         showingTemplateCustomization = true
                     } label: {
                         Label("Customize Template", systemImage: "text.alignleft")
                     }
-                    
                     Divider()
-                    
                     Button(role: .destructive) {
                         deleteModel(model.name)
                     } label: {
@@ -448,8 +662,6 @@ struct ModelManagementView: View {
                     }
                 }
             }
-            
-            // Don't show "No additional models" message since we always have the bundled model
         }
     }
     
@@ -686,6 +898,8 @@ struct ModelManagementView: View {
 
         // Determine destination directory based on file type
         let destinationURL: URL
+        
+        #if os(macOS)
         if isMmproj {
             // Save to mmproj directory
             let mmprojDir = LlamaMultimodalManager.shared.mmprojDirectory()
@@ -697,13 +911,20 @@ struct ModelManagementView: View {
             let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             destinationURL = documentsPath.appendingPathComponent(fileName)
         }
+        #else
+            // Save to documents directory for regular models
+            let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+            destinationURL = documentsPath.appendingPathComponent(fileName)
+        #endif
         
         // Check if file already exists
         if FileManager.default.fileExists(atPath: destinationURL.path) {
             await MainActor.run {
                 self.activeDownloads.removeValue(forKey: fileName)
                 if isMmproj {
+                    #if os(macOS)
                     LlamaMultimodalManager.shared.refreshMmprojList()
+                    #endif
                 } else {
                     self.loadDownloadedModels()
                 }
@@ -795,7 +1016,9 @@ struct ModelManagementView: View {
         await MainActor.run {
             self.activeDownloads.removeValue(forKey: fileName)
             if isMmproj {
+                #if os(macOS)
                 LlamaMultimodalManager.shared.refreshMmprojList()
+                #endif
             } else {
                 self.loadDownloadedModels()
             }

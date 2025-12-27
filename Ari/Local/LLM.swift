@@ -1,9 +1,9 @@
 import Foundation
 import llama
-import llama.mtmd
 #if os(iOS)
 import UIKit
 #elseif os(macOS)
+import llama.mtmd
 import AppKit
 #endif
 
@@ -177,6 +177,8 @@ open class LLM: ObservableObject {
         // Apple Silicon uses unified memory so the entire model can run on GPU
         #if targetEnvironment(simulator)
         modelParams.n_gpu_layers = 0  // No GPU on simulator
+        #elseif os(iOS)
+        modelParams.n_gpu_layers = 99
         #else
         modelParams.n_gpu_layers = 99  // Offload all layers to Metal on macOS/iOS/visionOS
         #endif
@@ -1064,18 +1066,29 @@ open class LLM: ObservableObject {
     //           2) mmproj file downloaded for the vision model
     //
 
+    #if os(macOS)
     /// Multimodal context for vision processing
     private var multimodalContext: MultimodalContext?
+    #endif
 
-    /// Initialize multimodal context if mmproj is available
+    /// Get the model name from the path for mmproj lookup
+    private var currentModelName: String {
+        let pathString = String(cString: path)
+        let url = URL(fileURLWithPath: pathString)
+        return url.lastPathComponent  // e.g., "gemma-3-4b-it-Q4_K_M.gguf"
+    }
+
+    /// Initialize multimodal context if mmproj is available for this model
     @MainActor
     private func initializeMultimodalIfNeeded() -> Bool {
+        #if os(macOS)
         guard multimodalContext == nil else { return true }
         guard let model = model else { return false }
 
         let manager = LlamaMultimodalManager.shared
-        guard let mmprojPath = manager.currentMmprojPath else {
-            print("⚠️ No mmproj file selected for vision")
+        let modelName = currentModelName
+        guard let mmprojPath = manager.getMmprojPath(forModel: modelName) else {
+            print("⚠️ No mmproj file associated with model: \(modelName)")
             return false
         }
 
@@ -1087,13 +1100,20 @@ open class LLM: ObservableObject {
         )
 
         return multimodalContext != nil
+        #else
+        return false        
+        #endif
     }
 
-    /// Check if vision/multimodal is available
+    /// Check if vision/multimodal is available for this model
     @MainActor
     public var isVisionAvailable: Bool {
+        #if os(macOS)
         let manager = LlamaMultimodalManager.shared
-        return manager.currentMmprojPath != nil && model != nil
+        return manager.modelHasVisionSupport(currentModelName) && model != nil
+        #else
+        return false
+        #endif
     }
 
     /// Respond to a prompt with an attached image
@@ -1102,9 +1122,24 @@ open class LLM: ObservableObject {
     private func respondWithImage(to input: String, imageData: Data) async {
         // Check if multimodal is available
         let initialized = await MainActor.run { initializeMultimodalIfNeeded() }
+        #if os(macOS)
         guard initialized, let mmCtx = multimodalContext else {
-            // No vision support - fall back to text only with a note
-            await respond(to: "[Note: Vision not available. Download an mmproj file in Model Management to enable image understanding.]\n\n\(input)")
+            // No vision support - show helpful guidance instead of processing
+            let modelName = currentModelName.replacingOccurrences(of: ".gguf", with: "")
+            let guidance = """
+            **Vision not available for \(modelName)**
+
+            To enable image understanding for this model:
+
+            1. Go to **Settings → Model Management**
+            2. Scroll down to **Vision Models (mmproj)**
+            3. Download an mmproj file (e.g., gemma-3-4b-mmproj for Gemma 3 models)
+            4. Long-press on your model and select **Set Vision Model**
+            5. Choose the downloaded mmproj to associate with this model
+
+            After setup, you'll be able to send images with your prompts.
+            """
+            await setOutput(to: guidance)
             return
         }
 
@@ -1206,8 +1241,10 @@ open class LLM: ObservableObject {
             startPosition: currentPosition,
             input: input
         )
+        #endif
     }
 
+    #if os(macOS)
     /// Split the vision prompt into text before and after the image
     /// Returns (textBeforeImage, textAfterImage)
     private func getVisionPromptParts(_ input: String) -> (String, String) {
@@ -1337,8 +1374,9 @@ open class LLM: ObservableObject {
             history.append(Chat(role: .bot, content: trimmed))
         }
     }
+    #endif
 
-    
+
     open func respond(to input: String) async {
         await respond(to: input) { [self] response in
             await setOutput(to: "")
