@@ -158,6 +158,9 @@ class ChatModel: ObservableObject {
     // Flag to prevent UserDefaults overwrite during locking
     private var isLockingPrivateSection: Bool = false
 
+    // Re-entrancy guard to prevent recursive save calls
+    private var isSaving: Bool = false
+
     // MARK: - Prompt Queue Progress Tracking
     // These track progress for template and repeat prompt executions
     // Stored here (not in ChatView @State) so they persist across view recreations during model reloads
@@ -729,6 +732,14 @@ if let contents = contents {
     }
     
     public func save(_ removal: Bool = false, _ addition: Bool = false, _ update: Bool = false) {
+        // Re-entrancy guard to prevent recursive save calls from @Published triggers
+        guard !isSaving else {
+            print("⚠️ SAVE: Skipping re-entrant save call")
+            return
+        }
+        isSaving = true
+        defer { isSaving = false }
+
         // print("💾 SAVE: Starting save operation...")
 
         // CRITICAL: Load latest from disk first to avoid overwriting changes from other devices
@@ -774,21 +785,21 @@ if let contents = contents {
             }
         }
 
-        // Update in-memory conversations with merged result, sorted by lastAccessed (most recent first)
-        self.conversations = Array(mergedConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
-        // print("💾 SAVE: After merge, have \(self.conversations.count) total conversations (sorted by lastAccessed)")
+        // Create the sorted array as a local copy first
+        var sortedConversations = Array(mergedConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
+        // print("💾 SAVE: After merge, have \(sortedConversations.count) total conversations (sorted by lastAccessed)")
 
         // Update current conversation from merged array if it exists
         if let currentID = current?.id {
-            if let mergedCurrent = self.conversations.first(where: { $0.id == currentID }) {
+            if let mergedCurrent = sortedConversations.first(where: { $0.id == currentID }) {
                 print("🐛 [ChatModel.save] Refreshing current from merged array, lastViewedMediaIndex: \(current?.lastViewedMediaIndex?.description ?? "nil") -> \(mergedCurrent.lastViewedMediaIndex?.description ?? "nil")")
                 current = mergedCurrent
             }
         }
 
-        // Clean up duplicate empty conversations before saving
+        // Clean up duplicate empty conversations before saving - use local copy
         var seenEmptyConversation = false
-        self.conversations = self.conversations.filter { convo in
+        sortedConversations = sortedConversations.filter { convo in
             let isEmpty = convo.messages.count == 1 &&
                          convo.messages.first?.content == defaultMessage.content &&
                          convo.history.isEmpty
@@ -805,11 +816,14 @@ if let contents = contents {
             return true
         }
 
+        // Update in-memory conversations AFTER all processing is done
+        self.conversations = sortedConversations
+
         // Create backup before saving (for migration safety)
         createBackupBeforeSaving()
 
-        // print("💾 CHATMODEL: Storing \(conversations.count) conversations to conversations.json...")
-        Storage.store(conversations, to: .cloud, as: "conversations.json")
+        // print("💾 CHATMODEL: Storing \(sortedConversations.count) conversations to conversations.json...")
+        Storage.store(sortedConversations, to: .cloud, as: "conversations.json")
         // print("💾 CHATMODEL: Storage.store() completed")
 
         // Save private conversations encrypted (with same merge logic)
@@ -990,20 +1004,24 @@ if let contents = contents {
             }
         }
 
-        // Update in-memory private conversations with merged result, sorted by lastAccessed (most recent first)
-        self.privateConversations = Array(mergedPrivateConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
-        // print("💾 SAVE PRIVATE: After merge, have \(self.privateConversations.count) total private conversations")
+        // Create the sorted array as a local copy first
+        let sortedPrivateConversations = Array(mergedPrivateConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
+
+        // Update in-memory private conversations with merged result
+        self.privateConversations = sortedPrivateConversations
+        // print("💾 SAVE PRIVATE: After merge, have \(sortedPrivateConversations.count) total private conversations")
 
         // Update current conversation from merged array if it's a private conversation
         if let currentID = current?.id, current?.isPrivate == true {
-            if let mergedCurrent = self.privateConversations.first(where: { $0.id == currentID }) {
+            if let mergedCurrent = sortedPrivateConversations.first(where: { $0.id == currentID }) {
                 print("🐛 [ChatModel.savePrivate] Refreshing current from merged array, lastViewedMediaIndex: \(current?.lastViewedMediaIndex?.description ?? "nil") -> \(mergedCurrent.lastViewedMediaIndex?.description ?? "nil")")
                 current = mergedCurrent
             }
         }
 
-        // Filter out empty private conversations
-        let nonEmptyPrivateConversations = privateConversations.filter { convo in
+        // Filter out empty private conversations - use our local copy, not self.privateConversations
+        // This avoids issues if @Published triggers cause modifications during this function
+        let nonEmptyPrivateConversations = sortedPrivateConversations.filter { convo in
             !(convo.messages.count == 1 &&
               convo.messages.first?.content == defaultMessage.content &&
               convo.history.isEmpty)
