@@ -1,0 +1,36 @@
+framework module llama {
+    umbrella header "llama.h"
+
+    export *
+    module * { export * }
+
+    explicit module ggml {
+        header "ggml.h"
+        header "ggml-alloc.h"
+        header "ggml-backend.h"
+        header "ggml-metal.h"
+        header "ggml-cpu.h"
+        header "ggml-opt.h"
+        export *
+    }
+
+    explicit module gguf {
+        header "gguf.h"
+        export *
+    }
+
+    explicit module clip {
+        header "clip.h"
+        export *
+    }
+
+    explicit module mtmd {
+        header "mtmd.h"
+        export *
+    }
+
+    link "c++"
+    link framework "Accelerate"
+    link framework "Metal"
+    link framework "Foundation"
+}
