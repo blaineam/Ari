@@ -28,4 +28,9 @@ framework module llama {
         header "mtmd.h"
         export *
     }
+
+    link "c++"
+    link framework "Accelerate"
+    link framework "Metal"
+    link framework "Foundation"
 }
