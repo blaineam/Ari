@@ -755,6 +755,24 @@ struct ChatView: View {
             modelRefreshTimer?.invalidate()
             modelRefreshTimer = nil
         }
+        #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: LlamaMultimodalManager.mmprojAssociationChangedNotification)) { notification in
+            // Mmproj association changed - update vision availability UI
+            if let modelName = notification.userInfo?["modelName"] as? String {
+                // If the changed model is the currently selected local model, refresh the UI
+                if modelName == selectedLocalModel {
+                    // Force update of suggested prompts (which checks vision support)
+                    updateSuggestedPrompts()
+
+                    // If bot is using local model and mmproj was deleted, reset multimodal context
+                    if !useSelectedModel {
+                        // The LLM class will reinitialize multimodal context on next vision request
+                        print("🔄 Mmproj association changed for current model: \(modelName)")
+                    }
+                }
+            }
+        }
+        #endif
         .onChange(of: useSelectedModel) { _, _ in
             // Update prompts when switching between local and cloud models
             updateSuggestedPrompts()
@@ -3220,8 +3238,13 @@ struct ChatView: View {
         case .ollama:
             return true // Ollama supports vision with multimodal models like llava, llava-phi3, bakllava, etc.
         case .local:
-            // Vision is available for local models if an mmproj file is selected
-            return LlamaMultimodalManager.shared.currentMmprojPath != nil
+            #if os(macOS)
+            // Vision is available for local models if an mmproj file is associated with the selected model
+            return LlamaMultimodalManager.shared.modelHasVisionSupport(selectedLocalModel)
+            #else
+            // Local multimodal not yet supported on iOS
+            return false
+            #endif
         case .drawThings:
             return false // Draw Things is for image generation, not vision input
         }

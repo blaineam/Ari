@@ -415,19 +415,92 @@ public class LlamaMultimodalManager: ObservableObject {
 
     public static let shared = LlamaMultimodalManager()
 
+    /// Notification posted when mmproj associations change (for model reload)
+    public static let mmprojAssociationChangedNotification = Notification.Name("MmprojAssociationChanged")
+
     @Published public var isProcessing = false
-    @Published public var currentMmprojPath: String?
     @Published public var downloadedMmproj: [String] = []
     @Published public var downloadProgress: [String: Double] = [:]
+    @Published public var modelMmprojAssociations: [String: String] = [:] // modelName -> mmprojName
 
     private var multimodalContext: MultimodalContext?
 
     // UserDefaults keys
-    private let selectedMmprojKey = "SelectedMmprojFile"
     private let downloadedMmprojKey = "DownloadedMmprojFiles"
+    private let modelMmprojAssociationsKey = "ModelMmprojAssociations"
 
     private init() {
         loadDownloadedMmproj()
+        loadModelMmprojAssociations()
+    }
+
+    // MARK: - Model-Mmproj Association
+
+    private func loadModelMmprojAssociations() {
+        if let saved = UserDefaults.standard.dictionary(forKey: modelMmprojAssociationsKey) as? [String: String] {
+            modelMmprojAssociations = saved
+        }
+    }
+
+    private func saveModelMmprojAssociations() {
+        UserDefaults.standard.set(modelMmprojAssociations, forKey: modelMmprojAssociationsKey)
+    }
+
+    /// Get the mmproj path associated with a specific model
+    public func getMmprojPath(forModel modelName: String) -> String? {
+        guard let mmprojName = modelMmprojAssociations[modelName] else {
+            return nil
+        }
+        let path = mmprojDirectory().appendingPathComponent("\(mmprojName).gguf").path
+        // Verify the file still exists
+        if FileManager.default.fileExists(atPath: path) {
+            return path
+        }
+        return nil
+    }
+
+    /// Get the mmproj name associated with a specific model
+    public func getMmprojName(forModel modelName: String) -> String? {
+        return modelMmprojAssociations[modelName]
+    }
+
+    /// Associate an mmproj with a specific model
+    public func setMmproj(_ mmprojName: String, forModel modelName: String) {
+        modelMmprojAssociations[modelName] = mmprojName
+        saveModelMmprojAssociations()
+        // Reset context so it gets reloaded with new mmproj
+        multimodalContext = nil
+        // Notify observers that vision capability changed for this model
+        NotificationCenter.default.post(
+            name: Self.mmprojAssociationChangedNotification,
+            object: nil,
+            userInfo: ["modelName": modelName, "mmprojName": mmprojName]
+        )
+    }
+
+    /// Remove mmproj association for a model
+    public func removeMmprojAssociation(forModel modelName: String) {
+        modelMmprojAssociations.removeValue(forKey: modelName)
+        saveModelMmprojAssociations()
+        multimodalContext = nil
+        // Notify observers that vision capability changed for this model
+        NotificationCenter.default.post(
+            name: Self.mmprojAssociationChangedNotification,
+            object: nil,
+            userInfo: ["modelName": modelName, "mmprojName": NSNull()]
+        )
+    }
+
+    /// Check if a model has vision support (has an mmproj associated)
+    public func modelHasVisionSupport(_ modelName: String) -> Bool {
+        return getMmprojPath(forModel: modelName) != nil
+    }
+
+    /// Get the current mmproj path for a model (for compatibility)
+    public var currentMmprojPath: String? {
+        // This is deprecated - use getMmprojPath(forModel:) instead
+        // Kept for backward compatibility during transition
+        return nil
     }
 
     // MARK: - mmproj Management
@@ -445,18 +518,12 @@ public class LlamaMultimodalManager: ObservableObject {
         if let saved = UserDefaults.standard.stringArray(forKey: downloadedMmprojKey) {
             downloadedMmproj = saved
         }
-        currentMmprojPath = UserDefaults.standard.string(forKey: selectedMmprojKey)
+        // Also refresh from disk to catch any manually added files
+        refreshMmprojList()
     }
 
     private func saveDownloadedMmproj() {
         UserDefaults.standard.set(downloadedMmproj, forKey: downloadedMmprojKey)
-    }
-
-    public func selectMmproj(_ path: String) {
-        currentMmprojPath = path
-        UserDefaults.standard.set(path, forKey: selectedMmprojKey)
-        // Reset context so it gets reloaded with new mmproj
-        multimodalContext = nil
     }
 
     /// Get the documents directory path for mmproj files
@@ -513,11 +580,19 @@ public class LlamaMultimodalManager: ObservableObject {
         downloadedMmproj.removeAll { $0 == name }
         saveDownloadedMmproj()
 
-        if currentMmprojPath == path.path {
-            currentMmprojPath = nil
-            UserDefaults.standard.removeObject(forKey: selectedMmprojKey)
-            multimodalContext = nil
+        // Remove any model associations that used this mmproj and notify for each
+        let modelsUsingThis = Array(modelMmprojAssociations.filter { $0.value == name }.keys)
+        for modelName in modelsUsingThis {
+            modelMmprojAssociations.removeValue(forKey: modelName)
+            // Notify that this model lost vision support
+            NotificationCenter.default.post(
+                name: Self.mmprojAssociationChangedNotification,
+                object: nil,
+                userInfo: ["modelName": modelName, "mmprojName": NSNull(), "deleted": true]
+            )
         }
+        saveModelMmprojAssociations()
+        multimodalContext = nil
     }
 
     /// Refresh the list of downloaded mmproj files by scanning the directory
@@ -544,11 +619,15 @@ public class LlamaMultimodalManager: ObservableObject {
     // MARK: - Context Management
 
     /// Initialize multimodal context for a model
-    public func initializeContext(model: OpaquePointer, mmprojPath: String? = nil) -> Bool {
-        let path = mmprojPath ?? currentMmprojPath
+    /// - Parameters:
+    ///   - model: The llama model pointer
+    ///   - modelName: The name of the model file (used to look up associated mmproj)
+    ///   - mmprojPath: Optional explicit mmproj path (overrides association lookup)
+    public func initializeContext(model: OpaquePointer, modelName: String, mmprojPath: String? = nil) -> Bool {
+        let path = mmprojPath ?? getMmprojPath(forModel: modelName)
 
         guard let mmprojPath = path else {
-            print("❌ No mmproj file selected")
+            print("❌ No mmproj associated with model: \(modelName)")
             return false
         }
 
@@ -717,8 +796,9 @@ public struct MmprojListView: View {
     }
 
     private func downloadedRow(_ name: String) -> some View {
-        let isSelected = manager.currentMmprojPath?.contains(name) ?? false
         let modelFamily = LlamaMultimodalManager.availableMmproj.first { $0.name == name }?.modelFamily ?? ""
+        // Count how many models use this mmproj
+        let usageCount = manager.modelMmprojAssociations.values.filter { $0 == name }.count
 
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
@@ -726,10 +806,14 @@ public struct MmprojListView: View {
                     Text(name)
                         .font(.system(.body, design: .default))
                         .fontWeight(.medium)
-                    if isSelected {
-                        Image(systemName: "checkmark.circle.fill")
+                    if usageCount > 0 {
+                        Text("\(usageCount) model\(usageCount > 1 ? "s" : "")")
+                            .font(.caption2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.green.opacity(0.2))
                             .foregroundColor(.green)
-                            .font(.caption)
+                            .cornerRadius(4)
                     }
                 }
                 Text(modelFamily)
@@ -743,20 +827,7 @@ public struct MmprojListView: View {
         .background(Color.secondary.opacity(0.1))
         .cornerRadius(8)
         .contentShape(Rectangle())
-        .onTapGesture {
-            let path = manager.mmprojDirectory().appendingPathComponent("\(name).gguf").path
-            manager.selectMmproj(path)
-        }
         .contextMenu {
-            Button {
-                let path = manager.mmprojDirectory().appendingPathComponent("\(name).gguf").path
-                manager.selectMmproj(path)
-            } label: {
-                Label(isSelected ? "Selected" : "Select", systemImage: "checkmark")
-            }
-
-            Divider()
-
             Button(role: .destructive) {
                 mmprojToDelete = name
                 showingDeleteAlert = true
@@ -867,18 +938,23 @@ public struct MmprojManagementSection: View {
     }
 
     private func downloadedRow(_ name: String) -> some View {
-        let isSelected = manager.currentMmprojPath?.contains(name) ?? false
         let modelFamily = LlamaMultimodalManager.availableMmproj.first { $0.name == name }?.modelFamily ?? ""
+        // Count how many models use this mmproj
+        let usageCount = manager.modelMmprojAssociations.values.filter { $0 == name }.count
 
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
-                HStack {
+                HStack(spacing: 6) {
                     Text(name)
                         .font(.headline)
-                    if isSelected {
-                        Image(systemName: "checkmark.circle.fill")
+                    if usageCount > 0 {
+                        Text("\(usageCount) model\(usageCount > 1 ? "s" : "")")
+                            .font(.caption2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.green.opacity(0.2))
                             .foregroundColor(.green)
-                            .font(.caption)
+                            .cornerRadius(4)
                     }
                 }
                 Text(modelFamily)
@@ -888,20 +964,7 @@ public struct MmprojManagementSection: View {
             Spacer()
         }
         .contentShape(Rectangle())
-        .onTapGesture {
-            let path = manager.mmprojDirectory().appendingPathComponent("\(name).gguf").path
-            manager.selectMmproj(path)
-        }
         .contextMenu {
-            Button {
-                let path = manager.mmprojDirectory().appendingPathComponent("\(name).gguf").path
-                manager.selectMmproj(path)
-            } label: {
-                Label(isSelected ? "Selected" : "Select", systemImage: "checkmark")
-            }
-
-            Divider()
-
             Button(role: .destructive) {
                 mmprojToDelete = name
                 showingDeleteAlert = true
