@@ -161,6 +161,18 @@ class ChatModel: ObservableObject {
     // Re-entrancy guard to prevent recursive save calls
     private var isSaving: Bool = false
 
+    /// Creates a deep copy of conversations by encoding and decoding
+    /// This breaks any copy-on-write sharing that could cause memory corruption
+    private func deepCopy(_ conversations: [Conversation]) -> [Conversation] {
+        do {
+            let data = try JSONEncoder().encode(conversations)
+            return try JSONDecoder().decode([Conversation].self, from: data)
+        } catch {
+            print("⚠️ Failed to deep copy conversations: \(error)")
+            return conversations
+        }
+    }
+
     // MARK: - Prompt Queue Progress Tracking
     // These track progress for template and repeat prompt executions
     // Stored here (not in ChatView @State) so they persist across view recreations during model reloads
@@ -742,10 +754,14 @@ if let contents = contents {
 
         // print("💾 SAVE: Starting save operation...")
 
-        // CRITICAL: Load latest from disk first to avoid overwriting changes from other devices
+        // CRITICAL: Create a deep copy of in-memory conversations FIRST
+        // This breaks all COW sharing that could cause use-after-free crashes
+        let memoryConversations = deepCopy(self.conversations)
+
+        // Load latest from disk to avoid overwriting changes from other devices
         let diskConversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) ?? []
         // print("💾 SAVE: Loaded \(diskConversations.count) conversations from disk")
-        // print("💾 SAVE: Current in-memory has \(conversations.count) conversations")
+        // print("💾 SAVE: Current in-memory has \(memoryConversations.count) conversations")
 
         // Merge disk and in-memory conversations
         var mergedConversations: [UUID: Conversation] = [:]
@@ -760,7 +776,8 @@ if let contents = contents {
         }
 
         // Then merge in-memory conversations, preferring newer versions
-        for memConvo in self.conversations {
+        // Use the deep-copied memoryConversations to avoid COW issues
+        for memConvo in memoryConversations {
             if let diskConvo = mergedConversations[memConvo.id] {
                 // Conversation exists in both - use timestamp and content to decide
                 if memConvo.lastModified > diskConvo.lastModified {
@@ -956,6 +973,10 @@ if let contents = contents {
         let cloudURL = Storage.getCloudURL()
         let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
 
+        // CRITICAL: Create a deep copy of in-memory conversations FIRST
+        // This breaks all COW sharing that could cause use-after-free crashes
+        let memoryConversations = deepCopy(self.privateConversations)
+
         // Load existing private conversations from disk
         var diskPrivateConversations: [Conversation] = []
         if FileManager.default.fileExists(atPath: privateConversationsURL.path) {
@@ -982,7 +1003,8 @@ if let contents = contents {
         }
 
         // Then merge in-memory conversations, preferring newer versions
-        for memConvo in self.privateConversations {
+        // Use the deep-copied memoryConversations to avoid COW issues
+        for memConvo in memoryConversations {
             if let diskConvo = mergedPrivateConversations[memConvo.id] {
                 // Conversation exists in both - use timestamp and content to decide
                 if memConvo.lastModified > diskConvo.lastModified {
@@ -1006,10 +1028,29 @@ if let contents = contents {
 
         // Create the sorted array as a local copy first
         let sortedPrivateConversations = Array(mergedPrivateConversations.values).sorted { $0.lastAccessed > $1.lastAccessed }
-
-        // Update in-memory private conversations with merged result
-        self.privateConversations = sortedPrivateConversations
         // print("💾 SAVE PRIVATE: After merge, have \(sortedPrivateConversations.count) total private conversations")
+
+        // Filter out empty private conversations BEFORE updating @Published properties
+        // This ensures we don't hold references that could be invalidated by @Published triggers
+        let filteredConversations = sortedPrivateConversations.filter { convo in
+            !(convo.messages.count == 1 &&
+              convo.messages.first?.content == defaultMessage.content &&
+              convo.history.isEmpty)
+        }
+
+        // Encode to JSON BEFORE updating any @Published properties
+        // This ensures the encoding captures a stable snapshot
+        var jsonData: Data?
+        if !filteredConversations.isEmpty {
+            do {
+                jsonData = try JSONEncoder().encode(filteredConversations)
+            } catch {
+                print("Error encoding private conversations: \(error)")
+            }
+        }
+
+        // NOW update @Published properties - after encoding is complete
+        self.privateConversations = sortedPrivateConversations
 
         // Update current conversation from merged array if it's a private conversation
         if let currentID = current?.id, current?.isPrivate == true {
@@ -1019,23 +1060,15 @@ if let contents = contents {
             }
         }
 
-        // Filter out empty private conversations - use our local copy, not self.privateConversations
-        // This avoids issues if @Published triggers cause modifications during this function
-        let nonEmptyPrivateConversations = sortedPrivateConversations.filter { convo in
-            !(convo.messages.count == 1 &&
-              convo.messages.first?.content == defaultMessage.content &&
-              convo.history.isEmpty)
-        }
-
-        guard !nonEmptyPrivateConversations.isEmpty else {
-            // If no private conversations, remove the file
+        // Write to disk
+        guard let dataToWrite = jsonData else {
+            // If no data (empty or error), remove the file
             try? FileManager.default.removeItem(at: privateConversationsURL)
             return
         }
 
         do {
-            let jsonData = try JSONEncoder().encode(nonEmptyPrivateConversations)
-            let encryptedData = try EncryptionManager.shared.encrypt(jsonData)
+            let encryptedData = try EncryptionManager.shared.encrypt(dataToWrite)
 
             // Write with FileHandle to ensure proper synchronization
             FileManager.default.createFile(atPath: privateConversationsURL.path, contents: nil, attributes: nil)
@@ -1046,7 +1079,7 @@ if let contents = contents {
             try fileHandle.write(contentsOf: encryptedData)
             try fileHandle.synchronize() // Force flush to disk
 
-            print("💾 Saved \(nonEmptyPrivateConversations.count) private conversations (encrypted)")
+            print("💾 Saved \(filteredConversations.count) private conversations (encrypted)")
         } catch {
             print("Error saving private conversations: \(error)")
         }
