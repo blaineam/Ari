@@ -115,6 +115,7 @@ struct ConversationV5: Codable {
     var selectedModel: String
 }
 
+@MainActor
 class ChatModel: ObservableObject {
     static let shared = ChatModel()
 
@@ -432,8 +433,9 @@ class ChatModel: ObservableObject {
         return migratedConversations.sorted { $0.lastAccessed > $1.lastAccessed }
     }
     
-    deinit {
-        save()
+    nonisolated deinit {
+        // Note: Can't call @MainActor save() from deinit
+        // Saving is handled during normal app lifecycle (update, select, etc.)
     }
 
     /// Compares two conversations and returns true if `convo1` has more content than `convo2`
