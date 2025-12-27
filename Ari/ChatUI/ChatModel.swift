@@ -161,17 +161,12 @@ class ChatModel: ObservableObject {
     // Re-entrancy guard to prevent recursive save calls
     private var isSaving: Bool = false
 
-    /// Creates a deep copy of conversations by encoding and decoding
-    /// This breaks any copy-on-write sharing that could cause memory corruption
-    private func deepCopy(_ conversations: [Conversation]) -> [Conversation] {
-        do {
-            let data = try JSONEncoder().encode(conversations)
-            return try JSONDecoder().decode([Conversation].self, from: data)
-        } catch {
-            print("⚠️ Failed to deep copy conversations: \(error)")
-            return conversations
-        }
-    }
+    // Track if private conversations need saving (to avoid unnecessary access)
+    private var privateConversationsNeedSave: Bool = false
+
+    // Debounce timer to avoid saving during Combine observation chains
+    private var saveDebounceTask: Task<Void, Never>?
+    private var pendingSaveArgs: (removal: Bool, addition: Bool, update: Bool)?
 
     // MARK: - Prompt Queue Progress Tracking
     // These track progress for template and repeat prompt executions
@@ -640,6 +635,7 @@ if let contents = contents {
                 // print("💾 CHATMODEL: Creating new private conversation: \(conversation.id)")
                 self.privateConversations.insert(conversation, at: 0)
                 self.current = conversation
+                privateConversationsNeedSave = true
             }
         } else {
             if currentIsEmpty,
@@ -695,9 +691,12 @@ if let contents = contents {
     }
     
     public func update(_ conversation: Conversation?) {
-        guard var convo = conversation else { return }
+        guard let inputConvo = conversation else { return }
 
-        print("🐛 [ChatModel.update] Called with lastViewedMediaIndex = \(convo.lastViewedMediaIndex?.description ?? "nil")")
+        print("🐛 [ChatModel.update] Called with lastViewedMediaIndex = \(inputConvo.lastViewedMediaIndex?.description ?? "nil")")
+
+        // Use a mutable copy of the input conversation
+        var convo = inputConvo
 
         // Update timestamp to track modification
         convo.lastModified = Date()
@@ -708,6 +707,7 @@ if let contents = contents {
                 print("🐛 [ChatModel.update] Before update array: privateConversations[\(index)].lastViewedMediaIndex = \(self.privateConversations[index].lastViewedMediaIndex?.description ?? "nil")")
                 self.privateConversations[index] = convo
                 print("🐛 [ChatModel.update] After update array: privateConversations[\(index)].lastViewedMediaIndex = \(self.privateConversations[index].lastViewedMediaIndex?.description ?? "nil")")
+                privateConversationsNeedSave = true
                 if let currentId = current?.id, currentId == convo.id {
                     print("🐛 [ChatModel.update] Setting current (private), lastViewedMediaIndex = \(convo.lastViewedMediaIndex?.description ?? "nil")")
                     current = convo
@@ -744,6 +744,24 @@ if let contents = contents {
     }
     
     public func save(_ removal: Bool = false, _ addition: Bool = false, _ update: Bool = false) {
+        // Debounce saves to avoid running during Combine observation chains
+        // This prevents memory corruption when @Published arrays are accessed during callbacks
+        pendingSaveArgs = (removal, addition, update)
+
+        // Cancel any pending save task
+        saveDebounceTask?.cancel()
+
+        // Schedule the actual save to run after current run loop iteration completes
+        saveDebounceTask = Task { @MainActor [weak self] in
+            // Small delay to ensure Combine callbacks complete
+            try? await Task.sleep(nanoseconds: 10_000_000) // 10ms
+
+            guard !Task.isCancelled else { return }
+            self?.performSave()
+        }
+    }
+
+    private func performSave() {
         // Re-entrancy guard to prevent recursive save calls from @Published triggers
         guard !isSaving else {
             print("⚠️ SAVE: Skipping re-entrant save call")
@@ -754,9 +772,8 @@ if let contents = contents {
 
         // print("💾 SAVE: Starting save operation...")
 
-        // CRITICAL: Create a deep copy of in-memory conversations FIRST
-        // This breaks all COW sharing that could cause use-after-free crashes
-        let memoryConversations = deepCopy(self.conversations)
+        // Take a snapshot of conversations - direct access, no encoding
+        let memoryConversations = Array(self.conversations)
 
         // Load latest from disk to avoid overwriting changes from other devices
         let diskConversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) ?? []
@@ -776,7 +793,6 @@ if let contents = contents {
         }
 
         // Then merge in-memory conversations, preferring newer versions
-        // Use the deep-copied memoryConversations to avoid COW issues
         for memConvo in memoryConversations {
             if let diskConvo = mergedConversations[memConvo.id] {
                 // Conversation exists in both - use timestamp and content to decide
@@ -843,8 +859,12 @@ if let contents = contents {
         Storage.store(sortedConversations, to: .cloud, as: "conversations.json")
         // print("💾 CHATMODEL: Storage.store() completed")
 
-        // Save private conversations encrypted (with same merge logic)
-        savePrivateConversationsWithMerge()
+        // Only save private conversations if they were actually modified
+        // This avoids touching privateConversations array when not needed, preventing COW corruption
+        if privateConversationsNeedSave {
+            privateConversationsNeedSave = false
+            savePrivateConversationsWithMerge()
+        }
     }
 
     /// Creates a backup of conversations.json before overwriting
@@ -973,9 +993,8 @@ if let contents = contents {
         let cloudURL = Storage.getCloudURL()
         let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
 
-        // CRITICAL: Create a deep copy of in-memory conversations FIRST
-        // This breaks all COW sharing that could cause use-after-free crashes
-        let memoryConversations = deepCopy(self.privateConversations)
+        // Take a snapshot of private conversations - direct access, no encoding
+        let memoryConversations = Array(self.privateConversations)
 
         // Load existing private conversations from disk
         var diskPrivateConversations: [Conversation] = []
@@ -1003,7 +1022,6 @@ if let contents = contents {
         }
 
         // Then merge in-memory conversations, preferring newer versions
-        // Use the deep-copied memoryConversations to avoid COW issues
         for memConvo in memoryConversations {
             if let diskConvo = mergedPrivateConversations[memConvo.id] {
                 // Conversation exists in both - use timestamp and content to decide
@@ -1090,6 +1108,7 @@ if let contents = contents {
         newConversation.isPrivate = true
         privateConversations.insert(newConversation, at: 0)
         current = newConversation
+        privateConversationsNeedSave = true
         save()
     }
 
@@ -1111,6 +1130,7 @@ if let contents = contents {
         }
 
         privateConversations.removeAll { $0.id == conversation.id }
+        privateConversationsNeedSave = true
         save()
     }
 
@@ -1121,6 +1141,7 @@ if let contents = contents {
             self.privateConversations[index] = updatedConvo
             self.current = updatedConvo
             self.privateConversations.move(updatedConvo, to: 0)
+            privateConversationsNeedSave = true
             save()
         }
     }
