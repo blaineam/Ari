@@ -942,6 +942,14 @@ struct ChatView: View {
             updateIdleTimerState()
             #endif
         }
+        #if os(iOS)
+        .onChange(of: loading) { oldValue, newValue in
+            // Update idle timer when loading state changes (covers image/video generation)
+            if oldValue != newValue {
+                updateIdleTimerState()
+            }
+        }
+        #endif
         .sheet(isPresented: $showingModelDownload) {
             PrivacyBlurWrapper {
                 ModelManagementView(selectedLocalModel: $selectedLocalModel)
