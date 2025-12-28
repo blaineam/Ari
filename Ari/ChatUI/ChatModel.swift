@@ -198,6 +198,8 @@ class ChatModel: ObservableObject {
     // This prevents premature model unloading when switching providers in other conversations
     @Published var conversationsUsingLocalModel: Set<UUID> = []
 
+    nonisolated(unsafe) private var iCloudResolvedObserver: NSObjectProtocol?
+
     private init() {
         // Try to load existing conversations with migration support
         self.conversations = loadConversationsWithMigration()
@@ -209,6 +211,43 @@ class ChatModel: ObservableObject {
             add(Conversation())
         } else {
             current = self.conversations.first
+        }
+
+        // Listen for iCloud URL resolution - reload conversations if we loaded from local storage
+        // before iCloud was ready (race condition fix)
+        iCloudResolvedObserver = NotificationCenter.default.addObserver(
+            forName: iCloudManager.iCloudURLResolvedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.reloadFromiCloudIfNeeded()
+            }
+        }
+    }
+
+    /// Reloads conversations from iCloud after URL resolution (fixes race condition)
+    private func reloadFromiCloudIfNeeded() {
+        print("☁️ iCloud URL resolved - checking if reload needed...")
+
+        // Reload regular conversations
+        let reloadedConversations = loadConversationsWithMigration()
+        if reloadedConversations.count > self.conversations.count {
+            print("☁️ Found \(reloadedConversations.count) conversations in iCloud (had \(self.conversations.count))")
+            self.conversations = reloadedConversations
+            if current == nil || !conversations.contains(where: { $0.id == current?.id }) {
+                current = conversations.first
+            }
+        }
+
+        // Reload private conversations - this is critical as they may have been missed
+        let reloadedPrivate = loadPrivateConversations()
+        if reloadedPrivate.count > self.privateConversations.count {
+            print("🔒 Found \(reloadedPrivate.count) private conversations in iCloud (had \(self.privateConversations.count))")
+            self.privateConversations = reloadedPrivate
+        } else if self.privateConversations.isEmpty && !reloadedPrivate.isEmpty {
+            print("🔒 Recovered \(reloadedPrivate.count) private conversations from iCloud!")
+            self.privateConversations = reloadedPrivate
         }
     }
 
@@ -446,6 +485,11 @@ class ChatModel: ObservableObject {
     nonisolated deinit {
         // Note: Can't call @MainActor save() from deinit
         // Saving is handled during normal app lifecycle (update, select, etc.)
+
+        // Clean up iCloud observer
+        if let observer = iCloudResolvedObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     /// Compares two conversations and returns true if `convo1` has more content than `convo2`
