@@ -87,7 +87,9 @@
       "Bash(git branch:*)",
       "Bash(git push:*)",
       "Bash(git remote set-url:*)",
-      "Bash(./build-llama.sh:*)"
+      "Bash(./build-llama.sh:*)",
+      "Bash(wc:*)",
+      "Bash(git tag:*)"
     ],
     "deny": [],
     "ask": [],
