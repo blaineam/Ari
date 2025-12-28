@@ -60,6 +60,31 @@ struct AriVideoMediaItem: MediaItem, AriMediaItemWithFilename {
         return await generateThumbnail(from: videoURL)
     }
 
+    /// Optimized thumbnail loading for video - uses stored thumbnail or generates efficiently
+    func loadThumbnail(targetSize: CGFloat) async -> PlatformImage? {
+        let thumbnailFilename = filename.replacingOccurrences(of: ".mp4", with: "_thumb.jpg")
+        let thumbnailURL = getVideoDirectory().appendingPathComponent(thumbnailFilename)
+
+        if FileManager.default.fileExists(atPath: thumbnailURL.path) {
+            if isPrivate {
+                if let data = try? Data(contentsOf: thumbnailURL),
+                   let decryptedData = EncryptionManager.shared.decryptData(data) {
+                    // Use ImageIO for efficient downsampling
+                    return ThumbnailCache.createThumbnail(from: decryptedData, targetSize: targetSize)
+                }
+            } else {
+                // Use ImageIO for efficient downsampling directly from file
+                return ThumbnailCache.createThumbnail(from: thumbnailURL, targetSize: targetSize)
+            }
+        }
+
+        // Fallback: generate thumbnail from video
+        if let fullImage = await loadImage() {
+            return ThumbnailCache.createThumbnail(from: fullImage, targetSize: targetSize)
+        }
+        return nil
+    }
+
     func loadVideoURL() async -> URL? {
         let videoURL = getVideoURL()
 
@@ -267,6 +292,42 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
 
     func loadVideoURL() async -> URL? {
         nil
+    }
+
+    /// Optimized thumbnail loading using ImageIO for efficient downsampling
+    /// This avoids loading full-resolution images into memory for gallery thumbnails
+    func loadThumbnail(targetSize: CGFloat) async -> PlatformImage? {
+        let url = getImageURL()
+
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return nil
+        }
+
+        do {
+            let coordinator = NSFileCoordinator()
+            var coordinatedURL: URL?
+            var coordinationError: NSError?
+
+            coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { newURL in
+                coordinatedURL = newURL
+            }
+
+            guard coordinationError == nil, let fileURL = coordinatedURL else {
+                return nil
+            }
+
+            if isPrivate {
+                // For encrypted images, decrypt first then use ImageIO
+                guard let data = try? Data(contentsOf: fileURL),
+                      let decryptedData = EncryptionManager.shared.decryptData(data) else {
+                    return nil
+                }
+                return ThumbnailCache.createThumbnail(from: decryptedData, targetSize: targetSize)
+            } else {
+                // Use ImageIO for efficient file-based downsampling
+                return ThumbnailCache.createThumbnail(from: fileURL, targetSize: targetSize)
+            }
+        }
     }
 
     func getAnimatedImageDuration() async -> TimeInterval? {

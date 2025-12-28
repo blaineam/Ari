@@ -17,8 +17,14 @@ class iCloudManager {
     private let ubiquityIdentityKey = "iCloudUbiquityIdentityToken"
     private var lastKnownToken: Any?
 
+    // Cached iCloud container URL to avoid blocking main thread
+    // This is set asynchronously during init
+    private var cachedICloudContainerURL: URL?
+    private var iCloudURLResolved = false
+    private let urlResolutionQueue = DispatchQueue(label: "com.ari.iCloudURLResolution")
+
     private init() {
-        // Store initial iCloud identity token
+        // Store initial iCloud identity token (this is fast and non-blocking)
         lastKnownToken = FileManager.default.ubiquityIdentityToken
 
         // Listen for iCloud account changes
@@ -30,7 +36,29 @@ class iCloudManager {
         )
 
         print("☁️ iCloudManager initialized. iCloud available: \(isICloudAvailable)")
+
+        // Resolve iCloud container URL in background to avoid blocking main thread
+        // FileManager.url(forUbiquityContainerIdentifier:) can hang indefinitely
+        urlResolutionQueue.async { [weak self] in
+            let containerURL = FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")
+            DispatchQueue.main.async {
+                self?.cachedICloudContainerURL = containerURL?.appendingPathComponent("Documents")
+                self?.iCloudURLResolved = true
+                if let url = self?.cachedICloudContainerURL {
+                    print("☁️ iCloud container URL resolved: \(url.path)")
+                    // Ensure the directory exists
+                    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                    // Notify that iCloud is now ready - ChatModel can reload from iCloud
+                    NotificationCenter.default.post(name: iCloudManager.iCloudURLResolvedNotification, object: nil)
+                } else {
+                    print("☁️ iCloud container URL not available (using local storage)")
+                }
+            }
+        }
     }
+
+    // Notification posted when iCloud URL is resolved (for initial load)
+    static let iCloudURLResolvedNotification = Notification.Name("iCloudURLResolved")
 
     /// Checks if iCloud is currently available
     var isICloudAvailable: Bool {
@@ -38,9 +66,21 @@ class iCloudManager {
     }
 
     /// Gets the iCloud container URL for documents, or nil if iCloud is unavailable
+    /// This uses the cached URL to avoid blocking the main thread
     func getICloudContainerURL() -> URL? {
         guard isICloudAvailable else { return nil }
-        return FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")?.appendingPathComponent("Documents")
+
+        // Return cached URL if available (non-blocking)
+        // If not resolved yet, return nil to use local storage temporarily
+        // The URL will be resolved in the background and used on next access
+        if iCloudURLResolved {
+            return cachedICloudContainerURL
+        }
+
+        // URL not yet resolved - use local storage for now
+        // This prevents blocking the main thread on first access
+        print("☁️ iCloud URL not yet resolved, using local storage temporarily")
+        return nil
     }
 
     /// Gets the appropriate documents directory (iCloud if available, local otherwise)
