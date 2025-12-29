@@ -89,7 +89,8 @@
       "Bash(git remote set-url:*)",
       "Bash(./build-llama.sh:*)",
       "Bash(wc:*)",
-      "Bash(git tag:*)"
+      "Bash(git tag:*)",
+      "Bash(swiftlint lint:*)"
     ],
     "deny": [],
     "ask": [],

@@ -1686,7 +1686,8 @@ public struct CustomTemplate: Codable {
     public let botSuffix: String
     public let stopSequence: String?
     public let systemPrompt: String?
-    
+    public let imageMarker: String?
+
     public init(
         prefix: String = "",
         systemPrefix: String = "",
@@ -1696,7 +1697,8 @@ public struct CustomTemplate: Codable {
         botPrefix: String = "",
         botSuffix: String = "",
         stopSequence: String? = nil,
-        systemPrompt: String? = nil
+        systemPrompt: String? = nil,
+        imageMarker: String? = nil
     ) {
         self.prefix = prefix
         self.systemPrefix = systemPrefix
@@ -1707,6 +1709,7 @@ public struct CustomTemplate: Codable {
         self.botSuffix = botSuffix
         self.stopSequence = stopSequence
         self.systemPrompt = systemPrompt
+        self.imageMarker = imageMarker
     }
 }
 

@@ -32,6 +32,7 @@ struct TemplateCustomizationView: View {
     @State private var botSuffix: String = ""
     @State private var stopSequence: String = ""
     @State private var systemPrompt: String = ""
+    @State private var imageMarker: String = ""
     @State private var showingTemplatePreview = false
     @State private var selectedTemplate = "ChatML"
     
@@ -102,12 +103,21 @@ struct TemplateCustomizationView: View {
                     TextField("System Prompt", text: $systemPrompt, axis: .vertical)
                         .lineLimit(3...10)
                 }
-                
+
+                Section("Vision/Image Settings") {
+                    TextField("Image Marker", text: $imageMarker, axis: .vertical)
+                        .font(.system(.body, design: .monospaced))
+                        .lineLimit(2...5)
+                    Text("Use {prompt} as placeholder for user input. Example: <image>\\n{prompt}")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
                 Section {
                     Button("Preview Template") {
                         showingTemplatePreview = true
                     }
-                    
+
                     Button("Reset to Default") {
                         resetToDefault()
                     }
@@ -228,12 +238,21 @@ struct TemplateCustomizationView: View {
                     TextField("System Prompt", text: $systemPrompt, axis: .vertical)
                         .lineLimit(3...10)
                 }
-                
+
+                Section("Vision/Image Settings") {
+                    TextField("Image Marker", text: $imageMarker, axis: .vertical)
+                        .font(.system(.body, design: .monospaced))
+                        .lineLimit(2...5)
+                    Text("Use {prompt} as placeholder for user input. Example: <image>\\n{prompt}")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
                 Section {
                     Button("Preview Template") {
                         showingTemplatePreview = true
                     }
-                    
+
                     Button("Reset to Default") {
                         resetToDefault()
                     }
@@ -366,6 +385,7 @@ struct TemplateCustomizationView: View {
         botSuffix = template.botSuffix
         stopSequence = template.stopSequence ?? ""
         systemPrompt = template.systemPrompt ?? ""
+        imageMarker = template.imageMarker ?? ""
         
         // Try to detect which preset matches the loaded template
         if isMatchingTemplate(preset: "ChatML") {
@@ -428,7 +448,7 @@ struct TemplateCustomizationView: View {
     
     private func saveTemplate() {
         guard !selectedModel.isEmpty else { return }
-        
+
         let template = CustomTemplate(
             prefix: prefix,
             systemPrefix: systemPrefix,
@@ -438,9 +458,10 @@ struct TemplateCustomizationView: View {
             botPrefix: botPrefix,
             botSuffix: botSuffix,
             stopSequence: stopSequence.isEmpty ? nil : stopSequence,
-            systemPrompt: systemPrompt.isEmpty ? nil : systemPrompt
+            systemPrompt: systemPrompt.isEmpty ? nil : systemPrompt,
+            imageMarker: imageMarker.isEmpty ? nil : imageMarker
         )
-        
+
         if let data = try? JSONEncoder().encode(template) {
             UserDefaults.standard.set(data, forKey: "CustomTemplate_\(selectedModel.lowercased())")
         }
@@ -451,7 +472,7 @@ struct TemplateCustomizationView: View {
         if !selectedModel.isEmpty {
             UserDefaults.standard.removeObject(forKey: "CustomTemplate_\(selectedModel.lowercased())")
         }
-        
+
         // Reset all fields
         prefix = ""
         systemPrefix = ""
@@ -462,6 +483,7 @@ struct TemplateCustomizationView: View {
         botSuffix = ""
         stopSequence = ""
         systemPrompt = ""
+        imageMarker = ""
         selectedTemplate = "ChatML"
         loadPreset("ChatML")
     }
