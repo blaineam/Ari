@@ -70,6 +70,23 @@
 		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		0DDC13C92F0274000066727E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0D0ED0AB2BB2894F009D69C2;
+			remoteInfo = Ari;
+		};
+		0DDC13F72F0274130066727E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0D0ED0AB2BB2894F009D69C2;
+			remoteInfo = Ari;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXCopyFilesBuildPhase section */
 		0DD67F452E0780010054345F /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
@@ -130,6 +147,8 @@
 		0D9BDEC82D585339008DB7C4 /* ChatModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModel.swift; sourceTree = "<group>"; };
 		0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
 		0DA924242E78C5B000912461 /* Ari.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Ari.icon; sourceTree = "<group>"; };
+		0DDC13C52F0274000066727E /* AriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		0DDC13F12F0274130066727E /* AriUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCodeManager.swift; sourceTree = "<group>"; };
 		0DF7B0DF2EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "gemma-3-4b-it-Q4_K_M.gguf"; sourceTree = "<group>"; };
 		0DF7B0E32EFF665F00B272D5 /* llama.old.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = llama.old.xcframework; sourceTree = "<group>"; };
@@ -139,6 +158,19 @@
 		D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreRatingManager.swift; sourceTree = "<group>"; };
 		F0AD2A8ACC1D4937B82F1C48 /* iCloudManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iCloudManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		0DDC13C62F0274000066727E /* AriTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AriTests;
+			sourceTree = "<group>";
+		};
+		0DDC13F22F0274130066727E /* AriUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AriUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		0D0ED0A92BB2894F009D69C2 /* Frameworks */ = {
@@ -161,6 +193,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0DDC13C22F0274000066727E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0DDC13EE2F0274130066727E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -168,6 +214,8 @@
 			isa = PBXGroup;
 			children = (
 				0D0ED0AE2BB2894F009D69C2 /* Ari */,
+				0DDC13C62F0274000066727E /* AriTests */,
+				0DDC13F22F0274130066727E /* AriUITests */,
 				0D0ED0AD2BB2894F009D69C2 /* Products */,
 				0D2095E22BB2AE8200DE8ED4 /* Frameworks */,
 			);
@@ -177,6 +225,8 @@
 			isa = PBXGroup;
 			children = (
 				0D0ED0AC2BB2894F009D69C2 /* Ari.app */,
+				0DDC13C52F0274000066727E /* AriTests.xctest */,
+				0DDC13F12F0274130066727E /* AriUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -328,6 +378,52 @@
 			productReference = 0D0ED0AC2BB2894F009D69C2 /* Ari.app */;
 			productType = "com.apple.product-type.application";
 		};
+		0DDC13C42F0274000066727E /* AriTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0DDC13CD2F0274000066727E /* Build configuration list for PBXNativeTarget "AriTests" */;
+			buildPhases = (
+				0DDC13C12F0274000066727E /* Sources */,
+				0DDC13C22F0274000066727E /* Frameworks */,
+				0DDC13C32F0274000066727E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0DDC13CA2F0274000066727E /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				0DDC13C62F0274000066727E /* AriTests */,
+			);
+			name = AriTests;
+			packageProductDependencies = (
+			);
+			productName = AriTests;
+			productReference = 0DDC13C52F0274000066727E /* AriTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		0DDC13F02F0274130066727E /* AriUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0DDC13F92F0274130066727E /* Build configuration list for PBXNativeTarget "AriUITests" */;
+			buildPhases = (
+				0DDC13ED2F0274130066727E /* Sources */,
+				0DDC13EE2F0274130066727E /* Frameworks */,
+				0DDC13EF2F0274130066727E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				0DDC13F82F0274130066727E /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				0DDC13F22F0274130066727E /* AriUITests */,
+			);
+			name = AriUITests;
+			packageProductDependencies = (
+			);
+			productName = AriUITests;
+			productReference = 0DDC13F12F0274130066727E /* AriUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -335,11 +431,19 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
-				LastSwiftUpdateCheck = 1530;
+				LastSwiftUpdateCheck = 2620;
 				LastUpgradeCheck = 2610;
 				TargetAttributes = {
 					0D0ED0AB2BB2894F009D69C2 = {
 						CreatedOnToolsVersion = 15.3;
+					};
+					0DDC13C42F0274000066727E = {
+						CreatedOnToolsVersion = 26.2;
+						TestTargetID = 0D0ED0AB2BB2894F009D69C2;
+					};
+					0DDC13F02F0274130066727E = {
+						CreatedOnToolsVersion = 26.2;
+						TestTargetID = 0D0ED0AB2BB2894F009D69C2;
 					};
 				};
 			};
@@ -365,6 +469,8 @@
 			projectRoot = "";
 			targets = (
 				0D0ED0AB2BB2894F009D69C2 /* Ari */,
+				0DDC13C42F0274000066727E /* AriTests */,
+				0DDC13F02F0274130066727E /* AriUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -380,6 +486,20 @@
 				0DF7B0E02EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf in Resources */,
 				0D85A6792EA020EB004AD636 /* template.html in Resources */,
 				0D0ED0B42BB28950009D69C2 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0DDC13C32F0274000066727E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0DDC13EF2F0274130066727E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -433,7 +553,34 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0DDC13C12F0274000066727E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0DDC13ED2F0274130066727E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		0DDC13CA2F0274000066727E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0D0ED0AB2BB2894F009D69C2 /* Ari */;
+			targetProxy = 0DDC13C92F0274000066727E /* PBXContainerItemProxy */;
+		};
+		0DDC13F82F0274130066727E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0D0ED0AB2BB2894F009D69C2 /* Ari */;
+			targetProxy = 0DDC13F72F0274130066727E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		0D0ED0B92BB28950009D69C2 /* Debug */ = {
@@ -708,6 +855,98 @@
 			};
 			name = Release;
 		};
+		0DDC13CB2F0274000066727E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cenode.TechyOwlFlyer.AriTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ari.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Ari";
+			};
+			name = Debug;
+		};
+		0DDC13CC2F0274000066727E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cenode.TechyOwlFlyer.AriTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Ari.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Ari";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		0DDC13FA2F0274130066727E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cenode.TechyOwlFlyer.AriUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Ari;
+			};
+			name = Debug;
+		};
+		0DDC13FB2F0274130066727E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.2;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cenode.TechyOwlFlyer.AriUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Ari;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -725,6 +964,24 @@
 			buildConfigurations = (
 				0D0ED0BC2BB28950009D69C2 /* Debug */,
 				0D0ED0BD2BB28950009D69C2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0DDC13CD2F0274000066727E /* Build configuration list for PBXNativeTarget "AriTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0DDC13CB2F0274000066727E /* Debug */,
+				0DDC13CC2F0274000066727E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0DDC13F92F0274130066727E /* Build configuration list for PBXNativeTarget "AriUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0DDC13FA2F0274130066727E /* Debug */,
+				0DDC13FB2F0274130066727E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
