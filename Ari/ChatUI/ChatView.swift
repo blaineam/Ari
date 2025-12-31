@@ -755,7 +755,6 @@ struct ChatView: View {
             modelRefreshTimer?.invalidate()
             modelRefreshTimer = nil
         }
-        #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: LlamaMultimodalManager.mmprojAssociationChangedNotification)) { notification in
             // Mmproj association changed - update vision availability UI
             if let modelName = notification.userInfo?["modelName"] as? String {
@@ -772,7 +771,6 @@ struct ChatView: View {
                 }
             }
         }
-        #endif
         .onChange(of: useSelectedModel) { _, _ in
             // Update prompts when switching between local and cloud models
             updateSuggestedPrompts()
@@ -3246,13 +3244,9 @@ struct ChatView: View {
         case .ollama:
             return true // Ollama supports vision with multimodal models like llava, llava-phi3, bakllava, etc.
         case .local:
-            #if os(macOS)
-            // Vision is available for local models if an mmproj file is associated with the selected model
+            // Vision is available for local models if enabled and an mmproj file is associated
+            guard isLocalVisionEnabled else { return false }
             return LlamaMultimodalManager.shared.modelHasVisionSupport(selectedLocalModel)
-            #else
-            // Local multimodal not yet supported on iOS
-            return false
-            #endif
         case .drawThings:
             return false // Draw Things is for image generation, not vision input
         }

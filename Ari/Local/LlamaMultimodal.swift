@@ -22,6 +22,17 @@ import UIKit
 import AppKit
 #endif
 
+// MARK: - Vision Feature Flag
+
+/// Global flag to enable/disable local vision features
+/// Set to false on iOS until a viable vision model is available
+/// To re-enable: change this to true
+#if os(iOS)
+public let isLocalVisionEnabled = false
+#else
+public let isLocalVisionEnabled = true
+#endif
+
 // MARK: - Multimodal Context
 
 /// Wrapper for llama.cpp's multimodal context (mtmd)
@@ -40,8 +51,31 @@ public class MultimodalContext: @unchecked Sendable {
     ///   - useGPU: Whether to use GPU acceleration (Metal)
     ///   - threads: Number of threads for processing
     public init?(mmprojPath: String, model: OpaquePointer, useGPU: Bool = true, threads: Int32 = 4) {
+        // Check available memory before loading mmproj
+        let availableMemory = Self.getAvailableMemoryMB()
+        let mmprojSizeMB = Self.getFileSizeMB(path: mmprojPath)
+
+        print("📊 Memory check: Available \(availableMemory)MB, mmproj size \(mmprojSizeMB)MB")
+
+        // Require at least 1.5x the mmproj size as headroom
+        let requiredMemory = Int(Double(mmprojSizeMB) * 1.5)
+        guard availableMemory > requiredMemory else {
+            print("❌ Insufficient memory to load mmproj. Available: \(availableMemory)MB, Required: ~\(requiredMemory)MB")
+            print("💡 Try closing other apps or using a smaller model")
+            return nil
+        }
+
         var params = mtmd_context_params_default()
+
+        #if os(iOS)
+        // On iOS, always use CPU to avoid Metal memory pressure
+        // The unified memory architecture means GPU allocation competes with app memory
+        params.use_gpu = false
+        print("📱 iOS: Using CPU-only for mmproj to conserve memory")
+        #else
         params.use_gpu = useGPU
+        #endif
+
         params.n_threads = threads
 
         guard let ctx = mtmd_init_from_file(mmprojPath, model, params) else {
@@ -51,6 +85,67 @@ public class MultimodalContext: @unchecked Sendable {
 
         self.mtmdContext = ctx
         print("✅ Multimodal context loaded from: \(mmprojPath)")
+    }
+
+    /// Get available system memory in MB
+    private static func getAvailableMemoryMB() -> Int {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size) / 4
+
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: 1) {
+                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+            }
+        }
+
+        if result == KERN_SUCCESS {
+            let usedMemory = Int(info.resident_size) / 1024 / 1024
+
+            // Get physical memory
+            let physicalMemory = Int(ProcessInfo.processInfo.physicalMemory) / 1024 / 1024
+
+            #if os(iOS)
+            // On iOS, apps typically get ~50% of physical memory before being killed
+            // Be conservative and assume we have 40% of total
+            let availableMemory = (physicalMemory * 40 / 100) - usedMemory
+            #else
+            // On macOS, use actual available memory
+            var vmStats = vm_statistics64()
+            var vmStatsCount = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+            let hostPort = mach_host_self()
+            let vmResult = withUnsafeMutablePointer(to: &vmStats) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(vmStatsCount)) {
+                    host_statistics64(hostPort, HOST_VM_INFO64, $0, &vmStatsCount)
+                }
+            }
+
+            if vmResult == KERN_SUCCESS {
+                let pageSize = vm_kernel_page_size
+                let freePages = UInt64(vmStats.free_count) + UInt64(vmStats.inactive_count)
+                let availableMemory = Int(freePages * UInt64(pageSize)) / 1024 / 1024
+                return availableMemory
+            }
+            let availableMemory = physicalMemory - usedMemory
+            #endif
+
+            return max(0, availableMemory)
+        }
+
+        // Fallback: assume we have 2GB available
+        return 2048
+    }
+
+    /// Get file size in MB
+    private static func getFileSizeMB(path: String) -> Int {
+        do {
+            let attrs = try FileManager.default.attributesOfItem(atPath: path)
+            if let size = attrs[.size] as? Int64 {
+                return Int(size / 1024 / 1024)
+            }
+        } catch {
+            print("⚠️ Could not get file size for \(path): \(error)")
+        }
+        return 500 // Assume 500MB if we can't determine
     }
 
     deinit {
@@ -506,13 +601,28 @@ public class LlamaMultimodalManager: ObservableObject {
     // MARK: - mmproj Management
 
     /// Available mmproj files for different vision models
-    public static let availableMmproj: [(name: String, url: String, modelFamily: String)] = [
-        ("gemma-3-4b-mmproj", "https://huggingface.co/ggml-org/gemma-3-4b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3"),
-        ("gemma-3-12b-mmproj", "https://huggingface.co/ggml-org/gemma-3-12b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3"),
-        ("gemma-3-27b-mmproj", "https://huggingface.co/ggml-org/gemma-3-27b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3"),
-        ("llava-v1.5-7b-mmproj", "https://huggingface.co/mys/ggml_llava-v1.5-7b/resolve/main/mmproj-model-f16.gguf", "LLaVA"),
-        ("llava-v1.5-13b-mmproj", "https://huggingface.co/mys/ggml_llava-v1.5-13b/resolve/main/mmproj-model-f16.gguf", "LLaVA"),
+    /// isMobileCompatible: true if small enough to run on iPhone (~200MB or less)
+    public static let availableMmproj: [(name: String, url: String, modelFamily: String, isMobileCompatible: Bool)] = [
+        // Mobile-friendly (small) mmproj files
+        ("smolvlm-500m-mmproj", "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/main/mmproj-SmolVLM-500M-Instruct-Q8_0.gguf", "SmolVLM 500M (Vision)", true),
+        // Desktop-only (large) mmproj files - too big for iPhone memory
+        ("gemma-3-4b-mmproj", "https://huggingface.co/ggml-org/gemma-3-4b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3", false),
+        ("gemma-3-12b-mmproj", "https://huggingface.co/ggml-org/gemma-3-12b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3", false),
+        ("gemma-3-27b-mmproj", "https://huggingface.co/ggml-org/gemma-3-27b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3", false),
+        ("llava-v1.5-7b-mmproj", "https://huggingface.co/mys/ggml_llava-v1.5-7b/resolve/main/mmproj-model-f16.gguf", "LLaVA", false),
+        ("llava-v1.5-13b-mmproj", "https://huggingface.co/mys/ggml_llava-v1.5-13b/resolve/main/mmproj-model-f16.gguf", "LLaVA", false),
     ]
+
+    /// Get available mmproj files filtered for current platform
+    public static var platformAvailableMmproj: [(name: String, url: String, modelFamily: String, isMobileCompatible: Bool)] {
+        #if os(iOS)
+        // On iOS, only show mobile-compatible mmproj files
+        return availableMmproj.filter { $0.isMobileCompatible }
+        #else
+        // On macOS, show all mmproj files
+        return availableMmproj
+        #endif
+    }
 
     private func loadDownloadedMmproj() {
         if let saved = UserDefaults.standard.stringArray(forKey: downloadedMmprojKey) {
@@ -751,7 +861,7 @@ public struct MmprojListView: View {
     public var body: some View {
         VStack(spacing: 8) {
             // Info if empty
-            if manager.downloadedMmproj.isEmpty && LlamaMultimodalManager.availableMmproj.allSatisfy({ !manager.isMmprojDownloaded($0.name) }) {
+            if manager.downloadedMmproj.isEmpty && LlamaMultimodalManager.platformAvailableMmproj.allSatisfy({ !manager.isMmprojDownloaded($0.name) }) {
                 HStack {
                     Image(systemName: "info.circle")
                         .foregroundColor(.secondary)
@@ -770,7 +880,7 @@ public struct MmprojListView: View {
             }
 
             // Available to download
-            ForEach(LlamaMultimodalManager.availableMmproj.filter { !manager.isMmprojDownloaded($0.name) }, id: \.name) { mmproj in
+            ForEach(LlamaMultimodalManager.platformAvailableMmproj.filter { !manager.isMmprojDownloaded($0.name) }, id: \.name) { mmproj in
                 availableRow(mmproj)
             }
         }
@@ -796,7 +906,7 @@ public struct MmprojListView: View {
     }
 
     private func downloadedRow(_ name: String) -> some View {
-        let modelFamily = LlamaMultimodalManager.availableMmproj.first { $0.name == name }?.modelFamily ?? ""
+        let modelFamily = LlamaMultimodalManager.platformAvailableMmproj.first { $0.name == name }?.modelFamily ?? ""
         // Count how many models use this mmproj
         let usageCount = manager.modelMmprojAssociations.values.filter { $0 == name }.count
 
@@ -837,7 +947,7 @@ public struct MmprojListView: View {
         }
     }
 
-    private func availableRow(_ mmproj: (name: String, url: String, modelFamily: String)) -> some View {
+    private func availableRow(_ mmproj: (name: String, url: String, modelFamily: String, isMobileCompatible: Bool)) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(mmproj.name)
@@ -912,7 +1022,7 @@ public struct MmprojManagementSection: View {
             }
 
             // Available mmproj files
-            ForEach(LlamaMultimodalManager.availableMmproj.filter { !manager.isMmprojDownloaded($0.name) }, id: \.name) { mmproj in
+            ForEach(LlamaMultimodalManager.platformAvailableMmproj.filter { !manager.isMmprojDownloaded($0.name) }, id: \.name) { mmproj in
                 availableRow(mmproj)
             }
         }
@@ -938,7 +1048,7 @@ public struct MmprojManagementSection: View {
     }
 
     private func downloadedRow(_ name: String) -> some View {
-        let modelFamily = LlamaMultimodalManager.availableMmproj.first { $0.name == name }?.modelFamily ?? ""
+        let modelFamily = LlamaMultimodalManager.platformAvailableMmproj.first { $0.name == name }?.modelFamily ?? ""
         // Count how many models use this mmproj
         let usageCount = manager.modelMmprojAssociations.values.filter { $0 == name }.count
 
@@ -984,7 +1094,7 @@ public struct MmprojManagementSection: View {
         #endif
     }
 
-    private func availableRow(_ mmproj: (name: String, url: String, modelFamily: String)) -> some View {
+    private func availableRow(_ mmproj: (name: String, url: String, modelFamily: String, isMobileCompatible: Bool)) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(mmproj.name)

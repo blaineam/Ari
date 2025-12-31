@@ -207,6 +207,14 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
     let modelName: String?
     let messageIndex: Int? // Index of message in conversation for fallback caption lookup
 
+    /// Source URL for WebView-based animated image display
+    /// Returns nil for encrypted images (they need decryption first)
+    var sourceURL: URL? {
+        // Only return URL for non-private images (encrypted needs decryption)
+        guard !isPrivate else { return nil }
+        return getImageURL()
+    }
+
     init(id: UUID = UUID(), filename: String, isPrivate: Bool, isUserImage: Bool = false, isAnimated: Bool = false, userPrompt: String? = nil, modelName: String? = nil, messageIndex: Int? = nil) {
         self.id = id
         self.filename = filename

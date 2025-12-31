@@ -22,9 +22,7 @@ struct ModelManagementView: View {
     @State private var showingMmprojPicker = false
     @State private var modelForMmprojAssociation = ""
     @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-Q4_K_M.gguf"
-    #if os(macOS)
     @ObservedObject private var mmprojManager = LlamaMultimodalManager.shared
-    #endif
     // Popular models list
     let availableModels = [
         ("phi-4-mini", "https://huggingface.co/unsloth/Phi-4-mini-reasoning-GGUF/resolve/main/Phi-4-mini-reasoning-Q5_K_M.gguf?download=true"),
@@ -32,6 +30,8 @@ struct ModelManagementView: View {
         ("qwen-3-4b", "https://huggingface.co/mradermacher/Huihui-Qwen3-4B-Thinking-2507-abliterated-GGUF/resolve/main/Huihui-Qwen3-4B-Thinking-2507-abliterated.Q5_K_S.gguf?download=true"),
         ("deepseek-r1-1.5b", "https://huggingface.co/mradermacher/DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q5_K_S.gguf?download=true"),
         ("rocket-3b", "https://huggingface.co/TheBloke/rocket-3B-GGUF/resolve/main/rocket-3b.Q5_K_S.gguf?download=true")
+        // SmolVLM vision model - uncomment when iOS vision is working
+        // ("smolvlm-500m-vision", "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/main/SmolVLM-500M-Instruct-Q8_0.gguf?download=true")
     ]
     
     var body: some View {
@@ -111,72 +111,68 @@ struct ModelManagementView: View {
                                         .foregroundColor(.purple)
                                         .font(.caption)
                                 }
-                                #if os(macOS)
-                                if mmprojManager.modelHasVisionSupport("gemma-3-4b-it-Q4_K_M.gguf") {
+                                if isLocalVisionEnabled && mmprojManager.modelHasVisionSupport("gemma-3-4b-it-Q4_K_M.gguf") {
                                     Image(systemName: "eye.circle.fill")
                                         .foregroundColor(.blue)
                                         .font(.caption)
                                 }
-                                #endif
                             }
                             HStack {
                                 Text("~2.5 GB • Bundled")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
-                                #if os(macOS)
-                                if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
+                                if isLocalVisionEnabled, let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
                                     Text("• \(mmprojName)")
                                         .font(.caption)
                                         .foregroundColor(.blue)
                                 }
-                                #endif
                             }
                         }
                         Spacer()
                     }
                     .padding(.vertical, 2)
                     .contextMenu {
-                        #if os(macOS)
-                        // Vision/mmproj association menu
-                        if mmprojManager.downloadedMmproj.isEmpty {
-                            Button {
-                            } label: {
-                                Label("Download an mmproj for vision", systemImage: "info.circle")
-                            }
-                            .disabled(true)
-                        } else {
-                            Menu {
-                                ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
-                                    Button {
-                                        mmprojManager.setMmproj(mmprojName, forModel: "gemma-3-4b-it-Q4_K_M.gguf")
-                                    } label: {
-                                        if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") == mmprojName {
-                                            Label(mmprojName, systemImage: "checkmark")
-                                        } else {
-                                            Text(mmprojName)
+                        if isLocalVisionEnabled {
+                            // Vision/mmproj association menu - hidden when vision disabled
+                            if mmprojManager.downloadedMmproj.isEmpty {
+                                Button {
+                                } label: {
+                                    Label("Download an mmproj for vision", systemImage: "info.circle")
+                                }
+                                .disabled(true)
+                            } else {
+                                Menu {
+                                    ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
+                                        Button {
+                                            mmprojManager.setMmproj(mmprojName, forModel: "gemma-3-4b-it-Q4_K_M.gguf")
+                                        } label: {
+                                            if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") == mmprojName {
+                                                Label(mmprojName, systemImage: "checkmark")
+                                            } else {
+                                                Text(mmprojName)
+                                            }
                                         }
                                     }
-                                }
 
-                                if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") != nil {
-                                    Divider()
-                                    Button(role: .destructive) {
-                                        mmprojManager.removeMmprojAssociation(forModel: "gemma-3-4b-it-Q4_K_M.gguf")
-                                    } label: {
-                                        Label("Remove Vision", systemImage: "eye.slash")
+                                    if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") != nil {
+                                        Divider()
+                                        Button(role: .destructive) {
+                                            mmprojManager.removeMmprojAssociation(forModel: "gemma-3-4b-it-Q4_K_M.gguf")
+                                        } label: {
+                                            Label("Remove Vision", systemImage: "eye.slash")
+                                        }
+                                    }
+                                } label: {
+                                    if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
+                                        Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
+                                    } else {
+                                        Label("Set Vision Model", systemImage: "eye.circle")
                                     }
                                 }
-                            } label: {
-                                if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
-                                    Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
-                                } else {
-                                    Label("Set Vision Model", systemImage: "eye.circle")
-                                }
                             }
-                        }
 
-                        Divider()
-                        #endif
+                            Divider()
+                        }
                         Button {
                             appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
                             UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
@@ -199,74 +195,69 @@ struct ModelManagementView: View {
                                             .foregroundColor(.purple)
                                             .font(.caption)
                                     }
-                                    #if os(macOS)
-                                    if mmprojManager.modelHasVisionSupport(model.name) {
+                                    if isLocalVisionEnabled && mmprojManager.modelHasVisionSupport(model.name) {
                                         Image(systemName: "eye.circle.fill")
                                             .foregroundColor(.blue)
                                             .font(.caption)
                                     }
-                                    #endif
                                 }
                                 HStack {
                                     Text(model.size)
                                         .font(.caption)
                                         .foregroundColor(.secondary)
-                                    
-                                    #if os(macOS)
-                                    if let mmprojName = mmprojManager.getMmprojName(forModel: model.name) {
+
+                                    if isLocalVisionEnabled, let mmprojName = mmprojManager.getMmprojName(forModel: model.name) {
                                         Text("• \(mmprojName)")
                                             .font(.caption)
                                             .foregroundColor(.blue)
                                     }
-                                    #endif
                                 }
                             }
                             Spacer()
                         }
                         .contextMenu {
-                            
-                            #if os(macOS)
-                            // Vision/mmproj association menu
-                            if mmprojManager.downloadedMmproj.isEmpty {
-                                Button {
-                                    // No action - just informational
-                                } label: {
-                                    Label("Download an mmproj for vision", systemImage: "info.circle")
-                                }
-                                .disabled(true)
-                            } else {
-                                Menu {
-                                    ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
-                                        Button {
-                                            mmprojManager.setMmproj(mmprojName, forModel: model.name)
-                                        } label: {
-                                            if mmprojManager.getMmprojName(forModel: model.name) == mmprojName {
-                                                Label(mmprojName, systemImage: "checkmark")
-                                            } else {
-                                                Text(mmprojName)
+                            if isLocalVisionEnabled {
+                                // Vision/mmproj association menu - hidden when vision disabled
+                                if mmprojManager.downloadedMmproj.isEmpty {
+                                    Button {
+                                        // No action - just informational
+                                    } label: {
+                                        Label("Download an mmproj for vision", systemImage: "info.circle")
+                                    }
+                                    .disabled(true)
+                                } else {
+                                    Menu {
+                                        ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
+                                            Button {
+                                                mmprojManager.setMmproj(mmprojName, forModel: model.name)
+                                            } label: {
+                                                if mmprojManager.getMmprojName(forModel: model.name) == mmprojName {
+                                                    Label(mmprojName, systemImage: "checkmark")
+                                                } else {
+                                                    Text(mmprojName)
+                                                }
                                             }
                                         }
-                                    }
 
-                                    if mmprojManager.getMmprojName(forModel: model.name) != nil {
-                                        Divider()
-                                        Button(role: .destructive) {
-                                            mmprojManager.removeMmprojAssociation(forModel: model.name)
-                                        } label: {
-                                            Label("Remove Vision", systemImage: "eye.slash")
+                                        if mmprojManager.getMmprojName(forModel: model.name) != nil {
+                                            Divider()
+                                            Button(role: .destructive) {
+                                                mmprojManager.removeMmprojAssociation(forModel: model.name)
+                                            } label: {
+                                                Label("Remove Vision", systemImage: "eye.slash")
+                                            }
+                                        }
+                                    } label: {
+                                        if let mmprojName = mmprojManager.getMmprojName(forModel: model.name) {
+                                            Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
+                                        } else {
+                                            Label("Set Vision Model", systemImage: "eye.circle")
                                         }
                                     }
-                                } label: {
-                                    if let mmprojName = mmprojManager.getMmprojName(forModel: model.name) {
-                                        Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
-                                    } else {
-                                        Label("Set Vision Model", systemImage: "eye.circle")
-                                    }
                                 }
-                            }
 
-                            Divider()
-                            #endif
+                                Divider()
+                            }
                             Button {
                                 appIntentsModel = model.name
                                 UserDefaults.standard.set(model.name, forKey: "AppIntentsModel")
@@ -352,10 +343,10 @@ struct ModelManagementView: View {
                         }
                     }
                 }
-                #if os(macOS)
-                // Vision/Multimodal mmproj Section
-                MmprojManagementSection()
-                #endif
+                // Vision/Multimodal mmproj Section - only shown when vision is enabled
+                if isLocalVisionEnabled {
+                    MmprojManagementSection()
+                }
 
                 // Download progress is shown inline with the download buttons
             }
@@ -898,8 +889,7 @@ struct ModelManagementView: View {
 
         // Determine destination directory based on file type
         let destinationURL: URL
-        
-        #if os(macOS)
+
         if isMmproj {
             // Save to mmproj directory
             let mmprojDir = LlamaMultimodalManager.shared.mmprojDirectory()
@@ -911,20 +901,13 @@ struct ModelManagementView: View {
             let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             destinationURL = documentsPath.appendingPathComponent(fileName)
         }
-        #else
-            // Save to documents directory for regular models
-            let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-            destinationURL = documentsPath.appendingPathComponent(fileName)
-        #endif
         
         // Check if file already exists
         if FileManager.default.fileExists(atPath: destinationURL.path) {
             await MainActor.run {
                 self.activeDownloads.removeValue(forKey: fileName)
                 if isMmproj {
-                    #if os(macOS)
                     LlamaMultimodalManager.shared.refreshMmprojList()
-                    #endif
                 } else {
                     self.loadDownloadedModels()
                 }
@@ -1016,11 +999,11 @@ struct ModelManagementView: View {
         await MainActor.run {
             self.activeDownloads.removeValue(forKey: fileName)
             if isMmproj {
-                #if os(macOS)
                 LlamaMultimodalManager.shared.refreshMmprojList()
-                #endif
             } else {
                 self.loadDownloadedModels()
+                // Auto-assign template for models that need special formatting
+                TemplateAutoAssignment.assignTemplateIfNeeded(forModel: fileName)
             }
         }
 
