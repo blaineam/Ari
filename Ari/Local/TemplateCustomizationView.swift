@@ -36,17 +36,25 @@ struct TemplateCustomizationView: View {
     @State private var showingTemplatePreview = false
     @State private var selectedTemplate = "ChatML"
     
-    let templatePresets = [
-        "ChatML",
-        "DeepSeek R1",
-        "DeepSeek",
-        "Qwen3",
-        "Qwen3 (Thinking)",
-        "Llama",
-        "Mistral",
-        "Alpaca",
-        "Custom"
-    ]
+    // Template presets - SmolVLM hidden until iOS vision is working
+    var templatePresets: [String] {
+        var presets = [
+            "ChatML",
+            "DeepSeek R1",
+            "DeepSeek",
+            "Qwen3",
+            "Qwen3 (Thinking)",
+            "Llama",
+            "Mistral",
+            "Alpaca",
+            "Custom"
+        ]
+        // Add SmolVLM only when vision is enabled
+        if isLocalVisionEnabled {
+            presets.insert("SmolVLM", at: 1)
+        }
+        return presets
+    }
     
     var body: some View {
         #if os(iOS)
@@ -104,13 +112,15 @@ struct TemplateCustomizationView: View {
                         .lineLimit(3...10)
                 }
 
-                Section("Vision/Image Settings") {
-                    TextField("Image Marker", text: $imageMarker, axis: .vertical)
-                        .font(.system(.body, design: .monospaced))
-                        .lineLimit(2...5)
-                    Text("Use {prompt} as placeholder for user input. Example: <image>\\n{prompt}")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                if isLocalVisionEnabled {
+                    Section("Vision/Image Settings") {
+                        TextField("Image Marker", text: $imageMarker, axis: .vertical)
+                            .font(.system(.body, design: .monospaced))
+                            .lineLimit(2...5)
+                        Text("Use {prompt} as placeholder for user input. Example: <image>\\n{prompt}")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                 }
 
                 Section {
@@ -239,13 +249,15 @@ struct TemplateCustomizationView: View {
                         .lineLimit(3...10)
                 }
 
-                Section("Vision/Image Settings") {
-                    TextField("Image Marker", text: $imageMarker, axis: .vertical)
-                        .font(.system(.body, design: .monospaced))
-                        .lineLimit(2...5)
-                    Text("Use {prompt} as placeholder for user input. Example: <image>\\n{prompt}")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                if isLocalVisionEnabled {
+                    Section("Vision/Image Settings") {
+                        TextField("Image Marker", text: $imageMarker, axis: .vertical)
+                            .font(.system(.body, design: .monospaced))
+                            .lineLimit(2...5)
+                        Text("Use {prompt} as placeholder for user input. Example: <image>\\n{prompt}")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                 }
 
                 Section {
@@ -291,7 +303,20 @@ struct TemplateCustomizationView: View {
             botSuffix = "<|im_end|>\n"
             stopSequence = "<|im_end|>"
             prefix = ""
-            
+            imageMarker = ""
+
+        case "SmolVLM":
+            // IDEFICS-3 format used by SmolVLM
+            systemPrefix = ""
+            systemSuffix = ""
+            userPrefix = "<|im_start|>User: "
+            userSuffix = "<end_of_utterance>\n"
+            botPrefix = "<|im_start|>Assistant:"
+            botSuffix = "<end_of_utterance>\n"
+            stopSequence = "<end_of_utterance>"
+            prefix = ""
+            imageMarker = "<image>{prompt}"
+
         case "DeepSeek R1":
             systemPrefix = "<｜begin▁of▁sentence｜>"
             systemSuffix = "\n\n"
@@ -390,6 +415,8 @@ struct TemplateCustomizationView: View {
         // Try to detect which preset matches the loaded template
         if isMatchingTemplate(preset: "ChatML") {
             selectedTemplate = "ChatML"
+        } else if isMatchingTemplate(preset: "SmolVLM") {
+            selectedTemplate = "SmolVLM"
         } else if isMatchingTemplate(preset: "DeepSeek R1") {
             selectedTemplate = "DeepSeek R1"
         } else if isMatchingTemplate(preset: "DeepSeek") {
@@ -567,6 +594,80 @@ struct TemplatePreviewView: View {
         }
         
         return preview
+    }
+}
+
+// MARK: - Template Auto-Assignment
+
+struct TemplateAutoAssignment {
+    /// Automatically assigns the appropriate template for a model based on its name
+    /// Called after downloading a model
+    static func assignTemplateIfNeeded(forModel modelName: String) {
+        let lowercasedName = modelName.lowercased()
+
+        // Check if a template already exists
+        let key = "CustomTemplate_\(lowercasedName)"
+        if UserDefaults.standard.data(forKey: key) != nil {
+            // Template already exists, don't overwrite
+            return
+        }
+
+        // Determine which template to use based on model name
+        var template: CustomTemplate?
+
+        if lowercasedName.contains("smolvlm") {
+            // SmolVLM uses IDEFICS-3 format
+            template = CustomTemplate(
+                prefix: "",
+                systemPrefix: "",
+                systemSuffix: "",
+                userPrefix: "<|im_start|>User: ",
+                userSuffix: "<end_of_utterance>\n",
+                botPrefix: "<|im_start|>Assistant:",
+                botSuffix: "<end_of_utterance>\n",
+                stopSequence: "<end_of_utterance>",
+                systemPrompt: nil,
+                imageMarker: "<image>{prompt}"
+            )
+            print("📝 Auto-assigned SmolVLM template for: \(modelName)")
+        } else if lowercasedName.contains("deepseek-r1") || lowercasedName.contains("deepseek_r1") {
+            // DeepSeek R1 with thinking
+            template = CustomTemplate(
+                prefix: "",
+                systemPrefix: "<｜begin▁of▁sentence｜>",
+                systemSuffix: "\n\n",
+                userPrefix: "<｜User｜>",
+                userSuffix: "\n\n",
+                botPrefix: "<｜Assistant｜><｜thinking｜>\n",
+                botSuffix: "<｜/thinking｜>\n\n",
+                stopSequence: "<｜end▁of▁sentence｜>",
+                systemPrompt: nil,
+                imageMarker: nil
+            )
+            print("📝 Auto-assigned DeepSeek R1 template for: \(modelName)")
+        } else if lowercasedName.contains("qwen") && lowercasedName.contains("think") {
+            // Qwen with thinking
+            template = CustomTemplate(
+                prefix: "",
+                systemPrefix: "<|im_start|>system\n",
+                systemSuffix: "<|im_end|>\n",
+                userPrefix: "<|im_start|>user\n",
+                userSuffix: " /think<|im_end|>\n",
+                botPrefix: "<|im_start|>assistant\n",
+                botSuffix: "",
+                stopSequence: "<|im_end|>",
+                systemPrompt: nil,
+                imageMarker: nil
+            )
+            print("📝 Auto-assigned Qwen3 Thinking template for: \(modelName)")
+        }
+        // Other models use ChatML by default which is handled by LLM.swift
+
+        // Save the template if one was determined
+        if let template = template,
+           let data = try? JSONEncoder().encode(template) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
     }
 }
 

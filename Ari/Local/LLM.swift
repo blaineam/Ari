@@ -791,10 +791,11 @@ open class LLM: ObservableObject {
         if let image = image {
             // Check if this is a vision model
             let modelName = String(cString: path).lowercased()
-            let isVisionModel = modelName.contains("vision") || modelName.contains("gemma") || 
+            let isVisionModel = modelName.contains("vision") || modelName.contains("gemma") ||
                                modelName.contains("llava") || modelName.contains("bakllava") ||
                                modelName.contains("minicpm") || modelName.contains("qwen2-vl") ||
-                               modelName.contains("moondream") || modelName.contains("llama-3.2-vision")
+                               modelName.contains("moondream") || modelName.contains("llama-3.2-vision") ||
+                               modelName.contains("smolvlm")
             
             if isVisionModel {
                 // Different models have different image size requirements
@@ -817,19 +818,35 @@ open class LLM: ObservableObject {
                 } else if modelName.contains("llama-3.2-vision") {
                     // Llama 3.2 Vision models
                     targetSize = CGSize(width: 560, height: 560)
+                } else if modelName.contains("smolvlm") {
+                    // SmolVLM uses 384x384 images
+                    targetSize = CGSize(width: 384, height: 384)
                 } else {
                     // Default size for other vision models
                     targetSize = CGSize(width: 512, height: 512)
                 }
                 
                 let resizedImage = resizeImage(image, to: targetSize)
-                
+
                 // Process image for embedding
-                if let imageData = resizedImage?.jpegData(compressionQuality: 0.9) {
+                // Use lower compression on iOS to reduce memory pressure
+                #if os(iOS)
+                let compressionQuality: CGFloat = 0.7
+                #else
+                let compressionQuality: CGFloat = 0.9
+                #endif
+                if let imageData = resizedImage?.jpegData(compressionQuality: compressionQuality) {
                     imageEmbedding = imageData
-                    
-                    // Format the prompt according to model requirements
-                    if modelName.contains("gemma") {
+
+                    // First check for custom template with imageMarker
+                    let templateKey = "CustomTemplate_\(modelName)"
+                    if let customTemplateData = UserDefaults.standard.data(forKey: templateKey),
+                       let customTemplate = try? JSONDecoder().decode(CustomTemplate.self, from: customTemplateData),
+                       let imageMarker = customTemplate.imageMarker, !imageMarker.isEmpty {
+                        // Use custom imageMarker - replace {prompt} placeholder with actual input
+                        processedInput = imageMarker.replacingOccurrences(of: "{prompt}", with: input)
+                        print("📷 Using custom image marker template")
+                    } else if modelName.contains("gemma") {
                         // Gemma vision models use special tokens
                         processedInput = "<image>\n\(input)"
                     } else if modelName.contains("llava-v1.6") {
@@ -847,6 +864,9 @@ open class LLM: ObservableObject {
                     } else if modelName.contains("llama-3.2-vision") {
                         // Llama 3.2 Vision format
                         processedInput = "<|image|>\n\(input)"
+                    } else if modelName.contains("smolvlm") {
+                        // SmolVLM uses IDEFICS-3 format with <image> token
+                        processedInput = "<image>\(input)"
                     } else {
                         // Generic format for other vision models
                         processedInput = "<image>\n\(input)"
@@ -929,10 +949,11 @@ open class LLM: ObservableObject {
         if let image = image {
             // Check if this is a vision model
             let modelName = String(cString: path).lowercased()
-            let isVisionModel = modelName.contains("vision") || modelName.contains("gemma") || 
+            let isVisionModel = modelName.contains("vision") || modelName.contains("gemma") ||
                                modelName.contains("llava") || modelName.contains("bakllava") ||
                                modelName.contains("minicpm") || modelName.contains("qwen2-vl") ||
-                               modelName.contains("moondream") || modelName.contains("llama-3.2-vision")
+                               modelName.contains("moondream") || modelName.contains("llama-3.2-vision") ||
+                               modelName.contains("smolvlm")
             
             if isVisionModel {
                 // Different models have different image size requirements
@@ -955,6 +976,9 @@ open class LLM: ObservableObject {
                 } else if modelName.contains("llama-3.2-vision") {
                     // Llama 3.2 Vision models
                     targetSize = CGSize(width: 560, height: 560)
+                } else if modelName.contains("smolvlm") {
+                    // SmolVLM uses 384x384 images
+                    targetSize = CGSize(width: 384, height: 384)
                 } else {
                     // Default size for other vision models
                     targetSize = CGSize(width: 512, height: 512)
@@ -967,9 +991,16 @@ open class LLM: ObservableObject {
                    let bitmap = NSBitmapImageRep(data: tiffData),
                    let imageData = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.9]) {
                     imageEmbedding = imageData
-                    
-                    // Format the prompt according to model requirements
-                    if modelName.contains("gemma") {
+
+                    // First check for custom template with imageMarker
+                    let templateKey = "CustomTemplate_\(modelName)"
+                    if let customTemplateData = UserDefaults.standard.data(forKey: templateKey),
+                       let customTemplate = try? JSONDecoder().decode(CustomTemplate.self, from: customTemplateData),
+                       let imageMarker = customTemplate.imageMarker, !imageMarker.isEmpty {
+                        // Use custom imageMarker - replace {prompt} placeholder with actual input
+                        processedInput = imageMarker.replacingOccurrences(of: "{prompt}", with: input)
+                        print("📷 Using custom image marker template")
+                    } else if modelName.contains("gemma") {
                         // Gemma vision models use special tokens
                         processedInput = "<image>\n\(input)"
                     } else if modelName.contains("llava-v1.6") {
@@ -987,6 +1018,9 @@ open class LLM: ObservableObject {
                     } else if modelName.contains("llama-3.2-vision") {
                         // Llama 3.2 Vision format
                         processedInput = "<|image|>\n\(input)"
+                    } else if modelName.contains("smolvlm") {
+                        // SmolVLM uses IDEFICS-3 format with <image> token
+                        processedInput = "<image>\(input)"
                     } else {
                         // Generic format for other vision models
                         processedInput = "<image>\n\(input)"
@@ -1066,10 +1100,8 @@ open class LLM: ObservableObject {
     //           2) mmproj file downloaded for the vision model
     //
 
-    #if os(macOS)
     /// Multimodal context for vision processing
     private var multimodalContext: MultimodalContext?
-    #endif
 
     /// Get the model name from the path for mmproj lookup
     private var currentModelName: String {
@@ -1078,10 +1110,12 @@ open class LLM: ObservableObject {
         return url.lastPathComponent  // e.g., "gemma-3-4b-it-Q4_K_M.gguf"
     }
 
+    /// Track if mmproj loading failed (vs not being configured)
+    private var mmprojLoadFailed = false
+
     /// Initialize multimodal context if mmproj is available for this model
     @MainActor
     private func initializeMultimodalIfNeeded() -> Bool {
-        #if os(macOS)
         guard multimodalContext == nil else { return true }
         guard let model = model else { return false }
 
@@ -1089,31 +1123,38 @@ open class LLM: ObservableObject {
         let modelName = currentModelName
         guard let mmprojPath = manager.getMmprojPath(forModel: modelName) else {
             print("⚠️ No mmproj file associated with model: \(modelName)")
+            mmprojLoadFailed = false
             return false
         }
+
+        #if os(iOS)
+        // On iOS, use fewer threads to reduce memory pressure
+        let threadCount = min(4, Int32(ProcessInfo.processInfo.activeProcessorCount))
+        #else
+        let threadCount = Int32(ProcessInfo.processInfo.activeProcessorCount)
+        #endif
 
         multimodalContext = MultimodalContext(
             mmprojPath: mmprojPath,
             model: model,
             useGPU: true,
-            threads: Int32(ProcessInfo.processInfo.activeProcessorCount)
+            threads: threadCount
         )
 
+        if multimodalContext == nil {
+            mmprojLoadFailed = true
+            print("❌ Failed to initialize multimodal context - likely OOM")
+        }
+
         return multimodalContext != nil
-        #else
-        return false        
-        #endif
     }
 
     /// Check if vision/multimodal is available for this model
     @MainActor
     public var isVisionAvailable: Bool {
-        #if os(macOS)
+        guard isLocalVisionEnabled else { return false }
         let manager = LlamaMultimodalManager.shared
         return manager.modelHasVisionSupport(currentModelName) && model != nil
-        #else
-        return false
-        #endif
     }
 
     /// Respond to a prompt with an attached image
@@ -1122,23 +1163,55 @@ open class LLM: ObservableObject {
     private func respondWithImage(to input: String, imageData: Data) async {
         // Check if multimodal is available
         let initialized = await MainActor.run { initializeMultimodalIfNeeded() }
-        #if os(macOS)
         guard initialized, let mmCtx = multimodalContext else {
-            // No vision support - show helpful guidance instead of processing
+            // Show different messages based on whether mmproj failed to load vs not configured
             let modelName = currentModelName.replacingOccurrences(of: ".gguf", with: "")
-            let guidance = """
-            **Vision not available for \(modelName)**
+            let loadFailed = await MainActor.run { mmprojLoadFailed }
 
-            To enable image understanding for this model:
+            let guidance: String
+            if loadFailed {
+                #if os(iOS)
+                guidance = """
+                **Not enough memory for vision on \(modelName)**
 
-            1. Go to **Settings → Model Management**
-            2. Scroll down to **Vision Models (mmproj)**
-            3. Download an mmproj file (e.g., gemma-3-4b-mmproj for Gemma 3 models)
-            4. Long-press on your model and select **Set Vision Model**
-            5. Choose the downloaded mmproj to associate with this model
+                The vision model (mmproj) couldn't be loaded due to memory constraints on your device.
 
-            After setup, you'll be able to send images with your prompts.
-            """
+                **Try these solutions:**
+
+                1. **Close other apps** - free up memory by closing apps running in the background
+                2. **Use a smaller model** - try a smaller LLM (e.g., 1.5B instead of 4B)
+                3. **Restart the app** - this clears any cached memory
+                4. **Use text-only mode** - send your question without the image
+
+                Vision models require significant memory (~1GB for the image encoder).
+                """
+                #else
+                guidance = """
+                **Vision loading failed for \(modelName)**
+
+                The mmproj file couldn't be loaded. This may be due to:
+                - Insufficient memory
+                - Corrupted mmproj file
+                - Incompatible model/mmproj combination
+
+                Try restarting the app or re-downloading the mmproj file.
+                """
+                #endif
+            } else {
+                guidance = """
+                **Vision not available for \(modelName)**
+
+                To enable image understanding for this model:
+
+                1. Go to **Settings → Model Management**
+                2. Scroll down to **Vision Models (mmproj)**
+                3. Download an mmproj file (e.g., gemma-3-4b-mmproj for Gemma 3 models)
+                4. Long-press on your model and select **Set Vision Model**
+                5. Choose the downloaded mmproj to associate with this model
+
+                After setup, you'll be able to send images with your prompts.
+                """
+            }
             await setOutput(to: guidance)
             return
         }
@@ -1241,10 +1314,8 @@ open class LLM: ObservableObject {
             startPosition: currentPosition,
             input: input
         )
-        #endif
     }
 
-    #if os(macOS)
     /// Split the vision prompt into text before and after the image
     /// Returns (textBeforeImage, textAfterImage)
     private func getVisionPromptParts(_ input: String) -> (String, String) {
@@ -1285,6 +1356,12 @@ open class LLM: ObservableObject {
             return (
                 "<|start_header_id|>user<|end_header_id|>\n\n",
                 "\(input)<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+            )
+        } else if modelName.contains("smolvlm") {
+            // SmolVLM uses IDEFICS-3 format: <|im_start|>User: <image>prompt<end_of_utterance>\nAssistant:
+            return (
+                "<|im_start|>User: ",
+                "\(input)<end_of_utterance>\n<|im_start|>Assistant:"
             )
         } else {
             // Generic ChatML fallback
@@ -1374,7 +1451,6 @@ open class LLM: ObservableObject {
             history.append(Chat(role: .bot, content: trimmed))
         }
     }
-    #endif
 
 
     open func respond(to input: String) async {

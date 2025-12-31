@@ -90,7 +90,10 @@
       "Bash(./build-llama.sh:*)",
       "Bash(wc:*)",
       "Bash(git tag:*)",
-      "Bash(swiftlint lint:*)"
+      "Bash(swiftlint lint:*)",
+      "Bash(git -C /tmp/llama.cpp log -1 --oneline)",
+      "Bash(/Users/blainemiller/Documents/mine/Personal/Apps/Ari/build-llama.sh:*)",
+      "Bash(ls:*)"
     ],
     "deny": [],
     "ask": [],
