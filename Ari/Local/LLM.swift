@@ -860,45 +860,19 @@ open class LLM: ObservableObject {
                 if let imageData = resizedImage?.jpegData(compressionQuality: compressionQuality) {
                     imageEmbedding = imageData
 
-                    // First check for custom template with imageMarker
-                    let templateKey = "CustomTemplate_\(modelName)"
-                    if let customTemplateData = UserDefaults.standard.data(forKey: templateKey),
-                       let customTemplate = try? JSONDecoder().decode(CustomTemplate.self, from: customTemplateData),
-                       let imageMarker = customTemplate.imageMarker, !imageMarker.isEmpty {
-                        // Use custom imageMarker - replace {prompt} placeholder with actual input
-                        processedInput = imageMarker.replacingOccurrences(of: "{prompt}", with: input)
-                        print("📷 Using custom image marker template")
-                    } else if modelName.contains("gemma") {
-                        // Gemma vision models use special tokens
-                        processedInput = "<image>\n\(input)"
-                    } else if modelName.contains("llava-v1.6") {
-                        // LLaVA 1.6 format
-                        processedInput = "<|im_start|>user\n<image>\n\(input)<|im_end|>\n<|im_start|>assistant\n"
-                    } else if modelName.contains("llava") {
-                        // Standard LLaVA format
-                        processedInput = "USER: <image>\n\(input)\nASSISTANT:"
-                    } else if modelName.contains("minicpm") {
-                        // MiniCPM-V format
-                        processedInput = "<image>\n\(input)"
-                    } else if modelName.contains("qwen2-vl") {
-                        // Qwen2-VL format
-                        processedInput = "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\n<image>\n\(input)<|im_end|>\n<|im_start|>assistant\n"
-                    } else if modelName.contains("llama-3.2-vision") {
-                        // Llama 3.2 Vision format
-                        processedInput = "<|image|>\n\(input)"
-                    } else if modelName.contains("smolvlm") {
-                        // SmolVLM uses IDEFICS-3 format with <image> token
-                        processedInput = "<image>\(input)"
-                    } else {
-                        // Generic format for other vision models
-                        processedInput = "<image>\n\(input)"
-                    }
-                    
+                    // For native mtmd path: DON'T add image markers here!
+                    // The mtmd library handles image embedding via <__media__> marker internally,
+                    // and getVisionPromptParts() handles the prompt formatting.
+                    // Adding markers here causes them to appear as literal text in the prompt.
+                    //
+                    // Just pass the original user input - respondWithImage will format it correctly.
+                    processedInput = input
+
                     // Log for debugging
-                    print("Processing image for vision model: \(modelName)")
-                    print("Image size: \(targetSize)")
-                    print("Prompt format: \(processedInput.prefix(100))...")
-                    
+                    print("📷 Processing image for vision model: \(modelName)")
+                    print("📷 Image size: \(targetSize)")
+                    print("📷 User prompt: \(input.prefix(100))...")
+
                     // Clear repetition detection for image queries
                     self.recentTokens.removeAll()
                     self.recentPhrases.removeAll()
@@ -1022,37 +996,19 @@ open class LLM: ObservableObject {
                         // Use custom imageMarker - replace {prompt} placeholder with actual input
                         processedInput = imageMarker.replacingOccurrences(of: "{prompt}", with: input)
                         print("📷 Using custom image marker template")
-                    } else if modelName.contains("gemma") {
-                        // Gemma vision models use special tokens
-                        processedInput = "<image>\n\(input)"
-                    } else if modelName.contains("llava-v1.6") {
-                        // LLaVA 1.6 format
-                        processedInput = "<|im_start|>user\n<image>\n\(input)<|im_end|>\n<|im_start|>assistant\n"
-                    } else if modelName.contains("llava") {
-                        // Standard LLaVA format
-                        processedInput = "USER: <image>\n\(input)\nASSISTANT:"
-                    } else if modelName.contains("minicpm") {
-                        // MiniCPM-V format
-                        processedInput = "<image>\n\(input)"
-                    } else if modelName.contains("qwen2-vl") {
-                        // Qwen2-VL format
-                        processedInput = "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\n<image>\n\(input)<|im_end|>\n<|im_start|>assistant\n"
-                    } else if modelName.contains("llama-3.2-vision") {
-                        // Llama 3.2 Vision format
-                        processedInput = "<|image|>\n\(input)"
-                    } else if modelName.contains("smolvlm") {
-                        // SmolVLM uses IDEFICS-3 format with <image> token
-                        processedInput = "<image>\(input)"
                     } else {
-                        // Generic format for other vision models
-                        processedInput = "<image>\n\(input)"
+                        // For native mtmd path: DON'T add image markers here!
+                        // The mtmd library handles image embedding via <__media__> marker internally,
+                        // and getVisionPromptParts() handles the prompt formatting.
+                        // Adding markers here causes them to appear as literal text in the prompt.
+                        processedInput = input
                     }
-                    
+
                     // Log for debugging
-                    print("Processing image for vision model: \(modelName)")
-                    print("Image size: \(targetSize)")
-                    print("Prompt format: \(processedInput.prefix(100))...")
-                    
+                    print("📷 Processing image for vision model: \(modelName)")
+                    print("📷 Image size: \(targetSize)")
+                    print("📷 User prompt: \(input.prefix(100))...")
+
                     // Clear repetition detection for image queries
                     self.recentTokens.removeAll()
                     self.recentPhrases.removeAll()
@@ -1245,8 +1201,12 @@ open class LLM: ObservableObject {
 
         print("📷 Processing image: \(width)x\(height)")
 
-        // Tokenize image (just the image marker, not the full prompt)
-        guard let chunks = mmCtx.tokenize(text: input, bitmap: bitmap) else {
+        // Build the full prompt with the image marker embedded
+        let fullPrompt = getVisionPrompt(input)
+        print("📷 Full prompt: \(fullPrompt.prefix(150))...")
+
+        // Tokenize the full prompt (which includes the image marker)
+        guard let chunks = mmCtx.tokenize(fullPrompt: fullPrompt, bitmap: bitmap) else {
             await setOutput(to: "❌ Failed to tokenize image and text")
             return
         }
@@ -1260,65 +1220,16 @@ open class LLM: ObservableObject {
         defer { llama_free(llamaCtx) }
 
         let batchSize = Int32(min(512, Int(params.n_ctx)))
-        var currentPosition: Int32 = 0
 
-        // === STEP 1: Decode text BEFORE image (user turn start) ===
-        let (textBeforeImage, textAfterImage) = getVisionPromptParts(input)
-
-        if !textBeforeImage.isEmpty {
-            let beforeTokens = model.encode(textBeforeImage)
-            if !beforeTokens.isEmpty {
-                var beforeBatch = llama_batch_init(Int32(beforeTokens.count), 0, 1)
-                defer { llama_batch_free(beforeBatch) }
-
-                for (i, token) in beforeTokens.enumerated() {
-                    beforeBatch.add(token, currentPosition + Int32(i), [0], i == beforeTokens.count - 1)
-                }
-
-                guard llama_decode(llamaCtx, beforeBatch) == 0 else {
-                    await setOutput(to: "❌ Failed to decode pre-image text")
-                    return
-                }
-
-                currentPosition += Int32(beforeTokens.count)
-                print("📷 Pre-image text decoded, position now: \(currentPosition)")
-            }
-        }
-
-        // === STEP 2: Decode the image embeddings ===
-        guard let imageEndPosition = mmCtx.decodeImageChunk(
+        // Decode ALL chunks (text and image) in order
+        guard let currentPosition = mmCtx.decodeAllChunks(
             chunks: chunks,
             llamaContext: llamaCtx,
             model: model,
-            position: currentPosition,
             batchSize: batchSize
         ) else {
-            await setOutput(to: "❌ Failed to decode image into context")
+            await setOutput(to: "❌ Failed to decode prompt into context")
             return
-        }
-
-        currentPosition = imageEndPosition
-        print("📷 Image injected, position now: \(currentPosition)")
-
-        // === STEP 3: Decode text AFTER image (user prompt + turn end + model turn start) ===
-        if !textAfterImage.isEmpty {
-            let afterTokens = model.encode(textAfterImage)
-            if !afterTokens.isEmpty {
-                var afterBatch = llama_batch_init(Int32(afterTokens.count), 0, 1)
-                defer { llama_batch_free(afterBatch) }
-
-                for (i, token) in afterTokens.enumerated() {
-                    afterBatch.add(token, currentPosition + Int32(i), [0], i == afterTokens.count - 1)
-                }
-
-                guard llama_decode(llamaCtx, afterBatch) == 0 else {
-                    await setOutput(to: "❌ Failed to decode post-image text")
-                    return
-                }
-
-                currentPosition += Int32(afterTokens.count)
-                print("📷 Post-image text decoded, position now: \(currentPosition)")
-            }
         }
 
         print("📷 Total context ready, generating from position: \(currentPosition)")
@@ -1331,60 +1242,37 @@ open class LLM: ObservableObject {
         )
     }
 
-    /// Split the vision prompt into text before and after the image
-    /// Returns (textBeforeImage, textAfterImage)
-    private func getVisionPromptParts(_ input: String) -> (String, String) {
+    /// Build the full vision prompt with the image marker embedded
+    /// The marker is <__media__> which mtmd will replace with image embeddings
+    private func getVisionPrompt(_ input: String) -> String {
         let modelName = String(cString: path).lowercased()
-        print("📷 Vision prompt format for model: \(modelName)")
+        let marker = MultimodalContext.defaultMarker  // <__media__>
+        print("📷 Vision prompt format for model: \(modelName), marker: \(marker)")
 
         if modelName.contains("gemma-3") || modelName.contains("gemma3") {
-            // Gemma 3: <start_of_turn>user\n[IMAGE]prompt<end_of_turn>\n<start_of_turn>model\n
-            return (
-                "<start_of_turn>user\n",
-                "\(input)<end_of_turn>\n<start_of_turn>model\n"
-            )
+            // Gemma 3: <start_of_turn>user\n<image>prompt<end_of_turn>\n<start_of_turn>model\n
+            return "<start_of_turn>user\n\(marker)\n\(input)<end_of_turn>\n<start_of_turn>model\n"
         } else if modelName.contains("llava-v1.6") || modelName.contains("llava-1.6") {
-            // LLaVA 1.6: <|im_start|>user\n[IMAGE]prompt<|im_end|>\n<|im_start|>assistant\n
-            return (
-                "<|im_start|>user\n",
-                "\(input)<|im_end|>\n<|im_start|>assistant\n"
-            )
+            // LLaVA 1.6: <|im_start|>user\n<image>prompt<|im_end|>\n<|im_start|>assistant\n
+            return "<|im_start|>user\n\(marker)\n\(input)<|im_end|>\n<|im_start|>assistant\n"
         } else if modelName.contains("llava") {
-            // Standard LLaVA: USER: [IMAGE]prompt\nASSISTANT:
-            return (
-                "USER: ",
-                "\(input)\nASSISTANT:"
-            )
+            // Standard LLaVA: USER: <image>prompt\nASSISTANT:
+            return "USER: \(marker)\n\(input)\nASSISTANT:"
         } else if modelName.contains("minicpm") {
             // MiniCPM-V
-            return (
-                "<用户>",
-                "\(input)<AI>"
-            )
+            return "<用户>\(marker)\n\(input)<AI>"
         } else if modelName.contains("qwen2-vl") || modelName.contains("qwen-vl") {
             // Qwen2-VL
-            return (
-                "<|im_start|>user\n",
-                "\(input)<|im_end|>\n<|im_start|>assistant\n"
-            )
+            return "<|im_start|>user\n\(marker)\n\(input)<|im_end|>\n<|im_start|>assistant\n"
         } else if modelName.contains("llama-3.2-vision") || modelName.contains("llama3.2-vision") {
             // Llama 3.2 Vision
-            return (
-                "<|start_header_id|>user<|end_header_id|>\n\n",
-                "\(input)<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
-            )
+            return "<|start_header_id|>user<|end_header_id|>\n\n\(marker)\n\(input)<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
         } else if modelName.contains("smolvlm") {
-            // SmolVLM uses IDEFICS-3 format: <|im_start|>User: <image>prompt<end_of_utterance>\nAssistant:
-            return (
-                "<|im_start|>User: ",
-                "\(input)<end_of_utterance>\n<|im_start|>Assistant:"
-            )
+            // SmolVLM uses IDEFICS-3 format
+            return "<|im_start|>User: \(marker)\(input)<end_of_utterance>\n<|im_start|>Assistant:"
         } else {
             // Generic ChatML fallback
-            return (
-                "<|im_start|>user\n",
-                "\(input)<|im_end|>\n<|im_start|>assistant\n"
-            )
+            return "<|im_start|>user\n\(marker)\n\(input)<|im_end|>\n<|im_start|>assistant\n"
         }
     }
 
