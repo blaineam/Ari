@@ -28,7 +28,7 @@ import AppKit
 /// Set to false on iOS until a viable vision model is available
 /// To re-enable: change this to true
 #if os(iOS)
-public let isLocalVisionEnabled = false
+public let isLocalVisionEnabled = true
 #else
 public let isLocalVisionEnabled = true
 #endif
@@ -67,19 +67,19 @@ public class MultimodalContext: @unchecked Sendable {
 
         var params = mtmd_context_params_default()
 
-        #if os(iOS)
-        // On iOS, always use CPU to avoid Metal memory pressure
-        // The unified memory architecture means GPU allocation competes with app memory
-        params.use_gpu = false
-        print("📱 iOS: Using CPU-only for mmproj to conserve memory")
-        #else
+        // Use GPU (Metal) on all Apple platforms - unified memory means
+        // CPU and GPU share the same memory pool, so GPU is just faster
         params.use_gpu = useGPU
-        #endif
+        if useGPU {
+            print("🚀 Using Metal GPU for mmproj image processing")
+        }
 
         params.n_threads = threads
 
         guard let ctx = mtmd_init_from_file(mmprojPath, model, params) else {
             print("❌ Failed to load mmproj file: \(mmprojPath)")
+            print("   This usually means the mmproj is incompatible with the loaded model.")
+            print("   Each model variant (1B, 4B, etc.) typically needs a matching mmproj file.")
             return nil
         }
 
@@ -89,50 +89,35 @@ public class MultimodalContext: @unchecked Sendable {
 
     /// Get available system memory in MB
     private static func getAvailableMemoryMB() -> Int {
-        var info = mach_task_basic_info()
-        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size) / 4
-
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: 1) {
-                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+        #if os(iOS)
+        // Use the proper iOS API for available memory
+        // os_proc_available_memory() returns the amount of memory available to the process
+        let available = os_proc_available_memory()
+        if available > 0 {
+            return Int(available) / 1024 / 1024
+        }
+        // Fallback: assume we have enough (let it fail gracefully if not)
+        return 4096
+        #else
+        // On macOS, use vm_statistics
+        var vmStats = vm_statistics64()
+        var vmStatsCount = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+        let hostPort = mach_host_self()
+        let vmResult = withUnsafeMutablePointer(to: &vmStats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(vmStatsCount)) {
+                host_statistics64(hostPort, HOST_VM_INFO64, $0, &vmStatsCount)
             }
         }
 
-        if result == KERN_SUCCESS {
-            let usedMemory = Int(info.resident_size) / 1024 / 1024
-
-            // Get physical memory
-            let physicalMemory = Int(ProcessInfo.processInfo.physicalMemory) / 1024 / 1024
-
-            #if os(iOS)
-            // On iOS, apps typically get ~50% of physical memory before being killed
-            // Be conservative and assume we have 40% of total
-            let availableMemory = (physicalMemory * 40 / 100) - usedMemory
-            #else
-            // On macOS, use actual available memory
-            var vmStats = vm_statistics64()
-            var vmStatsCount = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
-            let hostPort = mach_host_self()
-            let vmResult = withUnsafeMutablePointer(to: &vmStats) {
-                $0.withMemoryRebound(to: integer_t.self, capacity: Int(vmStatsCount)) {
-                    host_statistics64(hostPort, HOST_VM_INFO64, $0, &vmStatsCount)
-                }
-            }
-
-            if vmResult == KERN_SUCCESS {
-                let pageSize = vm_kernel_page_size
-                let freePages = UInt64(vmStats.free_count) + UInt64(vmStats.inactive_count)
-                let availableMemory = Int(freePages * UInt64(pageSize)) / 1024 / 1024
-                return availableMemory
-            }
-            let availableMemory = physicalMemory - usedMemory
-            #endif
-
-            return max(0, availableMemory)
+        if vmResult == KERN_SUCCESS {
+            let pageSize = vm_kernel_page_size
+            let freePages = UInt64(vmStats.free_count) + UInt64(vmStats.inactive_count)
+            return Int(freePages * UInt64(pageSize)) / 1024 / 1024
         }
 
-        // Fallback: assume we have 2GB available
-        return 2048
+        // Fallback
+        return 4096
+        #endif
     }
 
     /// Get file size in MB
@@ -601,16 +586,15 @@ public class LlamaMultimodalManager: ObservableObject {
     // MARK: - mmproj Management
 
     /// Available mmproj files for different vision models
-    /// isMobileCompatible: true if small enough to run on iPhone (~200MB or less)
+    /// isMobileCompatible: true if can run on iPhone
     public static let availableMmproj: [(name: String, url: String, modelFamily: String, isMobileCompatible: Bool)] = [
-        // Mobile-friendly (small) mmproj files
-        ("smolvlm-500m-mmproj", "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/main/mmproj-SmolVLM-500M-Instruct-Q8_0.gguf", "SmolVLM 500M (Vision)", true),
-        // Desktop-only (large) mmproj files - too big for iPhone memory
-        ("gemma-3-4b-mmproj", "https://huggingface.co/ggml-org/gemma-3-4b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3", false),
-        ("gemma-3-12b-mmproj", "https://huggingface.co/ggml-org/gemma-3-12b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3", false),
-        ("gemma-3-27b-mmproj", "https://huggingface.co/ggml-org/gemma-3-27b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3", false),
-        ("llava-v1.5-7b-mmproj", "https://huggingface.co/mys/ggml_llava-v1.5-7b/resolve/main/mmproj-model-f16.gguf", "LLaVA", false),
-        ("llava-v1.5-13b-mmproj", "https://huggingface.co/mys/ggml_llava-v1.5-13b/resolve/main/mmproj-model-f16.gguf", "LLaVA", false),
+        // Gemma 3 4B - works on both iOS and macOS
+        ("gemma-3-4b-mmproj", "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/mmproj-F16.gguf?download=true", "Gemma 3 4B", true),
+        // Desktop-only (large) mmproj files
+        ("gemma-3-12b-mmproj", "https://huggingface.co/ggml-org/gemma-3-12b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3 12B", false),
+        ("gemma-3-27b-mmproj", "https://huggingface.co/ggml-org/gemma-3-27b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3 27B", false),
+        ("llava-v1.5-7b-mmproj", "https://huggingface.co/mys/ggml_llava-v1.5-7b/resolve/main/mmproj-model-f16.gguf", "LLaVA 7B", false),
+        ("llava-v1.5-13b-mmproj", "https://huggingface.co/mys/ggml_llava-v1.5-13b/resolve/main/mmproj-model-f16.gguf", "LLaVA 13B", false),
     ]
 
     /// Get available mmproj files filtered for current platform
@@ -650,7 +634,7 @@ public class LlamaMultimodalManager: ObservableObject {
         return FileManager.default.fileExists(atPath: path.path)
     }
 
-    /// Download an mmproj file
+    /// Download an mmproj file with progress tracking
     public func downloadMmproj(name: String, url: String) async throws {
         guard let downloadURL = URL(string: url) else {
             throw MultimodalError.invalidURL
@@ -658,31 +642,125 @@ public class LlamaMultimodalManager: ObservableObject {
 
         let destinationURL = mmprojDirectory().appendingPathComponent("\(name).gguf")
 
-        // Check if already exists
+        // Check if already exists and is valid
         if FileManager.default.fileExists(atPath: destinationURL.path) {
+            // Verify existing file is valid GGUF
+            if isValidGGUF(at: destinationURL) {
+                if !downloadedMmproj.contains(name) {
+                    downloadedMmproj.append(name)
+                    saveDownloadedMmproj()
+                }
+                return
+            } else {
+                // Remove corrupted file
+                try? FileManager.default.removeItem(at: destinationURL)
+                print("⚠️ Removed corrupted mmproj file: \(name)")
+            }
+        }
+
+        await MainActor.run {
+            downloadProgress[name] = 0
+        }
+
+        // Use delegate-based download for progress tracking
+        let delegate = MmprojDownloadDelegate(name: name) { [weak self] progress in
+            Task { @MainActor in
+                self?.downloadProgress[name] = Double(progress)
+            }
+        }
+
+        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+
+        let (tempURL, response) = try await session.download(from: downloadURL)
+
+        // Check HTTP response
+        if let httpResponse = response as? HTTPURLResponse {
+            guard (200...299).contains(httpResponse.statusCode) else {
+                try? FileManager.default.removeItem(at: tempURL)
+                await MainActor.run { _ = downloadProgress.removeValue(forKey: name) }
+                throw MultimodalError.downloadFailed("HTTP error: \(httpResponse.statusCode)")
+            }
+        }
+
+        // Validate downloaded file is a valid GGUF before moving
+        guard isValidGGUF(at: tempURL) else {
+            try? FileManager.default.removeItem(at: tempURL)
+            await MainActor.run { _ = downloadProgress.removeValue(forKey: name) }
+            throw MultimodalError.downloadFailed("Downloaded file is not a valid GGUF file - may be corrupted or incomplete")
+        }
+
+        // Check minimum file size (mmproj files should be at least a few MB)
+        let attrs = try? FileManager.default.attributesOfItem(atPath: tempURL.path)
+        let fileSize: Int64 = (attrs?[FileAttributeKey.size] as? Int64) ?? 0
+        guard fileSize > 1_000_000 else {  // At least 1MB
+            try? FileManager.default.removeItem(at: tempURL)
+            await MainActor.run { _ = downloadProgress.removeValue(forKey: name) }
+            throw MultimodalError.downloadFailed("Downloaded file is too small (\(fileSize) bytes) - download may have failed")
+        }
+
+        // Remove any existing file before moving
+        try? FileManager.default.removeItem(at: destinationURL)
+        try FileManager.default.moveItem(at: tempURL, to: destinationURL)
+
+        await MainActor.run {
+            downloadProgress.removeValue(forKey: name)
             if !downloadedMmproj.contains(name) {
                 downloadedMmproj.append(name)
                 saveDownloadedMmproj()
             }
-            return
         }
 
-        downloadProgress[name] = 0
-
-        let (tempURL, _) = try await URLSession.shared.download(from: downloadURL)
-
-        try FileManager.default.moveItem(at: tempURL, to: destinationURL)
-
-        downloadProgress.removeValue(forKey: name)
-
-        if !downloadedMmproj.contains(name) {
-            downloadedMmproj.append(name)
-            saveDownloadedMmproj()
-        }
-
-        print("✅ Downloaded mmproj: \(name)")
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        print("✅ Downloaded mmproj: \(name) (\(formatter.string(fromByteCount: fileSize)))")
     }
 
+    /// Check if a file is a valid GGUF file by checking magic bytes
+    private func isValidGGUF(at url: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return false
+        }
+        defer { try? handle.close() }
+
+        // GGUF magic: "GGUF" = 0x46554747 (little-endian)
+        guard let data = try? handle.read(upToCount: 4), data.count == 4 else {
+            return false
+        }
+
+        // Check for "GGUF" magic bytes
+        return data[0] == 0x47 && data[1] == 0x47 && data[2] == 0x55 && data[3] == 0x46
+    }
+}
+
+/// Download delegate for mmproj progress tracking
+private class MmprojDownloadDelegate: NSObject, URLSessionDownloadDelegate {
+    let name: String
+    let progressHandler: (Float) -> Void
+
+    init(name: String, progressHandler: @escaping (Float) -> Void) {
+        self.name = name
+        self.progressHandler = progressHandler
+        super.init()
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didWriteData bytesWritten: Int64, totalBytesWritten: Int64,
+                    totalBytesExpectedToWrite: Int64) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        let progress = Float(totalBytesWritten) / Float(totalBytesExpectedToWrite)
+        progressHandler(progress)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                    didFinishDownloadingTo location: URL) {
+        // File handling is done in the async download function
+    }
+}
+
+// MARK: - LlamaMultimodalManager continued
+
+extension LlamaMultimodalManager {
     /// Delete an mmproj file
     public func deleteMmproj(_ name: String) {
         let path = mmprojDirectory().appendingPathComponent("\(name).gguf")
@@ -825,6 +903,7 @@ public enum MultimodalError: LocalizedError {
     case tokenizationFailed
     case encodingFailed
     case mmprojNotFound
+    case downloadFailed(String)
 
     public var errorDescription: String? {
         switch self {
@@ -842,6 +921,8 @@ public enum MultimodalError: LocalizedError {
             return "Failed to encode image through CLIP"
         case .mmprojNotFound:
             return "No mmproj file found. Download one for your vision model."
+        case .downloadFailed(let reason):
+            return "Download failed: \(reason)"
         }
     }
 }
