@@ -290,6 +290,8 @@ open class LLM: ObservableObject {
     public func cleanup() {
         // Stop any ongoing predictions
         shouldContinuePredicting = false
+        currentGenerationTask?.cancel()
+        currentGenerationTask = nil
         
         // Only free the batch if we have a valid model (batch was actually allocated)
         if model != nil && batch.token != nil {
@@ -413,9 +415,27 @@ open class LLM: ObservableObject {
         self.template = template
     }
     
-    private var shouldContinuePredicting = false
+    private let stopLock = NSLock()
+    private var _shouldContinuePredicting = false
+    private var shouldContinuePredicting: Bool {
+        get {
+            stopLock.lock()
+            defer { stopLock.unlock() }
+            return _shouldContinuePredicting
+        }
+        set {
+            stopLock.lock()
+            defer { stopLock.unlock() }
+            _shouldContinuePredicting = newValue
+        }
+    }
+
+    private var currentGenerationTask: Task<Void, Never>?
+
     public func stop() {
         shouldContinuePredicting = false
+        currentGenerationTask?.cancel()
+        currentGenerationTask = nil
         // Also clear the batch to stop any pending operations
         if batch.n_tokens > 0 {
             batch.n_tokens = 0
@@ -493,11 +513,11 @@ open class LLM: ObservableObject {
     private var recentTokens: [String] = []
     private var recentPhrases: [String] = []
     private var recentOutput: String = ""  // Track raw output for character-level detection
-    private let maxRecentTokens = 150
-    private let maxRecentPhrases = 30
-    private let maxRecentOutput = 2000  // Characters to track
-    private let repetitionThreshold = 2  // Lowered - catch loops faster
-    private let phraseLength = 5  // Length of phrase to check for repetition
+    private let maxRecentTokens = 200
+    private let maxRecentPhrases = 50
+    private let maxRecentOutput = 3000  // Characters to track
+    private let repetitionThreshold = 4  // Require more repetitions before triggering
+    private let phraseLength = 6  // Length of phrase to check for repetition
 
     open func recoverFromLengthy(_ input: borrowing String, to output:  borrowing AsyncStream<String>.Continuation) {
         output.yield("tl;dr")
@@ -535,43 +555,46 @@ open class LLM: ObservableObject {
         }
 
         // Check for single token repetition (e.g., same word repeated many times)
-        if recentTokens.count >= 10 {
+        if recentTokens.count >= 15 {
             let lastToken = recentTokens.last!
-            let lastTenTokens = recentTokens.suffix(10)
-            let sameTokenCount = lastTenTokens.filter { $0 == lastToken }.count
+            let lastFifteenTokens = recentTokens.suffix(15)
+            let sameTokenCount = lastFifteenTokens.filter { $0 == lastToken }.count
 
-            if sameTokenCount >= 6 {  // Lowered threshold
-                print("Single token repetition detected: '\(lastToken)' repeated \(sameTokenCount) times in last 10 tokens")
+            if sameTokenCount >= 12 {  // 80% of last 15 tokens are the same
+                print("Single token repetition detected: '\(lastToken)' repeated \(sameTokenCount) times in last 15 tokens")
                 return true
             }
         }
 
-        // Check for longer pattern repetition (10-20 tokens)
-        if recentTokens.count >= 40 {
-            for patternLength in [10, 15, 20] {
-                let lastPattern = Array(recentTokens.suffix(patternLength))
-                let precedingTokens = Array(recentTokens.suffix(patternLength * 2).prefix(patternLength))
-                if lastPattern == precedingTokens {
-                    print("Long pattern repetition detected: \(patternLength) tokens repeating")
-                    return true
+        // Check for longer pattern repetition (15-25 tokens) - require 3 consecutive repeats
+        if recentTokens.count >= 75 {
+            for patternLength in [15, 20, 25] {
+                if recentTokens.count >= patternLength * 3 {
+                    let pattern1 = Array(recentTokens.suffix(patternLength))
+                    let pattern2 = Array(recentTokens.suffix(patternLength * 2).prefix(patternLength))
+                    let pattern3 = Array(recentTokens.suffix(patternLength * 3).prefix(patternLength))
+                    if pattern1 == pattern2 && pattern2 == pattern3 {
+                        print("Long pattern repetition detected: \(patternLength) tokens repeating 3 times")
+                        return true
+                    }
                 }
             }
         }
 
         // Check for character-level repetition (catches "..." loops, emoji loops, etc.)
-        if recentOutput.count >= 100 {
+        if recentOutput.count >= 200 {
             // Check for repeating substrings of various lengths
-            for substringLength in [10, 20, 30, 50] {
-                if recentOutput.count >= substringLength * 3 {
+            for substringLength in [20, 40, 60] {
+                if recentOutput.count >= substringLength * 4 {
                     let lastChunk = String(recentOutput.suffix(substringLength))
-                    let searchRange = String(recentOutput.suffix(substringLength * 3).prefix(substringLength * 2))
+                    let searchRange = String(recentOutput.suffix(substringLength * 4).prefix(substringLength * 3))
                     // Count occurrences
                     var count = 0
                     var searchStart = searchRange.startIndex
                     while let range = searchRange.range(of: lastChunk, range: searchStart..<searchRange.endIndex) {
                         count += 1
                         searchStart = range.upperBound
-                        if count >= 2 {
+                        if count >= 3 {  // Require 4 total occurrences (3 in search + 1 current)
                             print("Character-level repetition detected: '\(lastChunk.prefix(30))...' repeated \(count + 1) times")
                             return true
                         }
@@ -580,13 +603,13 @@ open class LLM: ObservableObject {
             }
         }
 
-        // Check for alternating pattern (A B A B A B)
-        if recentTokens.count >= 6 {
-            let last6 = Array(recentTokens.suffix(6))
-            if last6[0] == last6[2] && last6[2] == last6[4] &&
-               last6[1] == last6[3] && last6[3] == last6[5] &&
-               last6[0] != last6[1] {
-                print("Alternating pattern detected: '\(last6[0])' and '\(last6[1])' alternating")
+        // Check for alternating pattern (A B A B A B A B A B) - require 10 tokens
+        if recentTokens.count >= 10 {
+            let last10 = Array(recentTokens.suffix(10))
+            if last10[0] == last10[2] && last10[2] == last10[4] && last10[4] == last10[6] && last10[6] == last10[8] &&
+               last10[1] == last10[3] && last10[3] == last10[5] && last10[5] == last10[7] && last10[7] == last10[9] &&
+               last10[0] != last10[1] {
+                print("Alternating pattern detected: '\(last10[0])' and '\(last10[1])' alternating 5 times")
                 return true
             }
         }
@@ -829,9 +852,8 @@ open class LLM: ObservableObject {
                 let resizedImage = resizeImage(image, to: targetSize)
 
                 // Process image for embedding
-                // Use lower compression on iOS to reduce memory pressure
                 #if os(iOS)
-                let compressionQuality: CGFloat = 0.7
+                let compressionQuality: CGFloat = 0.7  // Lower on iOS to reduce memory
                 #else
                 let compressionQuality: CGFloat = 0.9
                 #endif
@@ -1143,7 +1165,7 @@ open class LLM: ObservableObject {
 
         if multimodalContext == nil {
             mmprojLoadFailed = true
-            print("❌ Failed to initialize multimodal context - likely OOM")
+            print("❌ Failed to initialize multimodal context - check model/mmproj compatibility")
         }
 
         return multimodalContext != nil
@@ -1161,6 +1183,9 @@ open class LLM: ObservableObject {
     /// Uses llama.cpp's native multimodal support (mtmd/clip)
     /// Following LocalLLMClient pattern: decode text BEFORE image, then image, then text AFTER
     private func respondWithImage(to input: String, imageData: Data) async {
+        // Early cancellation check
+        guard !Task.isCancelled else { return }
+
         // Check if multimodal is available
         let initialized = await MainActor.run { initializeMultimodalIfNeeded() }
         guard initialized, let mmCtx = multimodalContext else {
@@ -1170,33 +1195,23 @@ open class LLM: ObservableObject {
 
             let guidance: String
             if loadFailed {
-                #if os(iOS)
-                guidance = """
-                **Not enough memory for vision on \(modelName)**
-
-                The vision model (mmproj) couldn't be loaded due to memory constraints on your device.
-
-                **Try these solutions:**
-
-                1. **Close other apps** - free up memory by closing apps running in the background
-                2. **Use a smaller model** - try a smaller LLM (e.g., 1.5B instead of 4B)
-                3. **Restart the app** - this clears any cached memory
-                4. **Use text-only mode** - send your question without the image
-
-                Vision models require significant memory (~1GB for the image encoder).
-                """
-                #else
+                // The mmproj file was found but failed to load
+                // This is usually due to model/mmproj incompatibility, not memory
                 guidance = """
                 **Vision loading failed for \(modelName)**
 
-                The mmproj file couldn't be loaded. This may be due to:
-                - Insufficient memory
-                - Corrupted mmproj file
-                - Incompatible model/mmproj combination
+                The mmproj file couldn't be loaded. Common causes:
 
-                Try restarting the app or re-downloading the mmproj file.
+                1. **Model mismatch** - The mmproj may not be compatible with this model variant
+                   - Each model size (1B, 4B, etc.) typically needs its own matching mmproj
+                   - Check that you've associated the correct mmproj for \(modelName)
+
+                2. **Corrupted file** - Try re-downloading the mmproj file
+
+                3. **Memory pressure** - Close other apps and try again
+
+                Go to **Settings → Model Management → Vision Models** to check your mmproj configuration.
                 """
-                #endif
             } else {
                 guidance = """
                 **Vision not available for \(modelName)**
@@ -1320,6 +1335,7 @@ open class LLM: ObservableObject {
     /// Returns (textBeforeImage, textAfterImage)
     private func getVisionPromptParts(_ input: String) -> (String, String) {
         let modelName = String(cString: path).lowercased()
+        print("📷 Vision prompt format for model: \(modelName)")
 
         if modelName.contains("gemma-3") || modelName.contains("gemma3") {
             // Gemma 3: <start_of_turn>user\n[IMAGE]prompt<end_of_turn>\n<start_of_turn>model\n
@@ -1388,7 +1404,7 @@ open class LLM: ObservableObject {
         var generatedOutput = ""
         let maxGenerateTokens: Int32 = 2048
 
-        while currentPos < startPosition + maxGenerateTokens && shouldContinuePredicting {
+        while currentPos < startPosition + maxGenerateTokens && shouldContinuePredicting && !Task.isCancelled {
             // Sample next token
             let samplerParams = llama_sampler_chain_default_params()
             let sampler = llama_sampler_chain_init(samplerParams)
@@ -1401,8 +1417,8 @@ open class LLM: ObservableObject {
 
             let token = llama_sampler_sample(sampler, context, -1)
 
-            // Check for end token
-            guard token != model.endToken else { break }
+            // Check for cancellation or end token
+            guard !Task.isCancelled, token != model.endToken else { break }
 
             // Decode token to string
             let tokenStr = model.decodeOnly(token)
@@ -1427,6 +1443,9 @@ open class LLM: ObservableObject {
                 output = generatedOutput
             }
 
+            // Check for cancellation after async operation
+            guard !Task.isCancelled && shouldContinuePredicting else { break }
+
             // Prepare next batch with the generated token
             var nextBatch = llama_batch_init(1, 0, 1)
             nextBatch.add(token, currentPos, [0], true)
@@ -1440,7 +1459,9 @@ open class LLM: ObservableObject {
             currentPos += 1
         }
 
-        // Finalize output
+        // Finalize output - only if not cancelled
+        guard !Task.isCancelled else { return }
+
         await MainActor.run { [self, generatedOutput] in
             update(nil)
             let trimmed = generatedOutput.trimmingCharacters(in: .whitespacesAndNewlines)

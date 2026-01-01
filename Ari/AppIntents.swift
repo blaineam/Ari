@@ -8,6 +8,46 @@
 import Foundation
 import AppIntents
 
+// MARK: - Helper Functions
+
+/// Get the model path, handling iOS mmap issue by using Documents directory for bundled model
+private func getLocalModelPath(for modelName: String) -> String {
+    let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+
+    if modelName == "gemma-3-4b-it-Q4_K_M.gguf" {
+        let documentsModelPath = documentsPath.appendingPathComponent(modelName).path
+
+        #if os(iOS)
+        // On iOS, mmap from app bundle fails for large files
+        // Use model from Documents directory (copied on first app launch by ContentView)
+        if FileManager.default.fileExists(atPath: documentsModelPath) {
+            return documentsModelPath
+        }
+
+        // Try to copy from bundle if not already in Documents
+        if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") {
+            do {
+                try FileManager.default.copyItem(atPath: bundlePath, toPath: documentsModelPath)
+                return documentsModelPath
+            } catch {
+                print("❌ iOS AppIntents: Failed to copy model: \(error)")
+            }
+        }
+        #endif
+
+        return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
+    }
+
+    // For non-bundled models, check Documents directory
+    let modelPath = documentsPath.appendingPathComponent(modelName).path
+    if FileManager.default.fileExists(atPath: modelPath) {
+        return modelPath
+    }
+
+    // Fallback to bundled model (with iOS handling)
+    return getLocalModelPath(for: "gemma-3-4b-it-Q4_K_M.gguf")
+}
+
 // MARK: - App Enum Definitions
 
 enum AIProviderEnum: String, AppEnum {
@@ -258,30 +298,20 @@ struct AskAri: AppIntent {
                 case .drawThings:
                     // Draw Things is image generation only, fallback to App Intents model
                     let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-Q4_K_M.gguf"
-                    
-                    // Get model path - check if it's bundled or downloaded
-                    var modelPath: String
+
+                    // Get model path using helper that handles iOS mmap issue
+                    let modelPath = getLocalModelPath(for: appIntentsModel)
+
                     if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
-                        modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
                         modelDisplayName = "Gemma 3 4B (Fallback from Draw Things)"
                     } else {
-                        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-                        modelPath = documentsPath.appendingPathComponent(appIntentsModel).path
-                        
-                        // Check if the App Intents model exists
-                        if !FileManager.default.fileExists(atPath: modelPath) {
-                            // Fallback to bundled model if App Intents model doesn't exist
-                            modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
-                            modelDisplayName = "Gemma 3 4B (Fallback from Draw Things)"
-                        } else {
-                            let cleanName = appIntentsModel
-                                .replacingOccurrences(of: ".gguf", with: "")
-                                .replacingOccurrences(of: "-", with: " ")
-                                .replacingOccurrences(of: "_", with: " ")
-                            modelDisplayName = "\(cleanName) (Fallback from Draw Things)"
-                        }
+                        let cleanName = appIntentsModel
+                            .replacingOccurrences(of: ".gguf", with: "")
+                            .replacingOccurrences(of: "-", with: " ")
+                            .replacingOccurrences(of: "_", with: " ")
+                        modelDisplayName = "\(cleanName) (Fallback from Draw Things)"
                     }
-                    
+
                     let llm = LLM(from: modelPath)
                     await llm.respond(to: question)
                     response = llm.output
@@ -296,30 +326,20 @@ struct AskAri: AppIntent {
             }
         } else {
             // Local model - always use the App Intents model for Siri/Shortcuts
-            let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
             let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-Q4_K_M.gguf"
-            
-            // Always use the App Intents model for consistency with Siri/Shortcuts
-            var modelPath: String
+
+            // Get model path using helper that handles iOS mmap issue
+            let modelPath = getLocalModelPath(for: appIntentsModel)
+
             if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
-                modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
                 modelDisplayName = "Gemma 3 4B"
             } else {
-                modelPath = documentsPath.appendingPathComponent(appIntentsModel).path
-                // Check if the App Intents model file exists
-                if !FileManager.default.fileExists(atPath: modelPath) {
-                    // Fallback to bundled model if App Intents model doesn't exist
-                    modelPath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
-                    modelDisplayName = "Gemma 3 4B (Fallback)"
-                } else {
-                    // Extract display name from model filename
-                    modelDisplayName = appIntentsModel
-                        .replacingOccurrences(of: ".gguf", with: "")
-                        .replacingOccurrences(of: "-", with: " ")
-                        .replacingOccurrences(of: "_", with: " ")
-                }
+                modelDisplayName = appIntentsModel
+                    .replacingOccurrences(of: ".gguf", with: "")
+                    .replacingOccurrences(of: "-", with: " ")
+                    .replacingOccurrences(of: "_", with: " ")
             }
-            
+
             // Create LLM directly
             let llm = LLM(from: modelPath)
             await llm.respond(to: question)

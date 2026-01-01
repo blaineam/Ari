@@ -51,8 +51,8 @@ struct ContentView: View {
             return modelPath
         }
 
-        // If model not found, return path to default bundled model
-        return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
+        // If model not found, fallback to bundled model (with iOS handling)
+        return getModelPath(for: "gemma-3-4b-it-Q4_K_M.gguf")
     }
     
     var body: some View {

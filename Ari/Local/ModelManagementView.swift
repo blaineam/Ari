@@ -823,19 +823,23 @@ struct ModelManagementView: View {
     
     private func loadDownloadedModels() {
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        
+
         do {
             let contents = try FileManager.default.contentsOfDirectory(at: documentsPath, includingPropertiesForKeys: [.fileSizeKey])
-            
+
             downloadedModels = contents.compactMap { url in
                 guard url.pathExtension == "gguf" else { return nil }
-                
+
+                // Exclude bundled model (may be copied to Documents on iOS for mmap compatibility)
+                // It's already shown separately as "Gemma 3 4B (Bundled)"
+                guard url.lastPathComponent != "gemma-3-4b-it-Q4_K_M.gguf" else { return nil }
+
                 let resourceValues = try? url.resourceValues(forKeys: [.fileSizeKey])
                 let fileSize = resourceValues?.fileSize ?? 0
                 let formatter = ByteCountFormatter()
                 formatter.countStyle = .binary
                 let sizeString = formatter.string(fromByteCount: Int64(fileSize))
-                
+
                 return (name: url.lastPathComponent, size: sizeString)
             }
         } catch {
