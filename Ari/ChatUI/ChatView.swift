@@ -579,6 +579,10 @@ struct ChatView: View {
     @State private var templateTargetConversationID: UUID? = nil  // Track which conversation template belongs to
     @State private var pendingIsImageRequest = false
     @State private var pendingIsVideoRequest = false
+    @State private var showImageGenerationConfirmDialog = false
+    @State private var pendingImageGenerationText = ""
+    @State private var pendingImageGenerationTargetModel = ""
+    @State private var skipKeywordImageDetection = false  // Skip re-detection after user chose "Continue with Text"
     @State private var hasShownPrivacyWarningThisSession = false
     @State private var hasUsedNonCloudModel = true  // Start as true to not show on first cloud use
     @State private var pendingPrivateConversationAuth: UUID? = nil  // Track if we need to re-authenticate for a private conversation
@@ -1204,7 +1208,7 @@ struct ChatView: View {
             }
         } message: {
             let providerToShow = !useSelectedModel && pendingIsImageRequest ? pendingCloudProvider : selectedCloudProvider
-            return Text(pendingIsImageRequest ? 
+            return Text(pendingIsImageRequest ?
                 "Your image generation request will be sent to \(providerToShow.rawValue)'s servers and is subject to their Terms of Service and Privacy Policy. Generated images and prompts may be used for model training unless you've opted out through the provider's settings." :
                 "Your request will be sent to \(providerToShow.rawValue)'s servers and is subject to their Terms of Service and Privacy Policy. Your data may be used for model training unless you've opted out through the provider's settings.")
         }
@@ -1246,7 +1250,11 @@ struct ChatView: View {
                 if let newModel = pendingLocalModelSwitch {
                     performModelSwitch(provider: .local, model: newModel)
                 }
-            }
+            },
+            showImageGenerationConfirm: $showImageGenerationConfirmDialog,
+            imageGenerationTargetModel: pendingImageGenerationTargetModel,
+            onContinueWithText: handleImageGenerationDialogContinueText,
+            onGenerateImage: handleImageGenerationDialogGenerate
         ))
     }
 
@@ -3499,6 +3507,60 @@ struct ChatView: View {
         resetStateAfterBotFinishes(conversationID: conversationID)
     }
 
+    // MARK: - Image Generation Dialog Handlers
+
+    private func handleImageGenerationDialogContinueText() {
+        // User wants to use text LLM, proceed without image generation
+        pendingIsImageRequest = false
+        skipKeywordImageDetection = true  // Prevent re-detection in executeQuery
+        pendingUserMessage = pendingImageGenerationText
+        pendingImageGenerationText = ""
+        executeQuery()
+    }
+
+    private func handleImageGenerationDialogGenerate() {
+        // User confirmed image generation - switch to image model for current provider
+        pendingIsImageRequest = true
+        pendingUserMessage = pendingImageGenerationText
+        pendingImageGenerationText = ""
+
+        // Auto-switch to image model based on current provider
+        if var currentConv = chatModel.current {
+            let provider = currentConv.selectedProvider
+
+            if provider == .local || provider == .ollama {
+                // For local/Ollama, use Draw Things for image generation
+                currentConv.selectedProvider = .drawThings
+                currentConv.selectedModel = selectedDrawThingsModel.isEmpty ? "draw-things" : selectedDrawThingsModel
+                useSelectedModel = true
+                selectedCloudProvider = .drawThings
+            } else if provider == .grok {
+                // Switch to grok-2-image
+                currentConv.selectedModel = "grok-2-image"
+            } else if provider == .openai {
+                // Switch to gpt-image-1
+                currentConv.selectedModel = "gpt-image-1"
+            } else if provider == .anthropic {
+                // Anthropic doesn't have image gen - use OpenAI
+                currentConv.selectedProvider = .openai
+                currentConv.selectedModel = "gpt-image-1"
+                useSelectedModel = true
+                selectedCloudProvider = .openai
+            } else {
+                // Default to OpenAI for other providers
+                currentConv.selectedProvider = .openai
+                currentConv.selectedModel = "gpt-image-1"
+                useSelectedModel = true
+                selectedCloudProvider = .openai
+            }
+
+            chatModel.update(currentConv)
+            chatModel.current = currentConv
+        }
+
+        executeQuery()
+    }
+
     private func handleBotResponse() {
         // SIMPLE RULE: Always find the last AI message and update it
         // If there's no AI message after the last user message, create one
@@ -5405,8 +5467,29 @@ struct ChatView: View {
         // Check if input is an image or video generation request
         // CRITICAL: Use conversation-specific settings to check request type
         guard let currentConv = chatModel.current else { return }
-        let isImageRequest = isImageGenerationRequest(inputText, conversation: currentConv)
+        let imageDetectionType = detectImageGenerationType(inputText, conversation: currentConv)
+        let isImageRequest = imageDetectionType != .none
         let isVideoRequest = isVideoGenerationRequest(inputText, conversation: currentConv)
+
+        // If keyword-based image detection triggered, show confirmation dialog
+        if imageDetectionType == .keywordBased {
+            pendingImageGenerationText = inputText
+            // Calculate target image model based on current provider
+            let provider = currentConv.selectedProvider
+            if provider == .local || provider == .ollama {
+                pendingImageGenerationTargetModel = "Draw Things"
+            } else if provider == .grok {
+                pendingImageGenerationTargetModel = "Grok Aurora (grok-2-image)"
+            } else if provider == .openai {
+                pendingImageGenerationTargetModel = "GPT Image (gpt-image-1)"
+            } else if provider == .anthropic {
+                pendingImageGenerationTargetModel = "GPT Image (gpt-image-1)"
+            } else {
+                pendingImageGenerationTargetModel = "GPT Image (gpt-image-1)"
+            }
+            showImageGenerationConfirmDialog = true
+            return
+        }
 
         // Use CONVERSATION-SPECIFIC settings to determine model type
         let currentConvProvider = currentConv.selectedProvider
@@ -5862,7 +5945,10 @@ struct ChatView: View {
 
             // Check if this is an image or video request - preserve pending flags
             // CRITICAL: Use conversation-specific settings, not global settings
-            let isImageReq = pendingIsImageRequest || isImageGenerationRequest(temporaryInput, conversation: currentConversation)
+            // Skip keyword detection if user explicitly chose "Continue with Text" from dialog
+            let shouldCheckKeywords = !skipKeywordImageDetection
+            skipKeywordImageDetection = false  // Reset flag
+            let isImageReq = pendingIsImageRequest || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
             let isVideoReq = pendingIsVideoRequest || isVideoGenerationRequest(temporaryInput, conversation: currentConversation)
 
             print("🤖 About to process query - conversation provider: \(conversationProvider.rawValue), model: \(conversationModel)")
@@ -6513,16 +6599,20 @@ struct ChatView: View {
         return false
     }
     
-    private func isImageGenerationRequest(_ text: String, conversation: Conversation) -> Bool {
+    enum ImageDetectionResult {
+        case none           // Not an image generation request
+        case modelBased     // User explicitly selected an image model
+        case keywordBased   // Detected via keywords (needs confirmation)
+    }
+
+    private func detectImageGenerationType(_ text: String, conversation: Conversation) -> ImageDetectionResult {
         // CRITICAL: Use CONVERSATION-SPECIFIC settings, never global settings
-        // This prevents background conversations from being affected by foreground model changes
         let conversationProvider = conversation.selectedProvider
         let conversationModel = conversation.selectedModel
 
         let lowercaseText = text.lowercased()
 
         // EXCLUSION: If user is asking to write/create a PROMPT, not generate actual image/video
-        // e.g., "write a sora 2 video ai prompt", "create a prompt for image generation"
         let promptWritingPatterns = [
             "write a prompt", "write me a prompt", "write a video prompt", "write an image prompt",
             "create a prompt", "create me a prompt", "make a prompt",
@@ -6533,33 +6623,38 @@ struct ChatView: View {
         ]
         let isAskingForPrompt = promptWritingPatterns.contains { lowercaseText.contains($0) }
         if isAskingForPrompt {
-            return false
+            return .none
         }
 
         // Check if an image-only model is selected FOR THIS CONVERSATION
         if conversationProvider == .drawThings {
-            // Draw Things is always for image generation
-            return true
+            return .modelBased
         } else if conversationProvider == .openai {
-            // Check if dall-e-3 or gpt-image-1 is selected
             if ["dall-e-3", "gpt-image-1"].contains(conversationModel) {
-                return true
+                return .modelBased
             }
         } else if conversationProvider == .grok {
-            // Check if grok-2-image is selected
             if conversationModel == "grok-2-image" {
-                return true
+                return .modelBased
             }
         }
 
-        // Otherwise, detect based on keywords
+        // Check for keyword-based detection
         let imageKeywords = ["generate", "create", "draw", "make", "produce", "design"]
         let imageNouns = ["image", "picture", "photo", "artwork", "illustration", "drawing", "painting", "graphic"]
 
         let hasImageAction = imageKeywords.contains { lowercaseText.contains($0) }
         let hasImageNoun = imageNouns.contains { lowercaseText.contains($0) }
 
-        return hasImageAction && hasImageNoun
+        if hasImageAction && hasImageNoun {
+            return .keywordBased
+        }
+
+        return .none
+    }
+
+    private func isImageGenerationRequest(_ text: String, conversation: Conversation) -> Bool {
+        return detectImageGenerationType(text, conversation: conversation) != .none
     }
 
     private func isVideoGenerationRequest(_ text: String, conversation: Conversation) -> Bool {
@@ -8958,6 +9053,11 @@ struct ModelSwitchAlertsModifier: ViewModifier {
     let conversationsUsingLocalModel: Set<UUID>
     let onStopQueue: () -> Void
     let onStopLocalModel: () -> Void
+    // Image generation confirmation
+    @Binding var showImageGenerationConfirm: Bool
+    let imageGenerationTargetModel: String
+    let onContinueWithText: () -> Void
+    let onGenerateImage: () -> Void
 
     func body(content: Content) -> some View {
         content
@@ -8989,6 +9089,16 @@ struct ModelSwitchAlertsModifier: ViewModifier {
                 }
             } message: {
                 Text("\(conversationsUsingLocalModel.count) \(conversationsUsingLocalModel.count == 1 ? "conversation is" : "conversations are") currently using the local model. Only one local model can run at a time.\n\nWould you like to stop the current local model processing and switch to the new model?")
+            }
+            .alert("Generate Image?", isPresented: $showImageGenerationConfirm) {
+                Button("Continue with Text", role: .cancel) {
+                    onContinueWithText()
+                }
+                Button("Generate Image") {
+                    onGenerateImage()
+                }
+            } message: {
+                Text("Your message looks like an image request. Switch to \(imageGenerationTargetModel) to generate an image, or continue with the current text model?")
             }
     }
 }
