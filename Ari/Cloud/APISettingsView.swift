@@ -31,10 +31,7 @@ struct APISettingsViewiOS: View {
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = ""
     @AppStorage("Grok_Web_Search_Enabled") private var grokWebSearchEnabled = true
     @AppStorage("Grok_Max_Search_Results") private var grokMaxSearchResults = 10
-    
-    // iCloud key-value store
-    private let kvStore = NSUbiquitousKeyValueStore.default
-    
+
     @State private var showOpenAIKey = false
     @State private var showGrokKey = false
     @State private var showAnthropicKey = false
@@ -552,64 +549,40 @@ struct APISettingsViewiOS: View {
             #endif
         }
         .onAppear {
-            loadKeysFromiCloud()
-            setupiCloudSync()
+            loadKeysFromKeychain()
         }
         .onChange(of: openAIKey) { _, newValue in
-            saveToCombinedStorages("OpenAI_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            saveToKeychain(KeychainManager.openAIAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         .onChange(of: grokKey) { _, newValue in
-            saveToCombinedStorages("Grok_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            saveToKeychain(KeychainManager.grokAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         .onChange(of: anthropicKey) { _, newValue in
-            saveToCombinedStorages("Anthropic_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            saveToKeychain(KeychainManager.anthropicAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
-    
-    private func loadKeysFromiCloud() {
-        // Load from iCloud or fall back to local storage
-        if let iCloudKey = kvStore.string(forKey: "OpenAI_API_Key") {
-            openAIKey = iCloudKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        } else if let localKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key") {
-            openAIKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            // Migrate to iCloud
-            kvStore.set(localKey, forKey: "OpenAI_API_Key")
+
+    private func loadKeysFromKeychain() {
+        // Load from iCloud Keychain
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) {
+            openAIKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        
-        if let iCloudKey = kvStore.string(forKey: "Grok_API_Key") {
-            grokKey = iCloudKey
-        } else if let localKey = UserDefaults.standard.string(forKey: "Grok_API_Key") {
-            grokKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            kvStore.set(localKey, forKey: "Grok_API_Key")
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) {
+            grokKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        
-        if let iCloudKey = kvStore.string(forKey: "Anthropic_API_Key") {
-            anthropicKey = iCloudKey
-        } else if let localKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key") {
-            anthropicKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            kvStore.set(localKey, forKey: "Anthropic_API_Key")
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey) {
+            anthropicKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
-    
-    private func setupiCloudSync() {
-        // Listen for iCloud changes
-        NotificationCenter.default.addObserver(
-            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
-            object: kvStore,
-            queue: .main
-        ) { _ in
-            loadKeysFromiCloud()
+
+    private func saveToKeychain(_ key: String, _ value: String) {
+        if value.isEmpty {
+            KeychainManager.shared.delete(forKey: key)
+        } else {
+            KeychainManager.shared.setString(value, forKey: key)
         }
-        
-        // Initial sync
-        kvStore.synchronize()
-    }
-    
-    private func saveToCombinedStorages(_ key: String, _ value: String) {
-        // Save to both local and iCloud
-        UserDefaults.standard.set(value, forKey: key)
-        kvStore.set(value, forKey: key)
-        kvStore.synchronize()
     }
     
     private func fetchOllamaModels() async {
@@ -677,16 +650,11 @@ struct APISettingsViewMacOS: View {
     @AppStorage("Grok_Web_Search_Enabled") private var grokWebSearchEnabled = true
     @AppStorage("Grok_Max_Search_Results") private var grokMaxSearchResults = 10
     @AppStorage("DrawThings_Server_URL") private var drawThingsURL = "http://127.0.0.1:7888"
-    @AppStorage("DrawThings_SharedSecret") private var drawThingsSecret = ""
     @AppStorage("DrawThings_Model") private var selectedDrawThingsModel = ""
-    
-    // iCloud key-value store
-    private let kvStore = NSUbiquitousKeyValueStore.default
-    
+
     @State private var showOpenAIKey = false
     @State private var showGrokKey = false
     @State private var showAnthropicKey = false
-    @State private var showDrawThingsSecret = false
     @State private var availableOllamaModels: [String] = []
     @State private var availableDrawThingsModels: [String] = []
     @State private var isLoadingOllamaModels = false
@@ -732,64 +700,40 @@ struct APISettingsViewMacOS: View {
             await loadAvailableModels()
         }
         .onAppear {
-            loadKeysFromiCloud()
-            setupiCloudSync()
+            loadKeysFromKeychain()
         }
         .onChange(of: openAIKey) { _, newValue in
-            saveToCombinedStorages("OpenAI_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            saveToKeychain(KeychainManager.openAIAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         .onChange(of: grokKey) { _, newValue in
-            saveToCombinedStorages("Grok_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            saveToKeychain(KeychainManager.grokAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         .onChange(of: anthropicKey) { _, newValue in
-            saveToCombinedStorages("Anthropic_API_Key", newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            saveToKeychain(KeychainManager.anthropicAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
-    
-    private func loadKeysFromiCloud() {
-        // Load from iCloud or fall back to local storage
-        if let iCloudKey = kvStore.string(forKey: "OpenAI_API_Key") {
-            openAIKey = iCloudKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        } else if let localKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key") {
-            openAIKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            // Migrate to iCloud
-            kvStore.set(localKey, forKey: "OpenAI_API_Key")
+
+    private func loadKeysFromKeychain() {
+        // Load from iCloud Keychain
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) {
+            openAIKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        
-        if let iCloudKey = kvStore.string(forKey: "Grok_API_Key") {
-            grokKey = iCloudKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        } else if let localKey = UserDefaults.standard.string(forKey: "Grok_API_Key") {
-            grokKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            kvStore.set(localKey, forKey: "Grok_API_Key")
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) {
+            grokKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        
-        if let iCloudKey = kvStore.string(forKey: "Anthropic_API_Key") {
-            anthropicKey = iCloudKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        } else if let localKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key") {
-            anthropicKey = localKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            kvStore.set(localKey, forKey: "Anthropic_API_Key")
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey) {
+            anthropicKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
-    
-    private func setupiCloudSync() {
-        // Listen for iCloud changes
-        NotificationCenter.default.addObserver(
-            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
-            object: kvStore,
-            queue: .main
-        ) { _ in
-            loadKeysFromiCloud()
+
+    private func saveToKeychain(_ key: String, _ value: String) {
+        if value.isEmpty {
+            KeychainManager.shared.delete(forKey: key)
+        } else {
+            KeychainManager.shared.setString(value, forKey: key)
         }
-        
-        // Initial sync
-        kvStore.synchronize()
-    }
-    
-    private func saveToCombinedStorages(_ key: String, _ value: String) {
-        // Save to both local and iCloud
-        UserDefaults.standard.set(value, forKey: key)
-        kvStore.set(value, forKey: key)
-        kvStore.synchronize()
     }
     
     // MARK: - OpenAI Section

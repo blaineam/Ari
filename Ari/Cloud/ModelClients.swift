@@ -1521,8 +1521,8 @@ extension CloudModelClient {
                     print("Failed to decode base64 image data for model \(model)")
                     return nil
                 }
-                // Save base64 image to temporary file
-                let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+                // Save base64 image to temporary file (with tracking prefix for cleanup)
+                let tempURL = TempFileManager.shared.createTempURL(filename: "generated_image", ext: "png")
                 try imageData.write(to: tempURL)
                 return tempURL
             } else {
@@ -1576,9 +1576,9 @@ extension CloudModelClient {
                 print("Failed to convert Draw Things image to PNG")
                 return nil
             }
-            
-            // Save the PNG to a temporary file
-            let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+
+            // Save the PNG to a temporary file (with tracking prefix for cleanup)
+            let tempURL = TempFileManager.shared.createTempURL(filename: "drawthings_image", ext: "png")
             try pngData.write(to: tempURL)
             return tempURL
         } catch {

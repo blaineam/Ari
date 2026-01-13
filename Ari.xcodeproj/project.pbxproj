@@ -8,6 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		028B17103348499F8CCC678B /* iCloudManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0AD2A8ACC1D4937B82F1C48 /* iCloudManager.swift */; };
+		0A1B2C3D4E5F6A7B8C9D0E1F /* KeychainManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */; };
+		0A1B2C3D4E5F6A7B8C9D0E3F /* AriEncryptionProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */; };
+		0A1B2C3D4E5F6A7B8C9D0E5F /* TempFileManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E6F /* TempFileManager.swift */; };
 		0D0ED0B02BB2894F009D69C2 /* AriApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */; };
 		0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B12BB2894F009D69C2 /* ContentView.swift */; };
 		0D0ED0B42BB28950009D69C2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B32BB28950009D69C2 /* Assets.xcassets */; };
@@ -101,6 +104,9 @@
 
 /* Begin PBXFileReference section */
 		009D4406B24F43FE8E37350C /* DocumentationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentationView.swift; sourceTree = "<group>"; };
+		0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainManager.swift; sourceTree = "<group>"; };
+		0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriEncryptionProvider.swift; sourceTree = "<group>"; };
+		0A1B2C3D4E5F6A7B8C9D0E6F /* TempFileManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TempFileManager.swift; sourceTree = "<group>"; };
 		0D0ED0AC2BB2894F009D69C2 /* Ari.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ari.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriApp.swift; sourceTree = "<group>"; };
 		0D0ED0B12BB2894F009D69C2 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -229,6 +235,9 @@
 		0D0ED0AE2BB2894F009D69C2 /* Ari */ = {
 			isa = PBXGroup;
 			children = (
+				0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */,
+				0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */,
+				0A1B2C3D4E5F6A7B8C9D0E6F /* TempFileManager.swift */,
 				D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */,
 				0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */,
 				0D26740B2EA29F40005A432E /* PassphraseManagementView.swift */,
@@ -504,6 +513,9 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0A1B2C3D4E5F6A7B8C9D0E1F /* KeychainManager.swift in Sources */,
+				0A1B2C3D4E5F6A7B8C9D0E3F /* AriEncryptionProvider.swift in Sources */,
+				0A1B2C3D4E5F6A7B8C9D0E5F /* TempFileManager.swift in Sources */,
 				D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */,
 				0D9BDEBD2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift in Sources */,
 				0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */,
@@ -706,7 +718,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 97;
+				CURRENT_PROJECT_VERSION = 98;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -753,7 +765,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.6.1;
+				MARKETING_VERSION = 2.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -782,7 +794,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 97;
+				CURRENT_PROJECT_VERSION = 98;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -829,7 +841,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 2.6.1;
+				MARKETING_VERSION = 2.6.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;

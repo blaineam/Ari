@@ -409,9 +409,9 @@ func getAvailablePrompts(useCloudModel: Bool, cloudProvider: ModelProvider?, has
     // If using cloud models, add more sophisticated prompts
     if useCloudModel {
         // Check if any cloud API is configured
-        let hasOpenAI = UserDefaults.standard.string(forKey: "OpenAI_API_Key") != nil && !UserDefaults.standard.string(forKey: "OpenAI_API_Key")!.isEmpty
-        let hasGrok = UserDefaults.standard.string(forKey: "Grok_API_Key") != nil && !UserDefaults.standard.string(forKey: "Grok_API_Key")!.isEmpty
-        let hasAnthropic = UserDefaults.standard.string(forKey: "Anthropic_API_Key") != nil && !UserDefaults.standard.string(forKey: "Anthropic_API_Key")!.isEmpty
+        let hasOpenAI = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) != nil && !KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey)!.isEmpty
+        let hasGrok = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) != nil && !KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey)!.isEmpty
+        let hasAnthropic = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey) != nil && !KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey)!.isEmpty
         let hasOllama = true // Ollama doesn't require API key
         
         if hasOpenAI || hasGrok || hasAnthropic || hasOllama {

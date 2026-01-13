@@ -106,7 +106,13 @@
       "Bash(do if [[ -f \"$plist\" ]])",
       "Bash(then /usr/libexec/PlistBuddy -c \"Set :CFBundleShortVersionString 0.0.7549\" \"$plist\" echo \"Updated: $plist\" fi done echo \"\" echo \"Verifying headers:\" ls \"/Users/blainemiller/Documents/mine/Personal/Apps/Ari/Ari/Ari/llama.xcframework/ios-arm64/llama.framework/Headers/\")",
       "Bash(while read plist)",
-      "Bash(do /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.0.7549' $plist)"
+      "Bash(do /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.0.7549' $plist)",
+      "WebFetch(domain:wemiller.com)",
+      "Bash(git stash:*)",
+      "Bash(git -C /Users/blainemiller/Documents/mine/Personal/Apps/Ari/Packages/MediaStream tag --sort=-v:refname)",
+      "Bash(git -C /Users/blainemiller/Documents/mine/Personal/Apps/Ari/Packages/MediaStream status)",
+      "Bash(git -C /Users/blainemiller/Documents/mine/Personal/Apps/Ari/Packages/MediaStream diff Sources/MediaStream/ThumbnailCache.swift)",
+      "Bash(git -C /Users/blainemiller/Documents/mine/Personal/Apps/Ari/Packages/MediaStream log --oneline -5)"
     ],
     "deny": [],
     "ask": [],
