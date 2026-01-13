@@ -351,7 +351,7 @@ class Bot: LLM {
 
                 switch selectedCloudProvider {
                 case .openai:
-                    guard let key = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !key.isEmpty else {
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your OpenAI API key")
                         working = false
                         return
@@ -368,7 +368,7 @@ class Bot: LLM {
                     )
                     
                 case .grok:
-                    guard let key = UserDefaults.standard.string(forKey: "Grok_API_Key"), !key.isEmpty else {
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your Grok API key")
                         working = false
                         return
@@ -397,7 +397,7 @@ class Bot: LLM {
                     }
                     
                 case .anthropic:
-                    guard let key = UserDefaults.standard.string(forKey: "Anthropic_API_Key"), !key.isEmpty else {
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your Anthropic API key")
                         working = false
                         return
@@ -503,7 +503,7 @@ class Bot: LLM {
 
                 switch selectedCloudProvider {
                 case .openai:
-                    guard let key = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !key.isEmpty else {
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your OpenAI API key")
                         working = false
                         return
@@ -521,7 +521,7 @@ class Bot: LLM {
 
                 case .grok:
                     print("🤖 BOT: Making Grok API request with model: \(selectedGrokModel)")
-                    guard let key = UserDefaults.standard.string(forKey: "Grok_API_Key"), !key.isEmpty else {
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty else {
                         print("🤖 BOT: ERROR - No Grok API key found")
                         await selectedModelClient.setOutput(to: "Please set your Grok API key")
                         working = false
@@ -554,7 +554,7 @@ class Bot: LLM {
                     }
 
                 case .anthropic:
-                    guard let key = UserDefaults.standard.string(forKey: "Anthropic_API_Key"), !key.isEmpty else {
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your Anthropic API key")
                         working = false
                         return
@@ -664,7 +664,7 @@ class Bot: LLM {
 
                 switch selectedCloudProvider {
                 case .openai:
-                    guard let key = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !key.isEmpty else {
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your OpenAI API key")
                         working = false
                         return
@@ -682,7 +682,7 @@ class Bot: LLM {
                     )
 
                 case .grok:
-                    guard let key = UserDefaults.standard.string(forKey: "Grok_API_Key"), !key.isEmpty else {
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your Grok API key")
                         working = false
                         return
@@ -712,7 +712,7 @@ class Bot: LLM {
                     }
 
                 case .anthropic:
-                    guard let key = UserDefaults.standard.string(forKey: "Anthropic_API_Key"), !key.isEmpty else {
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your Anthropic API key")
                         working = false
                         return

@@ -207,6 +207,14 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
     let modelName: String?
     let messageIndex: Int? // Index of message in conversation for fallback caption lookup
 
+    /// Cache key for disk persistence - based on filename for stable caching
+    var diskCacheKey: String? {
+        // Don't cache animated images (they lose animation data when saved as JPEG)
+        guard type != .animatedImage else { return nil }
+        // Use filename as the cache key base - it's unique per image
+        return DiskThumbnailCache.shared.cacheKey(for: filename, modificationDate: nil)
+    }
+
     /// Source URL for WebView-based animated image display
     /// Returns nil for encrypted images (they need decryption first)
     var sourceURL: URL? {

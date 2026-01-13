@@ -1,0 +1,289 @@
+//
+//  KeychainManager.swift
+//  Ari
+//
+//  Secure storage using iCloud Keychain for sensitive data like API keys and passphrases.
+//  Data syncs securely across devices via iCloud Keychain.
+//
+
+import Foundation
+import Security
+
+/// Manages secure storage in iCloud Keychain
+/// Used for sensitive data that needs to sync across devices securely
+public final class KeychainManager {
+
+    public static let shared = KeychainManager()
+
+    /// Service identifier for keychain items
+    private let service = "com.blainemiller.Ari"
+
+    private init() {}
+
+    // MARK: - Public API
+
+    /// Store a string value in iCloud Keychain
+    /// - Parameters:
+    ///   - value: The string to store
+    ///   - key: The key to store it under
+    /// - Returns: True if successful
+    @discardableResult
+    public func setString(_ value: String, forKey key: String) -> Bool {
+        guard let data = value.data(using: .utf8) else { return false }
+        return setData(data, forKey: key)
+    }
+
+    /// Retrieve a string value from iCloud Keychain
+    /// - Parameter key: The key to look up
+    /// - Returns: The stored string, or nil if not found
+    public func getString(forKey key: String) -> String? {
+        guard let data = getData(forKey: key) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    /// Store data in iCloud Keychain
+    /// - Parameters:
+    ///   - data: The data to store
+    ///   - key: The key to store it under
+    /// - Returns: True if successful
+    @discardableResult
+    public func setData(_ data: Data, forKey key: String) -> Bool {
+        // First try to delete any existing item
+        delete(forKey: key)
+
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+            // Enable iCloud Keychain sync
+            kSecAttrSynchronizable as String: true
+        ]
+
+        var status = SecItemAdd(query as CFDictionary, nil)
+
+        // If iCloud sync fails (common on macOS without proper setup), try without sync
+        if status == errSecMissingEntitlement || status == -34018 {
+            print("[KeychainManager] iCloud sync not available, using local keychain for \(key)")
+            query[kSecAttrSynchronizable as String] = false
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
+
+        if status != errSecSuccess {
+            print("Warning: [KeychainManager] Failed to store \(key): \(status)")
+            return false
+        }
+
+        return true
+    }
+
+    /// Retrieve data from iCloud Keychain
+    /// - Parameter key: The key to look up
+    /// - Returns: The stored data, or nil if not found
+    public func getData(forKey key: String) -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            // Search both synced and non-synced items
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+        ]
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+
+        if status == errSecItemNotFound {
+            return nil
+        }
+
+        if status != errSecSuccess {
+            print("Warning: [KeychainManager] Failed to retrieve \(key): \(status)")
+            return nil
+        }
+
+        return result as? Data
+    }
+
+    /// Delete an item from iCloud Keychain
+    /// - Parameter key: The key to delete
+    /// - Returns: True if successful or item didn't exist
+    @discardableResult
+    public func delete(forKey key: String) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+            // Delete both synced and non-synced items
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+        ]
+
+        let status = SecItemDelete(query as CFDictionary)
+
+        return status == errSecSuccess || status == errSecItemNotFound
+    }
+
+    /// Check if a key exists in the Keychain
+    /// - Parameter key: The key to check
+    /// - Returns: True if the key exists
+    public func exists(forKey key: String) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+            kSecReturnData as String: false,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+        ]
+
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        return status == errSecSuccess
+    }
+}
+
+// MARK: - Keychain Keys
+
+extension KeychainManager {
+    // API Keys
+    public static let openAIAPIKey = "ari-openai-api-key"
+    public static let grokAPIKey = "ari-grok-api-key"
+    public static let anthropicAPIKey = "ari-anthropic-api-key"
+    public static let drawThingsSharedSecret = "ari-drawthings-secret"
+
+    // Encryption
+    public static let encryptionPassphraseKey = "ari-encryption-passphrase"
+    public static let encryptionPassphraseHistoryKey = "ari-encryption-passphrase-history"
+
+    // Migration flag
+    public static let migrationCompletedKey = "ari-keychain-migration-v1"
+}
+
+// MARK: - Migration
+
+extension KeychainManager {
+
+    /// Migrate secrets from UserDefaults/iCloud KVP to iCloud Keychain
+    /// Call this once during app startup
+    public func migrateFromLegacyStorage() {
+        // Check if migration already completed
+        if exists(forKey: KeychainManager.migrationCompletedKey) {
+            print("[KeychainManager] Migration already completed")
+            return
+        }
+
+        print("[KeychainManager] Starting migration from legacy storage...")
+
+        let kvStore = NSUbiquitousKeyValueStore.default
+        var migrated = false
+
+        // Migrate OpenAI API Key
+        if let key = kvStore.string(forKey: "OpenAI_API_Key"), !key.isEmpty {
+            if setString(key, forKey: KeychainManager.openAIAPIKey) {
+                print("[KeychainManager] Migrated OpenAI API key")
+                migrated = true
+            }
+        } else if let key = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !key.isEmpty {
+            if setString(key, forKey: KeychainManager.openAIAPIKey) {
+                print("[KeychainManager] Migrated OpenAI API key from UserDefaults")
+                migrated = true
+            }
+        }
+
+        // Migrate Grok API Key
+        if let key = kvStore.string(forKey: "Grok_API_Key"), !key.isEmpty {
+            if setString(key, forKey: KeychainManager.grokAPIKey) {
+                print("[KeychainManager] Migrated Grok API key")
+                migrated = true
+            }
+        } else if let key = UserDefaults.standard.string(forKey: "Grok_API_Key"), !key.isEmpty {
+            if setString(key, forKey: KeychainManager.grokAPIKey) {
+                print("[KeychainManager] Migrated Grok API key from UserDefaults")
+                migrated = true
+            }
+        }
+
+        // Migrate Anthropic API Key
+        if let key = kvStore.string(forKey: "Anthropic_API_Key"), !key.isEmpty {
+            if setString(key, forKey: KeychainManager.anthropicAPIKey) {
+                print("[KeychainManager] Migrated Anthropic API key")
+                migrated = true
+            }
+        } else if let key = UserDefaults.standard.string(forKey: "Anthropic_API_Key"), !key.isEmpty {
+            if setString(key, forKey: KeychainManager.anthropicAPIKey) {
+                print("[KeychainManager] Migrated Anthropic API key from UserDefaults")
+                migrated = true
+            }
+        }
+
+        // Migrate Draw Things Shared Secret
+        if let secret = UserDefaults.standard.string(forKey: "DrawThings_SharedSecret"), !secret.isEmpty {
+            if setString(secret, forKey: KeychainManager.drawThingsSharedSecret) {
+                print("[KeychainManager] Migrated Draw Things secret")
+                migrated = true
+            }
+        }
+
+        // Migrate Encryption Passphrase
+        if let passphrase = kvStore.string(forKey: "encryptionPassphrase"), !passphrase.isEmpty {
+            if setString(passphrase, forKey: KeychainManager.encryptionPassphraseKey) {
+                print("[KeychainManager] Migrated encryption passphrase")
+                migrated = true
+            }
+        } else if let passphrase = UserDefaults.standard.string(forKey: "encryptionPassphrase_local"), !passphrase.isEmpty {
+            if setString(passphrase, forKey: KeychainManager.encryptionPassphraseKey) {
+                print("[KeychainManager] Migrated encryption passphrase from UserDefaults")
+                migrated = true
+            }
+        }
+
+        // Migrate Passphrase History
+        if let historyData = kvStore.data(forKey: "passphraseHistory") {
+            if setData(historyData, forKey: KeychainManager.encryptionPassphraseHistoryKey) {
+                print("[KeychainManager] Migrated passphrase history")
+                migrated = true
+            }
+        } else if let historyData = UserDefaults.standard.data(forKey: "passphraseHistory_local") {
+            if setData(historyData, forKey: KeychainManager.encryptionPassphraseHistoryKey) {
+                print("[KeychainManager] Migrated passphrase history from UserDefaults")
+                migrated = true
+            }
+        }
+
+        if migrated {
+            // Only mark migration as completed if we actually migrated something
+            if setString("1", forKey: KeychainManager.migrationCompletedKey) {
+                // Clear legacy storage after successful migration
+                clearLegacyStorage()
+                print("[KeychainManager] Migration completed successfully")
+            } else {
+                print("[KeychainManager] Warning: Migration succeeded but couldn't save completion flag")
+            }
+        } else {
+            print("[KeychainManager] No data to migrate")
+        }
+    }
+
+    /// Clear sensitive data from legacy storage locations
+    private func clearLegacyStorage() {
+        let kvStore = NSUbiquitousKeyValueStore.default
+
+        // Clear from iCloud KVP
+        kvStore.removeObject(forKey: "OpenAI_API_Key")
+        kvStore.removeObject(forKey: "Grok_API_Key")
+        kvStore.removeObject(forKey: "Anthropic_API_Key")
+        kvStore.removeObject(forKey: "encryptionPassphrase")
+        kvStore.removeObject(forKey: "passphraseHistory")
+        kvStore.synchronize()
+
+        // Clear from UserDefaults
+        UserDefaults.standard.removeObject(forKey: "OpenAI_API_Key")
+        UserDefaults.standard.removeObject(forKey: "Grok_API_Key")
+        UserDefaults.standard.removeObject(forKey: "Anthropic_API_Key")
+        UserDefaults.standard.removeObject(forKey: "DrawThings_SharedSecret")
+        UserDefaults.standard.removeObject(forKey: "encryptionPassphrase_local")
+        UserDefaults.standard.removeObject(forKey: "passphraseHistory_local")
+
+        print("[KeychainManager] Cleared legacy storage")
+    }
+}

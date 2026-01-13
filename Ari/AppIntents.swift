@@ -223,7 +223,7 @@ struct AskAri: AppIntent {
                     }
                     modelDisplayName = getOpenAIDisplayName(modelId)
                     
-                    guard let apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !apiKey.isEmpty else {
+                    guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !apiKey.isEmpty else {
                         response = "Please set your OpenAI API key in the app settings"
                         return .result(value: response, dialog: IntentDialog(stringLiteral: response))
                     }
@@ -244,7 +244,7 @@ struct AskAri: AppIntent {
                     }
                     modelDisplayName = getGrokDisplayName(modelId)
                     
-                    guard let apiKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !apiKey.isEmpty else {
+                    guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !apiKey.isEmpty else {
                         response = "Please set your Grok API key in the app settings"
                         return .result(value: response, dialog: IntentDialog(stringLiteral: response))
                     }
@@ -267,7 +267,7 @@ struct AskAri: AppIntent {
                         modelId = UserDefaults.standard.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-4-20250514"
                     }
                     modelDisplayName = getAnthropicDisplayName(modelId)
-                    guard let apiKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key"), !apiKey.isEmpty else {
+                    guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !apiKey.isEmpty else {
                         response = "Please set your Anthropic API key in the app settings"
                         return .result(value: response, dialog: IntentDialog(stringLiteral: response))
                     }

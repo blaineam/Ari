@@ -237,6 +237,14 @@ struct AriMessageMediaItem: MediaItem {
     let userPrompt: String?
     let modelName: String?
 
+    /// Cache key for disk persistence - based on filename for stable caching
+    var diskCacheKey: String? {
+        // Don't cache animated images (they lose animation data when saved as JPEG)
+        guard type != .animatedImage else { return nil }
+        // Use filename as the cache key base - it's unique per image
+        return DiskThumbnailCache.shared.cacheKey(for: filename, modificationDate: nil)
+    }
+
     init(id: UUID = UUID(), filename: String, isPrivate: Bool, isUserImage: Bool = false, isAnimated: Bool = false, userPrompt: String? = nil, modelName: String? = nil) {
         self.id = id
         self.filename = filename
@@ -1437,8 +1445,8 @@ struct ChatView: View {
 
             // Show image generation for OpenAI and Grok
             if useSelectedModel && 
-               ((selectedCloudProvider == .openai && !(UserDefaults.standard.string(forKey: "OpenAI_API_Key") ?? "").isEmpty) ||
-                (selectedCloudProvider == .grok && !(UserDefaults.standard.string(forKey: "Grok_API_Key") ?? "").isEmpty)) {
+               ((selectedCloudProvider == .openai && !(KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) ?? "").isEmpty) ||
+                (selectedCloudProvider == .grok && !(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) ?? "").isEmpty)) {
                 Button(action: {
                     // Pre-fill prompt field with image generation text
                     if !inputText.lowercased().contains("image") && !inputText.lowercased().contains("picture") {
@@ -1634,7 +1642,7 @@ struct ChatView: View {
             }
 
             // OpenAI Models - only show if API key is configured
-            if let apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !apiKey.isEmpty {
+            if let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !apiKey.isEmpty {
                 Menu {
                     // Auto-select option
                     Button(action: {
@@ -1696,7 +1704,7 @@ struct ChatView: View {
             }
 
             // Grok Models - only show if API key is configured
-            if let apiKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !apiKey.isEmpty {
+            if let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !apiKey.isEmpty {
                 Menu {
                     // Auto-select option
                     Button(action: {
@@ -1745,7 +1753,7 @@ struct ChatView: View {
             }
 
             // Anthropic Models - only show if API key is configured
-            if let apiKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key"), !apiKey.isEmpty {
+            if let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !apiKey.isEmpty {
                 Menu {
                     // Auto-select option
                     Button(action: {
@@ -5506,7 +5514,7 @@ struct ChatView: View {
                 // Video generation requires OpenAI (Sora)
                 pendingCloudProvider = .openai
                 pendingCloudModel = "sora-2"
-            } else if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
+            } else if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !grokKey.isEmpty {
                 pendingCloudProvider = .grok
                 pendingCloudModel = selectedGrokModel
             } else {
@@ -5994,7 +6002,7 @@ struct ChatView: View {
         print("🖼️ Global useSelectedModel: \(useSelectedModel)")
         print("🖼️ Global selectedCloudProvider: \(selectedCloudProvider.rawValue)")
         print("🖼️ Global selectedGrokModel: \(selectedGrokModel)")
-        print("🖼️ Grok API Key configured: \(UserDefaults.standard.string(forKey: "Grok_API_Key") != nil && !(UserDefaults.standard.string(forKey: "Grok_API_Key") ?? "").isEmpty)")
+        print("🖼️ Grok API Key configured: \(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) != nil && !(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) ?? "").isEmpty)")
         print("🖼️ ========================================")
 
         // Determine which provider to use for image generation
@@ -6013,7 +6021,7 @@ struct ChatView: View {
             print("🖼️ Using Draw Things (explicitly selected): \(imageModel)")
         } else if conversationProvider == .grok {
             // Use Grok if selected and API key exists
-            if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
+            if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !grokKey.isEmpty {
                 imageProvider = .grok
                 imageModel = conversationModel // Use the conversation's selected model
                 apiKey = grokKey
@@ -6026,7 +6034,7 @@ struct ChatView: View {
             // Use OpenAI if selected
             imageProvider = .openai
             imageModel = conversationModel // Use the conversation's selected model
-            apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key")
+            apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey)
             providerExplicitlySelected = true
             print("🖼️ Using OpenAI (explicitly selected): \(conversationModel)")
         }
@@ -6063,7 +6071,7 @@ struct ChatView: View {
                 targetConversation.selectedModel = drawThingsModelName
             }
             // Try Grok next
-            else if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key"), !grokKey.isEmpty {
+            else if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !grokKey.isEmpty {
                 imageProvider = .grok
                 imageModel = selectedGrokModel
                 apiKey = grokKey
@@ -6072,7 +6080,7 @@ struct ChatView: View {
                 targetConversation.selectedModel = selectedGrokModel
             }
             // Fall back to OpenAI
-            else if let openAIKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !openAIKey.isEmpty {
+            else if let openAIKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !openAIKey.isEmpty {
                 imageProvider = .openai
                 imageModel = selectedOpenAIModel
                 apiKey = openAIKey
@@ -6168,6 +6176,11 @@ struct ChatView: View {
                     modelName: imageModel
                 )
 
+                // Clean up temp file if this was a local file (from Draw Things or base64 response)
+                if imageURL.isFileURL {
+                    TempFileManager.shared.cleanup(imageURL)
+                }
+
                 // Update the last AI message with the image
                 if let lastMessage = targetConversation.messages.last,
                    !lastMessage.isCurrentUser {
@@ -6200,6 +6213,12 @@ struct ChatView: View {
                 }
             } catch {
                 print("Failed to save image locally: \(error)")
+
+                // Clean up temp file even on error if this was a local file
+                if imageURL.isFileURL {
+                    TempFileManager.shared.cleanup(imageURL)
+                }
+
                 // Fall back to using remote URL - use target conversation
                 if let targetResult = getTargetConversation(conversationID: conversationID) {
                     var targetConversation = targetResult.conversation
@@ -6297,7 +6316,7 @@ struct ChatView: View {
         let soraModel: SoraModel = conversationModel == "sora-2-pro" ? .sora2Pro : .sora2
 
         // Get OpenAI API key (Sora requires OpenAI)
-        guard let apiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key"), !apiKey.isEmpty else {
+        guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !apiKey.isEmpty else {
             if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
                 let lastIndex = targetConversation.messages.count - 1
                 targetConversation.messages[lastIndex].content = "⚠️ Please configure OpenAI API key for video generation"
@@ -7073,13 +7092,13 @@ struct ChatView: View {
         // Gather API keys from UserDefaults
         var apiKeys: [String: String] = [:]
 
-        if let openaiKey = UserDefaults.standard.string(forKey: "OpenAI_API_Key") {
+        if let openaiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) {
             apiKeys["OpenAI_API_Key"] = openaiKey
         }
-        if let anthropicKey = UserDefaults.standard.string(forKey: "Anthropic_API_Key") {
+        if let anthropicKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey) {
             apiKeys["Anthropic_API_Key"] = anthropicKey
         }
-        if let grokKey = UserDefaults.standard.string(forKey: "Grok_API_Key") {
+        if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) {
             apiKeys["Grok_API_Key"] = grokKey
         }
 
@@ -7313,6 +7332,9 @@ struct ChatView: View {
 
             await MainActor.run {
                 if !urls.isEmpty {
+                    // Register temp files for cleanup after sharing
+                    TempFileManager.shared.registerForShareCleanup(urls)
+
                     #if os(iOS)
                     let activityVC = UIActivityViewController(activityItems: urls, applicationActivities: nil)
                     if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
@@ -7557,9 +7579,8 @@ struct ChatView: View {
         let tempDir = FileManager.default.temporaryDirectory
 
         if asImage {
-            // Generate and share image
-            fileName += ".png"
-            let fileURL = tempDir.appendingPathComponent(fileName)
+            // Generate and share image - use share_ prefix for cleanup tracking
+            let fileURL = tempDir.appendingPathComponent("share_\(fileName).png")
 
             if let image = await generateConversationImage(conversation: currentConversation, isPrivate: isPrivate) {
                 do {
@@ -7567,6 +7588,7 @@ struct ChatView: View {
                     if let pngData = image.pngData() {
                         try pngData.write(to: fileURL)
                         print("📷 Saved conversation image to: \(fileURL.path)")
+                        TempFileManager.shared.registerForShareCleanup([fileURL])
                         await MainActor.run {
                             self.shareItemURL = fileURL
                         }
@@ -7577,6 +7599,7 @@ struct ChatView: View {
                        let pngData = bitmap.representation(using: .png, properties: [:]) {
                         try pngData.write(to: fileURL)
                         print("📷 Saved conversation image to: \(fileURL.path)")
+                        TempFileManager.shared.registerForShareCleanup([fileURL])
                         await MainActor.run {
                             self.shareItemURL = fileURL
                         }
@@ -7587,15 +7610,15 @@ struct ChatView: View {
                 }
             }
         } else {
-            // Generate and share HTML
-            fileName += ".html"
-            let fileURL = tempDir.appendingPathComponent(fileName)
+            // Generate and share HTML - use share_ prefix for cleanup tracking
+            let fileURL = tempDir.appendingPathComponent("share_\(fileName).html")
 
             let html = await generateConversationHTML(conversation: currentConversation, isPrivate: isPrivate)
 
             do {
                 try html.write(to: fileURL, atomically: true, encoding: .utf8)
                 print("📄 Saved conversation HTML to: \(fileURL.path)")
+                TempFileManager.shared.registerForShareCleanup([fileURL])
 
                 // Present share sheet by setting shareItemURL
                 await MainActor.run {
