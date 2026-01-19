@@ -1,6 +1,5 @@
-import MarkdownUI
+import Textual
 import SwiftUI
-import Splash
 
 struct MessageCell: View {
     var contentMessage: String
@@ -10,7 +9,6 @@ struct MessageCell: View {
     var onDelete: (() -> Void)? = nil
     var onRepeat: (() -> Void)? = nil
 
-    @Environment(\.colorScheme) var colorScheme
     var body: some View {
         Group {
             if isCurrentUser {
@@ -21,18 +19,11 @@ struct MessageCell: View {
                     .font(.system(size: 14))
             } else {
                 // Bot messages: parse as markdown for formatting
-                Markdown(contentMessage)
-                    .textSelection(.enabled)
+                StructuredText(markdown: contentMessage)
+                    .textual.textSelection(.enabled)
+                    .textual.overflowMode(.scroll)
                     .padding(10)
-                    .markdownBlockStyle(\.codeBlock) {
-                        codeBlock($0)
-                    }
-                    .markdownCodeSyntaxHighlighter(.splash(theme: self.theme))
-                    .markdownTextStyle(\.text) {
-                        FontFamilyVariant(.normal)
-                        FontSize(.em(0.85))
-                        ForegroundColor(Color.primary)
-                    }
+                    .font(.system(size: 14))
             }
         }
         .background(isCurrentUser ? Color.accentColor : .gray.opacity(0.4))
@@ -96,69 +87,6 @@ struct MessageCell: View {
             .onLongPressGesture(perform: {})
     }
     
-    @ViewBuilder
-      private func codeBlock(_ configuration: CodeBlockConfiguration) -> some View {
-        VStack(spacing: 0) {
-          HStack {
-            Text(configuration.language ?? "plain text")
-                  .font(.system(.headline, design: .monospaced))
-              .fontWeight(.semibold)
-              .foregroundColor(Color(theme.plainTextColor))
-              .padding(.leading,5)
-            Spacer()
-              Button {
-                  copyToClipboard(configuration.content)
-              } label: {
-                 Image(systemName: "clipboard")
-                      .resizable()
-                      .aspectRatio(contentMode: .fit)
-                      .frame(width: 15, height: 15, alignment: .center)
-                      .padding(5)
-              }.background(.secondary.opacity(0.2))
-                  .cornerRadius(20).padding(0).buttonStyle(PlainButtonStyle())
-          }
-          .padding(.horizontal, 5)
-          .padding(.vertical, 5)
-          .background {
-            Color(theme.backgroundColor)
-          }
-
-          Divider()
-
-          ScrollView(.horizontal) {
-            configuration.label
-              .relativeLineSpacing(.em(0.25))
-              .markdownTextStyle {
-                FontFamilyVariant(.monospaced)
-                FontSize(.em(0.85))
-              }
-              .padding(10)
-          }
-        }
-        .background(Color.secondarySystemBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 15))
-        .markdownMargin(top: .zero, bottom: .em(0.8))
-      }
-
-      private var theme: Splash.Theme {
-        // NOTE: We are ignoring the Splash theme font
-        switch self.colorScheme {
-        case .dark:
-            return .midnight(withFont: .init(size: 16))
-        default:
-            return .presentation(withFont: .init(size: 16))
-        }
-      }
-    
-    private func copyToClipboard(_ string: String) {
-        #if os(macOS)
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(string, forType: .string)
-        #elseif os(iOS)
-          UIPasteboard.general.string = string
-        #endif
-      }
 
     private func formatTimestamp(_ date: Date) -> String {
         let formatter = DateFormatter()
@@ -185,12 +113,3 @@ struct MessageCell: View {
     }
 }
 
-extension SwiftUICore.Color {
-    #if os(macOS)
-    static let secondarySystemBackground: SwiftUICore.Color = .init(NSColor.underPageBackgroundColor)
-    static let systemBackground: SwiftUICore.Color = .init(NSColor.textBackgroundColor)
-    #elseif os(iOS)
-    static let secondarySystemBackground: SwiftUICore.Color = .init(UIColor.secondarySystemBackground)
-    static let systemBackground: SwiftUICore.Color = .init(UIColor.systemBackground)
-    #endif
-}
