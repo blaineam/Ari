@@ -95,6 +95,12 @@ class Bot: LLM {
     // Store the actual local model name (e.g., "gemma-3-4b-it-Q4_K_M")
     private var localModelName: String = "Local Model"
 
+    /// Returns true if this Bot has a local LLM model loaded (not just a cloud model)
+    /// Used for graceful termination handling to avoid Metal cleanup crashes
+    var hasLocalModel: Bool {
+        return model != nil
+    }
+
     // MARK: - Provider Concurrency Control
     // Track which providers are currently being used across all conversations
     // This prevents parallel requests to the same resource-limited provider
@@ -314,8 +320,11 @@ class Bot: LLM {
         Task { @MainActor in
             self.updateResponseFromCurrentModel()
         }
+
+        // Register with tracker for graceful termination handling (macOS)
+        ActiveBotTracker.shared.activeBot = self
     }
-    
+
     deinit {
         // Cancel subscriptions
         cloudOutputCancellable?.cancel()

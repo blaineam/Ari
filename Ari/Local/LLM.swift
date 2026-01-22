@@ -292,46 +292,47 @@ open class LLM: ObservableObject {
         shouldContinuePredicting = false
         currentGenerationTask?.cancel()
         currentGenerationTask = nil
-        
+
+        // Track if we had a model before cleanup (for backend free decision)
+        let hadModel = model != nil
+
         // Only free the batch if we have a valid model (batch was actually allocated)
-        if model != nil && batch.token != nil {
+        if hadModel && batch.token != nil {
             llama_batch_free(batch)
             // Mark batch as freed by setting token to nil
             batch.token = nil
             batch.n_tokens = 0
         }
-        
+
         // Free vision model if loaded
         if let clipModel = clipModel {
             llama_model_free(clipModel)
             self.clipModel = nil
         }
-        
+
         // Explicitly free context before model
         if context != nil {
             context = nil  // This will trigger Context's deinit which calls llama_free
         }
-        
+
         // Free the model last
         if let model = model {
             llama_model_free(model)
             self.model = nil
         }
-        
+
         // Clear other references
         self.output = ""
         self.history.removeAll()
         // Reset preprocess to default
         self.preprocess = { input, _ in return input }
         self.template = nil
-        
-        // Only free/reinit backend if we actually had a model
-        if model != nil {
-            // Force backend cleanup to free any cached memory
+
+        // Only free backend if we actually had a model
+        // This forces Metal resources to be released before app termination
+        if hadModel {
+            // Force backend cleanup to free Metal GPU resources
             llama_backend_free()
-            
-            // Re-initialize backend for next model load
-            llama_backend_init()
         }
     }
     
