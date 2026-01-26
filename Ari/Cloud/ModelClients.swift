@@ -65,6 +65,18 @@ extension CloudModelClient {
         imageData: Data? = nil,
         imageDataArray: [Data] = []
     ) async throws -> String {
+        // gpt-5.2-pro requires the Responses API endpoint
+        if model == "gpt-5.2-pro" {
+            return try await makeOpenAIResponsesAPIRequest(
+                prompt: prompt,
+                model: model,
+                apiKey: apiKey,
+                history: history,
+                imageData: imageData,
+                imageDataArray: imageDataArray
+            )
+        }
+
         guard let url = URL(string: "https://api.openai.com/v1/chat/completions") else {
             throw ModelError.invalidURL
         }
@@ -186,6 +198,18 @@ extension CloudModelClient {
         imageData: Data? = nil,
         imageDataArray: [Data] = []
     ) async throws -> String {
+        // gpt-5.2-pro requires the Responses API endpoint (streaming version)
+        if model == "gpt-5.2-pro" {
+            return try await makeOpenAIResponsesAPIRequestStreaming(
+                prompt: prompt,
+                model: model,
+                apiKey: apiKey,
+                history: history,
+                imageData: imageData,
+                imageDataArray: imageDataArray
+            )
+        }
+
         guard let url = URL(string: "https://api.openai.com/v1/chat/completions") else {
             throw ModelError.invalidURL
         }
@@ -261,16 +285,23 @@ extension CloudModelClient {
         }
 
         var fullContent = ""
-        var buffer = ""
+        var byteBuffer = Data()
 
-        // Parse SSE stream
+        // Parse SSE stream with proper UTF-8 handling
         for try await byte in bytes {
-            buffer.append(Character(UnicodeScalar(byte)))
+            byteBuffer.append(byte)
 
-            // Process complete lines
-            while let newlineIndex = buffer.firstIndex(of: "\n") {
-                let line = String(buffer[..<newlineIndex])
-                buffer = String(buffer[buffer.index(after: newlineIndex)...])
+            // Try to convert accumulated bytes to string and process complete lines
+            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
+                // Incomplete UTF-8 sequence, wait for more bytes
+                continue
+            }
+
+            // Process complete lines (lines ending with \n)
+            var remaining = bufferString
+            while let newlineIndex = remaining.firstIndex(of: "\n") {
+                let line = String(remaining[..<newlineIndex])
+                remaining = String(remaining[remaining.index(after: newlineIndex)...])
 
                 // Skip empty lines and comments
                 guard !line.isEmpty, line.hasPrefix("data: ") else { continue }
@@ -296,6 +327,243 @@ extension CloudModelClient {
                 fullContent += content
                 await setOutput(to: fullContent)
             }
+
+            // Keep only the unprocessed portion in the buffer
+            byteBuffer = remaining.data(using: .utf8) ?? Data()
+        }
+
+        let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
+
+        return trimmedContent.isEmpty ? "..." : trimmedContent
+    }
+
+    /// Responses API for gpt-5.2-pro model
+    /// This model only supports the /v1/responses endpoint
+    private func makeOpenAIResponsesAPIRequest(
+        prompt: String,
+        model: String,
+        apiKey: String,
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
+    ) async throws -> String {
+        guard let url = URL(string: "https://api.openai.com/v1/responses") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
+
+        // Build input array for Responses API
+        var input: [[String: Any]] = []
+
+        // Add system message
+        input.append([
+            "role": "system",
+            "content": "You are a helpful assistant named Ari."
+        ])
+
+        // Add conversation history
+        for chat in history.suffix(20) {
+            let role = chat.role == .user ? "user" : "assistant"
+            input.append(["role": role, "content": chat.content])
+        }
+
+        // Add current prompt with optional images
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        if !imagesToProcess.isEmpty {
+            var contentArray: [[String: Any]] = [["type": "input_text", "text": prompt]]
+
+            for imgData in imagesToProcess {
+                let base64Image = imgData.base64EncodedString()
+                contentArray.append([
+                    "type": "input_image",
+                    "image_url": "data:image/jpeg;base64,\(base64Image)"
+                ])
+            }
+
+            input.append(["role": "user", "content": contentArray])
+        } else {
+            input.append(["role": "user", "content": prompt])
+        }
+
+        // Build request body for Responses API
+        let requestBody: [String: Any] = [
+            "model": model,
+            "input": input,
+            "reasoning": ["effort": "medium"]
+        ]
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                throw ModelError.apiError("OpenAI Responses API Error: \(errorMessage) (Model: \(model))")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw ModelError.invalidResponse
+        }
+
+        // Responses API returns output array with message content
+        guard let output = json["output"] as? [[String: Any]] else {
+            throw ModelError.invalidResponse
+        }
+
+        // Find the assistant message in output
+        for item in output {
+            if let type = item["type"] as? String, type == "message",
+               let content = item["content"] as? [[String: Any]] {
+                for contentItem in content {
+                    if let contentType = contentItem["type"] as? String, contentType == "output_text",
+                       let text = contentItem["text"] as? String {
+                        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                }
+            }
+        }
+
+        throw ModelError.invalidResponse
+    }
+
+    /// Streaming version of Responses API for gpt-5.2-pro model
+    private func makeOpenAIResponsesAPIRequestStreaming(
+        prompt: String,
+        model: String,
+        apiKey: String,
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
+    ) async throws -> String {
+        guard let url = URL(string: "https://api.openai.com/v1/responses") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
+
+        // Build input array for Responses API
+        var input: [[String: Any]] = []
+
+        // Add system message
+        input.append([
+            "role": "system",
+            "content": "You are a helpful assistant named Ari."
+        ])
+
+        // Add conversation history
+        for chat in history.suffix(20) {
+            let role = chat.role == .user ? "user" : "assistant"
+            input.append(["role": role, "content": chat.content])
+        }
+
+        // Add current prompt with optional images
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        if !imagesToProcess.isEmpty {
+            var contentArray: [[String: Any]] = [["type": "input_text", "text": prompt]]
+
+            for imgData in imagesToProcess {
+                let base64Image = imgData.base64EncodedString()
+                contentArray.append([
+                    "type": "input_image",
+                    "image_url": "data:image/jpeg;base64,\(base64Image)"
+                ])
+            }
+
+            input.append(["role": "user", "content": contentArray])
+        } else {
+            input.append(["role": "user", "content": prompt])
+        }
+
+        // Build request body for Responses API with streaming
+        let requestBody: [String: Any] = [
+            "model": model,
+            "input": input,
+            "reasoning": ["effort": "medium"],
+            "stream": true
+        ]
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        // Clear output before starting
+        await setOutput(to: "")
+
+        // Use bytes stream for SSE parsing
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            var errorData = Data()
+            for try await byte in bytes {
+                errorData.append(byte)
+            }
+
+            if let errorJson = try? JSONSerialization.jsonObject(with: errorData) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                throw ModelError.apiError("OpenAI Responses API Error: \(errorMessage) (Model: \(model))")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        var fullContent = ""
+        var byteBuffer = Data()
+
+        // Parse SSE stream for Responses API with proper UTF-8 handling
+        for try await byte in bytes {
+            byteBuffer.append(byte)
+
+            // Try to convert accumulated bytes to string and process complete lines
+            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
+                // Incomplete UTF-8 sequence, wait for more bytes
+                continue
+            }
+
+            // Process complete lines (lines ending with \n)
+            var remaining = bufferString
+            while let newlineIndex = remaining.firstIndex(of: "\n") {
+                let line = String(remaining[..<newlineIndex])
+                remaining = String(remaining[remaining.index(after: newlineIndex)...])
+
+                // Skip empty lines
+                guard !line.isEmpty, line.hasPrefix("data: ") else { continue }
+
+                let jsonString = String(line.dropFirst(6)) // Remove "data: " prefix
+
+                // Check for stream end
+                if jsonString == "[DONE]" {
+                    break
+                }
+
+                // Parse JSON chunk
+                guard let jsonData = jsonString.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+                    continue
+                }
+
+                // Handle response.output_text.delta events
+                if let type = json["type"] as? String, type == "response.output_text.delta",
+                   let delta = json["delta"] as? String {
+                    fullContent += delta
+                    await setOutput(to: fullContent)
+                }
+            }
+
+            // Keep only the unprocessed portion in the buffer
+            byteBuffer = remaining.data(using: .utf8) ?? Data()
         }
 
         let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -462,16 +730,23 @@ extension CloudModelClient {
         }
 
         var fullContent = ""
-        var buffer = ""
+        var byteBuffer = Data()
 
-        // Parse SSE stream - Anthropic uses different event format
+        // Parse SSE stream - Anthropic uses different event format (with proper UTF-8 handling)
         for try await byte in bytes {
-            buffer.append(Character(UnicodeScalar(byte)))
+            byteBuffer.append(byte)
 
-            // Process complete lines
-            while let newlineIndex = buffer.firstIndex(of: "\n") {
-                let line = String(buffer[..<newlineIndex])
-                buffer = String(buffer[buffer.index(after: newlineIndex)...])
+            // Try to convert accumulated bytes to string and process complete lines
+            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
+                // Incomplete UTF-8 sequence, wait for more bytes
+                continue
+            }
+
+            // Process complete lines (lines ending with \n)
+            var remaining = bufferString
+            while let newlineIndex = remaining.firstIndex(of: "\n") {
+                let line = String(remaining[..<newlineIndex])
+                remaining = String(remaining[remaining.index(after: newlineIndex)...])
 
                 // Skip empty lines
                 guard !line.isEmpty else { continue }
@@ -501,6 +776,9 @@ extension CloudModelClient {
                     }
                 }
             }
+
+            // Keep only the unprocessed portion in the buffer
+            byteBuffer = remaining.data(using: .utf8) ?? Data()
         }
 
         let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -696,17 +974,24 @@ extension CloudModelClient {
         }
 
         var fullContent = ""
-        var buffer = ""
+        var byteBuffer = Data()
         var citations: [String]? = nil
 
-        // Parse SSE stream
+        // Parse SSE stream with proper UTF-8 handling
         for try await byte in bytes {
-            buffer.append(Character(UnicodeScalar(byte)))
+            byteBuffer.append(byte)
 
-            // Process complete lines
-            while let newlineIndex = buffer.firstIndex(of: "\n") {
-                let line = String(buffer[..<newlineIndex])
-                buffer = String(buffer[buffer.index(after: newlineIndex)...])
+            // Try to convert accumulated bytes to string and process complete lines
+            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
+                // Incomplete UTF-8 sequence, wait for more bytes
+                continue
+            }
+
+            // Process complete lines (lines ending with \n)
+            var remaining = bufferString
+            while let newlineIndex = remaining.firstIndex(of: "\n") {
+                let line = String(remaining[..<newlineIndex])
+                remaining = String(remaining[remaining.index(after: newlineIndex)...])
 
                 // Skip empty lines and comments
                 guard !line.isEmpty, line.hasPrefix("data: ") else { continue }
@@ -738,6 +1023,9 @@ extension CloudModelClient {
                     citations = citationsList
                 }
             }
+
+            // Keep only the unprocessed portion in the buffer
+            byteBuffer = remaining.data(using: .utf8) ?? Data()
         }
 
         let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -885,16 +1173,23 @@ extension CloudModelClient {
         }
 
         var fullContent = ""
-        var buffer = ""
+        var byteBuffer = Data()
 
-        // Parse NDJSON stream - each line is a complete JSON object
+        // Parse NDJSON stream - each line is a complete JSON object (with proper UTF-8 handling)
         for try await byte in bytes {
-            buffer.append(Character(UnicodeScalar(byte)))
+            byteBuffer.append(byte)
 
-            // Process complete lines
-            while let newlineIndex = buffer.firstIndex(of: "\n") {
-                let line = String(buffer[..<newlineIndex])
-                buffer = String(buffer[buffer.index(after: newlineIndex)...])
+            // Try to convert accumulated bytes to string and process complete lines
+            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
+                // Incomplete UTF-8 sequence, wait for more bytes
+                continue
+            }
+
+            // Process complete lines (lines ending with \n)
+            var remaining = bufferString
+            while let newlineIndex = remaining.firstIndex(of: "\n") {
+                let line = String(remaining[..<newlineIndex])
+                remaining = String(remaining[remaining.index(after: newlineIndex)...])
 
                 // Skip empty lines
                 guard !line.isEmpty else { continue }
@@ -917,6 +1212,9 @@ extension CloudModelClient {
                     break
                 }
             }
+
+            // Keep only the unprocessed portion in the buffer
+            byteBuffer = remaining.data(using: .utf8) ?? Data()
         }
 
         let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -977,16 +1275,23 @@ extension CloudModelClient {
         }
 
         var fullContent = ""
-        var buffer = ""
+        var byteBuffer = Data()
 
-        // Parse NDJSON stream - each line is a complete JSON object
+        // Parse NDJSON stream - each line is a complete JSON object (with proper UTF-8 handling)
         for try await byte in bytes {
-            buffer.append(Character(UnicodeScalar(byte)))
+            byteBuffer.append(byte)
 
-            // Process complete lines
-            while let newlineIndex = buffer.firstIndex(of: "\n") {
-                let line = String(buffer[..<newlineIndex])
-                buffer = String(buffer[buffer.index(after: newlineIndex)...])
+            // Try to convert accumulated bytes to string and process complete lines
+            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
+                // Incomplete UTF-8 sequence, wait for more bytes
+                continue
+            }
+
+            // Process complete lines (lines ending with \n)
+            var remaining = bufferString
+            while let newlineIndex = remaining.firstIndex(of: "\n") {
+                let line = String(remaining[..<newlineIndex])
+                remaining = String(remaining[remaining.index(after: newlineIndex)...])
 
                 // Skip empty lines
                 guard !line.isEmpty else { continue }
@@ -1008,6 +1313,9 @@ extension CloudModelClient {
                     break
                 }
             }
+
+            // Keep only the unprocessed portion in the buffer
+            byteBuffer = remaining.data(using: .utf8) ?? Data()
         }
 
         let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
