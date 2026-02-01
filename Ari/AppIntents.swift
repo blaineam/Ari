@@ -431,7 +431,8 @@ struct AskAri: AppIntent {
         case "grok-code-fast": return "Grok Code Fast"
         case "grok-3": return "Grok 3"
         case "grok-3-mini": return "Grok 3 Mini"
-        case "grok-2-image": return "Grok 2 Image"
+        case "grok-imagine-image": return "Grok Imagine Image"
+        case "grok-imagine-video": return "Grok Imagine Video"
         default: return modelId
         }
     }

@@ -3273,7 +3273,7 @@ struct ChatView: View {
         case .openai:
             return ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
         case .grok:
-            return ["grok-2-image", "grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(selectedGrokModel)
+            return ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(selectedGrokModel)
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
         case .ollama:
@@ -3542,8 +3542,8 @@ struct ChatView: View {
                 useSelectedModel = true
                 selectedCloudProvider = .drawThings
             } else if provider == .grok {
-                // Switch to grok-2-image
-                currentConv.selectedModel = "grok-2-image"
+                // Switch to grok-imagine-image
+                currentConv.selectedModel = "grok-imagine-image"
             } else if provider == .openai {
                 // Switch to gpt-image-1
                 currentConv.selectedModel = "gpt-image-1"
@@ -5486,7 +5486,7 @@ struct ChatView: View {
             if provider == .local || provider == .ollama {
                 pendingImageGenerationTargetModel = "Draw Things"
             } else if provider == .grok {
-                pendingImageGenerationTargetModel = "Grok Aurora (grok-2-image)"
+                pendingImageGenerationTargetModel = "Grok Imagine (grok-imagine-image)"
             } else if provider == .openai {
                 pendingImageGenerationTargetModel = "GPT Image (gpt-image-1)"
             } else if provider == .anthropic {
@@ -6652,7 +6652,7 @@ struct ChatView: View {
                 return .modelBased
             }
         } else if conversationProvider == .grok {
-            if conversationModel == "grok-2-image" {
+            if conversationModel == "grok-imagine-image" || conversationModel == "grok-imagine-video" {
                 return .modelBased
             }
         }

@@ -80,22 +80,22 @@ extension CloudModelClient {
         guard let url = URL(string: "https://api.openai.com/v1/chat/completions") else {
             throw ModelError.invalidURL
         }
-        
+
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 600  // 10 minutes timeout
-        
+
         var messages: [[String: Any]] = [
             ["role": "system", "content": "You are a helpful assistant named Ari."]
         ]
-        
+
         for chat in history.suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
-        
+
         // Add current prompt with optional images
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
@@ -112,13 +112,13 @@ extension CloudModelClient {
         } else {
             messages.append(["role": "user", "content": prompt])
         }
-        
+
         // GPT-5 models have specific requirements
         var requestBody: [String: Any] = [
             "model": model,
             "messages": messages
         ]
-        
+
         if ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
             // GPT-5 family models only support temperature=1
             requestBody["temperature"] = 1.0
@@ -126,10 +126,10 @@ extension CloudModelClient {
             // Other models support custom temperature
             requestBody["temperature"] = 0.7
         }
-        
+
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         let (data, response) = try await URLSession.shared.data(for: request)
-        
+
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             // Log error details for debugging and provide detailed error message
             if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -823,7 +823,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["grok-2-image", "grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(model) {
+           ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -916,7 +916,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["grok-2-image", "grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(model) {
+           ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -1734,7 +1734,7 @@ extension CloudModelClient {
         switch provider {
         case .grok:
             urlString = "https://api.x.ai/v1/images/generations"
-            model = "grok-imagine"  // Grok's image generation model
+            model = "grok-imagine-image"  // Grok's image generation model
         case .openai:
             urlString = "https://api.openai.com/v1/images/generations"
             // Use the selected OpenAI model for image generation
@@ -1772,8 +1772,8 @@ extension CloudModelClient {
         ]
         
         if provider == .grok {
-            // Grok uses grok-2-image model for image generation
-            requestBody["model"] = "grok-2-image"
+            // Grok uses grok-imagine-image model for image generation
+            requestBody["model"] = "grok-imagine-image"
             requestBody["response_format"] = "url"
             // Note: quality, size, style are not supported by xAI API
         } else {
@@ -1893,5 +1893,227 @@ extension CloudModelClient {
             print("Draw Things generation error: \(error)")
             return nil
         }
+    }
+}
+
+// MARK: - Grok Video Generation
+extension CloudModelClient {
+
+    /// Response from Grok video generation request
+    struct GrokVideoResponse {
+        let requestId: String
+        let status: String
+        let url: String?
+        let duration: Int?
+        let aspectRatio: String?
+        let resolution: String?
+        let error: String?
+    }
+
+    /// Creates a new video generation job with Grok Imagine Video
+    /// Returns the request ID for polling
+    func createGrokVideo(
+        prompt: String,
+        apiKey: String,
+        duration: Int = 5,
+        aspectRatio: String? = nil,
+        resolution: String? = nil,
+        inputImageData: Data? = nil
+    ) async throws -> String {
+        guard let url = URL(string: "https://api.x.ai/v1/videos/generations") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 120
+
+        var requestBody: [String: Any] = [
+            "model": "grok-imagine-video",
+            "prompt": prompt,
+            "duration": duration
+        ]
+
+        if let aspectRatio = aspectRatio {
+            requestBody["aspect_ratio"] = aspectRatio
+        }
+
+        if let resolution = resolution {
+            requestBody["resolution"] = resolution
+        }
+
+        // If image data is provided, include it as base64
+        if let imageData = inputImageData {
+            let base64String = imageData.base64EncodedString()
+            requestBody["image"] = ["url": "data:image/jpeg;base64,\(base64String)"]
+        }
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 201 {
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                print("Grok Video API Error \(httpResponse.statusCode): \(errorMessage)")
+                throw ModelError.apiError("Grok Video API Error: \(errorMessage)")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let requestId = json["request_id"] as? String else {
+            throw ModelError.invalidResponse
+        }
+
+        return requestId
+    }
+
+    /// Gets the current status of a Grok video generation job
+    func getGrokVideoStatus(requestId: String, apiKey: String) async throws -> GrokVideoResponse {
+        guard let url = URL(string: "https://api.x.ai/v1/videos/\(requestId)") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 30
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                throw ModelError.apiError("Grok Video API Error: \(errorMessage)")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw ModelError.invalidResponse
+        }
+
+        let status = json["status"] as? String ?? "unknown"
+        let videoUrl = json["url"] as? String
+        let duration = json["duration"] as? Int
+        let aspectRatio = json["aspect_ratio"] as? String
+        let resolution = json["resolution"] as? String
+        var errorMessage: String? = nil
+
+        if let error = json["error"] as? [String: Any] {
+            errorMessage = error["message"] as? String
+        }
+
+        return GrokVideoResponse(
+            requestId: requestId,
+            status: status,
+            url: videoUrl,
+            duration: duration,
+            aspectRatio: aspectRatio,
+            resolution: resolution,
+            error: errorMessage
+        )
+    }
+
+    /// Downloads video from URL
+    func downloadGrokVideo(from urlString: String) async throws -> Data {
+        guard let url = URL(string: urlString) else {
+            throw ModelError.invalidURL
+        }
+
+        let (data, response) = try await URLSession.shared.data(from: url)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        return data
+    }
+
+    /// Generates a video and waits for completion (polling)
+    func generateGrokVideoAndWait(
+        prompt: String,
+        apiKey: String,
+        duration: Int = 5,
+        aspectRatio: String? = nil,
+        resolution: String? = nil,
+        inputImageData: Data? = nil,
+        onProgress: ((String) -> Void)? = nil
+    ) async throws -> (videoData: Data, videoUrl: String) {
+        // Create the video job
+        let requestId = try await createGrokVideo(
+            prompt: prompt,
+            apiKey: apiKey,
+            duration: duration,
+            aspectRatio: aspectRatio,
+            resolution: resolution,
+            inputImageData: inputImageData
+        )
+
+        print("🎬 Grok video job created: \(requestId)")
+        onProgress?("queued")
+
+        // Poll for completion
+        var attempts = 0
+        let maxAttempts = 180  // 30 minutes max (10s intervals)
+
+        while attempts < maxAttempts {
+            try await Task.sleep(nanoseconds: 10_000_000_000)  // 10 seconds between polls
+            attempts += 1
+
+            let status = try await getGrokVideoStatus(requestId: requestId, apiKey: apiKey)
+
+            print("🎬 Grok video status: \(status.status)")
+            onProgress?(status.status)
+
+            switch status.status {
+            case "completed":
+                guard let videoUrl = status.url else {
+                    throw ModelError.invalidResponse
+                }
+                print("🎬 Grok video completed! Downloading...")
+                let videoData = try await downloadGrokVideo(from: videoUrl)
+                return (videoData, videoUrl)
+
+            case "failed":
+                let errorMessage = status.error ?? "Video generation failed"
+                throw ModelError.apiError(errorMessage)
+
+            case "queued", "in_progress", "pending":
+                continue
+
+            default:
+                print("⚠️ Unknown status: \(status.status)")
+                continue
+            }
+        }
+
+        throw ModelError.apiError("Video generation timed out after 30 minutes")
+    }
+
+    /// Generates a video from an image (image-to-video)
+    func generateGrokVideoFromImage(
+        prompt: String,
+        imageData: Data,
+        apiKey: String,
+        duration: Int = 5,
+        aspectRatio: String? = nil,
+        resolution: String? = nil,
+        onProgress: ((String) -> Void)? = nil
+    ) async throws -> (videoData: Data, videoUrl: String) {
+        return try await generateGrokVideoAndWait(
+            prompt: prompt,
+            apiKey: apiKey,
+            duration: duration,
+            aspectRatio: aspectRatio,
+            resolution: resolution,
+            inputImageData: imageData,
+            onProgress: onProgress
+        )
     }
 }
