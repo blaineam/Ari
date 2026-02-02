@@ -1999,20 +1999,40 @@ extension CloudModelClient {
             throw ModelError.invalidResponse
         }
 
-        // For 202 responses, the status might be in a different format
-        var status = json["status"] as? String ?? "unknown"
-        // If no status in response but we got 202, treat as in_progress
-        if status == "unknown", let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 202 {
-            status = "in_progress"
-        }
-        let videoUrl = json["url"] as? String
-        let duration = json["duration"] as? Int
-        let aspectRatio = json["aspect_ratio"] as? String
-        let resolution = json["resolution"] as? String
+        // The Grok video API returns the video info nested in a "video" object when complete
+        // Response format: { "video": { "url": "...", "duration": 5, ... }, "model": "..." }
+        var status: String
+        var videoUrl: String? = nil
+        var duration: Int? = nil
+        var aspectRatio: String? = nil
+        var resolution: String? = nil
         var errorMessage: String? = nil
+
+        if let videoObj = json["video"] as? [String: Any] {
+            // Video object exists - check if it has a URL (completed)
+            if let url = videoObj["url"] as? String {
+                status = "completed"
+                videoUrl = url
+                duration = videoObj["duration"] as? Int
+                aspectRatio = videoObj["aspect_ratio"] as? String
+                resolution = videoObj["resolution"] as? String
+            } else {
+                // Video object exists but no URL yet - still processing
+                status = "in_progress"
+            }
+        } else if let statusStr = json["status"] as? String {
+            // Fallback to status field if present
+            status = statusStr
+        } else if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 202 {
+            // 202 means still processing
+            status = "in_progress"
+        } else {
+            status = "pending"
+        }
 
         if let error = json["error"] as? [String: Any] {
             errorMessage = error["message"] as? String
+            status = "failed"
         }
 
         return GrokVideoResponse(
