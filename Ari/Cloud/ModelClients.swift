@@ -1985,7 +1985,8 @@ extension CloudModelClient {
 
         let (data, response) = try await URLSession.shared.data(for: request)
 
-        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+        // Accept both 200 (completed) and 202 (still processing) as valid responses
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 202 {
             if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let error = errorJson["error"] as? [String: Any] {
                 let errorMessage = error["message"] as? String ?? "Unknown error"
@@ -1998,7 +1999,12 @@ extension CloudModelClient {
             throw ModelError.invalidResponse
         }
 
-        let status = json["status"] as? String ?? "unknown"
+        // For 202 responses, the status might be in a different format
+        var status = json["status"] as? String ?? "unknown"
+        // If no status in response but we got 202, treat as in_progress
+        if status == "unknown", let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 202 {
+            status = "in_progress"
+        }
         let videoUrl = json["url"] as? String
         let duration = json["duration"] as? Int
         let aspectRatio = json["aspect_ratio"] as? String
