@@ -554,11 +554,34 @@ extension CloudModelClient {
                     continue
                 }
 
-                // Handle response.output_text.delta events
-                if let type = json["type"] as? String, type == "response.output_text.delta",
-                   let delta = json["delta"] as? String {
-                    fullContent += delta
-                    await setOutput(to: fullContent)
+                if let type = json["type"] as? String {
+                    print("📨 SSE event type: \(type)")
+
+                    // Show thinking indicator during reasoning phase
+                    if type == "response.reasoning_summary_text.delta" || type == "response.reasoning.delta" {
+                        if fullContent.isEmpty {
+                            await setOutput(to: "🧠 Thinking...")
+                            await Task.yield()
+                        }
+                    }
+                    // Handle response.output_text.delta events
+                    else if type == "response.output_text.delta" {
+                        // Try direct delta string first
+                        if let delta = json["delta"] as? String {
+                            fullContent += delta
+                            print("🟢 Streaming update - total length: \(fullContent.count)")
+                            await setOutput(to: fullContent)
+                            // Yield to allow UI to update
+                            await Task.yield()
+                        }
+                    }
+                    // Also handle in_progress to show feedback
+                    else if type == "response.in_progress" || type == "response.created" {
+                        if fullContent.isEmpty {
+                            await setOutput(to: "⏳ Processing...")
+                            await Task.yield()
+                        }
+                    }
                 }
             }
 
