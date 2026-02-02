@@ -6305,11 +6305,19 @@ struct ChatView: View {
 
         var targetConversation = targetResult.conversation
         let conversationModel = targetConversation.selectedModel
+        let conversationProvider = targetConversation.selectedProvider
         let isCurrentlyViewed = targetResult.isCurrentlyViewed
 
         print("🎬 ======== VIDEO GENERATION DEBUG ========")
+        print("🎬 Conversation provider: \(conversationProvider.rawValue)")
         print("🎬 Conversation model: \(conversationModel)")
         print("🎬 ========================================")
+
+        // Check if this is Grok video generation
+        if conversationProvider == .grok && conversationModel == "grok-imagine-video" {
+            await handleGrokVideoGeneration(prompt: prompt, conversationID: conversationID, targetConversation: targetConversation, isCurrentlyViewed: isCurrentlyViewed)
+            return
+        }
 
         // Determine Sora model (default to sora-2)
         let soraModel: SoraModel = conversationModel == "sora-2-pro" ? .sora2Pro : .sora2
@@ -6530,6 +6538,163 @@ struct ChatView: View {
         }
     }
 
+    private func handleGrokVideoGeneration(prompt: String, conversationID: UUID, targetConversation: Conversation, isCurrentlyViewed: Bool) async {
+        var targetConversation = targetConversation
+
+        // Get Grok API key
+        guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !apiKey.isEmpty else {
+            if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+                let lastIndex = targetConversation.messages.count - 1
+                targetConversation.messages[lastIndex].content = "⚠️ Please configure Grok API key for video generation"
+                await MainActor.run {
+                    chatModel.update(targetConversation)
+                    if isCurrentlyViewed {
+                        chatModel.current = targetConversation
+                        scrollID = UUID()
+                    }
+                    self.loading = false
+                }
+            }
+            return
+        }
+
+        // Update message to show video generation is starting
+        if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+            let lastIndex = targetConversation.messages.count - 1
+            targetConversation.messages[lastIndex].content = "🎬 Generating video with Grok Imagine Video..."
+            targetConversation.messages[lastIndex].videoGenerationStatus = .queued
+            targetConversation.messages[lastIndex].videoGenerationProgress = 0
+
+            await MainActor.run {
+                chatModel.update(targetConversation)
+                if isCurrentlyViewed {
+                    chatModel.current = targetConversation
+                    scrollID = UUID()
+                }
+            }
+        }
+
+        // Get attached image for image-to-video if present
+        var inputImage: Data? = nil
+        if !selectedImages.isEmpty {
+            #if os(iOS)
+            inputImage = selectedImages.first?.jpegData(compressionQuality: 0.9)
+            #elseif os(macOS)
+            if let tiffData = selectedImages.first?.tiffRepresentation,
+               let bitmap = NSBitmapImageRep(data: tiffData) {
+                inputImage = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.9])
+            }
+            #endif
+        }
+
+        let client = CloudModelClient()
+
+        do {
+            // Use the Grok video generation with polling
+            let (videoData, _) = try await client.generateGrokVideoAndWait(
+                prompt: prompt,
+                apiKey: apiKey,
+                duration: 5,  // Default 5 seconds
+                inputImageData: inputImage,
+                onProgress: { status in
+                    Task { @MainActor in
+                        if var targetConv = self.getTargetConversation(conversationID: conversationID)?.conversation {
+                            if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
+                                let lastIndex = targetConv.messages.count - 1
+                                targetConv.messages[lastIndex].videoGenerationStatus = .inProgress
+                                targetConv.messages[lastIndex].content = "🎬 Generating video... (\(status))"
+                                self.chatModel.update(targetConv)
+                                if self.chatModel.current?.id == conversationID {
+                                    self.chatModel.current = targetConv
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+
+            // Save video locally
+            guard var targetConv = getTargetConversation(conversationID: conversationID)?.conversation else {
+                print("⚠️ Cannot find target conversation for saving video")
+                await MainActor.run { self.loading = false }
+                return
+            }
+            let isPrivate = targetConv.isPrivate
+            let isCurrentlyViewedNow = chatModel.current?.id == conversationID
+
+            // Create GeneratedVideos directory
+            let docsDir = iCloudManager.shared.getDocumentsDirectory()
+            let videosDir = docsDir.appendingPathComponent(isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos")
+            try FileManager.default.createDirectory(at: videosDir, withIntermediateDirectories: true)
+
+            // Save video file
+            let videoFilename = "\(UUID().uuidString).mp4"
+            let videoURL = videosDir.appendingPathComponent(videoFilename)
+
+            let finalVideoData: Data
+            if isPrivate {
+                finalVideoData = try EncryptionManager.shared.encrypt(videoData)
+            } else {
+                finalVideoData = videoData
+            }
+            try finalVideoData.write(to: videoURL)
+
+            // Update message with video info
+            if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
+                let lastIndex = targetConv.messages.count - 1
+                targetConv.messages[lastIndex].videoFilename = videoFilename
+                targetConv.messages[lastIndex].videoGenerationStatus = .completed
+                targetConv.messages[lastIndex].videoGenerationProgress = 100
+                targetConv.messages[lastIndex].content = "✨ Video generated successfully!"
+                targetConv.messages[lastIndex].generatedByProvider = .grok
+                targetConv.messages[lastIndex].generatedByModel = "grok-imagine-video"
+
+                await MainActor.run {
+                    chatModel.update(targetConv)
+                    if isCurrentlyViewedNow {
+                        chatModel.current = targetConv
+                        scrollID = UUID()
+                    }
+                }
+            }
+
+            print("🎬 Grok video saved to: \(videoFilename)")
+
+        } catch {
+            print("🔴 Grok video generation error: \(error)")
+            // Update message with error
+            if var targetConv = getTargetConversation(conversationID: conversationID)?.conversation {
+                if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
+                    let lastIndex = targetConv.messages.count - 1
+                    targetConv.messages[lastIndex].videoGenerationStatus = .failed
+                    targetConv.messages[lastIndex].content = "❌ Video generation failed: \(error.localizedDescription)"
+                    await MainActor.run {
+                        chatModel.update(targetConv)
+                        if chatModel.current?.id == conversationID {
+                            chatModel.current = targetConv
+                            scrollID = UUID()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Clean up
+        await MainActor.run {
+            self.loading = false
+            self.conversationsLoading.remove(conversationID)
+            self.selectedImages = []
+
+            if self.voiceManager.conversationMode {
+                self.voiceManager.resumeListeningInConversationMode()
+            }
+
+            #if os(iOS)
+            updateIdleTimerState()
+            #endif
+        }
+    }
+
     private func handleTextGeneration(_ prompt: String, with images: Any, conversationID: UUID) async {
         var finalPrompt = prompt
 
@@ -6680,7 +6845,7 @@ struct ChatView: View {
         let conversationProvider = conversation.selectedProvider
         let conversationModel = conversation.selectedModel
 
-        // ONLY trigger video generation when a Sora model is explicitly selected
+        // ONLY trigger video generation when a video model is explicitly selected
         // Video generation is expensive and should never auto-trigger based on keywords
         if conversationProvider == .openai {
             // Check if sora-2 or sora-2-pro is selected
@@ -6689,8 +6854,15 @@ struct ChatView: View {
             }
         }
 
+        // Check for Grok video model
+        if conversationProvider == .grok {
+            if conversationModel == "grok-imagine-video" {
+                return true
+            }
+        }
+
         // Never trigger video generation automatically based on keywords
-        // User must explicitly select a Sora model to generate videos
+        // User must explicitly select a video model to generate videos
         return false
     }
 
