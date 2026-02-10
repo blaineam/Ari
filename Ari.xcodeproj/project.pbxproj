@@ -24,7 +24,7 @@
 		0D26740E2EA29F40005A432E /* PassphraseManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26740B2EA29F40005A432E /* PassphraseManagementView.swift */; };
 		0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */; };
 		0D4BEDED2ED27F6500966750 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0D4BEDEC2ED27F6500966750 /* MediaStream */; };
-		0D53BCDB2F1E96080025ABCE /* Textual in Frameworks */ = {isa = PBXBuildFile; productRef = 0D53BCDA2F1E96080025ABCE /* Textual */; };
+		0D53BCDB2F1E96080025ABCE /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0D53BCDA2F1E96080025ABCE /* MarkdownUI */; };
 		0D685BE42E5FB8CE0073E9B5 /* GRPCCodeGen in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BE32E5FB8CE0073E9B5 /* GRPCCodeGen */; };
 		0D685BE62E5FB8CE0073E9B5 /* GRPCCore in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BE52E5FB8CE0073E9B5 /* GRPCCore */; };
 		0D685BE82E5FB8CE0073E9B5 /* GRPCInProcessTransport in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BE72E5FB8CE0073E9B5 /* GRPCInProcessTransport */; };
@@ -56,6 +56,8 @@
 		0D94C8822E5EDC830029A9C6 /* GRPCInProcessTransport in Frameworks */ = {isa = PBXBuildFile; productRef = 0D94C8812E5EDC830029A9C6 /* GRPCInProcessTransport */; };
 		0D94C8912E5EDDD80029A9C6 /* imageService.pb.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C88F2E5EDDD80029A9C6 /* imageService.pb.swift */; };
 		0D94C8922E5EDDD80029A9C6 /* imageService.grpc.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C88E2E5EDDD80029A9C6 /* imageService.grpc.swift */; };
+		0D9BDEBD2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */; };
+		0D9BDEBF2D58357F008DB7C4 /* TextOutputFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */; };
 		0D9BDEC32D584D0F008DB7C4 /* RoundedCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */; };
 		0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
 		0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
@@ -64,6 +66,7 @@
 		0DF7B0E02EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0DF7B0DF2EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf */; };
 		0DFF79D62E7A3280001CD0C6 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0DFF79D42E7A3278001CD0C6 /* llama.xcframework */; settings = {ATTRIBUTES = (Required, ); }; };
 		0DFF79D72E7A3280001CD0C6 /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 0DFF79D42E7A3278001CD0C6 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSPLASHPROD001F1E96080025 /* Splash */; };
 		8A0346B5E2C44AD7A081CA6C /* DocumentationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009D4406B24F43FE8E37350C /* DocumentationView.swift */; };
 		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
 /* End PBXBuildFile section */
@@ -141,6 +144,8 @@
 		0D94C87A2E5EBBA50029A9C6 /* TemplateCustomizationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateCustomizationView.swift; sourceTree = "<group>"; };
 		0D94C88E2E5EDDD80029A9C6 /* imageService.grpc.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = imageService.grpc.swift; sourceTree = "<group>"; };
 		0D94C88F2E5EDDD80029A9C6 /* imageService.pb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = imageService.pb.swift; sourceTree = "<group>"; };
+		0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashCodeSyntaxHighlighter.swift; sourceTree = "<group>"; };
+		0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOutputFormat.swift; sourceTree = "<group>"; };
 		0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundedCorner.swift; sourceTree = "<group>"; };
 		0D9BDEC82D585339008DB7C4 /* ChatModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModel.swift; sourceTree = "<group>"; };
 		0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
@@ -177,7 +182,8 @@
 				0D94C87E2E5EDC830029A9C6 /* GRPCCodeGen in Frameworks */,
 				0D94C8802E5EDC830029A9C6 /* GRPCCore in Frameworks */,
 				0D685BE62E5FB8CE0073E9B5 /* GRPCCore in Frameworks */,
-				0D53BCDB2F1E96080025ABCE /* Textual in Frameworks */,
+				0D53BCDB2F1E96080025ABCE /* MarkdownUI in Frameworks */,
+				0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */,
 				0D685BE42E5FB8CE0073E9B5 /* GRPCCodeGen in Frameworks */,
 				0D685BE82E5FB8CE0073E9B5 /* GRPCInProcessTransport in Frameworks */,
 				0D94C8822E5EDC830029A9C6 /* GRPCInProcessTransport in Frameworks */,
@@ -322,6 +328,8 @@
 				0D94C8612E5E25E30029A9C6 /* ImageViews.swift */,
 				0D9BDEC82D585339008DB7C4 /* ChatModel.swift */,
 				0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */,
+				0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */,
+				0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */,
 				0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */,
 				0D0ED0C42BB28A7F009D69C2 /* Message.swift */,
 				0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */,
@@ -366,7 +374,8 @@
 				0D685BE72E5FB8CE0073E9B5 /* GRPCInProcessTransport */,
 				0D685BF92E5FD9020073E9B5 /* FlatBuffers */,
 				0D4BEDEC2ED27F6500966750 /* MediaStream */,
-				0D53BCDA2F1E96080025ABCE /* Textual */,
+				0D53BCDA2F1E96080025ABCE /* MarkdownUI */,
+				0DSPLASHPROD001F1E96080025 /* Splash */,
 			);
 			productName = Ari;
 			productReference = 0D0ED0AC2BB2894F009D69C2 /* Ari.app */;
@@ -454,7 +463,8 @@
 				0D685BE22E5FB8CE0073E9B5 /* XCRemoteSwiftPackageReference "grpc-swift-2" */,
 				0D685BF82E5FD4B50073E9B5 /* XCRemoteSwiftPackageReference "flatbuffers" */,
 				0D4BEDEB2ED27F6500966750 /* XCLocalSwiftPackageReference "../Packages/MediaStream" */,
-				0D53BCD92F1E96080025ABCE /* XCRemoteSwiftPackageReference "textual" */,
+				0DMARKDOWN001F1E96070025 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */,
+				0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0D0ED0AD2BB2894F009D69C2 /* Products */;
@@ -517,6 +527,8 @@
 				028B17103348499F8CCC678B /* iCloudManager.swift in Sources */,
 				0D9BDEC32D584D0F008DB7C4 /* RoundedCorner.swift in Sources */,
 				0D94C8662E5E25E30029A9C6 /* ImageViews.swift in Sources */,
+				0D9BDEBD2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift in Sources */,
+				0D9BDEBF2D58357F008DB7C4 /* TextOutputFormat.swift in Sources */,
 				0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */,
 				0D94C8682E5E25E30029A9C6 /* VoiceManager.swift in Sources */,
 				0DE8359D2ECFC1D10007EDE8 /* OpenCodeManager.swift in Sources */,
@@ -706,7 +718,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 116;
+				CURRENT_PROJECT_VERSION = 122;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -782,7 +794,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 116;
+				CURRENT_PROJECT_VERSION = 122;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -990,14 +1002,6 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		0D53BCD92F1E96080025ABCE /* XCRemoteSwiftPackageReference "textual" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/gonzalezreal/textual";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.2.1;
-			};
-		};
 		0D685BE22E5FB8CE0073E9B5 /* XCRemoteSwiftPackageReference "grpc-swift-2" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/grpc/grpc-swift-2";
@@ -1030,6 +1034,22 @@
 				minimumVersion = 2.2.3;
 			};
 		};
+		0DMARKDOWN001F1E96070025 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/gonzalezreal/swift-markdown-ui";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.4.1;
+			};
+		};
+		0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/JohnSundell/Splash";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.16.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1037,10 +1057,10 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = MediaStream;
 		};
-		0D53BCDA2F1E96080025ABCE /* Textual */ = {
+		0D53BCDA2F1E96080025ABCE /* MarkdownUI */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 0D53BCD92F1E96080025ABCE /* XCRemoteSwiftPackageReference "textual" */;
-			productName = Textual;
+			package = 0DMARKDOWN001F1E96070025 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */;
+			productName = MarkdownUI;
 		};
 		0D685BE32E5FB8CE0073E9B5 /* GRPCCodeGen */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -1081,6 +1101,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0D94C87C2E5EDC830029A9C6 /* XCRemoteSwiftPackageReference "grpc-swift" */;
 			productName = GRPCInProcessTransport;
+		};
+		0DSPLASHPROD001F1E96080025 /* Splash */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */;
+			productName = Splash;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

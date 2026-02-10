@@ -54,7 +54,22 @@ struct Message: Identifiable, Hashable, Codable {
 
         // Decode basic properties
         id = try container.decode(UUID.self, forKey: .id)
-        content = try container.decode(String.self, forKey: .content)
+
+        // Safely decode content with corruption protection
+        if let rawContent = try? container.decode(String.self, forKey: .content) {
+            // Filter out null bytes and other problematic characters
+            content = rawContent.replacingOccurrences(of: "\0", with: "")
+                .trimmingCharacters(in: .controlCharacters.subtracting(.whitespacesAndNewlines))
+            // If content is empty after sanitization, use a placeholder
+            if content.isEmpty {
+                content = "[Content unavailable]"
+            }
+        } else {
+            // If decoding fails entirely, use placeholder
+            print("⚠️ Failed to decode message content, using placeholder")
+            content = "[Content could not be loaded]"
+        }
+
         isCurrentUser = try container.decode(Bool.self, forKey: .isCurrentUser)
 
         // Decode timestamp with fallback to current date for old messages
@@ -78,32 +93,37 @@ struct Message: Identifiable, Hashable, Codable {
         generatedByProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .generatedByProvider)
         generatedByModel = try container.decodeIfPresent(String.self, forKey: .generatedByModel)
         
-        // Handle backward compatibility with old URL properties
+        // Handle backward compatibility with old URL properties (with safety checks)
         if imageFilename == nil && remoteImageURL == nil {
             if let oldImageURL = try container.decodeIfPresent(URL.self, forKey: .imageURL) {
                 if oldImageURL.isFileURL {
-                    // Extract filename from old full path
-                    imageFilename = oldImageURL.lastPathComponent
+                    // Extract filename from old full path (safely)
+                    let component = oldImageURL.lastPathComponent
+                    imageFilename = component.isEmpty ? nil : component
                 } else {
                     // It's a remote URL
                     remoteImageURL = oldImageURL
                 }
             }
         }
-        
+
         if userImageFilename == nil {
             if let oldUserImageURL = try container.decodeIfPresent(URL.self, forKey: .userImageURL) {
                 if oldUserImageURL.isFileURL {
-                    // Extract filename from old full path
-                    userImageFilename = oldUserImageURL.lastPathComponent
+                    // Extract filename from old full path (safely)
+                    let component = oldUserImageURL.lastPathComponent
+                    userImageFilename = component.isEmpty ? nil : component
                 }
             }
         }
-        
+
         if attachedDocumentFilenames == nil {
             if let oldDocumentURLs = try container.decodeIfPresent([URL].self, forKey: .attachedDocumentURLs) {
-                // Extract filenames from old full paths
-                attachedDocumentFilenames = oldDocumentURLs.map { $0.lastPathComponent }
+                // Extract filenames from old full paths (safely)
+                attachedDocumentFilenames = oldDocumentURLs.compactMap { url in
+                    let component = url.lastPathComponent
+                    return component.isEmpty ? nil : component
+                }
             }
         }
     }

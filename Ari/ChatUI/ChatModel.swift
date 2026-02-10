@@ -251,6 +251,48 @@ class ChatModel: ObservableObject {
         }
     }
 
+    /// Resilient conversation loader that decodes conversations one-by-one
+    /// Skips corrupted conversations instead of failing the entire load
+    private func loadConversationsResilient(from url: URL) -> [Conversation]? {
+        guard let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+
+        // First try to decode the entire array (fast path)
+        if let conversations = try? JSONDecoder().decode([Conversation].self, from: data) {
+            return conversations
+        }
+
+        print("⚠️ Batch decode failed, trying individual conversation decoding...")
+
+        // If batch decode fails, try to decode as JSONArray and decode each conversation individually
+        guard let jsonObject = try? JSONSerialization.jsonObject(with: data, options: []),
+              let jsonArray = jsonObject as? [[String: Any]] else {
+            print("❌ Could not parse JSON as array")
+            return nil
+        }
+
+        var validConversations: [Conversation] = []
+        let decoder = JSONDecoder()
+
+        for (index, conversationDict) in jsonArray.enumerated() {
+            do {
+                let conversationData = try JSONSerialization.data(withJSONObject: conversationDict)
+                let conversation = try decoder.decode(Conversation.self, from: conversationData)
+                validConversations.append(conversation)
+            } catch {
+                print("⚠️ Skipping corrupted conversation at index \(index): \(error.localizedDescription)")
+                // Extract title if possible for logging
+                if let title = conversationDict["title"] as? String {
+                    print("   Corrupted conversation title: \"\(title)\"")
+                }
+            }
+        }
+
+        print("✅ Recovered \(validConversations.count) of \(jsonArray.count) conversations")
+        return validConversations.isEmpty ? nil : validConversations
+    }
+
     /// Loads conversations with automatic migration from old formats
     private func loadConversationsWithMigration() -> [Conversation] {
         let cloudURL = Storage.getCloudURL()
@@ -263,8 +305,8 @@ class ChatModel: ObservableObject {
         if FileManager.default.fileExists(atPath: conversationsURL.path) {
             print("🔍 MIGRATION: conversations.json exists at: \(conversationsURL.path)")
 
-            // Try to load existing conversations with current format
-            if let conversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) {
+            // Try to load existing conversations with resilient decoding
+            if let conversations = loadConversationsResilient(from: conversationsURL) {
                 print("🔍 MIGRATION: Successfully decoded conversations.json with \(conversations.count) conversations")
                 if !conversations.isEmpty {
                     print("✅ Loaded \(conversations.count) conversations from conversations.json")
