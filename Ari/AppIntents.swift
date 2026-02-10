@@ -248,15 +248,12 @@ struct AskAri: AppIntent {
                         response = "Please set your Grok API key in the app settings"
                         return .result(value: response, dialog: IntentDialog(stringLiteral: response))
                     }
-                    let grokResponse = try await client.makeGrokRequest(
+                    response = try await client.makeGrokRequest(
                         prompt: question,
                         model: modelId,
                         apiKey: apiKey,
-                        history: [],
-                        enableWebSearch: false,
-                        maxSearchResults: 10
+                        history: []
                     )
-                    response = grokResponse.content
                     
                 case .anthropic:
                     // Use model override if provided, otherwise use settings
@@ -277,7 +274,22 @@ struct AskAri: AppIntent {
                         apiKey: apiKey,
                         history: []
                     )
-                    
+
+                case .gemini:
+                    // Use settings for Gemini model
+                    let modelId = UserDefaults.standard.string(forKey: "SelectedGeminiModel") ?? "gemini-2.5-flash"
+                    modelDisplayName = getGeminiDisplayName(modelId)
+                    guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !apiKey.isEmpty else {
+                        response = "Please set your Gemini API key in the app settings"
+                        return .result(value: response, dialog: IntentDialog(stringLiteral: response))
+                    }
+                    response = try await client.makeGeminiRequest(
+                        prompt: question,
+                        model: modelId,
+                        apiKey: apiKey,
+                        history: []
+                    )
+
                 case .ollama:
                     // Use model override if provided, otherwise use settings
                     let modelId: String
@@ -449,7 +461,24 @@ struct AskAri: AppIntent {
         default: return modelId
         }
     }
-    
+
+    private func getGeminiDisplayName(_ modelId: String) -> String {
+        switch modelId {
+        case "gemini-2.5-pro": return "Gemini 2.5 Pro"
+        case "gemini-2.5-flash": return "Gemini 2.5 Flash"
+        case "gemini-2.0-flash": return "Gemini 2.0 Flash"
+        case "gemini-2.0-flash-lite": return "Gemini 2.0 Flash Lite"
+        case "gemini-2.5-exp": return "Gemini 2.5 Exp"
+        case "gemini-2.5-pro-exp": return "Gemini 2.5 Pro Exp"
+        case "gemini-2.5-flash-exp": return "Gemini 2.5 Flash Exp"
+        case "gemini-1.5-pro": return "Gemini 1.5 Pro"
+        case "gemini-1.5-flash": return "Gemini 1.5 Flash"
+        case "imagen-3": return "Imagen 3"
+        case "imagen-3-fast": return "Imagen 3 Fast"
+        default: return modelId
+        }
+    }
+
     static var parameterSummary: some ParameterSummary {
         Summary("Ask \(\.$question)") {
             \.$providerOverride

@@ -113,7 +113,7 @@ class Bot: LLM {
 
         // Cloud providers can handle unlimited parallel requests
         switch provider {
-        case .openai, .anthropic, .grok:
+        case .openai, .anthropic, .grok, .gemini:
             return true
         case .local, .ollama, .drawThings:
             // Resource-limited providers: only allow one at a time
@@ -135,7 +135,7 @@ class Bot: LLM {
         switch provider {
         case .local, .ollama, .drawThings:
             busyProviders[provider] = conversationID
-        case .openai, .anthropic, .grok:
+        case .openai, .anthropic, .grok, .gemini:
             break // Cloud providers don't need tracking
         }
     }
@@ -158,6 +158,8 @@ class Bot: LLM {
     @Published private var instanceAutoSelectOpenAI: Bool?
     @Published private var instanceAutoSelectGrok: Bool?
     @Published private var instanceAutoSelectAnthropic: Bool?
+    @Published private var instanceAutoSelectGemini: Bool?
+    @Published private var instanceSelectedGeminiModel: String?
 
     // AppStorage for global defaults (only used when no instance override exists)
     @AppStorage("UseSelectedModel") private var appStorageUseSelectedModel: Bool = false
@@ -165,10 +167,12 @@ class Bot: LLM {
     @AppStorage("SelectedOpenAIModel") private var appStorageSelectedOpenAIModel: String = "gpt-4"
     @AppStorage("SelectedGrokModel") private var appStorageSelectedGrokModel: String = "grok-4"
     @AppStorage("SelectedAnthropicModel") private var appStorageSelectedAnthropicModel: String = "claude-sonnet-4-20250514"
+    @AppStorage("SelectedGeminiModel") private var appStorageSelectedGeminiModel: String = "gemini-2.5-flash"
     @AppStorage("SelectedOllamaModel") private var appStorageSelectedOllamaModel: String = "llama3.2"
     @AppStorage("AutoSelectOpenAI") private var appStorageAutoSelectOpenAI: Bool = false
     @AppStorage("AutoSelectGrok") private var appStorageAutoSelectGrok: Bool = false
     @AppStorage("AutoSelectAnthropic") private var appStorageAutoSelectAnthropic: Bool = false
+    @AppStorage("AutoSelectGemini") private var appStorageAutoSelectGemini: Bool = false
 
     // Computed properties that respect instance overrides (ISOLATED STATE)
     var useSelectedModel: Bool {
@@ -270,7 +274,60 @@ class Bot: LLM {
         }
     }
 
+    var selectedGeminiModel: String {
+        get { instanceSelectedGeminiModel ?? appStorageSelectedGeminiModel }
+        set {
+            if instanceSelectedGeminiModel != nil {
+                instanceSelectedGeminiModel = newValue
+            } else {
+                appStorageSelectedGeminiModel = newValue
+            }
+        }
+    }
+
+    var autoSelectGemini: Bool {
+        get { instanceAutoSelectGemini ?? appStorageAutoSelectGemini }
+        set {
+            if instanceAutoSelectGemini != nil {
+                instanceAutoSelectGemini = newValue
+            } else {
+                appStorageAutoSelectGemini = newValue
+            }
+        }
+    }
+
     let selectedModelClient = CloudModelClient()
+
+    // Migrate old Gemini model names to new valid ones
+    private func migrateGeminiModelName() {
+        let oldToNewMapping: [String: String] = [
+            "gemini-3-pro": "gemini-3-pro-preview",
+            "gemini-3-flash": "gemini-3-flash-preview",
+            "gemini-3-nano": "gemini-2.5-flash-lite",
+            "gemini-2.0-flash-exp": "gemini-2.5-flash",
+            "gemini-1.5-pro": "gemini-2.5-pro",
+            "gemini-1.5-pro-latest": "gemini-2.5-pro",
+            "gemini-1.5-flash": "gemini-2.5-flash",
+            "gemini-1.5-flash-latest": "gemini-2.5-flash",
+            "gemini-1.5-flash-8b": "gemini-2.5-flash-lite",
+            "imagen-3.0-generate-001": "gemini-2.5-flash-image",
+            "imagen-3.0-fast-generate-001": "gemini-2.5-flash-image",
+            "veo-3.1": "gemini-2.5-flash" // No video yet, fallback to text
+        ]
+
+        // Migrate instance model
+        if let currentModel = self.instanceSelectedGeminiModel,
+           let newModel = oldToNewMapping[currentModel] {
+            print("🔄 Migrating Gemini model: \(currentModel) → \(newModel)")
+            self.instanceSelectedGeminiModel = newModel
+        }
+
+        // Migrate app storage (global) model
+        if let newModel = oldToNewMapping[self.appStorageSelectedGeminiModel] {
+            print("🔄 Migrating global Gemini model: \(self.appStorageSelectedGeminiModel) → \(newModel)")
+            self.appStorageSelectedGeminiModel = newModel
+        }
+    }
 
     init(_ path: String?, _ isVerbose: Bool? = true, _ modelUrl: URL? = nil, _ isThinking: Bool? = false, history: [Chat] = [], forceCloudModel: Bool? = nil) {
         super.init(from: path ?? "", history: history)
@@ -300,10 +357,15 @@ class Bot: LLM {
         self.instanceSelectedOpenAIModel = self.appStorageSelectedOpenAIModel
         self.instanceSelectedGrokModel = self.appStorageSelectedGrokModel
         self.instanceSelectedAnthropicModel = self.appStorageSelectedAnthropicModel
+        self.instanceSelectedGeminiModel = self.appStorageSelectedGeminiModel
         self.instanceSelectedOllamaModel = self.appStorageSelectedOllamaModel
         self.instanceAutoSelectOpenAI = self.appStorageAutoSelectOpenAI
         self.instanceAutoSelectGrok = self.appStorageAutoSelectGrok
         self.instanceAutoSelectAnthropic = self.appStorageAutoSelectAnthropic
+        self.instanceAutoSelectGemini = self.appStorageAutoSelectGemini
+
+        // Migrate old Gemini model names to new ones
+        self.migrateGeminiModelName()
 
         print("🤖 Bot initialized with LOCKED settings:")
         print("   - useSelectedModel: \(self.useSelectedModel)")
@@ -311,6 +373,7 @@ class Bot: LLM {
         print("   - autoSelectOpenAI: \(self.autoSelectOpenAI)")
         print("   - autoSelectGrok: \(self.autoSelectGrok)")
         print("   - autoSelectAnthropic: \(self.autoSelectAnthropic)")
+        print("   - autoSelectGemini: \(self.autoSelectGemini)")
 
         // Set up response bindings after initialization
         setupResponseBindings()
@@ -386,24 +449,12 @@ class Bot: LLM {
                     let modelToUse = autoSelectGrok ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .grok) : selectedGrokModel
                     lastUsedProvider = .grok
                     lastUsedModel = modelToUse
-                    let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
-                    let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
-                    let grokResponse = try await selectedModelClient.makeGrokRequestStreaming(
+                    response = try await selectedModelClient.makeGrokRequestStreaming(
                         prompt: input,
                         model: modelToUse,
                         apiKey: apiKey,
-                        history: history,
-                        enableWebSearch: webSearchEnabled,
-                        maxSearchResults: maxSearchResults > 0 ? maxSearchResults : 10
+                        history: history
                     )
-                    response = grokResponse.content
-                    
-                    // Append citations if available
-                    if let citations = grokResponse.citations, !citations.isEmpty {
-                        response += "\n\n📚 Sources:\n" + citations.enumerated().map { index, url in
-                            "\(index + 1). \(url)"
-                        }.joined(separator: "\n")
-                    }
                     
                 case .anthropic:
                     guard let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty else {
@@ -416,6 +467,23 @@ class Bot: LLM {
                     lastUsedProvider = .anthropic
                     lastUsedModel = modelToUse
                     response = try await selectedModelClient.makeAnthropicRequestStreaming(
+                        prompt: input,
+                        model: modelToUse,
+                        apiKey: apiKey,
+                        history: history
+                    )
+
+                case .gemini:
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !key.isEmpty else {
+                        await selectedModelClient.setOutput(to: "Please set your Gemini API key")
+                        working = false
+                        return
+                    }
+                    apiKey = key
+                    let modelToUse = autoSelectGemini ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .gemini) : selectedGeminiModel
+                    lastUsedProvider = .gemini
+                    lastUsedModel = modelToUse
+                    response = try await selectedModelClient.makeGeminiRequestStreaming(
                         prompt: input,
                         model: modelToUse,
                         apiKey: apiKey,
@@ -539,28 +607,15 @@ class Bot: LLM {
                     apiKey = key
                     lastUsedProvider = .grok
                     lastUsedModel = selectedGrokModel
-                    let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
-                    let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
-                    print("🤖 BOT: Calling makeGrokRequestStreaming - webSearch: \(webSearchEnabled), maxResults: \(maxSearchResults)")
-                    let grokResponse = try await selectedModelClient.makeGrokRequestStreaming(
+                    print("🤖 BOT: Calling makeGrokRequestStreaming")
+                    response = try await selectedModelClient.makeGrokRequestStreaming(
                         prompt: input,
                         model: selectedGrokModel,
                         apiKey: apiKey,
                         history: history,
-                        imageDataArray: imageDataArray,
-                        enableWebSearch: webSearchEnabled,
-                        maxSearchResults: maxSearchResults > 0 ? maxSearchResults : 10
+                        imageDataArray: imageDataArray
                     )
-                    response = grokResponse.content
                     print("🤖 BOT: Grok API response received - length: \(response.count)")
-
-                    // Append citations if available
-                    if let citations = grokResponse.citations, !citations.isEmpty {
-                        response += "\n\n📚 Sources:\n" + citations.enumerated().map { index, url in
-                            "\(index + 1). \(url)"
-                        }.joined(separator: "\n")
-                        print("🤖 BOT: Added \(citations.count) citations")
-                    }
 
                 case .anthropic:
                     guard let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty else {
@@ -578,6 +633,24 @@ class Bot: LLM {
                         history: history,
                         imageDataArray: imageDataArray
                     )
+
+                case .gemini:
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !key.isEmpty else {
+                        await selectedModelClient.setOutput(to: "Please set your Gemini API key")
+                        working = false
+                        return
+                    }
+                    apiKey = key
+                    lastUsedProvider = .gemini
+                    lastUsedModel = selectedGeminiModel
+                    response = try await selectedModelClient.makeGeminiRequestStreaming(
+                        prompt: input,
+                        model: selectedGeminiModel,
+                        apiKey: apiKey,
+                        history: history,
+                        imageDataArray: imageDataArray
+                    )
+                    print("🤖 BOT: Gemini API response received - length: \(response.count)")
 
                 case .ollama:
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
@@ -700,25 +773,13 @@ class Bot: LLM {
                     lastUsedProvider = .grok
                     lastUsedModel = selectedGrokModel
 
-                    let webSearchEnabled = UserDefaults.standard.bool(forKey: "Grok_Web_Search_Enabled")
-                    let maxSearchResults = UserDefaults.standard.integer(forKey: "Grok_Max_Search_Results")
-                    let grokResponse = try await selectedModelClient.makeGrokRequestStreaming(
+                    response = try await selectedModelClient.makeGrokRequestStreaming(
                         prompt: input,
                         model: selectedGrokModel,
                         apiKey: apiKey,
                         history: history,
-                        imageDataArray: imageDataArray,
-                        enableWebSearch: webSearchEnabled,
-                        maxSearchResults: maxSearchResults > 0 ? maxSearchResults : 10
+                        imageDataArray: imageDataArray
                     )
-                    response = grokResponse.content
-
-                    // Append citations if available
-                    if let citations = grokResponse.citations, !citations.isEmpty {
-                        response += "\n\n📚 Sources:\n" + citations.enumerated().map { index, url in
-                            "\(index + 1). \(url)"
-                        }.joined(separator: "\n")
-                    }
 
                 case .anthropic:
                     guard let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty else {
@@ -737,6 +798,25 @@ class Bot: LLM {
                         history: history,
                         imageDataArray: imageDataArray
                     )
+
+                case .gemini:
+                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !key.isEmpty else {
+                        await selectedModelClient.setOutput(to: "Please set your Gemini API key")
+                        working = false
+                        return
+                    }
+                    apiKey = key
+                    lastUsedProvider = .gemini
+                    lastUsedModel = selectedGeminiModel
+
+                    response = try await selectedModelClient.makeGeminiRequestStreaming(
+                        prompt: input,
+                        model: selectedGeminiModel,
+                        apiKey: apiKey,
+                        history: history,
+                        imageDataArray: imageDataArray
+                    )
+                    print("🤖 BOT: Gemini API response received - length: \(response.count)")
 
                 case .ollama:
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
@@ -854,6 +934,8 @@ class Bot: LLM {
             message += " with Grok"
         case .anthropic:
             message += " with Anthropic"
+        case .gemini:
+            message += " with Gemini"
         case .ollama:
             message += " with Ollama"
         case .drawThings:

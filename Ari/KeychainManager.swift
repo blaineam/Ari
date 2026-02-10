@@ -149,6 +149,7 @@ extension KeychainManager {
     public static let openAIAPIKey = "ari-openai-api-key"
     public static let grokAPIKey = "ari-grok-api-key"
     public static let anthropicAPIKey = "ari-anthropic-api-key"
+    public static let geminiAPIKey = "ari-gemini-api-key"
     public static let drawThingsSharedSecret = "ari-drawthings-secret"
 
     // Encryption
