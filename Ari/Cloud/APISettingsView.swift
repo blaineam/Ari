@@ -27,14 +27,14 @@ struct APISettingsViewiOS: View {
     @State private var openAIKey = ""
     @State private var grokKey = ""
     @State private var anthropicKey = ""
+    @State private var geminiKey = ""
     @AppStorage("Ollama_Base_URL") private var ollamaURL = "http://localhost:11434"
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = ""
-    @AppStorage("Grok_Web_Search_Enabled") private var grokWebSearchEnabled = true
-    @AppStorage("Grok_Max_Search_Results") private var grokMaxSearchResults = 10
 
     @State private var showOpenAIKey = false
     @State private var showGrokKey = false
     @State private var showAnthropicKey = false
+    @State private var showGeminiKey = false
     @State private var availableOllamaModels: [String] = []
     @State private var availableDrawThingsModels: [String] = []
     @State private var selectedDrawThingsModel = ""
@@ -154,51 +154,7 @@ struct APISettingsViewiOS: View {
                                     .foregroundColor(.green)
                             }
                         }
-                        
-                        Divider()
-                        
-                        // Web Search Settings
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Web Search Settings")
-                                .font(.caption)
-                                .fontWeight(.semibold)
-                            
-                            Toggle(isOn: $grokWebSearchEnabled) {
-                                HStack {
-                                    Image(systemName: "magnifyingglass.circle.fill")
-                                        .foregroundColor(.purple)
-                                    Text("Enable Web Search")
-                                        .font(.caption)
-                                }
-                            }
-                            .toggleStyle(SwitchToggleStyle())
-                            
-                            if grokWebSearchEnabled {
-                                HStack {
-                                    Image(systemName: "number.circle.fill")
-                                        .foregroundColor(.purple)
-                                        .frame(width: 20)
-                                    
-                                    Text("Max Results:")
-                                        .font(.caption)
-                                    
-                                    Picker("", selection: $grokMaxSearchResults) {
-                                        ForEach([5, 10, 15, 20], id: \.self) { count in
-                                            Text("\(count)").tag(count)
-                                        }
-                                    }
-                                    .pickerStyle(SegmentedPickerStyle())
-                                    .frame(maxWidth: 200)
-                                }
-                                
-                                Text("Number of web sources to consider per query")
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                        
-                        Divider()
-                        
+
                         Button(action: {
                             if let url = URL(string: "https://console.x.ai") {
                                 #if os(iOS)
@@ -289,8 +245,75 @@ struct APISettingsViewiOS: View {
                     }
                     .padding(.vertical, 4)
                 }
-                
-                Section(header: 
+
+                Section(header:
+                    HStack {
+                        Image(systemName: "sparkles")
+                            .foregroundColor(.blue)
+                        Text("Google Gemini")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Access Gemini models with multimodal capabilities")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+
+                        HStack {
+                            Image(systemName: "key.fill")
+                                .foregroundColor(.blue)
+                                .frame(width: 20)
+
+                            if showGeminiKey {
+                                TextField("Enter your API key", text: $geminiKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            } else {
+                                SecureField("Enter your API key", text: $geminiKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            }
+
+                            Button(action: { showGeminiKey.toggle() }) {
+                                Image(systemName: showGeminiKey ? "eye.slash.fill" : "eye.fill")
+                                    .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+
+                        if !geminiKey.isEmpty {
+                            HStack {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("API key configured")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
+                            }
+                        }
+
+                        Button(action: {
+                            if let url = URL(string: "https://aistudio.google.com/apikey") {
+                                #if os(iOS)
+                                UIApplication.shared.open(url)
+                                #else
+                                NSWorkspace.shared.open(url)
+                                #endif
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "arrow.up.right.square.fill")
+                                    .foregroundColor(.blue)
+                                Text("Get API Key")
+                                    .foregroundColor(.accentColor)
+                                Spacer()
+                            }
+                            .font(.caption)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section(header:
                     HStack {
                         Image(systemName: "server.rack")
                             .foregroundColor(.blue)
@@ -560,6 +583,9 @@ struct APISettingsViewiOS: View {
         .onChange(of: anthropicKey) { _, newValue in
             saveToKeychain(KeychainManager.anthropicAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+        .onChange(of: geminiKey) { _, newValue in
+            saveToKeychain(KeychainManager.geminiAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 
     private func loadKeysFromKeychain() {
@@ -574,6 +600,10 @@ struct APISettingsViewiOS: View {
 
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey) {
             anthropicKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) {
+            geminiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
@@ -645,16 +675,16 @@ struct APISettingsViewMacOS: View {
     @State private var openAIKey = ""
     @State private var grokKey = ""
     @State private var anthropicKey = ""
+    @State private var geminiKey = ""
     @AppStorage("Ollama_Base_URL") private var ollamaURL = "http://localhost:11434"
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = ""
-    @AppStorage("Grok_Web_Search_Enabled") private var grokWebSearchEnabled = true
-    @AppStorage("Grok_Max_Search_Results") private var grokMaxSearchResults = 10
     @AppStorage("DrawThings_Server_URL") private var drawThingsURL = "http://127.0.0.1:7888"
     @AppStorage("DrawThings_Model") private var selectedDrawThingsModel = ""
 
     @State private var showOpenAIKey = false
     @State private var showGrokKey = false
     @State private var showAnthropicKey = false
+    @State private var showGeminiKey = false
     @State private var availableOllamaModels: [String] = []
     @State private var availableDrawThingsModels: [String] = []
     @State private var isLoadingOllamaModels = false
@@ -687,6 +717,7 @@ struct APISettingsViewMacOS: View {
                     openAISection
                     grokSection
                     anthropicSection
+                    geminiSection
                     ollamaSection
                     drawThingsSection
                     passphraseManagementSection
@@ -711,6 +742,9 @@ struct APISettingsViewMacOS: View {
         .onChange(of: anthropicKey) { _, newValue in
             saveToKeychain(KeychainManager.anthropicAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+        .onChange(of: geminiKey) { _, newValue in
+            saveToKeychain(KeychainManager.geminiAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 
     private func loadKeysFromKeychain() {
@@ -725,6 +759,10 @@ struct APISettingsViewMacOS: View {
 
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey) {
             anthropicKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) {
+            geminiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
@@ -848,30 +886,8 @@ struct APISettingsViewMacOS: View {
                         .font(.caption)
                         .foregroundColor(.green)
                 }
-                
-                Divider()
-                
-                // Web Search Settings
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Enable Web Search", isOn: $grokWebSearchEnabled)
-                        .toggleStyle(.switch)
-                    
-                    if grokWebSearchEnabled {
-                        HStack {
-                            Text("Max search results:")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            
-                            Stepper(value: $grokMaxSearchResults, in: 1...20) {
-                                Text("\(grokMaxSearchResults)")
-                                    .monospacedDigit()
-                                    .frame(minWidth: 30)
-                            }
-                        }
-                    }
-                }
             }
-            
+
             Button(action: {
                 if let url = URL(string: "https://console.x.ai") {
                     NSWorkspace.shared.open(url)
@@ -958,7 +974,74 @@ struct APISettingsViewMacOS: View {
         .background(Color(NSColor.controlBackgroundColor))
         .cornerRadius(8)
     }
-    
+
+    // MARK: - Gemini Section
+    private var geminiSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "sparkles")
+                    .foregroundColor(.blue)
+                    .font(.title3)
+                Text("Google Gemini")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Text("Access Gemini models with multimodal capabilities")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            HStack {
+                Image(systemName: "key.fill")
+                    .foregroundColor(.blue)
+                    .frame(width: 20)
+
+                Group {
+                    if showGeminiKey {
+                        TextField("Enter your API key", text: $geminiKey)
+                    } else {
+                        SecureField("Enter your API key", text: $geminiKey)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+
+                Button(action: { showGeminiKey.toggle() }) {
+                    Image(systemName: showGeminiKey ? "eye.slash.fill" : "eye.fill")
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !geminiKey.isEmpty {
+                HStack {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("API key configured")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            }
+
+            Button(action: {
+                if let url = URL(string: "https://aistudio.google.com/apikey") {
+                    NSWorkspace.shared.open(url)
+                }
+            }) {
+                HStack {
+                    Image(systemName: "arrow.up.right.square.fill")
+                        .foregroundColor(.blue)
+                    Text("Get API Key")
+                        .foregroundColor(.accentColor)
+                }
+                .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+
     // MARK: - Ollama Section
     private var ollamaSection: some View {
         VStack(alignment: .leading, spacing: 12) {

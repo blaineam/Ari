@@ -8,6 +8,7 @@ enum ModelProvider: String, CaseIterable, Codable {
     case openai = "OpenAI"
     case anthropic = "Anthropic"
     case grok = "Grok"
+    case gemini = "Gemini"
     case ollama = "Ollama"
     case drawThings = "Draw Things"
 }
@@ -819,10 +820,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = [],
-        enableWebSearch: Bool = false,
-        maxSearchResults: Int = 10
-    ) async throws -> (content: String, citations: [String]?) {
+        imageDataArray: [Data] = []
+    ) async throws -> String {
         guard let url = URL(string: "https://api.x.ai/v1/chat/completions") else {
             throw ModelError.invalidURL
         }
@@ -859,26 +858,12 @@ extension CloudModelClient {
             messages.append(["role": "user", "content": prompt])
         }
         
-        var requestBody: [String: Any] = [
+        let requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
             "temperature": 0.7
         ]
-        
-        // Add web search support for Grok models with user-configurable limit
-        if enableWebSearch {
-            requestBody["search_parameters"] = [
-                "mode": "auto",  // Let model decide when to search automatically
-                "return_citations": true,
-                "max_search_results": maxSearchResults,  // User-configurable limit (default 10)
-                "sources": [
-                    ["type": "web"],
-                    ["type": "x"],
-                    ["type": "news"]
-                ]  // Enable web, X (Twitter), and news search
-            ]
-        }
-        
+
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         let (data, response) = try await URLSession.shared.data(for: request)
         
@@ -893,16 +878,8 @@ extension CloudModelClient {
               let content = message["content"] as? String else {
             throw ModelError.invalidResponse
         }
-        
-        // Extract citations if web search was used
-        var citations: [String]? = nil
-        if enableWebSearch {
-            if let citationsList = firstChoice["citations"] as? [String] {
-                citations = citationsList
-            }
-        }
 
-        return (content: content.trimmingCharacters(in: .whitespacesAndNewlines), citations: citations)
+        return content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Streaming version of Grok request - updates output progressively as tokens arrive
@@ -912,10 +889,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = [],
-        enableWebSearch: Bool = false,
-        maxSearchResults: Int = 10
-    ) async throws -> (content: String, citations: [String]?) {
+        imageDataArray: [Data] = []
+    ) async throws -> String {
         guard let url = URL(string: "https://api.x.ai/v1/chat/completions") else {
             throw ModelError.invalidURL
         }
@@ -952,26 +927,12 @@ extension CloudModelClient {
             messages.append(["role": "user", "content": prompt])
         }
 
-        var requestBody: [String: Any] = [
+        let requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
             "temperature": 0.7,
             "stream": true  // Enable streaming
         ]
-
-        // Add web search support for Grok models with user-configurable limit
-        if enableWebSearch {
-            requestBody["search_parameters"] = [
-                "mode": "auto",
-                "return_citations": true,
-                "max_search_results": maxSearchResults,
-                "sources": [
-                    ["type": "web"],
-                    ["type": "x"],
-                    ["type": "news"]
-                ]
-            ]
-        }
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
 
@@ -998,7 +959,6 @@ extension CloudModelClient {
 
         var fullContent = ""
         var byteBuffer = Data()
-        var citations: [String]? = nil
 
         // Parse SSE stream with proper UTF-8 handling
         for try await byte in bytes {
@@ -1040,11 +1000,6 @@ extension CloudModelClient {
                     fullContent += content
                     await setOutput(to: fullContent)
                 }
-
-                // Extract citations if available (usually in final message)
-                if enableWebSearch, let citationsList = firstChoice["citations"] as? [String] {
-                    citations = citationsList
-                }
             }
 
             // Keep only the unprocessed portion in the buffer
@@ -1054,7 +1009,306 @@ extension CloudModelClient {
         let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
         await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
 
-        return (content: trimmedContent.isEmpty ? "..." : trimmedContent, citations: citations)
+        return trimmedContent.isEmpty ? "..." : trimmedContent
+    }
+}
+
+// MARK: - Gemini Client Extension
+extension CloudModelClient {
+    /// Non-streaming version of Gemini request - for App Intents
+    func makeGeminiRequest(
+        prompt: String,
+        model: String,
+        apiKey: String,
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
+    ) async throws -> String {
+        // Gemini API endpoint with API key as query parameter
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent?key=\(apiKey)") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
+
+        // Build contents array for Gemini format
+        var contents: [[String: Any]] = []
+
+        // Add conversation history
+        for chat in history.suffix(20) {
+            let role = chat.role == .user ? "user" : "model"
+            contents.append([
+                "role": role,
+                "parts": [["text": chat.content]]
+            ])
+        }
+
+        // Add current user message with optional images
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        var userParts: [[String: Any]] = [["text": prompt]]
+
+        // Add images as inline data for vision models
+        if !imagesToProcess.isEmpty {
+            for imageData in imagesToProcess {
+                let base64Image = imageData.base64EncodedString()
+                userParts.append([
+                    "inline_data": [
+                        "mime_type": "image/jpeg",
+                        "data": base64Image
+                    ]
+                ])
+            }
+        }
+
+        contents.append([
+            "role": "user",
+            "parts": userParts
+        ])
+
+        let requestBody: [String: Any] = [
+            "contents": contents,
+            "generationConfig": [
+                "temperature": 0.7,
+                "topK": 40,
+                "topP": 0.95,
+                "maxOutputTokens": 8192
+            ]
+        ]
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                throw ModelError.apiError("Gemini API Error: \(errorMessage) (Model: \(model))")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let candidates = json["candidates"] as? [[String: Any]],
+              let firstCandidate = candidates.first,
+              let content = firstCandidate["content"] as? [String: Any],
+              let parts = content["parts"] as? [[String: Any]] else {
+            throw ModelError.invalidResponse
+        }
+
+        // Extract text from parts
+        var fullText = ""
+        for part in parts {
+            if let text = part["text"] as? String {
+                fullText += text
+            }
+        }
+
+        return fullText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Streaming version of Gemini request - updates output progressively as tokens arrive
+    func makeGeminiRequestStreaming(
+        prompt: String,
+        model: String,
+        apiKey: String,
+        history: [Chat] = [],
+        imageData: Data? = nil,
+        imageDataArray: [Data] = []
+    ) async throws -> String {
+        // Gemini API endpoint with API key as query parameter
+        let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):streamGenerateContent?key=\(apiKey)"
+        print("🔵 Gemini API URL: \(urlString.replacingOccurrences(of: apiKey, with: "***"))")
+        print("🔵 Gemini model: \(model)")
+
+        guard let url = URL(string: urlString) else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
+
+        // Build contents array for Gemini format
+        var contents: [[String: Any]] = []
+
+        // Add conversation history
+        for chat in history.suffix(20) {
+            let role = chat.role == .user ? "user" : "model"
+            contents.append([
+                "role": role,
+                "parts": [["text": chat.content]]
+            ])
+        }
+
+        // Add current user message with optional images
+        let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
+
+        var userParts: [[String: Any]] = [["text": prompt]]
+
+        // Add images as inline data for vision models
+        if !imagesToProcess.isEmpty {
+            for imageData in imagesToProcess {
+                let base64Image = imageData.base64EncodedString()
+                userParts.append([
+                    "inline_data": [
+                        "mime_type": "image/jpeg",
+                        "data": base64Image
+                    ]
+                ])
+            }
+        }
+
+        contents.append([
+            "role": "user",
+            "parts": userParts
+        ])
+
+        let requestBody: [String: Any] = [
+            "contents": contents,
+            "generationConfig": [
+                "temperature": 0.7,
+                "topK": 40,
+                "topP": 0.95,
+                "maxOutputTokens": 8192
+            ]
+        ]
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        // Clear output before starting
+        await setOutput(to: "")
+
+        // Use bytes stream for streaming response
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            print("🔴 Gemini API returned status code: \(httpResponse.statusCode)")
+            // Collect error data
+            var errorData = Data()
+            for try await byte in bytes {
+                errorData.append(byte)
+            }
+
+            if let errorString = String(data: errorData, encoding: .utf8) {
+                print("🔴 Gemini error response: \(errorString)")
+            }
+
+            if let errorJson = try? JSONSerialization.jsonObject(with: errorData) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                throw ModelError.apiError("Gemini API Error: \(errorMessage) (Model: \(model))")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        var fullContent = ""
+        var buffer = ""
+        var objectCount = 0
+
+        // Parse streaming JSON responses
+        // Gemini sends data in chunks that may split JSON objects
+        for try await byte in bytes {
+            // Accumulate bytes into string buffer
+            if let char = String(bytes: [byte], encoding: .utf8) {
+                buffer.append(char)
+            }
+
+            // Try to extract complete JSON objects from buffer
+            // Look for complete objects by matching braces
+            var searchStart = buffer.startIndex
+
+            while searchStart < buffer.endIndex {
+                // Find opening brace
+                guard let openBrace = buffer[searchStart...].firstIndex(of: "{") else {
+                    break
+                }
+
+                // Count braces to find matching closing brace
+                var braceCount = 0
+                var closeBrace: String.Index?
+
+                for index in buffer[openBrace...].indices {
+                    let char = buffer[index]
+                    if char == "{" {
+                        braceCount += 1
+                    } else if char == "}" {
+                        braceCount -= 1
+                        if braceCount == 0 {
+                            closeBrace = index
+                            break
+                        }
+                    }
+                }
+
+                // If we found a complete object, parse it
+                if let closeBrace = closeBrace {
+                    let objectString = String(buffer[openBrace...closeBrace])
+
+                    objectCount += 1
+                    if objectCount <= 2 {
+                        print("🔵 Gemini object \(objectCount) (\(objectString.count) chars)")
+                    }
+
+                    // Try to parse this JSON object
+                    if let jsonData = objectString.data(using: .utf8),
+                       let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
+
+                        // Check for error
+                        if let error = json["error"] as? [String: Any] {
+                            let errorMessage = error["message"] as? String ?? "Unknown error"
+                            print("🔴 Gemini API error: \(errorMessage)")
+                            throw ModelError.apiError("Gemini: \(errorMessage)")
+                        }
+
+                        // Extract text from candidates
+                        if let candidates = json["candidates"] as? [[String: Any]],
+                           let firstCandidate = candidates.first,
+                           let content = firstCandidate["content"] as? [String: Any],
+                           let parts = content["parts"] as? [[String: Any]] {
+
+                            for part in parts {
+                                if let text = part["text"] as? String {
+                                    fullContent += text
+                                    await setOutput(to: fullContent)
+                                }
+                            }
+                        }
+                    }
+
+                    // Remove processed object from buffer
+                    // Calculate the next position after the closing brace
+                    if closeBrace < buffer.endIndex {
+                        let nextIndex = buffer.index(after: closeBrace)
+                        if nextIndex < buffer.endIndex {
+                            buffer = String(buffer[nextIndex...])
+                        } else {
+                            buffer = ""
+                        }
+                    }
+                    searchStart = buffer.startIndex
+                } else {
+                    // No complete object found, wait for more data
+                    break
+                }
+            }
+        }
+
+        print("✅ Gemini complete: \(objectCount) objects, \(fullContent.count) chars")
+        let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if trimmedContent.isEmpty {
+            print("🔴 Gemini returned empty content!")
+            await setOutput(to: "...")
+            return "..."
+        }
+
+        await setOutput(to: trimmedContent)
+        return trimmedContent
     }
 }
 
@@ -1773,6 +2027,16 @@ extension CloudModelClient {
                 // If a non-image model is selected (like gpt-4o), default to gpt-image-1.5
                 model = "gpt-image-1.5"
             }
+        case .gemini:
+            // Use Gemini image generation models
+            let selectedModel = UserDefaults.standard.string(forKey: "SelectedGeminiModel") ?? "gemini-2.5-flash-image"
+            if selectedModel == "gemini-2.5-flash-image" || selectedModel == "gemini-3-pro-image-preview" {
+                model = selectedModel
+            } else {
+                // Default to gemini-2.5-flash-image for non-image models
+                model = "gemini-2.5-flash-image"
+            }
+            urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateImage?key=\(apiKey)"
         default:
             // Other providers don't support image generation yet
             return nil
@@ -1784,26 +2048,44 @@ extension CloudModelClient {
         
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+
+        // Gemini uses API key in URL, others use Bearer token
+        if provider != .gemini {
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 600  // 10 minutes timeout
-        
+
         // Different parameters based on provider
-        var requestBody: [String: Any] = [
-            "prompt": prompt,
-            "n": 1
-        ]
-        
-        if provider == .grok {
+        var requestBody: [String: Any] = [:]
+
+        if provider == .gemini {
+            // Gemini/Imagen API format
+            requestBody = [
+                "prompt": [
+                    "text": prompt
+                ],
+                "config": [
+                    "numberOfImages": 1,
+                    "aspectRatio": "1:1",
+                    "negativePrompt": "",
+                    "outputMimeType": "image/png"
+                ]
+            ]
+        } else if provider == .grok {
             // Grok uses grok-imagine-image model for image generation
+            requestBody["prompt"] = prompt
+            requestBody["n"] = 1
             requestBody["model"] = "grok-imagine-image"
             requestBody["response_format"] = "url"
             // Note: quality, size, style are not supported by xAI API
         } else {
             // OpenAI uses model and size
+            requestBody["prompt"] = prompt
+            requestBody["n"] = 1
             requestBody["model"] = model
             requestBody["size"] = "1024x1024"
-            
+
             // gpt-image-1.5 and gpt-image-1 only support b64_json format
             // dall-e-2 and dall-e-3 support both url (default) and b64_json
             if model != "gpt-image-1" && model != "gpt-image-1.5" {
@@ -1835,13 +2117,35 @@ extension CloudModelClient {
                 print("Failed to parse JSON response for model \(model)")
                 return nil
             }
-            
+
+            // Handle Gemini/Imagen response format
+            if provider == .gemini {
+                guard let generatedImages = json["generatedImages"] as? [[String: Any]],
+                      let firstImage = generatedImages.first,
+                      let imageString = firstImage["image"] as? String else {
+                    print("No generatedImages array in Gemini response for model \(model)")
+                    return nil
+                }
+
+                // Gemini returns base64-encoded image data
+                guard let imageData = Data(base64Encoded: imageString) else {
+                    print("Failed to decode base64 image data from Gemini for model \(model)")
+                    return nil
+                }
+
+                // Save base64 image to temporary file (with tracking prefix for cleanup)
+                let tempURL = TempFileManager.shared.createTempURL(filename: "imagen_generated", ext: "png")
+                try imageData.write(to: tempURL)
+                return tempURL
+            }
+
+            // Handle OpenAI/Grok response format
             guard let dataArray = json["data"] as? [[String: Any]],
                   let firstImage = dataArray.first else {
                 print("No data array in response for model \(model)")
                 return nil
             }
-            
+
             // Check for both 'url' and 'b64_json' formats
             // gpt-image-1 uses b64_json, dall-e models typically use url
             if let urlString = firstImage["url"] as? String,
@@ -2164,5 +2468,223 @@ extension CloudModelClient {
             inputImageData: imageData,
             onProgress: onProgress
         )
+    }
+
+    // MARK: - Gemini Veo 3.1 Video Generation
+
+    /// Generates a video with Gemini Veo 3.1 and waits for completion
+    func generateGeminiVideoAndWait(
+        prompt: String,
+        model: String,
+        apiKey: String,
+        aspectRatio: String = "16:9",
+        resolution: String = "720p",
+        durationSeconds: Int = 8,
+        inputImageData: Data? = nil,
+        onProgress: ((String) -> Void)? = nil
+    ) async throws -> Data {
+        print("🎬 Starting Veo 3.1 video generation with model: \(model)")
+        print("   Parameters: aspectRatio=\(aspectRatio), resolution=\(resolution), duration=\(durationSeconds)s")
+
+        // Gemini Veo 3.1 uses predictLongRunning endpoint
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):predictLongRunning?key=\(apiKey)") else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 600  // 10 minutes timeout
+
+        // Build request body according to Veo 3.1 API format
+        var instanceData: [String: Any] = [
+            "prompt": prompt
+        ]
+
+        // Add input image if provided (for image-to-video)
+        if let imageData = inputImageData {
+            let base64Image = imageData.base64EncodedString()
+            instanceData["referenceImage"] = [
+                "bytesBase64Encoded": base64Image
+            ]
+        }
+
+        let requestBody: [String: Any] = [
+            "instances": [instanceData],
+            "parameters": [
+                "aspectRatio": aspectRatio,
+                "resolution": resolution,
+                "durationSeconds": durationSeconds
+            ]
+        ]
+
+        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+
+        onProgress?("queued")
+
+        // Make the request
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw ModelError.invalidResponse
+        }
+
+        // Log raw response for debugging
+        if let responseString = String(data: data, encoding: .utf8) {
+            print("🔵 Veo 3.1 raw response: \(responseString.prefix(500))")
+        }
+
+        if httpResponse.statusCode != 200 {
+            // Parse error response
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let errorMessage = error["message"] as? String ?? "Unknown error"
+                print("🔴 Veo 3.1 Error: \(errorMessage)")
+                throw ModelError.apiError("Gemini Veo Error: \(errorMessage)")
+            }
+            print("🔴 Veo 3.1 HTTP Error: Status code \(httpResponse.statusCode)")
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        // Parse response - should contain operation name for polling
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            print("🔴 Veo 3.1 failed to parse JSON response")
+            throw ModelError.invalidResponse
+        }
+
+        print("🔵 Veo 3.1 parsed JSON keys: \(json.keys.joined(separator: ", "))")
+
+        // Extract operation name from response
+        if let operationName = json["name"] as? String {
+            print("🔄 Veo 3.1 operation started: \(operationName)")
+            // Poll for completion
+            return try await pollGeminiVideoOperation(
+                operationName: operationName,
+                apiKey: apiKey,
+                onProgress: onProgress
+            )
+        }
+
+        print("🔴 Veo 3.1 response missing 'name' field")
+        throw ModelError.apiError("No operation name returned from Veo 3.1 API")
+    }
+
+    /// Polls Gemini video generation operation until completion
+    private func pollGeminiVideoOperation(
+        operationName: String,
+        apiKey: String,
+        onProgress: ((String) -> Void)?
+    ) async throws -> Data {
+        var attempts = 0
+        let maxAttempts = 180  // 30 minutes max (10s intervals)
+
+        while attempts < maxAttempts {
+            try await Task.sleep(nanoseconds: 10_000_000_000)  // 10 seconds
+            attempts += 1
+
+            guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/\(operationName)?key=\(apiKey)") else {
+                throw ModelError.invalidURL
+            }
+
+            let (data, response) = try await URLSession.shared.data(from: url)
+
+            // Log polling response for debugging
+            if let responseString = String(data: data, encoding: .utf8) {
+                print("🔵 Veo polling response (attempt \(attempts)): \(responseString.prefix(500))")
+            }
+
+            guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
+                let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+                print("🔴 Veo polling failed with status code: \(statusCode)")
+                throw ModelError.invalidResponse
+            }
+
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                print("🔴 Veo polling failed to parse JSON")
+                throw ModelError.invalidResponse
+            }
+
+            let done = json["done"] as? Bool ?? false
+            print("🔵 Veo polling - done: \(done), keys: \(json.keys.joined(separator: ", "))")
+
+            if done {
+                // Check for error first
+                if let error = json["error"] as? [String: Any],
+                   let message = error["message"] as? String {
+                    print("🔴 Veo generation error: \(message)")
+                    throw ModelError.apiError("Veo generation failed: \(message)")
+                }
+
+                // Log full response structure for debugging
+                if let responseData = json["response"] as? [String: Any] {
+                    print("🔵 Veo response keys: \(responseData.keys.joined(separator: ", "))")
+                }
+
+                // Extract video URI from response.generateVideoResponse.generatedSamples[0].video.uri
+                if let response = json["response"] as? [String: Any],
+                   let generateVideoResponse = response["generateVideoResponse"] as? [String: Any],
+                   let generatedSamples = generateVideoResponse["generatedSamples"] as? [[String: Any]],
+                   let firstSample = generatedSamples.first,
+                   let video = firstSample["video"] as? [String: Any],
+                   let videoUri = video["uri"] as? String {
+
+                    print("✅ Veo 3.1 video generation complete, downloading from URI: \(videoUri)")
+                    onProgress?("downloading")
+
+                    // Download the video from the URI
+                    return try await downloadGeminiVideo(from: videoUri, apiKey: apiKey)
+                }
+
+                print("🔴 Veo response missing expected structure")
+                throw ModelError.invalidResponse
+            }
+
+            // Still in progress
+            let metadata = json["metadata"] as? [String: Any]
+            let state = metadata?["state"] as? String ?? "processing"
+            onProgress?(state)
+            print("🎬 Veo video status: \(state) (attempt \(attempts)/\(maxAttempts))")
+        }
+
+        throw ModelError.apiError("Video generation timed out after 30 minutes")
+    }
+
+    /// Downloads a video from Gemini URI
+    private func downloadGeminiVideo(from uri: String, apiKey: String) async throws -> Data {
+        // Add API key as query parameter
+        var urlString = uri
+        if urlString.contains("?") {
+            urlString += "&key=\(apiKey)"
+        } else {
+            urlString += "?key=\(apiKey)"
+        }
+
+        guard let url = URL(string: urlString) else {
+            print("🔴 Invalid download URL: \(urlString)")
+            throw ModelError.invalidURL
+        }
+
+        print("🔵 Downloading video from: \(urlString)")
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 300  // 5 minutes for large video downloads
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            print("🔴 Invalid HTTP response")
+            throw ModelError.invalidResponse
+        }
+
+        if httpResponse.statusCode != 200 {
+            print("🔴 Download failed with status code: \(httpResponse.statusCode)")
+            if let errorString = String(data: data, encoding: .utf8) {
+                print("🔴 Error response: \(errorString.prefix(500))")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        print("✅ Veo 3.1 video downloaded: \(data.count) bytes")
+        return data
     }
 }

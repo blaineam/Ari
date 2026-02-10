@@ -659,6 +659,7 @@ struct ChatView: View {
     @FocusState private var inputFocused: Bool
     @State private var scrollID = UUID()
     @State private var isProcessingTranscription = false
+    @State private var scrollDebounceWorkItem: DispatchWorkItem?
     private let synthesizer: AVSpeechSynthesizer = .init()
     
     @State private var availableOllamaModels: [String] = []
@@ -681,10 +682,22 @@ struct ChatView: View {
     @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-4o"
     @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4"
     @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-4-20250514"
+    @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = "gemini-2.5-flash"
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
     @AppStorage("AutoSelectOpenAI") private var autoSelectOpenAI = false
     @AppStorage("AutoSelectGrok") private var autoSelectGrok = false
     @AppStorage("AutoSelectAnthropic") private var autoSelectAnthropic = false
+    @AppStorage("AutoSelectGemini") private var autoSelectGemini = false
+
+    // Video generation settings
+    @AppStorage("VeoAspectRatio") private var veoAspectRatio = "16:9"
+    @AppStorage("VeoResolution") private var veoResolution = "720p"
+    @AppStorage("VeoDuration") private var veoDuration = 8
+    @AppStorage("GrokVideoAspectRatio") private var grokVideoAspectRatio = "16:9"
+    @AppStorage("GrokVideoResolution") private var grokVideoResolution = "720p"
+    @AppStorage("GrokVideoDuration") private var grokVideoDuration = 5
+    @AppStorage("SoraVideoSize") private var soraVideoSize = "1280x720"
+    @AppStorage("SoraVideoDuration") private var soraVideoDuration = 8
 
     private var shouldShowSuggestedPrompts: Bool {
         let hasUserMessages = chatModel.current?.messages.contains { $0.isCurrentUser } ?? false
@@ -1185,6 +1198,13 @@ struct ChatView: View {
                         autoSelectAnthropic = false
                         selectedAnthropicModel = pendingCloudModel
                     }
+                case .gemini:
+                    if pendingCloudModel == "auto" {
+                        autoSelectGemini = true
+                    } else {
+                        autoSelectGemini = false
+                        selectedGeminiModel = pendingCloudModel
+                    }
                 case .ollama:
                     selectedOllamaModel = pendingCloudModel
                 case .local:
@@ -1440,6 +1460,80 @@ struct ChatView: View {
 
             Button(action: { showingDocumentation = true }) {
                 Label("Documentation", systemImage: "book.fill")
+            }
+
+            // Video generation settings (for Veo)
+            if useSelectedModel && selectedCloudProvider == .gemini &&
+               !(KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) ?? "").isEmpty {
+                Menu {
+                    Picker("Aspect Ratio", selection: $veoAspectRatio) {
+                        Text("16:9 (Landscape)").tag("16:9")
+                        Text("9:16 (Portrait)").tag("9:16")
+                    }
+
+                    Picker("Resolution", selection: $veoResolution) {
+                        Text("720p").tag("720p")
+                        Text("1080p").tag("1080p")
+                        Text("4K").tag("4k")
+                    }
+
+                    Picker("Duration", selection: $veoDuration) {
+                        Text("4 seconds").tag(4)
+                        Text("6 seconds").tag(6)
+                        Text("8 seconds").tag(8)
+                    }
+                } label: {
+                    Label("Veo Video Settings", systemImage: "film")
+                }
+            }
+
+            // Video generation settings (for Grok Imagine Video)
+            if useSelectedModel && selectedCloudProvider == .grok &&
+               !(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) ?? "").isEmpty {
+                Menu {
+                    Picker("Aspect Ratio", selection: $grokVideoAspectRatio) {
+                        Text("16:9 (Landscape)").tag("16:9")
+                        Text("9:16 (Portrait)").tag("9:16")
+                        Text("4:3").tag("4:3")
+                        Text("3:4").tag("3:4")
+                        Text("1:1 (Square)").tag("1:1")
+                        Text("3:2").tag("3:2")
+                        Text("2:3").tag("2:3")
+                    }
+
+                    Picker("Resolution", selection: $grokVideoResolution) {
+                        Text("720p").tag("720p")
+                        Text("480p").tag("480p")
+                    }
+
+                    Picker("Duration", selection: $grokVideoDuration) {
+                        Text("5 seconds").tag(5)
+                        Text("10 seconds").tag(10)
+                    }
+                } label: {
+                    Label("Grok Video Settings", systemImage: "film")
+                }
+            }
+
+            // Video generation settings (for Sora 2)
+            if useSelectedModel && selectedCloudProvider == .openai &&
+               !(KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) ?? "").isEmpty {
+                Menu {
+                    Picker("Video Size", selection: $soraVideoSize) {
+                        Text("720p (1280x720)").tag("1280x720")
+                        Text("1080p (1920x1080)").tag("1920x1080")
+                        Text("Square (1080x1080)").tag("1080x1080")
+                        Text("Portrait (720x1280)").tag("720x1280")
+                    }
+
+                    Picker("Duration", selection: $soraVideoDuration) {
+                        Text("4 seconds").tag(4)
+                        Text("8 seconds").tag(8)
+                        Text("12 seconds").tag(12)
+                    }
+                } label: {
+                    Label("Sora Video Settings", systemImage: "film")
+                }
             }
 
             // Show image generation for OpenAI and Grok
@@ -1800,6 +1894,55 @@ struct ChatView: View {
                 }
             }
 
+            // Gemini Models - only show if API key is configured
+            if let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !apiKey.isEmpty {
+                Menu {
+                    // Auto-select option
+                    Button(action: {
+                        // Check for running queue before switching
+                        if currentConversationHasQueue() {
+                            showingQueueRunningWarning = true
+                        } else {
+                            autoSelectGemini = true
+                            selectedCloudProvider = .gemini
+                            useSelectedModel = true
+                        }
+                    }) {
+                        HStack {
+                            Text("Auto-select (Optimal)")
+                            if useSelectedModel && selectedCloudProvider == .gemini && autoSelectGemini {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+
+                    Divider()
+
+                    ForEach(ModelSelectionHelper.geminiModels, id: \.self) { model in
+                        Button(action: {
+                            autoSelectGemini = false
+                            switchToModel(provider: .gemini, model: model)
+                        }) {
+                            HStack {
+                                Text(ModelSelectionHelper.getDisplayName(for: model, provider: .gemini))
+                                if useSelectedModel && selectedCloudProvider == .gemini && !autoSelectGemini && selectedGeminiModel == model {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Label("Google Gemini", systemImage: "sparkles")
+                        if useSelectedModel && selectedCloudProvider == .gemini {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
+                }
+            }
+
             // Ollama Models - only show if configured and models available
             let ollamaURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? ""
             if !ollamaURL.isEmpty && !availableOllamaModels.isEmpty {
@@ -1981,17 +2124,14 @@ struct ChatView: View {
                 .onAppear {
                     scrollToBottom(with: proxy)
                 }
-                .onChange(of: bot.response) { _, _ in
-                    scrollToBottom(with: proxy)
-                }
                 .onChange(of: scrollID) { _, _ in
+                    // Only scroll when explicitly triggered via scrollID
                     scrollToBottom(with: proxy)
                 }
                 .onChange(of: chatModel.current?.messages.count) { oldValue, newValue in
-                    // Force scroll when message count changes
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        scrollToBottom(with: proxy)
-                    }
+                    // Scroll when message count changes (new message added)
+                    // Now uses debounced scrollToBottom, no extra delay needed
+                    scrollToBottom(with: proxy)
                 }
             }.scrollClipDisabled(true)
                 .ignoresSafeArea(edges: [.top, .bottom])
@@ -3219,9 +3359,21 @@ struct ChatView: View {
     
     private func scrollToBottom(with proxy: ScrollViewProxy) {
         guard autoScroll else { return }
-        withAnimation {
-            proxy.scrollTo("bottom", anchor: .bottom)
+
+        // Cancel any pending scroll
+        scrollDebounceWorkItem?.cancel()
+
+        // Create new debounced scroll work item
+        let workItem = DispatchWorkItem {
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
         }
+
+        scrollDebounceWorkItem = workItem
+
+        // Execute after short delay to debounce rapid scroll calls
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: workItem)
     }
     
     private func setupInitialState() {
@@ -3276,6 +3428,8 @@ struct ChatView: View {
             return ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(selectedGrokModel)
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
+        case .gemini:
+            return true // All Gemini 2.x models support vision
         case .ollama:
             return true // Ollama supports vision with multimodal models like llava, llava-phi3, bakllava, etc.
         case .local:
@@ -3366,6 +3520,8 @@ struct ChatView: View {
                 return (.grok, selectedGrokModel)
             case .anthropic:
                 return (.anthropic, selectedAnthropicModel)
+            case .gemini:
+                return (.gemini, selectedGeminiModel)
             case .ollama:
                 return (.ollama, selectedOllamaModel)
             case .drawThings:
@@ -3547,18 +3703,21 @@ struct ChatView: View {
             } else if provider == .openai {
                 // Switch to gpt-image-1
                 currentConv.selectedModel = "gpt-image-1"
+            } else if provider == .gemini {
+                // Switch to gemini-2.5-flash-image
+                currentConv.selectedModel = "gemini-2.5-flash-image"
             } else if provider == .anthropic {
-                // Anthropic doesn't have image gen - use OpenAI
-                currentConv.selectedProvider = .openai
-                currentConv.selectedModel = "gpt-image-1"
+                // Anthropic doesn't have image gen - use Gemini Imagen
+                currentConv.selectedProvider = .gemini
+                currentConv.selectedModel = "gemini-2.5-flash-image"
                 useSelectedModel = true
-                selectedCloudProvider = .openai
+                selectedCloudProvider = .gemini
             } else {
-                // Default to OpenAI for other providers
-                currentConv.selectedProvider = .openai
-                currentConv.selectedModel = "gpt-image-1"
+                // Default to Gemini Imagen for other providers
+                currentConv.selectedProvider = .gemini
+                currentConv.selectedModel = "gemini-2.5-flash-image"
                 useSelectedModel = true
-                selectedCloudProvider = .openai
+                selectedCloudProvider = .gemini
             }
 
             chatModel.update(currentConv)
@@ -4550,6 +4709,8 @@ struct ChatView: View {
             return "Grok \(model)"
         case .anthropic:
             return "Claude \(model)"
+        case .gemini:
+            return "Gemini \(model)"
         case .ollama:
             return "Ollama \(model)"
         case .drawThings:
@@ -4632,6 +4793,8 @@ struct ChatView: View {
             selectedGrokModel = model
         case .anthropic:
             selectedAnthropicModel = model
+        case .gemini:
+            selectedGeminiModel = model
         case .ollama:
             selectedOllamaModel = model
         case .drawThings:
@@ -4736,6 +4899,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedGrokModel
                 case .anthropic:
                     targetConversation.selectedModel = self.selectedAnthropicModel
+                case .gemini:
+                    targetConversation.selectedModel = self.selectedGeminiModel
                 case .ollama:
                     targetConversation.selectedModel = self.selectedOllamaModel
                 case .drawThings:
@@ -5022,6 +5187,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedGrokModel
                 case .anthropic:
                     targetConversation.selectedModel = self.selectedAnthropicModel
+                case .gemini:
+                    targetConversation.selectedModel = self.selectedGeminiModel
                 case .ollama:
                     targetConversation.selectedModel = self.selectedOllamaModel
                 case .drawThings:
@@ -5224,6 +5391,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedGrokModel
                 case .anthropic:
                     targetConversation.selectedModel = self.selectedAnthropicModel
+                case .gemini:
+                    targetConversation.selectedModel = self.selectedGeminiModel
                 case .ollama:
                     targetConversation.selectedModel = self.selectedOllamaModel
                 case .drawThings:
@@ -5510,9 +5679,17 @@ struct ChatView: View {
 
             // Choose provider based on request type and available API keys
             if isVideoRequest {
-                // Video generation requires OpenAI (Sora)
-                pendingCloudProvider = .openai
-                pendingCloudModel = "sora-2"
+                // Video generation - prefer Gemini Veo, then Grok, then OpenAI Sora
+                if let geminiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !geminiKey.isEmpty {
+                    pendingCloudProvider = .gemini
+                    pendingCloudModel = "veo-3.1-generate-preview"
+                } else if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !grokKey.isEmpty {
+                    pendingCloudProvider = .grok
+                    pendingCloudModel = "grok-imagine-video"
+                } else {
+                    pendingCloudProvider = .openai
+                    pendingCloudModel = "sora-2"
+                }
             } else if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !grokKey.isEmpty {
                 pendingCloudProvider = .grok
                 pendingCloudModel = selectedGrokModel
@@ -5643,6 +5820,8 @@ struct ChatView: View {
                         currentConversation.selectedModel = self.selectedGrokModel
                     case .anthropic:
                         currentConversation.selectedModel = self.selectedAnthropicModel
+                    case .gemini:
+                        currentConversation.selectedModel = self.selectedGeminiModel
                     case .ollama:
                         currentConversation.selectedModel = self.selectedOllamaModel
                     case .drawThings:
@@ -5905,6 +6084,8 @@ struct ChatView: View {
                     currentConversation.lastUsedModel = selectedGrokModel
                 case .anthropic:
                     currentConversation.lastUsedModel = selectedAnthropicModel
+                case .gemini:
+                    currentConversation.lastUsedModel = selectedGeminiModel
                 case .ollama:
                     currentConversation.lastUsedModel = selectedOllamaModel
                 case .local:
@@ -6319,6 +6500,12 @@ struct ChatView: View {
             return
         }
 
+        // Check if this is Gemini Veo video generation
+        if conversationProvider == .gemini && conversationModel.starts(with: "veo-") {
+            await handleGeminiVideoGeneration(prompt: prompt, conversationID: conversationID, targetConversation: targetConversation, isCurrentlyViewed: isCurrentlyViewed, veoModel: conversationModel)
+            return
+        }
+
         // Determine Sora model (default to sora-2)
         let soraModel: SoraModel = conversationModel == "sora-2-pro" ? .sora2Pro : .sora2
 
@@ -6366,13 +6553,16 @@ struct ChatView: View {
         let client = CloudModelClient()
 
         do {
+            // Convert size string to enum
+            let videoSize = SoraVideoSize(rawValue: soraVideoSize) ?? .hd720
+
             // Create video job and poll for completion
             let createResponse = try await client.createSoraVideo(
                 prompt: prompt,
                 apiKey: apiKey,
                 model: soraModel,
-                size: .hd720,
-                seconds: 8,  // Sora only supports 4, 8, or 12 seconds
+                size: videoSize,
+                seconds: soraVideoDuration,
                 inputImageData: inputImage
             )
 
@@ -6594,7 +6784,9 @@ struct ChatView: View {
             let (videoData, _) = try await client.generateGrokVideoAndWait(
                 prompt: prompt,
                 apiKey: apiKey,
-                duration: 5,  // Default 5 seconds
+                duration: grokVideoDuration,
+                aspectRatio: grokVideoAspectRatio,
+                resolution: grokVideoResolution,
                 inputImageData: inputImage,
                 onProgress: { status in
                     Task { @MainActor in
@@ -6673,6 +6865,169 @@ struct ChatView: View {
                         if chatModel.current?.id == conversationID {
                             chatModel.current = targetConv
                             scrollID = UUID()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Clean up
+        await MainActor.run {
+            self.loading = false
+            self.conversationsLoading.remove(conversationID)
+            self.selectedImages = []
+
+            if self.voiceManager.conversationMode {
+                self.voiceManager.resumeListeningInConversationMode()
+            }
+
+            #if os(iOS)
+            updateIdleTimerState()
+            #endif
+        }
+    }
+
+    private func handleGeminiVideoGeneration(prompt: String, conversationID: UUID, targetConversation: Conversation, isCurrentlyViewed: Bool, veoModel: String) async {
+        var targetConversation = targetConversation
+
+        // Get Gemini API key
+        guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !apiKey.isEmpty else {
+            if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+                let lastIndex = targetConversation.messages.count - 1
+                targetConversation.messages[lastIndex].content = "⚠️ Please configure Gemini API key for video generation"
+                await MainActor.run {
+                    chatModel.update(targetConversation)
+                    if isCurrentlyViewed {
+                        chatModel.current = targetConversation
+                        scrollID = UUID()
+                    }
+                    self.loading = false
+                }
+            }
+            return
+        }
+
+        // Get display name for the Veo model
+        let modelDisplayName = ModelSelectionHelper.getDisplayName(for: veoModel, provider: .gemini)
+
+        // Update message to show video generation is starting
+        if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+            let lastIndex = targetConversation.messages.count - 1
+            targetConversation.messages[lastIndex].content = "🎬 Generating video with \(modelDisplayName)..."
+            targetConversation.messages[lastIndex].videoGenerationStatus = .queued
+            targetConversation.messages[lastIndex].videoGenerationProgress = 0
+
+            await MainActor.run {
+                chatModel.update(targetConversation)
+                if isCurrentlyViewed {
+                    chatModel.current = targetConversation
+                    scrollID = UUID()
+                }
+            }
+        }
+
+        // Get attached image for image-to-video if present
+        var inputImage: Data? = nil
+        if !selectedImages.isEmpty {
+            #if os(iOS)
+            inputImage = selectedImages.first?.jpegData(compressionQuality: 0.9)
+            #elseif os(macOS)
+            if let tiffData = selectedImages.first?.tiffRepresentation,
+               let bitmap = NSBitmapImageRep(data: tiffData) {
+                inputImage = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.9])
+            }
+            #endif
+        }
+
+        let client = CloudModelClient()
+
+        do {
+            // Use the Gemini Veo video generation with polling
+            let videoData = try await client.generateGeminiVideoAndWait(
+                prompt: prompt,
+                model: veoModel,
+                apiKey: apiKey,
+                aspectRatio: veoAspectRatio,
+                resolution: veoResolution,
+                durationSeconds: veoDuration,
+                inputImageData: inputImage,
+                onProgress: { status in
+                    Task { @MainActor in
+                        if var targetConv = self.getTargetConversation(conversationID: conversationID)?.conversation {
+                            if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
+                                let lastIndex = targetConv.messages.count - 1
+                                targetConv.messages[lastIndex].videoGenerationStatus = .inProgress
+                                targetConv.messages[lastIndex].content = "🎬 Generating video... (\(status))"
+                                self.chatModel.update(targetConv)
+                                if self.chatModel.current?.id == conversationID {
+                                    self.chatModel.current = targetConv
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+
+            // Save video locally
+            guard var targetConv = getTargetConversation(conversationID: conversationID)?.conversation else {
+                print("⚠️ Cannot find target conversation for saving video")
+                await MainActor.run { self.loading = false }
+                return
+            }
+            let isPrivate = targetConv.isPrivate
+            let isCurrentlyViewedNow = chatModel.current?.id == conversationID
+
+            // Create GeneratedVideos directory
+            let docsDir = iCloudManager.shared.getDocumentsDirectory()
+            let videosDir = docsDir.appendingPathComponent(isPrivate ? "PrivateGeneratedVideos" : "GeneratedVideos")
+            try FileManager.default.createDirectory(at: videosDir, withIntermediateDirectories: true)
+
+            // Save video file
+            let videoFilename = "\(UUID().uuidString).mp4"
+            let videoURL = videosDir.appendingPathComponent(videoFilename)
+
+            let finalVideoData: Data
+            if isPrivate {
+                finalVideoData = try EncryptionManager.shared.encrypt(videoData)
+            } else {
+                finalVideoData = videoData
+            }
+            try finalVideoData.write(to: videoURL)
+
+            // Update message with video info
+            if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
+                let lastIndex = targetConv.messages.count - 1
+                targetConv.messages[lastIndex].videoFilename = videoFilename
+                targetConv.messages[lastIndex].videoGenerationStatus = .completed
+                targetConv.messages[lastIndex].videoGenerationProgress = 100
+                targetConv.messages[lastIndex].content = "✨ Video generated successfully!"
+                targetConv.messages[lastIndex].generatedByProvider = .gemini
+                targetConv.messages[lastIndex].generatedByModel = veoModel
+
+                await MainActor.run {
+                    chatModel.update(targetConv)
+                    if isCurrentlyViewedNow {
+                        chatModel.current = targetConv
+                        scrollID = UUID()
+                    }
+                }
+            }
+
+            print("🎬 Gemini Veo video saved to: \(videoFilename)")
+
+        } catch {
+            print("🔴 Gemini video generation error: \(error)")
+            // Update message with error
+            if var targetConv = getTargetConversation(conversationID: conversationID)?.conversation {
+                if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
+                    let lastIndex = targetConv.messages.count - 1
+                    targetConv.messages[lastIndex].videoGenerationStatus = .failed
+                    targetConv.messages[lastIndex].content = "❌ Video generation failed: \(error.localizedDescription)"
+
+                    await MainActor.run {
+                        chatModel.update(targetConv)
+                        if chatModel.current?.id == conversationID {
+                            chatModel.current = targetConv
                         }
                     }
                 }
@@ -6861,6 +7216,13 @@ struct ChatView: View {
             }
         }
 
+        // Check for Gemini Veo video models
+        if conversationProvider == .gemini {
+            if conversationModel.starts(with: "veo-") {
+                return true
+            }
+        }
+
         // Never trigger video generation automatically based on keywords
         // User must explicitly select a video model to generate videos
         return false
@@ -6947,6 +7309,7 @@ struct ChatView: View {
             case .openai: selectedOpenAIModel
             case .grok: selectedGrokModel
             case .anthropic: selectedAnthropicModel
+            case .gemini: selectedGeminiModel
             case .ollama: selectedOllamaModel
             case .drawThings: selectedDrawThingsModel
             case .local: selectedLocalModel
@@ -6969,6 +7332,8 @@ struct ChatView: View {
                 shouldUseAutoSelect = autoSelectGrok
             case .anthropic:
                 shouldUseAutoSelect = autoSelectAnthropic
+            case .gemini:
+                shouldUseAutoSelect = autoSelectGemini
             default:
                 shouldUseAutoSelect = false
             }
@@ -6997,6 +7362,12 @@ struct ChatView: View {
                 return "Anthropic: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .anthropic)))"
             }
             return "Anthropic: \(ModelSelectionHelper.getDisplayName(for: model, provider: .anthropic))"
+        case .gemini:
+            if shouldUseAutoSelect {
+                let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .gemini)
+                return "Gemini: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .gemini)))"
+            }
+            return "Gemini: \(ModelSelectionHelper.getDisplayName(for: model, provider: .gemini))"
         case .ollama:
             return "Ollama: \(model)"
         case .local:
@@ -7042,6 +7413,8 @@ struct ChatView: View {
             return "bolt.fill"
         case .anthropic:
             return "brain.head.profile"
+        case .gemini:
+            return "sparkles"
         case .ollama:
             return "server.rack"
         case .local:
@@ -7078,8 +7451,10 @@ struct ChatView: View {
             return .purple
         case .anthropic:
             return .orange
-        case .ollama:
+        case .gemini:
             return .blue
+        case .ollama:
+            return .cyan
         case .local:
             return .gray
         case .drawThings:

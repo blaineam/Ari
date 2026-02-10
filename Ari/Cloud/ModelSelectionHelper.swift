@@ -40,6 +40,7 @@ struct ModelSelectionHelper {
     ]
     
     static let anthropicModels = [
+        "claude-opus-4-6",
         "claude-opus-4-1-20250805",
         "claude-opus-4-20250514",
         "claude-sonnet-4-5-20250929",
@@ -48,7 +49,18 @@ struct ModelSelectionHelper {
         "claude-3-5-haiku-20241022",
         "claude-3-opus-20240229"
     ]
-    
+
+    static let geminiModels = [
+        "gemini-3-pro-preview",
+        "gemini-3-flash-preview",
+        "gemini-3-pro-image-preview",
+        "gemini-2.5-pro",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash-image",
+        "veo-3.1-generate-preview"
+    ]
+
     // Keywords for different task types
     private static let codingKeywords = [
         "code", "function", "implement", "debug", "fix", "bug", "error",
@@ -179,9 +191,9 @@ struct ModelSelectionHelper {
             }
             
         case .anthropic:
-            // Claude Opus 4.1 is the most capable for complex reasoning and deep analysis
+            // Claude Opus 4.6 is the most capable for complex reasoning and deep analysis
             if (analysis.isReasoning || analysis.isResearch) && isComplex {
-                return "claude-opus-4-1-20250805"
+                return "claude-opus-4-6"
             }
             // Claude Sonnet 4.5 excels at coding with superior performance
             else if analysis.isCoding {
@@ -203,7 +215,25 @@ struct ModelSelectionHelper {
             else {
                 return "claude-sonnet-4-5-20250929"
             }
-            
+
+        case .gemini:
+            // Gemini 3 Pro Preview is the most capable for complex reasoning and research
+            if (analysis.isReasoning || analysis.isResearch) && isComplex {
+                return "gemini-3-pro-preview"
+            }
+            // Gemini 3 Flash Preview for coding tasks (fast and capable)
+            else if analysis.isCoding {
+                return "gemini-3-flash-preview"
+            }
+            // Gemini 2.5 Flash Lite for quick tasks (fastest)
+            else if analysis.isQuick || wordCount < 30 {
+                return "gemini-2.5-flash-lite"
+            }
+            // Gemini 2.5 Flash for general tasks (stable, good balance)
+            else {
+                return "gemini-2.5-flash"
+            }
+
         case .ollama, .local, .drawThings:
             return ""  // No auto-selection for local models
         }
@@ -248,6 +278,7 @@ struct ModelSelectionHelper {
             
         case .anthropic:
             switch model {
+            case "claude-opus-4-6": return "Claude Opus 4.6"
             case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
             case "claude-opus-4-20250514": return "Claude Opus 4"
             case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
@@ -257,7 +288,20 @@ struct ModelSelectionHelper {
             case "claude-3-opus-20240229": return "Claude 3 Opus"
             default: return model
             }
-            
+
+        case .gemini:
+            switch model {
+            case "gemini-3-pro-preview": return "Gemini 3 Pro (Preview)"
+            case "gemini-3-flash-preview": return "Gemini 3 Flash (Preview)"
+            case "gemini-3-pro-image-preview": return "Gemini 3 Pro Image (Preview)"
+            case "gemini-2.5-pro": return "Gemini 2.5 Pro"
+            case "gemini-2.5-flash": return "Gemini 2.5 Flash"
+            case "gemini-2.5-flash-lite": return "Gemini 2.5 Flash Lite"
+            case "gemini-2.5-flash-image": return "Gemini 2.5 Flash Image"
+            case "veo-3.1-generate-preview": return "Veo 3.1 (Video)"
+            default: return model
+            }
+
         case .ollama, .local, .drawThings:
             return model
         }
