@@ -35,19 +35,25 @@ open class LLM: ObservableObject {
     public var update: (_ outputDelta: String?) -> Void                   = { _ in }
     public var template: Template? = nil {
         didSet {
+            print("🔍 [TEMPLATE didSet] Template changed!")
             guard let template else {
+                print("⚠️ [TEMPLATE didSet] Template is nil, using default preprocess")
                 preprocess = { input, _ in return input }
                 stopSequence = nil
                 stopSequenceLength = 0
                 return
             }
+            print("✅ [TEMPLATE didSet] Setting preprocess from template")
+            print("✅ [TEMPLATE didSet] Template has systemPrompt: \(template.systemPrompt != nil)")
             preprocess = template.preprocess
-            if let stopSequence = template.stopSequence?.utf8CString {
-                self.stopSequence = stopSequence
-                stopSequenceLength = stopSequence.count - 1
+            if let stopSeqString = template.stopSequence?.utf8CString {
+                self.stopSequence = stopSeqString
+                self.stopSequenceLength = stopSeqString.count - 1
+                print("✅ [TEMPLATE didSet] Set stop sequence: '\(template.stopSequence ?? "")' (length: \(self.stopSequenceLength))")
             } else {
-                stopSequence = nil
-                stopSequenceLength = 0
+                self.stopSequence = nil
+                self.stopSequenceLength = 0
+                print("⚠️ [TEMPLATE didSet] No stop sequence in template")
             }
         }
     }
@@ -193,47 +199,94 @@ open class LLM: ObservableObject {
         self.stopSequence = stopSequence?.utf8CString
         self.stopSequenceLength = (self.stopSequence?.count ?? 1) - 1
         
-        // Check if this is a vision model and load mmproj if needed
+        // Get model name for template selection
         let modelName = path.lowercased()
-        let isVisionModel = modelName.contains("gemma-3") || modelName.contains("gemma3") || 
-                           modelName.contains("vision") || modelName.contains("llava")
-        
-        if isVisionModel {
-            // Load the mmproj file for vision support
-            if let mmprojPath = Bundle.main.path(forResource: "mmproj-google_gemma-3-4b-it-f16", ofType: "gguf") {
-                var mmprojParams = llama_model_default_params()
-                mmprojParams.use_mmap = true
-                
-                let mmprojModel = llama_model_load_from_file(mmprojPath, mmprojParams)
-                if mmprojModel != nil {
-                    self.clipModel = mmprojModel
-                    print("Loaded mmproj file for vision support")
-                }
+
+        // Don't load mmproj at init time - it will be loaded on-demand when an image is actually provided
+        // This saves 200-400MB of memory for text-only queries, preventing OOM crashes on iOS
+        // Vision support is initialized in initializeMultimodalIfNeeded() when actually needed
+
+        // Auto-select template based on model name
+        // IMPORTANT: Manually set stopSequence since didSet doesn't fire during init
+        if modelName.contains("gemma-3") || modelName.contains("gemma3") || modelName.contains("gemma-2") || modelName.contains("gemma2") {
+            print("🔍 [INIT] Detected Gemma model: \(modelName)")
+            let t = Template.gemma()
+            self.template = t
+            self.preprocess = t.preprocess
+            if let stopSeq = t.stopSequence?.utf8CString {
+                self.stopSequence = stopSeq
+                self.stopSequenceLength = stopSeq.count - 1
+                print("✅ [INIT] Set stop sequence: '\(t.stopSequence!)' (length: \(self.stopSequenceLength))")
+            }
+        } else if modelName.contains("deepseek-r1") || modelName.contains("deepseek_r1") {
+            let t = Template.deepseekR1()
+            self.template = t
+            self.preprocess = t.preprocess
+            if let stopSeq = t.stopSequence?.utf8CString {
+                self.stopSequence = stopSeq
+                self.stopSequenceLength = stopSeq.count - 1
+            }
+        } else if modelName.contains("deepseek") {
+            let t = Template.deepseek()
+            self.template = t
+            self.preprocess = t.preprocess
+            if let stopSeq = t.stopSequence?.utf8CString {
+                self.stopSequence = stopSeq
+                self.stopSequenceLength = stopSeq.count - 1
+            }
+        } else if modelName.contains("qwen3") || modelName.contains("qwen-3") {
+            let hasThinking = modelName.contains("thinking") || modelName.contains("2507")
+            let t = Template.qwen3(nil, hasThinking)
+            self.template = t
+            self.preprocess = t.preprocess
+            if let stopSeq = t.stopSequence?.utf8CString {
+                self.stopSequence = stopSeq
+                self.stopSequenceLength = stopSeq.count - 1
+            }
+        } else if modelName.contains("llama") {
+            let t = Template.llama()
+            self.template = t
+            self.preprocess = t.preprocess
+            if let stopSeq = t.stopSequence?.utf8CString {
+                self.stopSequence = stopSeq
+                self.stopSequenceLength = stopSeq.count - 1
+            }
+        } else if modelName.contains("mistral") {
+            let t = Template.mistral
+            self.template = t
+            self.preprocess = t.preprocess
+            if let stopSeq = t.stopSequence?.utf8CString {
+                self.stopSequence = stopSeq
+                self.stopSequenceLength = stopSeq.count - 1
+            }
+        } else if modelName.contains("alpaca") {
+            let t = Template.alpaca()
+            self.template = t
+            self.preprocess = t.preprocess
+            if let stopSeq = t.stopSequence?.utf8CString {
+                self.stopSequence = stopSeq
+                self.stopSequenceLength = stopSeq.count - 1
+            }
+        } else {
+            // Default to ChatML template
+            let t = Template.chatML()
+            self.template = t
+            self.preprocess = t.preprocess
+            if let stopSeq = t.stopSequence?.utf8CString {
+                self.stopSequence = stopSeq
+                self.stopSequenceLength = stopSeq.count - 1
             }
         }
         
-        // Auto-select template based on model name
-        if modelName.contains("deepseek-r1") || modelName.contains("deepseek_r1") {
-            self.template = Template.deepseekR1()
-        } else if modelName.contains("deepseek") {
-            self.template = Template.deepseek()
-        } else if modelName.contains("qwen3") || modelName.contains("qwen-3") {
-            let hasThinking = modelName.contains("thinking") || modelName.contains("2507")
-            self.template = Template.qwen3(nil, hasThinking)
-        } else if modelName.contains("llama") {
-            self.template = Template.llama()
-        } else if modelName.contains("mistral") {
-            self.template = Template.mistral
-        } else if modelName.contains("alpaca") {
-            self.template = Template.alpaca()
-        } else {
-            // Default to ChatML template
-            self.template = Template.chatML()
-        }
-        
         // Check for custom template override
-        if let customTemplateData = UserDefaults.standard.data(forKey: "CustomTemplate_\(modelName)"),
+        // Only disable custom templates for the BUNDLED Gemma model (fixes token 238 issue)
+        // User-supplied Gemma models should support custom templates
+        let isBundledGemmaModel = modelName.contains("gemma-3-4b-it-Q4_K_M")
+        if !isBundledGemmaModel,
+           let customTemplateData = UserDefaults.standard.data(forKey: "CustomTemplate_\(modelName)"),
            let customTemplate = try? JSONDecoder().decode(CustomTemplate.self, from: customTemplateData) {
+            print("⚠️ [INIT] Custom template found for \(modelName) - overriding default template")
+            print("⚠️ [INIT] Custom system prompt: \(customTemplate.systemPrompt ?? "none")")
             self.template = Template(
                 prefix: customTemplate.prefix,
                 system: (customTemplate.systemPrefix, customTemplate.systemSuffix),
@@ -242,6 +295,12 @@ open class LLM: ObservableObject {
                 stopSequence: customTemplate.stopSequence,
                 systemPrompt: customTemplate.systemPrompt
             )
+        } else {
+            if isBundledGemmaModel {
+                print("✅ [INIT] Using built-in template for bundled Gemma model (custom templates disabled)")
+            } else {
+                print("✅ [INIT] Using default template (no custom override found)")
+            }
         }
         
         params = llama_context_default_params()
@@ -267,11 +326,11 @@ open class LLM: ObservableObject {
         self.maxTokenCount = min(Int(maxTokenCount), min(platformContextLimit, modelContextLimit))
         
         params.n_ctx = UInt32(self.maxTokenCount)
-        // Use smaller batch size to reduce memory usage
+        // Use modern batch sizes - devices can handle larger batches for better performance
         #if os(macOS)
-        params.n_batch = min(512, params.n_ctx)
+        params.n_batch = min(2048, params.n_ctx)
         #else
-        params.n_batch = min(256, params.n_ctx)  // Even smaller batch on iOS
+        params.n_batch = min(2048, params.n_ctx)  // Modern iOS devices handle 2048 easily
         #endif
         params.n_threads = processorCount
         params.n_threads_batch = processorCount
@@ -324,9 +383,11 @@ open class LLM: ObservableObject {
         // Clear other references
         self.output = ""
         self.history.removeAll()
-        // Reset preprocess to default
-        self.preprocess = { input, _ in return input }
-        self.template = nil
+
+        // DON'T clear template or preprocess!
+        // These are needed for stop sequence detection even after cleanup
+        // If we clear template, stopSequence becomes nil and stop tokens appear in output!
+        print("🧹 Cleanup complete - template and preprocess preserved")
 
         // Only free backend if we actually had a model
         // This forces Metal resources to be released before app termination
@@ -458,41 +519,46 @@ open class LLM: ObservableObject {
         // Add DRY (Don't Repeat Yourself) sampler with proper configuration
         // Parameters: vocab, dry_k, dry_base, dry_mult, dry_allowed_length, dry_penalty_last_n, seq_breakers, num_breakers
         // dry_k: Number of top k tokens to consider for DRY penalty (4)
-        // dry_base: Base multiplier for DRY penalty (1.75) 
+        // dry_base: Base multiplier for DRY penalty (1.75)
         // dry_mult: Multiplier for how much to amplify the penalty for repetitive patterns (3.0)
         // dry_allowed_length: Allowed length before applying penalty (2)
         // dry_penalty_last_n: How many recent tokens to check (-1 = all)
-        if let stopSequence = stopSequence {
-            stopSequence.withUnsafeBufferPointer { buffer in
-                if let ss = buffer.baseAddress {
-                    let cString = UnsafeMutablePointer<CChar>.allocate(capacity: stopSequence.count + 1)
-                    cString.initialize(from: ss, count: stopSequence.count)
-                    cString[stopSequence.count] = 0 // Null-terminate
-                    
-                    // Create the pointer array
-                    let pointerArray = UnsafeMutablePointer<UnsafePointer<CChar>?>.allocate(capacity: 2)
-                    pointerArray[0] = UnsafePointer(cString)
-                    pointerArray[1] = nil
-                    // Check model type for stronger DRY settings
-                    let modelNameStr = String(cString: path).lowercased()
-                    if modelNameStr.contains("deepseek") || modelNameStr.contains("qwen") {
-                        // Much stronger DRY for DeepSeek and Qwen models
-                        llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 8, 2.5, 5.0, 4, 512, pointerArray, 0))
-                    } else {
-                        // Standard DRY penalties for other models
-                        llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 4, 1.75, 3.0, 2, 256, pointerArray, 0))
+
+        let modelNameStr = String(cString: path).lowercased()
+        let isGemma = modelNameStr.contains("gemma")
+
+        // Skip DRY sampler for Gemma models - they seem sensitive to it
+        if !isGemma {
+            if let stopSequence = stopSequence {
+                stopSequence.withUnsafeBufferPointer { buffer in
+                    if let ss = buffer.baseAddress {
+                        let cString = UnsafeMutablePointer<CChar>.allocate(capacity: stopSequence.count + 1)
+                        cString.initialize(from: ss, count: stopSequence.count)
+                        cString[stopSequence.count] = 0 // Null-terminate
+
+                        // Create the pointer array
+                        let pointerArray = UnsafeMutablePointer<UnsafePointer<CChar>?>.allocate(capacity: 2)
+                        pointerArray[0] = UnsafePointer(cString)
+                        pointerArray[1] = nil
+                        // Check model type for stronger DRY settings
+                        if modelNameStr.contains("deepseek") || modelNameStr.contains("qwen") {
+                            // Much stronger DRY for DeepSeek and Qwen models
+                            llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 8, 2.5, 5.0, 4, 512, pointerArray, 0))
+                        } else {
+                            // Standard DRY penalties for other models
+                            llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 4, 1.75, 3.0, 2, 256, pointerArray, 0))
+                        }
                     }
                 }
-            }
-        } else {
-            // Even without stop sequence, add DRY sampler with no sequence breakers
-            let modelNameStr = String(cString: path).lowercased()
-            if modelNameStr.contains("deepseek") || modelNameStr.contains("qwen") {
-                // Much stronger DRY for DeepSeek and Qwen models
-                llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 8, 2.5, 5.0, 4, 512, nil, 0))
             } else {
-                // Standard DRY penalties for other models
-                llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 4, 1.75, 3.0, 2, 256, nil, 0))
+                // Even without stop sequence, add DRY sampler with no sequence breakers
+                if modelNameStr.contains("deepseek") || modelNameStr.contains("qwen") {
+                    // Much stronger DRY for DeepSeek and Qwen models
+                    llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 8, 2.5, 5.0, 4, 512, nil, 0))
+                } else {
+                    // Standard DRY penalties for other models
+                    llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 4, 1.75, 3.0, 2, 256, nil, 0))
+                }
             }
         }
 
@@ -525,44 +591,63 @@ open class LLM: ObservableObject {
     }
 
     private func detectRepetition() -> Bool {
+        // Don't check for repetition until we have at least 30 tokens
+        // This prevents false positives on short, legitimate responses
+        guard recentTokens.count >= 30 else { return false }
+
         // Check for exact token repetition
         guard recentTokens.count >= phraseLength else { return false }
 
         // Get the last phrase
         let lastPhrase = recentTokens.suffix(phraseLength).joined()
+        let trimmedPhrase = lastPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isEmptyPhrase = trimmedPhrase.isEmpty
 
         // Check for phrase-level repetition
+        // Use stricter threshold for empty/whitespace phrases (require 10+ reps vs 5 for content)
+        let thresholdForThisPhrase = isEmptyPhrase ? 10 : 5
+
         var repetitionCount = 0
         for phrase in recentPhrases {
             if phrase == lastPhrase {
                 repetitionCount += 1
-                if repetitionCount >= repetitionThreshold {
-                    print("Repetition detected: '\(lastPhrase)' repeated \(repetitionCount + 1) times")
+                if repetitionCount >= thresholdForThisPhrase {
+                    if isEmptyPhrase {
+                        print("Whitespace/empty repetition detected: repeated \(repetitionCount + 1) times")
+                    } else {
+                        print("Repetition detected: '\(lastPhrase)' repeated \(repetitionCount + 1) times")
+                    }
                     return true
                 }
             }
         }
 
         // Check for immediate repetition pattern (e.g., "the the the")
-        if recentTokens.count >= phraseLength * 2 {
-            let recentWords = Array(recentTokens.suffix(phraseLength * 2))
-            let firstHalf = recentWords.prefix(phraseLength).joined()
-            let secondHalf = recentWords.suffix(phraseLength).joined()
+        // Only trigger if the pattern is at least 3 consecutive repeats (18 tokens)
+        if recentTokens.count >= phraseLength * 3 {
+            let recentWords = Array(recentTokens.suffix(phraseLength * 3))
+            let pattern1 = recentWords.prefix(phraseLength).joined()
+            let pattern2 = recentWords.dropFirst(phraseLength).prefix(phraseLength).joined()
+            let pattern3 = recentWords.suffix(phraseLength).joined()
 
-            if firstHalf == secondHalf {
-                print("Immediate repetition detected: '\(firstHalf)'")
+            if pattern1 == pattern2 && pattern2 == pattern3 {
+                print("Immediate repetition detected: '\(pattern1)' repeated 3 times")
                 return true
             }
         }
 
         // Check for single token repetition (e.g., same word repeated many times)
-        if recentTokens.count >= 15 {
+        // Made less strict: require 90% (18/20) instead of 80% (12/15)
+        if recentTokens.count >= 20 {
             let lastToken = recentTokens.last!
-            let lastFifteenTokens = recentTokens.suffix(15)
-            let sameTokenCount = lastFifteenTokens.filter { $0 == lastToken }.count
+            // Skip check for very short tokens (spaces, single chars) as they're often legitimate
+            guard lastToken.count > 1 else { return false }
 
-            if sameTokenCount >= 12 {  // 80% of last 15 tokens are the same
-                print("Single token repetition detected: '\(lastToken)' repeated \(sameTokenCount) times in last 15 tokens")
+            let lastTwentyTokens = recentTokens.suffix(20)
+            let sameTokenCount = lastTwentyTokens.filter { $0 == lastToken }.count
+
+            if sameTokenCount >= 18 {  // 90% of last 20 tokens are the same
+                print("Single token repetition detected: '\(lastToken)' repeated \(sameTokenCount) times in last 20 tokens")
                 return true
             }
         }
@@ -604,13 +689,30 @@ open class LLM: ObservableObject {
             }
         }
 
-        // Check for alternating pattern (A B A B A B A B A B) - require 10 tokens
-        if recentTokens.count >= 10 {
-            let last10 = Array(recentTokens.suffix(10))
-            if last10[0] == last10[2] && last10[2] == last10[4] && last10[4] == last10[6] && last10[6] == last10[8] &&
-               last10[1] == last10[3] && last10[3] == last10[5] && last10[5] == last10[7] && last10[7] == last10[9] &&
-               last10[0] != last10[1] {
-                print("Alternating pattern detected: '\(last10[0])' and '\(last10[1])' alternating 5 times")
+        // Check for alternating pattern (A B A B A B...) - require at least 16 tokens (8 complete alternations)
+        // This is more forgiving for legitimate conversational patterns
+        if recentTokens.count >= 16 {
+            let last16 = Array(recentTokens.suffix(16))
+            let token0 = last16[0]
+            let token1 = last16[1]
+
+            // Skip if tokens are the same
+            guard token0 != token1 else { return false }
+
+            // Check if pattern alternates perfectly: A B A B A B A B A B A B A B A B
+            var isAlternating = true
+            var idx = 0
+            while idx < 16 {
+                let expectedToken = (idx % 2 == 0) ? token0 : token1
+                if last16[idx] != expectedToken {
+                    isAlternating = false
+                    break
+                }
+                idx += 1
+            }
+
+            if isAlternating {
+                print("Alternating pattern detected: '\(token0)' and '\(token1)' alternating 8 times")
                 return true
             }
         }
@@ -653,10 +755,14 @@ open class LLM: ObservableObject {
             output.yield("Error: Model not loaded. Please ensure model files are present.")
             return false
         }
+
         // Reset the prediction flag and repetition tracking when starting a new prediction
         shouldContinuePredicting = true
         clearRepetitionTracking()
-        
+
+        print("🔍 [PREPARE] Context params - n_ctx: \(params.n_ctx), n_batch: \(params.n_batch), maxTokenCount: \(maxTokenCount)")
+        print("🔍 [PREPARE] Input length: \(input.count) chars")
+
         // Try to create context, handle memory allocation failure
         guard let newContext = Context(model, params) else {
             output.yield("Error: Insufficient memory to create context. Try using a smaller model or reducing context size.")
@@ -664,12 +770,25 @@ open class LLM: ObservableObject {
         }
         context = newContext
         var tokens = encode(input)
+        print("🔍 [DEBUG] Encoded to \(tokens.count) tokens")
+        print("🔍 [DEBUG] Model end token: \(model.endToken), newline token: \(newlineToken)")
+        print("🔍 [DEBUG] Model vocab size: \(totalTokenCount)")
+        print("🔍 [DEBUG] Prompt token IDs: \(tokens)")
+
+        // Decode prompt tokens to verify they're correct
+        print("🔍 [DEBUG] Prompt decoded:")
+        for (i, token) in tokens.enumerated() {
+            let decoded = model.decodeOnly(token)
+            print("  Token \(i): ID=\(token), text='\(decoded.replacingOccurrences(of: "\n", with: "\\n"))'")
+        }
+
         var initialCount = tokens.count
         currentCount = Int32(initialCount)
         if maxTokenCount <= currentCount {
             while !history.isEmpty && maxTokenCount <= currentCount {
                 history.removeFirst(min(2, history.count))
-                tokens = encode(preprocess(self.input, history))
+                let limitedHistory = history.count > historyLimit ? Array(history.suffix(historyLimit)) : history
+                tokens = encode(preprocess(self.input, limitedHistory))
                 initialCount = tokens.count
                 currentCount = Int32(initialCount)
             }
@@ -679,10 +798,31 @@ open class LLM: ObservableObject {
                 return false
             }
         }
-        for (i, token) in tokens.enumerated() {
-            batch.n_tokens = Int32(i)
-            batch.add(token, batch.n_tokens, [0], i == initialCount - 1)
+
+        // Clear batch before adding new tokens
+        batch.clear()
+        print("🔍 [PREPARE] Adding \(tokens.count) tokens to batch")
+
+        // Validate token count doesn't exceed limits
+        let batchLimit = min(2048, maxTokenCount)
+
+        if tokens.count > maxTokenCount {
+            output.yield("Error: Prompt has \(tokens.count) tokens but context limit is \(maxTokenCount). Try a shorter prompt or increase context size.")
+            return false
         }
+
+        if tokens.count > batchLimit {
+            output.yield("Error: Prompt has \(tokens.count) tokens but batch limit is \(batchLimit). Prompt is too long.")
+            return false
+        }
+
+        for (i, token) in tokens.enumerated() {
+            // Position is i (0, 1, 2...), logit is true only for last token
+            batch.add(token, Int32(i), [0], i == initialCount - 1)
+        }
+
+        print("🔍 [PREPARE] Batch prepared with \(batch.n_tokens) tokens, calling decode...")
+        print("🔍 [PREPARE] Batch limit: \(batchLimit), Context limit: \(maxTokenCount)")
         guard context.decode(batch) else {
             output.yield("Error: Failed to decode context. Model may be corrupted or incompatible.")
             return false
@@ -697,10 +837,12 @@ open class LLM: ObservableObject {
         var input = ""
         if !history.isEmpty {
             history.removeFirst(min(2, history.count))
-            input = preprocess(self.input, history)
+            let limitedHistory = history.count > historyLimit ? Array(history.suffix(historyLimit)) : history
+            input = preprocess(self.input, limitedHistory)
         } else {
             response.scoup(response.count / 3)
-            input = preprocess(self.input, history)
+            let limitedHistory = history.count > historyLimit ? Array(history.suffix(historyLimit)) : history
+            input = preprocess(self.input, limitedHistory)
             input += response.joined()
         }
         let rest = getResponse(from: input)
@@ -709,25 +851,116 @@ open class LLM: ObservableObject {
         }
     }
     
+    // Helper to clean template tokens from output
+    private func cleanOutput(_ text: String) -> String {
+        var cleaned = text
+        let originalLength = text.count
+
+        if let template = template {
+            cleaned = cleaned
+                .replacingOccurrences(of: template.system.prefix, with: "")
+                .replacingOccurrences(of: template.system.suffix, with: "")
+                .replacingOccurrences(of: template.user.prefix, with: "")
+                .replacingOccurrences(of: template.user.suffix, with: "")
+                .replacingOccurrences(of: template.bot.prefix, with: "")
+                .replacingOccurrences(of: template.bot.suffix, with: "")
+                .replacingOccurrences(of: template.prefix, with: "")
+        }
+
+        // Always clean common tokens and ALL variations
+        cleaned = cleaned
+            .replacingOccurrences(of: "<start_of_turn>", with: "")
+            .replacingOccurrences(of: "<end_of_turn>", with: "")
+            .replacingOccurrences(of: "<bos>", with: "")
+            .replacingOccurrences(of: "<eos>", with: "")
+
+        if cleaned.count != originalLength {
+            print("🧹 [CLEAN] Removed \(originalLength - cleaned.count) chars: '\(text)' -> '\(cleaned)'")
+        }
+
+        return cleaned
+    }
+
     private func process(_ token: Token, to output: borrowing AsyncStream<String>.Continuation) -> Bool {
         struct saved {
             static var stopSequenceEndIndex = 0
             static var letters: [CChar] = []
+            static var hasLoggedStopSequenceStatus = false
         }
-        guard let model = model, token != model.endToken else { return false }
+
+        // Log stop sequence status once per generation
+        if !saved.hasLoggedStopSequenceStatus {
+            if stopSequence != nil {
+                print("✅ [PROCESS] Stop sequence is set (length: \(stopSequenceLength))")
+            } else {
+                print("⚠️ [PROCESS] Stop sequence is NIL - this will cause stop tokens to show in output!")
+                print("⚠️ [PROCESS] Template: \(template != nil ? "set" : "nil")")
+            }
+            saved.hasLoggedStopSequenceStatus = true
+        }
+
+        guard let model = model, token != model.endToken else {
+            print("🔍 [DEBUG] End token reached (token ID: \(token))")
+            saved.hasLoggedStopSequenceStatus = false  // Reset for next generation
+            return false
+        }
         var word = decode(token)
-        
+
+        // Debug: Check if this token decodes to the stop sequence
+        if word.contains("<end_of_turn>") || word.contains("end_of_turn") {
+            print("🛑 [TOKEN] Token \(token) decoded to stop sequence: '\(word)'")
+        }
+
+        // Debug: Log first few tokens to see what's being generated
+        if recentTokens.count < 15 {
+            let displayWord = word.replacingOccurrences(of: "\n", with: "\\n")
+            print("🔍 [DEBUG] Token \(recentTokens.count + 1): ID=\(token), decoded='\(displayWord)', bytes=\(word.utf8.count)")
+        }
+
         // Track token for repetition detection
         updateRepetitionTracking(word)
-        
+
         // Check for repetitive patterns
         if detectRepetition() {
-            print("Stopping generation due to repetition")
-            output.yield("\n[Generation stopped: Repetitive output detected]")
+            print("🔴 [REPETITION] Detected - recentOutput: '\(recentOutput)'")
+            print("🔴 [REPETITION] Input was: '\(self.input)'")
+
+            // If no useful output was generated, provide helpful guidance
+            if isUnhelpfulOutput(recentOutput) {
+                print("🔴 [REPETITION] Output is unhelpful, showing prompt guide")
+                output.yield(getPromptGuide(for: self.input))
+            } else {
+                print("🔴 [REPETITION] Output has content, showing technical message")
+                output.yield("\n[Generation stopped: Repetitive output detected]")
+            }
             return false
         }
         
-        guard let stopSequence else { output.yield(word); return true }
+        // Clean template tokens from output
+        word = cleanOutput(word)
+
+        guard let stopSequence else {
+            print("⚠️ [STOP] No stop sequence set, yielding word directly")
+            output.yield(word)
+            return true
+        }
+
+        // Check if this word contains the stop sequence
+        if word.contains("<end_of_turn>") {
+            print("🛑 [STOP] Found <end_of_turn> in word: '\(word)'")
+            // Remove the stop sequence and everything after it
+            if let range = word.range(of: "<end_of_turn>") {
+                let beforeStop = String(word[..<range.lowerBound])
+                if !beforeStop.isEmpty {
+                    let cleanedBeforeStop = cleanOutput(beforeStop)
+                    print("🛑 [STOP] Yielding text before stop: '\(cleanedBeforeStop)'")
+                    output.yield(cleanedBeforeStop)
+                }
+            }
+            print("🛑 [STOP] Stopping generation")
+            return false
+        }
+
         var found = 0 < saved.stopSequenceEndIndex
         var letters: [CChar] = []
         for letter in word.utf8CString {
@@ -737,6 +970,7 @@ open class LLM: ObservableObject {
                 found = true
                 saved.letters.append(letter)
                 guard saved.stopSequenceEndIndex == stopSequenceLength else { continue }
+                print("🛑 [STOP] Complete stop sequence detected via character matching")
                 saved.stopSequenceEndIndex = 0
                 saved.letters.removeAll()
                 return false
@@ -746,12 +980,15 @@ open class LLM: ObservableObject {
                     word = String(cString: saved.letters + [0]) + word
                     saved.letters.removeAll()
                 }
-                output.yield(word)
+                output.yield(cleanOutput(word))
                 return true
             }
             letters.append(letter)
         }
-        if !letters.isEmpty { output.yield(found ? String(cString: letters + [0]) : word) }
+        if !letters.isEmpty {
+            let finalWord = found ? String(cString: letters + [0]) : word
+            output.yield(cleanOutput(finalWord))
+        }
         return true
     }
     
@@ -774,6 +1011,47 @@ open class LLM: ObservableObject {
     
     private var input: String = ""
     private var isAvailable = true
+
+    internal func getPromptGuide(for userInput: String) -> String {
+        // Clean the input of any template formatting that might have leaked
+        let cleanInput = userInput
+            .replacingOccurrences(of: "<start_of_turn>", with: "")
+            .replacingOccurrences(of: "<end_of_turn>", with: "")
+            .replacingOccurrences(of: "<|im_start|>", with: "")
+            .replacingOccurrences(of: "<|im_end|>", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var guide = "I need more context to provide a helpful response.\n\n"
+        guide += "**Here's how to get better results:**\n\n"
+        guide += "**Be Specific**: Instead of \"\(cleanInput)\", try:\n"
+        guide += "• \"Can you explain [topic] in simple terms?\"\n"
+        guide += "• \"Write a [type of content] about [subject]\"\n"
+        guide += "• \"Help me understand [concept]\"\n\n"
+        guide += "**Provide Context**: Give me details about what you need:\n"
+        guide += "• What you're trying to accomplish\n"
+        guide += "• Any relevant background information\n"
+        guide += "• The format or style you prefer\n\n"
+        guide += "**Ask Complete Questions**: Frame your request clearly:\n"
+        guide += "• \"What are the main causes of [topic]?\"\n"
+        guide += "• \"How do I [accomplish task]?\"\n"
+        guide += "• \"Explain the difference between [A] and [B]\"\n\n"
+        guide += "Try rephrasing with more detail, and I'll be happy to help!"
+
+        return guide
+    }
+
+    internal func isUnhelpfulOutput(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Check various unhelpful output patterns
+        if trimmed.isEmpty { return true }
+        if trimmed.contains("[Generation stopped: Repetitive output detected]") { return true }
+        if trimmed == "..." || trimmed == ".." || trimmed == "." { return true }
+        if trimmed.allSatisfy({ $0.isWhitespace || $0 == "." || $0 == "…" }) { return true }
+        if trimmed.count < 10 && !trimmed.contains(" ") { return true }  // Very short without spaces
+
+        return false
+    }
     
     @InferenceActor
     public func getCompletion(from input: borrowing String) async -> String {
@@ -793,15 +1071,38 @@ open class LLM: ObservableObject {
         guard isAvailable else { return }
         isAvailable = false
         self.input = input
-        let processedInput = preprocess(input, history)
+
+        // Limit history BEFORE preprocessing to avoid exceeding context limits
+        let limitedHistory = history.count > historyLimit ? Array(history.suffix(historyLimit)) : history
+        print("🔍 [RESPOND] Total history: \(history.count), using: \(limitedHistory.count) (limit: \(historyLimit))")
+
+        let processedInput = preprocess(input, limitedHistory)
         let response = getResponse(from: processedInput)
-        let output = await makeOutputFrom(response)
+        var output = await makeOutputFrom(response)
+
+        // Final aggressive cleaning of ALL template tokens from output
+        output = cleanOutput(output)
+        print("🔍 [RESPOND] After final cleaning - length: \(output.count), content: '\(output.prefix(100))...'")
+
+        // Check if output is unhelpful and replace with prompt guide
+        if isUnhelpfulOutput(output) {
+            print("✅ [RESPOND] Output is unhelpful, replacing with prompt guide for input: '\(input)'")
+            output = getPromptGuide(for: input)
+        } else {
+            print("✅ [RESPOND] Output is acceptable")
+        }
+
         history += [Chat(role: .user, content: input),
                     Chat(role: .bot, content: output)]
         let historyCount = history.count
         if historyLimit < historyCount {
             history.removeFirst(min(2, historyCount))
         }
+
+        // Update published output with cleaned version for Bot UI
+        self.output = output
+        print("📤 [RESPOND] Published cleaned output to Bot (\(output.count) chars)")
+
         postprocess(output)
         isAvailable = true
     }
@@ -1408,7 +1709,9 @@ open class LLM: ObservableObject {
         if isRunningInAppIntent() {
             return 2048   // 2k tokens for Siri
         } else {
-            return 5120   // 5k tokens for iOS app
+            // Reduced from 5120 to 4096 for better memory stability on iOS
+            // This reduces KV cache size by ~20%, helping prevent OOM crashes
+            return 4096   // 4k tokens for iOS app
         }
         #endif
     }
@@ -1569,9 +1872,17 @@ public struct Template {
     public var preprocess: (_ input: String, _ history: [Chat]) -> String {
         return { [self] input, history in
             var processed = prefix
+            print("🔍 [PREPROCESS] Starting with prefix: '\(prefix)'")
+
             if let systemPrompt {
-                processed += "\(system.prefix)\(systemPrompt)\(system.suffix)"
+                let systemPart = "\(system.prefix)\(systemPrompt)\(system.suffix)"
+                print("🔍 [PREPROCESS] Adding system prompt: '\(systemPart.prefix(80))...'")
+                processed += systemPart
+            } else {
+                print("⚠️ [PREPROCESS] No system prompt!")
             }
+
+            print("🔍 [PREPROCESS] History count: \(history.count)")
             for chat in history {
                 if chat.role == .user {
                     processed += "\(user.prefix)\(chat.content)\(user.suffix)"
@@ -1585,6 +1896,9 @@ public struct Template {
             } else {
                 processed += bot.prefix
             }
+
+            print("🔍 [PREPROCESS] Final processed length: \(processed.count) chars")
+            print("🔍 [PREPROCESS] First 100 chars: '\(processed.prefix(100))'")
             return processed
         }
     }
@@ -1640,7 +1954,24 @@ public struct Template {
             systemPrompt: systemPrompt
         )
     }
-    
+
+    public static func gemma(_ systemPrompt: String? = nil) -> Template {
+        // Gemma 3 chat template: <bos><start_of_turn>role\ncontent<end_of_turn>\n
+        // The model expects the template structure but generates content without tags
+        let defaultSystemPrompt = systemPrompt ?? "You are a helpful, friendly, and concise AI assistant."
+
+        print("✅ [TEMPLATE] Creating Gemma template")
+
+        return Template(
+            prefix: "<bos>",
+            system: ("<start_of_turn>system\n", "<end_of_turn>\n"),
+            user: ("<start_of_turn>user\n", "<end_of_turn>\n"),
+            bot: ("<start_of_turn>model\n", ""),  // Model generates content + <end_of_turn>
+            stopSequence: "<end_of_turn>",
+            systemPrompt: defaultSystemPrompt
+        )
+    }
+
     public static func llama(_ systemPrompt: String? = nil) -> Template {
         return Template(
             prefix: "[INST] ",

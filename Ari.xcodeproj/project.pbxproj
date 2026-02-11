@@ -19,6 +19,8 @@
 		0D0ED0C72BB290DF009D69C2 /* MessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */; };
 		0D0ED0C92BB290FB009D69C2 /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C82BB290FB009D69C2 /* MessageView.swift */; };
 		0D123ABC2ECDAB120073E9B5 /* LlamaMultimodal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */; };
+		0D15940B2F3D0C8700B38D52 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0D1594072F3D08DA00B38D52 /* llama.xcframework */; };
+		0D15940C2F3D0C8700B38D52 /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 0D1594072F3D08DA00B38D52 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		0D2095DE2BB2A38E00DE8ED4 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */; };
 		0D26740D2EA29F40005A432E /* PassphraseManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26740C2EA29F40005A432E /* PassphraseManager.swift */; };
 		0D26740E2EA29F40005A432E /* PassphraseManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26740B2EA29F40005A432E /* PassphraseManagementView.swift */; };
@@ -64,8 +66,6 @@
 		0DA924252E78C5B000912461 /* Ari.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0DA924242E78C5B000912461 /* Ari.icon */; };
 		0DE8359D2ECFC1D10007EDE8 /* OpenCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */; };
 		0DF7B0E02EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0DF7B0DF2EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf */; };
-		0DFF79D62E7A3280001CD0C6 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0DFF79D42E7A3278001CD0C6 /* llama.xcframework */; settings = {ATTRIBUTES = (Required, ); }; };
-		0DFF79D72E7A3280001CD0C6 /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 0DFF79D42E7A3278001CD0C6 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSPLASHPROD001F1E96080025 /* Splash */; };
 		8A0346B5E2C44AD7A081CA6C /* DocumentationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009D4406B24F43FE8E37350C /* DocumentationView.swift */; };
 		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
@@ -89,13 +89,13 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
-		0DD67F452E0780010054345F /* Embed Frameworks */ = {
+		0D15940D2F3D0C8700B38D52 /* Embed Frameworks */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				0DFF79D72E7A3280001CD0C6 /* llama.xcframework in Embed Frameworks */,
+				0D15940C2F3D0C8700B38D52 /* llama.xcframework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -117,6 +117,7 @@
 		0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageCell.swift; sourceTree = "<group>"; };
 		0D0ED0C82BB290FB009D69C2 /* MessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageView.swift; sourceTree = "<group>"; };
 		0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LlamaMultimodal.swift; sourceTree = "<group>"; };
+		0D1594072F3D08DA00B38D52 /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = llama.xcframework; sourceTree = "<group>"; };
 		0D18BD6B2D5B24A600C82812 /* Ari-Direct-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Ari-Direct-Info.plist"; path = "/Users/me/Documents/mine/Personal/Apps/Ari/Ari/Ari/Ari-Direct-Info.plist"; sourceTree = "<absolute>"; };
 		0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		0D26740B2EA29F40005A432E /* PassphraseManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassphraseManagementView.swift; sourceTree = "<group>"; };
@@ -156,7 +157,6 @@
 		0DF7B0DF2EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "gemma-3-4b-it-Q4_K_M.gguf"; sourceTree = "<group>"; };
 		0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0DFACDC82BB2DD5C00257687 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
-		0DFF79D42E7A3278001CD0C6 /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = llama.xcframework; sourceTree = "<group>"; };
 		D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreRatingManager.swift; sourceTree = "<group>"; };
 		F0AD2A8ACC1D4937B82F1C48 /* iCloudManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iCloudManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -190,7 +190,7 @@
 				0D4BEDED2ED27F6500966750 /* MediaStream in Frameworks */,
 				0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */,
 				0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */,
-				0DFF79D62E7A3280001CD0C6 /* llama.xcframework in Frameworks */,
+				0D15940B2F3D0C8700B38D52 /* llama.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -257,9 +257,9 @@
 				0D685C0D2E6169D90073E9B5 /* ChatUI */,
 				0D685C0E2E616A080073E9B5 /* Audio */,
 				0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */,
-				0DFF79D42E7A3278001CD0C6 /* llama.xcframework */,
 				0DA924242E78C5B000912461 /* Ari.icon */,
 				0DFACDC82BB2DD5C00257687 /* Info.plist */,
+				0D1594072F3D08DA00B38D52 /* llama.xcframework */,
 				0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */,
 				0D0ED0B12BB2894F009D69C2 /* ContentView.swift */,
 				0D0ED0B32BB28950009D69C2 /* Assets.xcassets */,
@@ -357,7 +357,7 @@
 				0D0ED0A82BB2894F009D69C2 /* Sources */,
 				0D0ED0A92BB2894F009D69C2 /* Frameworks */,
 				0D0ED0AA2BB2894F009D69C2 /* Resources */,
-				0DD67F452E0780010054345F /* Embed Frameworks */,
+				0D15940D2F3D0C8700B38D52 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
@@ -718,7 +718,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 122;
+				CURRENT_PROJECT_VERSION = 124;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -765,7 +765,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 3.0.0;
+				MARKETING_VERSION = 3.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -794,7 +794,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 122;
+				CURRENT_PROJECT_VERSION = 124;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -841,7 +841,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 3.0.0;
+				MARKETING_VERSION = 3.0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
