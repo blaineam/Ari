@@ -516,6 +516,11 @@ class Bot: LLM {
                     return
                 }
 
+                // Check if response is unhelpful and replace with prompt guide
+                if isUnhelpfulOutput(response) {
+                    response = getPromptGuide(for: input)
+                }
+
                 await selectedModelClient.setOutput(to: response)
 
                 // Update history for cloud models
@@ -680,6 +685,12 @@ class Bot: LLM {
                 }
 
                 print("🤖 BOT: Setting output to response (length: \(response.count))")
+
+                // Check if response is unhelpful and replace with prompt guide
+                if isUnhelpfulOutput(response) {
+                    response = getPromptGuide(for: input)
+                }
+
                 await selectedModelClient.setOutput(to: response)
                 print("🤖 BOT: selectedModelClient.output is now: \(selectedModelClient.output.count) chars")
 
@@ -846,6 +857,12 @@ class Bot: LLM {
                 }
 
                 print("🤖 BOT: Setting output to response (length: \(response.count))")
+
+                // Check if response is unhelpful and replace with prompt guide
+                if isUnhelpfulOutput(response) {
+                    response = getPromptGuide(for: input)
+                }
+
                 await selectedModelClient.setOutput(to: response)
                 print("🤖 BOT: selectedModelClient.output is now: \(selectedModelClient.output.count) chars")
 

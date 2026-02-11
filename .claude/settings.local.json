@@ -117,7 +117,13 @@
       "Bash(/tmp/inspect_conversation.sh:*)",
       "Bash(git checkout:*)",
       "Bash(/tmp/textual-lazy-fix.patch << 'EOF'\ndiff --git a/Sources/Textual/Internal/StructuredText/BlockContent.swift b/Sources/Textual/Internal/StructuredText/BlockContent.swift\nindex original..fixed 100644\n--- a/Sources/Textual/Internal/StructuredText/BlockContent.swift\n+++ b/Sources/Textual/Internal/StructuredText/BlockContent.swift\n@@ -13,10 +13,20 @@ extension StructuredText {\n     var body: some View {\n       let runs = content.blockRuns\\(parent: parent\\)\n \n-      BlockVStack {\n-        ForEach\\(runs.indices, id: \\\\.self\\) { index in\n-          let run = runs[index]\n-          Block\\(intent: run.intent, content: content[run.range]\\)\n+      // Use lazy rendering for large documents to prevent crash\n+      if runs.count > 150 {\n+        LazyVStack\\(alignment: .leading, spacing: 0\\) {\n+          ForEach\\(runs.indices, id: \\\\.self\\) { index in\n+            let run = runs[index]\n+            Block\\(intent: run.intent, content: content[run.range]\\)\n+          }\n+        }\n+      } else {\n+        BlockVStack {\n+          ForEach\\(runs.indices, id: \\\\.self\\) { index in\n+            let run = runs[index]\n+            Block\\(intent: run.intent, content: content[run.range]\\)\n+          }\n         }\n       }\n     }\nEOF)",
-      "Bash(plutil:*)"
+      "Bash(plutil:*)",
+      "Bash(./scripts/find-latest-llama.sh:*)",
+      "Bash(./scripts/update-llama.sh:*)",
+      "Bash(else echo \"File not found - need to re-download\")",
+      "Bash(./scripts/check-llama-version.sh:*)",
+      "Bash(../scripts/check-llama-version.sh:*)",
+      "Bash(./scripts/build-llama-xcframework.sh:*)"
     ],
     "deny": [],
     "ask": [],
