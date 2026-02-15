@@ -98,6 +98,10 @@ class OpenCodeManager: ObservableObject {
             authDict["xai"] = grokKey
         }
 
+        if let googleKey = apiKeys["Google_API_Key"], !googleKey.isEmpty {
+            authDict["google"] = googleKey
+        }
+
         if !authDict.isEmpty {
             installCommands.append("mkdir -p ~/.local/share/opencode")
 
