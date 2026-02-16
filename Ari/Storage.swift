@@ -54,23 +54,18 @@ public class Storage {
         let url = getURL(for: directory).appendingPathComponent(fileName, isDirectory: false)
 
         let encoder = JSONEncoder()
+
         do {
             let data = try encoder.encode(object)
-            if FileManager.default.fileExists(atPath: url.path) {
-                try FileManager.default.removeItem(at: url)
-            }
 
-            // Write data using FileHandle to ensure proper synchronization
-            FileManager.default.createFile(atPath: url.path, contents: nil, attributes: nil)
-            let fileHandle = try FileHandle(forWritingTo: url)
-            defer {
-                try? fileHandle.close()
-            }
-            try fileHandle.write(contentsOf: data)
-            try fileHandle.synchronize() // Force flush to disk
+            // Use atomic write to prevent corruption
+            // This writes to a temp file then moves it atomically
+            try data.write(to: url, options: [.atomic])
 
         } catch {
-            fatalError(error.localizedDescription)
+            print("❌ Storage.store() failed for \(fileName): \(error.localizedDescription)")
+            // If atomic write fails, app is in bad state - crash is better than corruption
+            fatalError("Critical: Failed to save \(fileName): \(error.localizedDescription)")
         }
     }
     

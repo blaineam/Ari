@@ -162,6 +162,11 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		0D083A9C2F41747C00E20477 /* RemoteDispatch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = RemoteDispatch;
+			sourceTree = "<group>";
+		};
 		0DDC13C62F0274000066727E /* AriTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = AriTests;
@@ -214,6 +219,7 @@
 		0D0ED0A32BB2894F009D69C2 = {
 			isa = PBXGroup;
 			children = (
+				0D083A9C2F41747C00E20477 /* RemoteDispatch */,
 				0D0ED0AE2BB2894F009D69C2 /* Ari */,
 				0DDC13C62F0274000066727E /* AriTests */,
 				0DDC13F22F0274130066727E /* AriUITests */,
@@ -363,6 +369,9 @@
 			);
 			dependencies = (
 			);
+			fileSystemSynchronizedGroups = (
+				0D083A9C2F41747C00E20477 /* RemoteDispatch */,
+			);
 			name = Ari;
 			packageProductDependencies = (
 				0D94C87D2E5EDC830029A9C6 /* GRPCCodeGen */,
@@ -395,6 +404,7 @@
 				0DDC13CA2F0274000066727E /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
+				0D083A9C2F41747C00E20477 /* RemoteDispatch */,
 				0DDC13C62F0274000066727E /* AriTests */,
 			);
 			name = AriTests;
@@ -418,6 +428,7 @@
 				0DDC13F82F0274130066727E /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
+				0D083A9C2F41747C00E20477 /* RemoteDispatch */,
 				0DDC13F22F0274130066727E /* AriUITests */,
 			);
 			name = AriUITests;

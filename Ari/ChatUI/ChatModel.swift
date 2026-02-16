@@ -7,6 +7,8 @@
 
 import Foundation
 
+// MARK: - Conversation
+
 struct Conversation: Identifiable, Hashable, Codable {
     static func == (lhs: Conversation, rhs: Conversation) -> Bool {
         lhs.id == rhs.id
@@ -47,6 +49,16 @@ struct Conversation: Identifiable, Hashable, Codable {
 
     // Media gallery state - remember last viewed slide
     var lastViewedMediaIndex: Int? = nil
+
+    // Remote dispatch queue - prompts waiting to be processed
+    var dispatchQueue: [QueuedPrompt] = []
+
+    // Device assignment for queue processing
+    var assignedDeviceID: String? = nil  // nil = any device can process
+    var currentlyProcessingDeviceID: String? = nil  // Device currently working on queue
+
+    // Remember last device selection for this conversation
+    var lastSelectedDeviceID: String? = nil
 }
 
 // V1 format (before isPrivate field was added) - for migration
@@ -115,6 +127,24 @@ struct ConversationV5: Codable {
     var selectedModel: String
 }
 
+// V6 format (before remote dispatch fields were added) - for migration
+struct ConversationV6: Codable {
+    var id: UUID
+    var title: String
+    var messages: [Message]
+    var history: [Chat]
+    var lastUsedProvider: ModelProvider?
+    var lastUsedModel: String?
+    var isPrivate: Bool
+    var lastModified: Date
+    var lastAccessed: Date
+    var hasUnreadMessages: Bool
+    var draftPrompt: String?
+    var selectedProvider: ModelProvider
+    var selectedModel: String
+    var lastViewedMediaIndex: Int?
+}
+
 @MainActor
 class ChatModel: ObservableObject {
     static let shared = ChatModel()
@@ -127,7 +157,7 @@ class ChatModel: ObservableObject {
     private var deletedPrivateConversationIDs: Set<UUID> = []
     @Published var current: Conversation? {
         didSet {
-            print("🐛 [ChatModel.current didSet] New lastViewedMediaIndex = \(current?.lastViewedMediaIndex?.description ?? "nil"), Old = \(oldValue?.lastViewedMediaIndex?.description ?? "nil")")
+            // print("🐛 [ChatModel.current didSet] New lastViewedMediaIndex = \(current?.lastViewedMediaIndex?.description ?? "nil"), Old = \(oldValue?.lastViewedMediaIndex?.description ?? "nil")")
             if let newID = current?.id, let oldID = oldValue?.id, newID != oldID {
                 print("🔄 CHATMODEL: Current conversation changed from \(oldID) to \(newID)")
                 print("🔄 CHATMODEL: New conversation has \(current?.messages.count ?? 0) messages")
@@ -319,26 +349,53 @@ class ChatModel: ObservableObject {
                 print("⚠️ conversations.json exists but failed to decode with current format")
 
                 if let data = try? Data(contentsOf: conversationsURL) {
+                    // Try V6 format (before remote dispatch fields were added)
+                    if let v6Conversations = try? JSONDecoder().decode([ConversationV6].self, from: data) {
+                        print("✅ MIGRATION: Successfully decoded with V6 format - found \(v6Conversations.count) conversations")
+                        let migratedConversations = v6Conversations.map { v6 -> Conversation in
+                            var conv = Conversation()
+                            conv.id = v6.id
+                            conv.title = v6.title
+                            conv.messages = v6.messages
+                            conv.history = v6.history
+                            conv.selectedProvider = v6.selectedProvider
+                            conv.selectedModel = v6.selectedModel
+                            conv.lastUsedProvider = v6.lastUsedProvider
+                            conv.lastUsedModel = v6.lastUsedModel
+                            conv.isPrivate = v6.isPrivate
+                            conv.lastModified = v6.lastModified
+                            conv.lastAccessed = v6.lastAccessed
+                            conv.hasUnreadMessages = v6.hasUnreadMessages
+                            conv.draftPrompt = v6.draftPrompt
+                            conv.lastViewedMediaIndex = v6.lastViewedMediaIndex
+                            // New dispatch fields use default values: [], nil, nil, nil
+                            return conv
+                        }
+                        print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
+                        Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
+                        return migratedConversations.sorted { $0.lastAccessed > $1.lastAccessed }
+                    }
+
                     // Try V5 format (before lastViewedMediaIndex was added)
                     if let v5Conversations = try? JSONDecoder().decode([ConversationV5].self, from: data) {
                         print("✅ MIGRATION: Successfully decoded with V5 format - found \(v5Conversations.count) conversations")
                         let migratedConversations = v5Conversations.map { v5 -> Conversation in
-                            return Conversation(
-                                id: v5.id,
-                                title: v5.title,
-                                messages: v5.messages,
-                                history: v5.history,
-                                selectedProvider: v5.selectedProvider,
-                                selectedModel: v5.selectedModel,
-                                lastUsedProvider: v5.lastUsedProvider,
-                                lastUsedModel: v5.lastUsedModel,
-                                isPrivate: v5.isPrivate,
-                                lastModified: v5.lastModified,
-                                lastAccessed: v5.lastAccessed,
-                                hasUnreadMessages: v5.hasUnreadMessages,
-                                draftPrompt: v5.draftPrompt,
-                                lastViewedMediaIndex: nil  // New field defaults to nil
-                            )
+                            var conv = Conversation()
+                            conv.id = v5.id
+                            conv.title = v5.title
+                            conv.messages = v5.messages
+                            conv.history = v5.history
+                            conv.selectedProvider = v5.selectedProvider
+                            conv.selectedModel = v5.selectedModel
+                            conv.lastUsedProvider = v5.lastUsedProvider
+                            conv.lastUsedModel = v5.lastUsedModel
+                            conv.isPrivate = v5.isPrivate
+                            conv.lastModified = v5.lastModified
+                            conv.lastAccessed = v5.lastAccessed
+                            conv.hasUnreadMessages = v5.hasUnreadMessages
+                            conv.draftPrompt = v5.draftPrompt
+                            conv.lastViewedMediaIndex = nil  // New field defaults to nil
+                            return conv
                         }
                         print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
                         Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
@@ -349,20 +406,20 @@ class ChatModel: ObservableObject {
                     if let v4Conversations = try? JSONDecoder().decode([ConversationV4].self, from: data) {
                         print("✅ MIGRATION: Successfully decoded with V4 format - found \(v4Conversations.count) conversations")
                         let migratedConversations = v4Conversations.map { v4 -> Conversation in
-                            return Conversation(
-                                id: v4.id,
-                                title: v4.title,
-                                messages: v4.messages,
-                                history: v4.history,
-                                selectedProvider: v4.lastUsedProvider ?? .openai,
-                                selectedModel: v4.lastUsedModel ?? "gpt-4o",
-                                lastUsedProvider: v4.lastUsedProvider,
-                                lastUsedModel: v4.lastUsedModel,
-                                isPrivate: v4.isPrivate,
-                                lastModified: v4.lastModified,
-                                lastAccessed: v4.lastAccessed,
-                                hasUnreadMessages: v4.hasUnreadMessages
-                            )
+                            var conv = Conversation()
+                            conv.id = v4.id
+                            conv.title = v4.title
+                            conv.messages = v4.messages
+                            conv.history = v4.history
+                            conv.selectedProvider = v4.lastUsedProvider ?? .openai
+                            conv.selectedModel = v4.lastUsedModel ?? "gpt-4o"
+                            conv.lastUsedProvider = v4.lastUsedProvider
+                            conv.lastUsedModel = v4.lastUsedModel
+                            conv.isPrivate = v4.isPrivate
+                            conv.lastModified = v4.lastModified
+                            conv.lastAccessed = v4.lastAccessed
+                            conv.hasUnreadMessages = v4.hasUnreadMessages
+                            return conv
                         }
                         print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
                         Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
@@ -373,20 +430,20 @@ class ChatModel: ObservableObject {
                     if let v3Conversations = try? JSONDecoder().decode([ConversationV3].self, from: data) {
                         print("✅ MIGRATION: Successfully decoded with V3 format - found \(v3Conversations.count) conversations")
                         let migratedConversations = v3Conversations.map { v3 -> Conversation in
-                            return Conversation(
-                                id: v3.id,
-                                title: v3.title,
-                                messages: v3.messages,
-                                history: v3.history,
-                                selectedProvider: v3.lastUsedProvider ?? .openai,
-                                selectedModel: v3.lastUsedModel ?? "gpt-4o",
-                                lastUsedProvider: v3.lastUsedProvider,
-                                lastUsedModel: v3.lastUsedModel,
-                                isPrivate: v3.isPrivate,
-                                lastModified: v3.lastModified,
-                                lastAccessed: v3.lastAccessed,
-                                hasUnreadMessages: false
-                            )
+                            var conv = Conversation()
+                            conv.id = v3.id
+                            conv.title = v3.title
+                            conv.messages = v3.messages
+                            conv.history = v3.history
+                            conv.selectedProvider = v3.lastUsedProvider ?? .openai
+                            conv.selectedModel = v3.lastUsedModel ?? "gpt-4o"
+                            conv.lastUsedProvider = v3.lastUsedProvider
+                            conv.lastUsedModel = v3.lastUsedModel
+                            conv.isPrivate = v3.isPrivate
+                            conv.lastModified = v3.lastModified
+                            conv.lastAccessed = v3.lastAccessed
+                            conv.hasUnreadMessages = false
+                            return conv
                         }
                         print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
                         Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
@@ -397,17 +454,17 @@ class ChatModel: ObservableObject {
                     if let v1Conversations = try? JSONDecoder().decode([ConversationV1].self, from: data) {
                         print("✅ MIGRATION: Successfully decoded with V1 format - found \(v1Conversations.count) conversations")
                         let migratedConversations = v1Conversations.map { v1 -> Conversation in
-                            return Conversation(
-                                id: v1.id,
-                                title: v1.title,
-                                messages: v1.messages,
-                                history: v1.history,
-                                selectedProvider: v1.lastUsedProvider ?? .openai,
-                                selectedModel: v1.lastUsedModel ?? "gpt-4o",
-                                lastUsedProvider: v1.lastUsedProvider,
-                                lastUsedModel: v1.lastUsedModel,
-                                isPrivate: false
-                            )
+                            var conv = Conversation()
+                            conv.id = v1.id
+                            conv.title = v1.title
+                            conv.messages = v1.messages
+                            conv.history = v1.history
+                            conv.selectedProvider = v1.lastUsedProvider ?? .openai
+                            conv.selectedModel = v1.lastUsedModel ?? "gpt-4o"
+                            conv.lastUsedProvider = v1.lastUsedProvider
+                            conv.lastUsedModel = v1.lastUsedModel
+                            conv.isPrivate = false
+                            return conv
                         }
                         print("💾 MIGRATION: Saving \(migratedConversations.count) conversations in new format")
                         Storage.store(migratedConversations, to: .cloud, as: "conversations.json")
@@ -588,7 +645,7 @@ public func load() {
             if let data = try? Data(contentsOf: fileURL),
                let convos = try? JSONDecoder().decode([Conversation].self, from: data) {
                 allConversations.append(contentsOf: convos)
-                print("Loaded \(convos.count) conversations from versioned file: \(fileURL.lastPathComponent)")
+                // print("Loaded \(convos.count) conversations from versioned file: \(fileURL.lastPathComponent)")
             }
         }
     } catch {
@@ -601,7 +658,7 @@ public func load() {
         if let existing = uniqueConversations[convo.id] {
             // Always prefer the version with more content (messages, text, images)
             if hasMoreContent(convo, existing) {
-                print("📝 MERGE: Replacing conversation \(convo.id) (had \(existing.messages.count) messages, now has \(convo.messages.count) messages)")
+                // print("📝 MERGE: Replacing conversation \(convo.id) (had \(existing.messages.count) messages, now has \(convo.messages.count) messages)")
                 uniqueConversations[convo.id] = convo
             } else {
                 print("📝 MERGE: Keeping existing conversation \(convo.id) with \(existing.messages.count) messages (incoming had \(convo.messages.count))")
@@ -613,8 +670,8 @@ public func load() {
     
     self.conversations = Array(uniqueConversations.values)
         .sorted { $0.lastAccessed > $1.lastAccessed }  // Sort by most recently accessed
-    
-    print("Merged \(allConversations.count) conversations into \(self.conversations.count) unique ones")
+
+    // print("Merged \(allConversations.count) conversations into \(self.conversations.count) unique ones")
     
     // Save merged to main file
     save()
@@ -633,7 +690,7 @@ if let contents = contents {
         while attempts < 3 && !deleted {
             do {
                 try FileManager.default.removeItem(at: fileURL)
-                print("Deleted versioned file: \(fileURL.lastPathComponent)")
+                // print("Deleted versioned file: \(fileURL.lastPathComponent)")
                 deleted = true
             } catch {
                 attempts += 1
@@ -839,8 +896,9 @@ if let contents = contents {
 
         // Schedule the actual save to run after current run loop iteration completes
         saveDebounceTask = Task { @MainActor [weak self] in
-            // Small delay to ensure Combine callbacks complete
-            try? await Task.sleep(nanoseconds: 10_000_000) // 10ms
+            // Debounce saves aggressively to reduce I/O churn
+            // Only save after user stops making changes for 3 seconds
+            try? await Task.sleep(nanoseconds: 3_000_000_000) // 3 seconds
 
             guard !Task.isCancelled else { return }
             self?.performSave()
@@ -911,7 +969,7 @@ if let contents = contents {
         // Update current conversation from merged array if it exists
         if let currentID = current?.id {
             if let mergedCurrent = sortedConversations.first(where: { $0.id == currentID }) {
-                print("🐛 [ChatModel.save] Refreshing current from merged array, lastViewedMediaIndex: \(current?.lastViewedMediaIndex?.description ?? "nil") -> \(mergedCurrent.lastViewedMediaIndex?.description ?? "nil")")
+                // print("🐛 [ChatModel.save] Refreshing current from merged array, lastViewedMediaIndex: \(current?.lastViewedMediaIndex?.description ?? "nil") -> \(mergedCurrent.lastViewedMediaIndex?.description ?? "nil")")
                 current = mergedCurrent
             }
         }
@@ -953,8 +1011,14 @@ if let contents = contents {
         }
     }
 
-    /// Creates a backup of conversations.json before overwriting
+    /// Track if we've created a backup this session
+    private static var backupCreatedThisSession = false
+
+    /// Creates a backup of conversations.json before overwriting (once per session)
     private func createBackupBeforeSaving() {
+        // Only backup once per session to avoid excessive I/O
+        guard !ChatModel.backupCreatedThisSession else { return }
+
         let cloudURL = Storage.getCloudURL()
         let conversationsURL = cloudURL.appendingPathComponent("conversations.json")
         let backupURL = cloudURL.appendingPathComponent("conversations.json.backup")
@@ -968,7 +1032,8 @@ if let contents = contents {
                 }
                 // Copy current file to backup
                 try FileManager.default.copyItem(at: conversationsURL, to: backupURL)
-                print("💾 Created backup: conversations.json.backup")
+                // print("💾 Created backup: conversations.json.backup")
+                ChatModel.backupCreatedThisSession = true
             } catch {
                 print("⚠️ Failed to create backup: \(error)")
             }
@@ -1159,7 +1224,7 @@ if let contents = contents {
         // Update current conversation from merged array if it's a private conversation
         if let currentID = current?.id, current?.isPrivate == true {
             if let mergedCurrent = sortedPrivateConversations.first(where: { $0.id == currentID }) {
-                print("🐛 [ChatModel.savePrivate] Refreshing current from merged array, lastViewedMediaIndex: \(current?.lastViewedMediaIndex?.description ?? "nil") -> \(mergedCurrent.lastViewedMediaIndex?.description ?? "nil")")
+                // print("🐛 [ChatModel.savePrivate] Refreshing current from merged array, lastViewedMediaIndex: \(current?.lastViewedMediaIndex?.description ?? "nil") -> \(mergedCurrent.lastViewedMediaIndex?.description ?? "nil")")
                 current = mergedCurrent
             }
         }

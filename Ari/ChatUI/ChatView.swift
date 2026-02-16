@@ -645,6 +645,15 @@ struct ChatView: View {
     @State private var showingShareFormatDialog = false
     @State private var imageGenerationHelper: ImageGenerationHelper?
 
+    // Remote Dispatch
+    @State private var showingDevicePicker = false
+    @State private var showingDeviceMenu = false
+    @State private var selectedTargetDeviceID: String?
+    @State private var pendingPromptForDispatch: String = ""
+    // Access shared instances directly without @ObservedObject to prevent excessive view refreshes
+    // that collapse menus. Values are fetched fresh when needed.
+    @State private var conversationsMetadataQuery: NSMetadataQuery?
+
     // Media Gallery
     @State private var showingMediaGallery = false
     @State private var showMediaGrid = true
@@ -761,23 +770,60 @@ struct ChatView: View {
             if startInConversationMode && !voiceManager.conversationMode {
                 voiceManager.startConversationMode()
             }
-            
+
             // Initial model fetch
             Task {
                 await refreshAllModels()
             }
-            
+
             // Set up periodic refresh timer (every 60 seconds)
             modelRefreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
                 Task {
                     await refreshAllModels()
                 }
             }
+
+            // Start remote dispatch monitoring (using iCloud KVS for fast device discovery)
+            iCloudKVSManager.shared.startMonitoring()
+
+            // Set up callback for executing remote prompts
+            DispatchQueueProcessor.shared.onExecutePrompt = { prompt, conversationID, provider, model in
+                await self.executeRemotePrompt(prompt, conversationID: conversationID, provider: provider, model: model)
+            }
+
+            DispatchQueueProcessor.shared.startMonitoring()
+
+            // Monitor iCloud Drive for conversations.json changes (for auto-refresh)
+            let query = NSMetadataQuery()
+            query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
+            query.predicate = NSPredicate(format: "%K LIKE %@", NSMetadataItemFSNameKey, "conversations.json")
+
+            NotificationCenter.default.addObserver(
+                forName: .NSMetadataQueryDidUpdate,
+                object: query,
+                queue: .main
+            ) { _ in
+                // Reload conversations when iCloud Drive syncs updates
+                Task { @MainActor in
+                    self.chatModel.load()
+                }
+            }
+
+            query.start()
+            conversationsMetadataQuery = query
         }
         .onDisappear {
             // Clean up timer
             modelRefreshTimer?.invalidate()
             modelRefreshTimer = nil
+
+            // Stop remote dispatch monitoring
+            iCloudKVSManager.shared.stopMonitoring()
+            DispatchQueueProcessor.shared.stopMonitoring()
+
+            // Stop iCloud monitoring
+            conversationsMetadataQuery?.stop()
+            conversationsMetadataQuery = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: LlamaMultimodalManager.mmprojAssociationChangedNotification)) { notification in
             // Mmproj association changed - update vision availability UI
@@ -1003,6 +1049,18 @@ struct ChatView: View {
                     onCancel: {
                         repeatPromptMessage = nil
                         showRepeatPromptDialog = false
+                    },
+                    onSendRemote: { deviceID, count in
+                        if let message = repeatPromptMessage {
+                            queuePromptForRemoteDispatch(
+                                prompt: message.content,
+                                targetDeviceID: deviceID,
+                                type: .repeated,
+                                repeatCount: count
+                            )
+                        }
+                        repeatPromptMessage = nil
+                        showRepeatPromptDialog = false
                     }
                 )
             }
@@ -1039,6 +1097,22 @@ struct ChatView: View {
                     templatePermutations = []
                     originalTemplateText = ""
                     showTemplateConfirmDialog = false
+                },
+                onSendRemote: { deviceID in
+                    showTemplateConfirmDialog = false
+
+                    // Queue template for remote execution
+                    queueTemplateForRemoteDispatch(
+                        originalPrompt: originalTemplateText,
+                        permutations: templatePermutations,
+                        targetDeviceID: deviceID
+                    )
+
+                    // Clear the input and state
+                    inputText = ""
+                    templatePermutations = []
+                    originalTemplateText = ""
+                    templateEscapeChoiceMadeForCurrentDraft = false
                 }
             )
             }
@@ -1086,6 +1160,21 @@ struct ChatView: View {
         .sheet(isPresented: $showingDocumentPicker) {
             PrivacyBlurWrapper {
                 DocumentPicker(documentURLs: $attachedDocumentURLs, documentContents: $attachedDocumentContents)
+            }
+        }
+        .sheet(isPresented: $showingDevicePicker) {
+            PrivacyBlurWrapper {
+                DevicePickerSheet(
+                    prompt: pendingPromptForDispatch,
+                    selectedDeviceID: $selectedTargetDeviceID,
+                    onSend: { deviceID, prompt in
+                        queuePromptForRemoteDispatch(prompt: prompt, targetDeviceID: deviceID)
+                        showingDevicePicker = false
+                    },
+                    onCancel: {
+                        showingDevicePicker = false
+                    }
+                )
             }
         }
         .sheet(isPresented: $showingExportFolderPicker) {
@@ -2175,7 +2264,7 @@ struct ChatView: View {
         }
         .frame(height: 80)
     }
-    
+
     // MARK: - Input Section
     private var inputSection: some View {
         VStack(spacing: 0) {
@@ -2360,6 +2449,67 @@ struct ChatView: View {
                         print("🎨 Repeat progress UI DISPLAYED for conversation: \(currentConv.id), progress: \(progress.current)/\(progress.total)")
                     }
                 }
+
+                // Remote dispatch queue status (from KVS for instant updates)
+                let dispatchQueue = DispatchQueueKVSManager.shared.getQueue(for: currentConv.id)
+                let processingPrompt = dispatchQueue.first(where: { $0.status == .processing })
+                let pendingCount = dispatchQueue.filter({ $0.status == .pending }).count
+
+                // Only show if there's active work (pending or processing)
+                if processingPrompt != nil || pendingCount > 0 {
+                    HStack(spacing: 12) {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .foregroundColor(.purple)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let prompt = processingPrompt {
+                                let deviceName = prompt.assignedDeviceID == DeviceIdentification.currentDeviceID ? "This Device" : (iCloudKVSManager.shared.devices.first(where: { $0.id == prompt.assignedDeviceID })?.name ?? "Unknown Device")
+                                Text("Remote: \(deviceName)")
+                                    .font(.caption)
+                                    .foregroundColor(.primary)
+
+                                if let current = prompt.currentProgress, let total = prompt.totalProgress {
+                                    Text("\(current)/\(total)")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            } else if pendingCount > 0 {
+                                Text("Queue: \(pendingCount) pending")
+                                    .font(.caption)
+                                    .foregroundColor(.primary)
+                            }
+                        }
+
+                        Spacer()
+
+                        // Cancel button
+                        Button(action: {
+                            // Cancel all prompts in this conversation's queue
+                            let queue = DispatchQueueKVSManager.shared.getQueue(for: currentConv.id)
+                            for prompt in queue where prompt.status == .pending || prompt.status == .processing {
+                                DispatchQueueKVSManager.shared.updatePrompt(
+                                    conversationID: currentConv.id,
+                                    promptID: prompt.id,
+                                    status: .cancelled
+                                )
+                            }
+
+                            // Also cancel current work if this device is processing
+                            if DispatchQueueProcessor.shared.currentConversationID == currentConv.id {
+                                DispatchQueueProcessor.shared.cancelCurrentWork()
+                            }
+                        }) {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 14))
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.purple.opacity(0.1))
+                    .cornerRadius(8)
+                    .padding(.horizontal, 12)
+                }
             }
 
             HStack(spacing: 8) {
@@ -2471,6 +2621,52 @@ struct ChatView: View {
                 .cornerRadius(30)
                 .glassEffect(.regular, in: .circle)
                 .buttonStyle(PlainButtonStyle())
+                .contextMenu {
+                    // Photo options (if model supports vision)
+                    if modelSupportsVision() {
+                        #if os(iOS)
+                        // Only show Take Photo if camera is available
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button {
+                                imageSourceType = .camera
+                                showingImagePicker = true
+                            } label: {
+                                Label("Take Photo", systemImage: "camera.fill")
+                            }
+                        }
+                        #else
+                        // macOS camera capture
+                        Button {
+                            capturePhotoOnMacOS()
+                        } label: {
+                            Label("Take Photo", systemImage: "camera.fill")
+                        }
+                        #endif
+
+                        Button {
+                            #if os(iOS)
+                            imageSourceType = .photoLibrary
+                            showingImagePicker = true
+                            #else
+                            selectImageOnMacOS()
+                            #endif
+                        } label: {
+                            Label("Choose Photo", systemImage: "photo.fill")
+                        }
+
+                        Divider()
+                    }
+
+                    // Remote dispatch - use sheet to avoid menu collapse issues
+                    Button {
+                        pendingPromptForDispatch = inputText
+                        showingDevicePicker = true
+                    } label: {
+                        Label("Send to Remote Ari", systemImage: "arrow.up.forward.app")
+                            .font(.subheadline)
+                    }
+                    .disabled(inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
             }
             .padding(.horizontal, 15)
             .padding(.bottom, 15)
@@ -3440,7 +3636,19 @@ struct ChatView: View {
             return false // Draw Things is for image generation, not vision input
         }
     }
-    
+
+    /// Returns emoji icon for device platform
+    private func deviceIcon(for platform: String) -> String {
+        switch platform {
+        case "iOS":
+            return "📱"
+        case "macOS":
+            return "💻"
+        default:
+            return "🖥️"
+        }
+    }
+
     private func setupVoiceManager() {
         speechManager.setVoiceManager(voiceManager)
         speechManager.onAllSpeechComplete = {
@@ -3656,6 +3864,8 @@ struct ChatView: View {
 
                 // Save to the target conversation
                 chatModel.update(conversation)
+                // Explicit save after bot response completes
+                chatModel.save()
 
                 // Only update current conversation UI if we're still viewing it
                 if isCurrentConversation {
@@ -4670,7 +4880,77 @@ struct ChatView: View {
             }
         }
     }
-    
+
+    /// Queue a prompt for remote dispatch
+    func queuePromptForRemoteDispatch(prompt: String, targetDeviceID: String?, type: QueuedPromptType = .single, retryCount: Int? = nil, repeatCount: Int? = nil) {
+        guard let conversation = chatModel.current else { return }
+
+        print("📤 QUEUE: Queueing prompt for device: \(targetDeviceID ?? "nil")")
+        print("   Current device ID: \(DeviceIdentification.currentDeviceID)")
+        print("   Conversation ID: \(conversation.id)")
+
+        // Create queued prompt with current model selection
+        let queuedPrompt = QueuedPrompt(
+            type: type,
+            prompt: prompt,
+            targetDeviceID: targetDeviceID,
+            targetProvider: conversation.selectedProvider.rawValue,
+            targetModel: conversation.selectedModel,
+            retryCount: retryCount,
+            repeatCount: repeatCount
+        )
+
+        // Enqueue via KVS for instant sync
+        DispatchQueueKVSManager.shared.enqueuePrompt(queuedPrompt, conversationID: conversation.id)
+
+        // Clear input
+        if inputText == prompt {
+            inputText = ""
+        }
+        // Note: Draft will be cleared naturally on next save, no need to force it here
+    }
+
+    /// Queue a template for remote dispatch
+    func queueTemplateForRemoteDispatch(originalPrompt: String, permutations: [String], targetDeviceID: String?) {
+        guard var conversation = chatModel.current else { return }
+
+        // Parse template variables and values from permutations
+        // For now, we'll store the original prompt and let the remote device handle expansion
+        // This is a simplified version - a full implementation would parse the template structure
+
+        let queuedPrompt = QueuedPrompt(
+            type: .template,
+            prompt: originalPrompt,
+            targetDeviceID: targetDeviceID,
+            targetProvider: conversation.selectedProvider.rawValue,
+            targetModel: conversation.selectedModel
+        )
+
+        // Add to conversation's dispatch queue
+        conversation.dispatchQueue.append(queuedPrompt)
+        conversation.lastModified = Date()
+
+        // Remember device selection
+        if let deviceID = targetDeviceID {
+            conversation.lastSelectedDeviceID = deviceID
+        }
+
+        // Update conversation
+        if conversation.isPrivate {
+            if let index = chatModel.privateConversations.firstIndex(where: { $0.id == conversation.id }) {
+                chatModel.privateConversations[index] = conversation
+                chatModel.save()
+            }
+        } else {
+            if let index = chatModel.conversations.firstIndex(where: { $0.id == conversation.id }) {
+                chatModel.conversations[index] = conversation
+                chatModel.save()
+            }
+        }
+
+        print("📤 Queued template (\(permutations.count) permutations) for remote dispatch")
+    }
+
     func deleteMessage(_ message: Message) {
         guard var conversation = chatModel.current else { return }
 
@@ -5530,6 +5810,55 @@ struct ChatView: View {
         print("📝 Stored lazy template task for conversation: \(targetConvID)")
     }
 
+    /// Execute a remote prompt (called by DispatchQueueProcessor)
+    func executeRemotePrompt(_ prompt: String, conversationID: UUID, provider: ModelProvider?, model: String?) async {
+        print("🎯 Executing remote prompt in conversation \(conversationID)")
+
+        // Set pending message and switch to target conversation
+        let shouldExecute = await MainActor.run { () -> Bool in
+            pendingUserMessage = prompt
+
+            // Find and set as current conversation
+            if let conv = chatModel.conversations.first(where: { $0.id == conversationID }) {
+                chatModel.current = conv
+            } else if let conv = chatModel.privateConversations.first(where: { $0.id == conversationID }) {
+                chatModel.current = conv
+            } else {
+                // Conversation doesn't exist on this device - use current conversation instead
+                print("⚠️ Conversation \(conversationID) not found, using current conversation")
+                if chatModel.current == nil {
+                    print("❌ No current conversation available")
+                    return false
+                }
+            }
+
+            guard var conversation = chatModel.current else {
+                print("❌ No conversation available")
+                return false
+            }
+
+            // Apply target model if specified
+            if let provider = provider, let model = model {
+                conversation.selectedProvider = provider
+                conversation.selectedModel = model
+                chatModel.update(conversation)
+                print("🎯 Applied target model: \(provider.rawValue)/\(model)")
+            }
+
+            return true
+        }
+
+        guard shouldExecute else {
+            print("❌ Cannot execute remote prompt - no conversation available")
+            return
+        }
+
+        // Use existing executeQuery flow (which properly handles user message + bot response)
+        executeQuery(message: prompt, overrideProvider: provider, overrideModel: model)
+
+        print("✅ Remote prompt queued for execution")
+    }
+
     func queryLLM() {
         print("🟢 queryLLM() called - inputText: \(inputText.prefix(50)), current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
         print("🟢 conversationsLoading: \(conversationsLoading.map { $0.uuidString })")
@@ -6032,6 +6361,8 @@ struct ChatView: View {
 
             // IMMEDIATELY save after adding user message using the same conversation reference
             chatModel.update(currentConversation)
+            // Explicit save after user message
+            chatModel.save()
 
             
             // Force UI update immediately
@@ -7647,6 +7978,9 @@ struct ChatView: View {
         if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) {
             apiKeys["Grok_API_Key"] = grokKey
         }
+        if let googleKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) {
+            apiKeys["Google_API_Key"] = googleKey
+        }
 
         // Setup OpenCode - always show setup commands
         OpenCodeManager.shared.setupOpenCode(apiKeys: apiKeys, ollamaModels: availableOllamaModels) { success, message in
@@ -8951,6 +9285,7 @@ struct RepeatPromptDialogView: View {
     @Binding var repeatCount: Double
     var onConfirm: () -> Void
     var onCancel: () -> Void
+    var onSendRemote: ((String?, Int) -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 20) {
@@ -8988,11 +9323,41 @@ struct RepeatPromptDialogView: View {
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button("Repeat") {
-                    onConfirm()
+                if let onSendRemote = onSendRemote {
+                    Menu {
+                        Button {
+                            onConfirm()
+                        } label: {
+                            Label("Execute on This Device", systemImage: "play.fill")
+                        }
+
+                        Divider()
+
+                        Button {
+                            onSendRemote(DeviceIdentification.currentDeviceID, Int(repeatCount))
+                        } label: {
+                            Label("This Device (Queued)", systemImage: "iphone")
+                        }
+
+                        ForEach(AriHelpersRegistry.shared.availableDevices.filter { $0.id != DeviceIdentification.currentDeviceID }) { device in
+                            Button {
+                                onSendRemote(device.id, Int(repeatCount))
+                            } label: {
+                                Label(device.name, systemImage: device.platform.lowercased() == "ios" ? "iphone" : "laptopcomputer")
+                            }
+                            .disabled(!device.isCurrentlyOnline)
+                        }
+                    } label: {
+                        Text("Repeat")
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Repeat") {
+                        onConfirm()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
                 }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
             }
         }
         .padding(30)
@@ -9006,6 +9371,10 @@ struct TemplateConfirmDialogView: View {
     var permutationCount: Int
     var onConfirm: () -> Void
     var onCancel: () -> Void
+    var onSendRemote: ((String?) -> Void)? = nil
+
+    @State private var showingDevicePicker = false
+    @State private var selectedDeviceID: String?
 
     var body: some View {
         VStack(spacing: 20) {
@@ -9034,11 +9403,43 @@ struct TemplateConfirmDialogView: View {
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button("Execute All") {
-                    onConfirm()
+                if let onSendRemote = onSendRemote {
+                    Menu {
+                        Button {
+                            onConfirm()
+                        } label: {
+                            Label("Execute on This Device", systemImage: "play.fill")
+                        }
+
+                        Divider()
+
+                        Button {
+                            selectedDeviceID = DeviceIdentification.currentDeviceID
+                            onSendRemote(DeviceIdentification.currentDeviceID)
+                        } label: {
+                            Label("This Device (Queued)", systemImage: "iphone")
+                        }
+
+                        ForEach(AriHelpersRegistry.shared.availableDevices.filter { $0.id != DeviceIdentification.currentDeviceID }) { device in
+                            Button {
+                                selectedDeviceID = device.id
+                                onSendRemote(device.id)
+                            } label: {
+                                Label(device.name, systemImage: device.platform.lowercased() == "ios" ? "iphone" : "laptopcomputer")
+                            }
+                            .disabled(!device.isCurrentlyOnline)
+                        }
+                    } label: {
+                        Text("Execute All")
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Button("Execute All") {
+                        onConfirm()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
                 }
-                .keyboardShortcut(.defaultAction)
-                .buttonStyle(.borderedProminent)
             }
         }
         .padding(30)
