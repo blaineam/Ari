@@ -5658,6 +5658,8 @@ struct ChatView: View {
                 pendingImageGenerationTargetModel = "Grok Imagine (grok-imagine-image)"
             } else if provider == .openai {
                 pendingImageGenerationTargetModel = "GPT Image (gpt-image-1)"
+            } else if provider == .gemini {
+                pendingImageGenerationTargetModel = "Gemini Image (gemini-3-pro-image-preview)"
             } else if provider == .anthropic {
                 pendingImageGenerationTargetModel = "GPT Image (gpt-image-1)"
             } else {
@@ -6217,6 +6219,13 @@ struct ChatView: View {
             apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey)
             providerExplicitlySelected = true
             print("🖼️ Using OpenAI (explicitly selected): \(conversationModel)")
+        } else if conversationProvider == .gemini {
+            // Use Gemini if selected (supports image generation with specific models)
+            imageProvider = .gemini
+            imageModel = conversationModel
+            apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey)
+            providerExplicitlySelected = true
+            print("🖼️ Using Gemini (explicitly selected): \(conversationModel)")
         }
 
         // ONLY fall back to other providers if NO provider was explicitly selected (e.g., using local model)
@@ -7173,6 +7182,10 @@ struct ChatView: View {
             }
         } else if conversationProvider == .grok {
             if conversationModel == "grok-imagine-image" || conversationModel == "grok-imagine-video" {
+                return .modelBased
+            }
+        } else if conversationProvider == .gemini {
+            if ["gemini-3-pro-image-preview", "gemini-2.5-flash-image"].contains(conversationModel) {
                 return .modelBased
             }
         }
