@@ -123,7 +123,8 @@
       "Bash(else echo \"File not found - need to re-download\")",
       "Bash(./scripts/check-llama-version.sh:*)",
       "Bash(../scripts/check-llama-version.sh:*)",
-      "Bash(./scripts/build-llama-xcframework.sh:*)"
+      "Bash(./scripts/build-llama-xcframework.sh:*)",
+      "WebFetch(domain:ai.google.dev)"
     ],
     "deny": [],
     "ask": [],
