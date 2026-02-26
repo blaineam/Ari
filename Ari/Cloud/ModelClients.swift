@@ -2030,7 +2030,7 @@ extension CloudModelClient {
         case .gemini:
             // Use Gemini image generation models
             let selectedModel = UserDefaults.standard.string(forKey: "SelectedGeminiModel") ?? "gemini-2.5-flash-image"
-            if selectedModel == "gemini-2.5-flash-image" || selectedModel == "gemini-3-pro-image-preview" {
+            if selectedModel == "gemini-2.5-flash-image" || selectedModel == "gemini-3.1-pro-image-preview" {
                 model = selectedModel
             } else {
                 // Default to gemini-2.5-flash-image for non-image models
