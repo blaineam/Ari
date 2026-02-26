@@ -2036,7 +2036,8 @@ extension CloudModelClient {
                 // Default to gemini-2.5-flash-image for non-image models
                 model = "gemini-2.5-flash-image"
             }
-            urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateImage?key=\(apiKey)"
+            // Both gemini-3-pro-image-preview and gemini-2.5-flash-image use generateContent API
+            urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent?key=\(apiKey)"
         default:
             // Other providers don't support image generation yet
             return nil
@@ -2060,16 +2061,20 @@ extension CloudModelClient {
         var requestBody: [String: Any] = [:]
 
         if provider == .gemini {
-            // Gemini/Imagen API format
+            // Both Gemini image models use generateContent API format
             requestBody = [
-                "prompt": [
-                    "text": prompt
+                "contents": [
+                    [
+                        "parts": [
+                            ["text": prompt]
+                        ]
+                    ]
                 ],
-                "config": [
-                    "numberOfImages": 1,
-                    "aspectRatio": "1:1",
-                    "negativePrompt": "",
-                    "outputMimeType": "image/png"
+                "generationConfig": [
+                    "responseModalities": ["TEXT", "IMAGE"],
+                    "imageConfig": [
+                        "aspectRatio": "1:1"
+                    ]
                 ]
             ]
         } else if provider == .grok {
@@ -2118,25 +2123,35 @@ extension CloudModelClient {
                 return nil
             }
 
-            // Handle Gemini/Imagen response format
+            // Handle Gemini image response format (generateContent API)
             if provider == .gemini {
-                guard let generatedImages = json["generatedImages"] as? [[String: Any]],
-                      let firstImage = generatedImages.first,
-                      let imageString = firstImage["image"] as? String else {
-                    print("No generatedImages array in Gemini response for model \(model)")
+                guard let candidates = json["candidates"] as? [[String: Any]],
+                      let firstCandidate = candidates.first,
+                      let content = firstCandidate["content"] as? [String: Any],
+                      let parts = content["parts"] as? [[String: Any]] else {
+                    print("No candidates/content/parts in Gemini generateContent response for model \(model)")
+                    print("Response keys: \(json.keys)")
                     return nil
                 }
 
-                // Gemini returns base64-encoded image data
-                guard let imageData = Data(base64Encoded: imageString) else {
-                    print("Failed to decode base64 image data from Gemini for model \(model)")
-                    return nil
+                // Find the part with inlineData (image)
+                for part in parts {
+                    if let inlineData = part["inlineData"] as? [String: Any],
+                       let mimeType = inlineData["mimeType"] as? String,
+                       mimeType.starts(with: "image/"),
+                       let base64String = inlineData["data"] as? String {
+                        guard let imageData = Data(base64Encoded: base64String) else {
+                            print("Failed to decode base64 image data from Gemini for model \(model)")
+                            return nil
+                        }
+                        let ext = mimeType == "image/jpeg" ? "jpg" : "png"
+                        let tempURL = TempFileManager.shared.createTempURL(filename: "gemini_generated", ext: ext)
+                        try imageData.write(to: tempURL)
+                        return tempURL
+                    }
                 }
-
-                // Save base64 image to temporary file (with tracking prefix for cleanup)
-                let tempURL = TempFileManager.shared.createTempURL(filename: "imagen_generated", ext: "png")
-                try imageData.write(to: tempURL)
-                return tempURL
+                print("No image part found in Gemini generateContent response for model \(model)")
+                return nil
             }
 
             // Handle OpenAI/Grok response format

@@ -51,7 +51,7 @@ struct ModelSelectionHelper {
     ]
 
     static let geminiModels = [
-        "gemini-3-pro-preview",
+        "gemini-3.1-pro-preview",
         "gemini-3-flash-preview",
         "gemini-3-pro-image-preview",
         "gemini-2.5-pro",
@@ -217,9 +217,9 @@ struct ModelSelectionHelper {
             }
 
         case .gemini:
-            // Gemini 3 Pro Preview is the most capable for complex reasoning and research
+            // Gemini 3.1 Pro Preview is the most capable for complex reasoning and research
             if (analysis.isReasoning || analysis.isResearch) && isComplex {
-                return "gemini-3-pro-preview"
+                return "gemini-3.1-pro-preview"
             }
             // Gemini 3 Flash Preview for coding tasks (fast and capable)
             else if analysis.isCoding {
@@ -291,7 +291,7 @@ struct ModelSelectionHelper {
 
         case .gemini:
             switch model {
-            case "gemini-3-pro-preview": return "Gemini 3 Pro (Preview)"
+            case "gemini-3.1-pro-preview": return "Gemini 3.1 Pro (Preview)"
             case "gemini-3-flash-preview": return "Gemini 3 Flash (Preview)"
             case "gemini-3-pro-image-preview": return "Gemini 3 Pro Image (Preview)"
             case "gemini-2.5-pro": return "Gemini 2.5 Pro"
