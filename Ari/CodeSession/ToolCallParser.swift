@@ -47,6 +47,12 @@ struct ToolCall: Identifiable, Codable {
             let url = parameters["url"] ?? "URL"
             let short = url.count > 60 ? String(url.prefix(57)) + "..." : url
             return "Fetch: \(short)"
+        case "search_files":
+            return "Search files: \(parameters["pattern"] ?? "pattern")"
+        case "diff_files":
+            let p1 = parameters["path1"] ?? "file1"
+            let p2 = parameters["path2"] ?? "content"
+            return "Diff: \(p1) vs \(p2)"
         default:
             if tool.hasPrefix("mcp:") {
                 let mcpName = String(tool.dropFirst(4))
@@ -58,7 +64,7 @@ struct ToolCall: Identifiable, Codable {
 
     /// Whether this tool call is read-only (safe to auto-approve)
     var isReadOnly: Bool {
-        ["read_file", "list_files", "web_search", "web_fetch"].contains(tool)
+        ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files"].contains(tool)
     }
 
     /// Whether this tool call is an MCP tool
@@ -90,7 +96,7 @@ struct ToolCallResult: Identifiable, Codable {
 
 // MARK: - Known tool names
 
-private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch"]
+private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files"]
 
 /// Check if a tool name is valid (known built-in or MCP-prefixed)
 private func isValidToolName(_ name: String) -> Bool {
@@ -649,6 +655,12 @@ class ToolCallParser {
         case "web_fetch":
             icon = "🌐"
             action = "Fetched URL"
+        case "search_files":
+            icon = "🔎"
+            action = "Searched files"
+        case "diff_files":
+            icon = "📊"
+            action = "Diffed files"
         default:
             if result.tool.hasPrefix("mcp:") {
                 icon = "🧩"
