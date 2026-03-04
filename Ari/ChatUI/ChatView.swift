@@ -2675,7 +2675,7 @@ struct ChatView: View {
                             }
                         }
                     }
-                    .onDrop(of: [.fileURL, .image, .text], isTargeted: nil) { providers in
+                    .onDrop(of: [.fileURL, .image, .text, .folder], isTargeted: nil) { providers in
                         _ = handleDroppedItems(providers)
                         return true
                     }
@@ -3438,6 +3438,49 @@ struct ChatView: View {
         for (index, provider) in providers.enumerated() {
             print("📦 Provider \(index + 1): registeredTypeIdentifiers = \(provider.registeredTypeIdentifiers)")
 
+            // Check for folder/directory drops → add as workspace (macOS code session)
+            #if os(macOS)
+            if provider.hasItemConformingToTypeIdentifier(UTType.folder.identifier) {
+                print("📁 Provider \(index + 1) is a folder/directory")
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
+                    if let error = error {
+                        print("❌ Failed to load folder URL: \(error.localizedDescription)")
+                        return
+                    }
+
+                    var folderURL: URL?
+                    if let data = item as? Data {
+                        folderURL = URL(dataRepresentation: data, relativeTo: nil)
+                    } else if let url = item as? URL {
+                        folderURL = url
+                    } else if let string = item as? String {
+                        folderURL = URL(fileURLWithPath: string)
+                    }
+
+                    guard let url = folderURL else {
+                        print("❌ Could not resolve folder URL from dropped item")
+                        return
+                    }
+
+                    var isDir: ObjCBool = false
+                    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
+                        print("⚠️ Dropped item is not a directory: \(url.path)")
+                        return
+                    }
+
+                    Task { @MainActor in
+                        guard let convID = self.chatModel.current?.id else {
+                            print("❌ No active conversation for workspace drop")
+                            return
+                        }
+                        CodeSessionManager.shared.addWorkspace(url, for: convID, chatModel: self.chatModel)
+                        print("✅ Added dropped folder as workspace: \(url.lastPathComponent)")
+                    }
+                }
+                continue
+            }
+            #endif
+
             // Try to get file representation for any registered type
             // This handles files with specific UTTypes like "public.json", "public.plain-text", etc.
             if let typeIdentifier = provider.registeredTypeIdentifiers.first {
@@ -3491,24 +3534,40 @@ struct ChatView: View {
                             print("❌ Failed to read image data from temporary file")
                         }
                     }
-                    // Handle text files
-                    else if ["txt", "md", "markdown", "swift", "py", "js", "json", "xml", "html", "css"].contains(url.pathExtension.lowercased()) {
-                        // For text files, read the content immediately
-                        if let content = try? String(contentsOf: url, encoding: .utf8) {
-                            Task { @MainActor in
-                                self.attachedDocumentContents.append((name: fileName, content: content))
-                                print("✅ Added dropped text file as attachment: \(fileName)")
-                                print("🔢 Total attached documents: \(self.attachedDocumentContents.count)")
-                                print("📄 Document names: \(self.attachedDocumentContents.map { $0.name })")
-                                // Delay scroll to allow view to render and expand
-                                try? await Task.sleep(nanoseconds: 100_000_000)
-                                self.scrollID = UUID()
+                    // Handle text/code files
+                    else {
+                        let textExtensions = Set(["txt", "md", "markdown", "swift", "py", "js", "ts", "jsx", "tsx",
+                                                  "json", "xml", "html", "css", "scss", "less", "yaml", "yml", "toml",
+                                                  "c", "h", "cpp", "hpp", "m", "mm", "rs", "go", "rb", "java", "kt",
+                                                  "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd",
+                                                  "sql", "graphql", "proto", "csv", "tsv", "log",
+                                                  "r", "R", "jl", "lua", "pl", "pm", "php",
+                                                  "dockerfile", "makefile", "cmake", "gradle",
+                                                  "env", "ini", "cfg", "conf", "properties", "plist"])
+                        let ext = url.pathExtension.lowercased()
+                        let name = url.lastPathComponent.lowercased()
+                        // Match by extension OR known filenames without extensions
+                        let knownFilenames = Set(["makefile", "dockerfile", "rakefile", "gemfile",
+                                                  "podfile", "cartfile", "fastfile", "brewfile",
+                                                  ".gitignore", ".gitattributes", ".editorconfig",
+                                                  ".env", ".env.local", ".env.development"])
+                        if textExtensions.contains(ext) || knownFilenames.contains(name) {
+                            if let content = try? String(contentsOf: url, encoding: .utf8) {
+                                Task { @MainActor in
+                                    self.attachedDocumentContents.append((name: fileName, content: content))
+                                    print("✅ Added dropped text file as attachment: \(fileName)")
+                                    print("🔢 Total attached documents: \(self.attachedDocumentContents.count)")
+                                    print("📄 Document names: \(self.attachedDocumentContents.map { $0.name })")
+                                    // Delay scroll to allow view to render and expand
+                                    try? await Task.sleep(nanoseconds: 100_000_000)
+                                    self.scrollID = UUID()
+                                }
+                            } else {
+                                print("❌ Failed to read text content from temporary file")
                             }
                         } else {
-                            print("❌ Failed to read text content from temporary file")
+                            print("⚠️ Unsupported file type: \(url.pathExtension)")
                         }
-                    } else {
-                        print("⚠️ Unsupported file type: \(url.pathExtension)")
                     }
                 }
             }
@@ -3584,25 +3643,41 @@ struct ChatView: View {
                 print("❌ Failed to load image from dropped file: \(error)")
             }
         }
-        // Check if it's a text file
-        else if ["txt", "md", "markdown", "swift", "py", "js", "json", "xml", "html", "css"].contains(url.pathExtension.lowercased()) {
-            do {
-                let content = try String(contentsOf: url, encoding: .utf8)
-                // Add as document attachment instead of appending to input text
-                attachedDocumentContents.append((name: url.lastPathComponent, content: content))
-                print("✅ Added dropped text file as attachment: \(url.lastPathComponent)")
-                print("🔢 Total attached documents: \(attachedDocumentContents.count)")
-                print("📄 Document names: \(attachedDocumentContents.map { $0.name })")
-                // Delay scroll to allow view to render and expand
-                Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
-                    scrollID = UUID()
+        // Check if it's a text/code file
+        else {
+            let textExtensions = Set(["txt", "md", "markdown", "swift", "py", "js", "ts", "jsx", "tsx",
+                                      "json", "xml", "html", "css", "scss", "less", "yaml", "yml", "toml",
+                                      "c", "h", "cpp", "hpp", "m", "mm", "rs", "go", "rb", "java", "kt",
+                                      "sh", "bash", "zsh", "fish", "ps1", "bat", "cmd",
+                                      "sql", "graphql", "proto", "csv", "tsv", "log",
+                                      "r", "R", "jl", "lua", "pl", "pm", "php",
+                                      "dockerfile", "makefile", "cmake", "gradle",
+                                      "env", "ini", "cfg", "conf", "properties", "plist"])
+            let ext = url.pathExtension.lowercased()
+            let name = url.lastPathComponent.lowercased()
+            let knownFilenames = Set(["makefile", "dockerfile", "rakefile", "gemfile",
+                                      "podfile", "cartfile", "fastfile", "brewfile",
+                                      ".gitignore", ".gitattributes", ".editorconfig",
+                                      ".env", ".env.local", ".env.development"])
+            if textExtensions.contains(ext) || knownFilenames.contains(name) {
+                do {
+                    let content = try String(contentsOf: url, encoding: .utf8)
+                    // Add as document attachment instead of appending to input text
+                    attachedDocumentContents.append((name: url.lastPathComponent, content: content))
+                    print("✅ Added dropped text file as attachment: \(url.lastPathComponent)")
+                    print("🔢 Total attached documents: \(attachedDocumentContents.count)")
+                    print("📄 Document names: \(attachedDocumentContents.map { $0.name })")
+                    // Delay scroll to allow view to render and expand
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+                        scrollID = UUID()
+                    }
+                } catch {
+                    print("❌ Failed to read text from dropped file: \(error)")
                 }
-            } catch {
-                print("❌ Failed to read text from dropped file: \(error)")
+            } else {
+                print("⚠️ Unsupported file type: \(url.pathExtension)")
             }
-        } else {
-            print("⚠️ Unsupported file type: \(url.pathExtension)")
         }
     }
 

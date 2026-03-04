@@ -25,8 +25,11 @@ struct DocumentationView: View {
         case repeatPrompts = "Repeat Prompts"
         case imageGeneration = "Image Generation"
         case fileAttachments = "File & Image Attachments"
+        case dragAndDrop = "Drag & Drop"
+        case codeSession = "Code Session"
+        case mcpServers = "MCP Servers"
         case shareConversation = "Share Conversation"
-        case openCode = "OpenCode CLI"
+        case localModels = "Local Models"
         case privacy = "Privacy Features"
         case models = "AI Models"
         case unreadBadges = "Unread Badges"
@@ -36,7 +39,7 @@ struct DocumentationView: View {
             #if os(macOS)
             return allCases
             #else
-            return allCases.filter { $0 != .openCode }
+            return allCases.filter { $0 != .codeSession && $0 != .dragAndDrop }
             #endif
         }
     }
@@ -110,8 +113,11 @@ struct MacOSDocView: View {
         case .repeatPrompts: return "repeat"
         case .imageGeneration: return "photo.on.rectangle"
         case .fileAttachments: return "paperclip"
+        case .dragAndDrop: return "hand.draw"
+        case .codeSession: return "chevron.left.forwardslash.chevron.right"
+        case .mcpServers: return "puzzlepiece.extension"
         case .shareConversation: return "square.and.arrow.up"
-        case .openCode: return "terminal"
+        case .localModels: return "desktopcomputer"
         case .privacy: return "lock.shield"
         case .models: return "cpu"
         case .unreadBadges: return "bell.badge"
@@ -137,10 +143,16 @@ struct MacOSDocView: View {
             ImageGenerationContent()
         case .fileAttachments:
             FileAttachmentsContent()
+        case .dragAndDrop:
+            DragAndDropContent()
+        case .codeSession:
+            CodeSessionContent()
+        case .mcpServers:
+            MCPServersContent()
         case .shareConversation:
             ShareConversationContent()
-        case .openCode:
-            OpenCodeContent()
+        case .localModels:
+            LocalModelsContent()
         case .privacy:
             PrivacyContent()
         case .models:
@@ -192,8 +204,11 @@ struct iOSDocView: View {
         case .repeatPrompts: return "repeat"
         case .imageGeneration: return "photo.on.rectangle"
         case .fileAttachments: return "paperclip"
+        case .dragAndDrop: return "hand.draw"
+        case .codeSession: return "chevron.left.forwardslash.chevron.right"
+        case .mcpServers: return "puzzlepiece.extension"
         case .shareConversation: return "square.and.arrow.up"
-        case .openCode: return "terminal"
+        case .localModels: return "desktopcomputer"
         case .privacy: return "lock.shield"
         case .models: return "cpu"
         case .unreadBadges: return "bell.badge"
@@ -233,10 +248,16 @@ struct SectionDetailView: View {
             ImageGenerationContent()
         case .fileAttachments:
             FileAttachmentsContent()
+        case .dragAndDrop:
+            DragAndDropContent()
+        case .codeSession:
+            CodeSessionContent()
+        case .mcpServers:
+            MCPServersContent()
         case .shareConversation:
             ShareConversationContent()
-        case .openCode:
-            OpenCodeContent()
+        case .localModels:
+            LocalModelsContent()
         case .privacy:
             PrivacyContent()
         case .models:
@@ -257,7 +278,7 @@ struct OverviewContent: View {
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
-            Text("Ari is a powerful AI chat application that supports multiple AI providers, advanced prompt features, and privacy-focused conversation management.")
+            Text("Ari is a powerful AI chat application that supports multiple AI providers, on-device local models via llama.cpp, agentic code editing, MCP server integration, and privacy-focused conversation management across iOS, macOS, and visionOS.")
                 .font(.body)
 
             Divider()
@@ -266,19 +287,23 @@ struct OverviewContent: View {
                 .font(.title2)
                 .fontWeight(.semibold)
 
+            FeatureRow(icon: "cpu", title: "Multiple AI Providers", description: "OpenAI, Anthropic, Grok, Google Gemini, Ollama, and on-device local models")
+            FeatureRow(icon: "desktopcomputer", title: "Local Models", description: "Run GGUF models on-device via llama.cpp with vision/multimodal support")
+            #if os(macOS)
+            FeatureRow(icon: "chevron.left.forwardslash.chevron.right", title: "Code Session", description: "Agentic code editing with file read/write, search, diff, and shell commands")
+            FeatureRow(icon: "puzzlepiece.extension", title: "MCP Servers", description: "Connect to Model Context Protocol servers for extended AI tool capabilities")
+            FeatureRow(icon: "hand.draw", title: "Drag & Drop", description: "Drop images, documents, or folders directly into the chat input")
+            #endif
             FeatureRow(icon: "waveform", title: "Conversation Mode", description: "Hands-free voice conversations with automatic pause detection")
             FeatureRow(icon: "app.connected.to.app.below.fill", title: "Shortcuts & Siri", description: "Access AI models through Shortcuts app and Siri voice commands")
             FeatureRow(icon: "text.badge.checkmark", title: "Template Prompts", description: "Generate and run multiple prompt variations automatically")
             FeatureRow(icon: "arrow.triangle.branch", title: "Parallel Execution", description: "Run up to 8 conversations simultaneously")
             FeatureRow(icon: "repeat", title: "Repeat Prompts", description: "Execute the same prompt multiple times for varied responses")
             FeatureRow(icon: "photo.on.rectangle", title: "Image Generation", description: "Create images with DALL-E, Grok Image, or Draw Things")
-            FeatureRow(icon: "paperclip", title: "File Attachments", description: "Attach text files and images to your prompts")
+            FeatureRow(icon: "paperclip", title: "File Attachments", description: "Attach text files, code, and images to your prompts")
             FeatureRow(icon: "square.and.arrow.up", title: "Share Conversations", description: "Export conversations as HTML or images")
-            #if os(macOS)
-            FeatureRow(icon: "terminal", title: "OpenCode CLI", description: "Set up OpenCode CLI with your Ari API keys for command-line coding")
-            #endif
-            FeatureRow(icon: "lock.shield", title: "Private Conversations", description: "Password-protected conversations with iCloud sync")
-            FeatureRow(icon: "cpu", title: "Multiple AI Models", description: "Support for OpenAI, Anthropic, Grok, Ollama, and local models")
+            FeatureRow(icon: "lock.shield", title: "Private Conversations", description: "Passphrase-protected conversations with encrypted iCloud sync")
+            FeatureRow(icon: "icloud", title: "iCloud Sync", description: "Conversations sync automatically across all your Apple devices")
             FeatureRow(icon: "bell.badge", title: "Unread Badges", description: "Track which conversations have new AI responses")
         }
     }
@@ -1048,7 +1073,7 @@ struct FileAttachmentsContent: View {
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
-            Text("Attach files and images to your prompts to provide additional context to the AI.")
+            Text("Attach files and images to your prompts to provide additional context to the AI. Supports a wide range of code and text file formats.")
                 .font(.body)
 
             Divider()
@@ -1058,9 +1083,11 @@ struct FileAttachmentsContent: View {
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 12) {
-                BulletPoint(text: "Text Files - .txt, .md, .swift, .py, .js, .html, .css, and other code files")
-                BulletPoint(text: "Images - .jpg, .png, .heic, and other common image formats")
-                BulletPoint(text: "Documents - Content is extracted and included in the prompt")
+                BulletPoint(text: "Code Files - .swift, .py, .js, .ts, .jsx, .tsx, .c, .cpp, .rs, .go, .rb, .java, .kt, .php, .lua, and more")
+                BulletPoint(text: "Text & Markup - .txt, .md, .html, .css, .xml, .json, .yaml, .toml, .csv")
+                BulletPoint(text: "Config Files - Makefile, Dockerfile, .gitignore, .env, .ini, .plist, .conf")
+                BulletPoint(text: "Shell Scripts - .sh, .bash, .zsh, .fish, .ps1, .bat, .cmd")
+                BulletPoint(text: "Images - .png, .jpg, .jpeg, .gif, .heic, .heif, .webp")
             }
 
             Divider()
@@ -1070,12 +1097,16 @@ struct FileAttachmentsContent: View {
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 8) {
-                NumberedStep(number: 1, text: "Tap the paperclip icon above the input field")
-                NumberedStep(number: 2, text: "Choose 'Attach Document' for text files or code")
-                NumberedStep(number: 3, text: "Choose 'Attach Image' to select photos or screenshots")
+                NumberedStep(number: 1, text: "Tap the paperclip icon or long-press the send button")
+                NumberedStep(number: 2, text: "Choose 'Attach Document' for text/code files")
+                NumberedStep(number: 3, text: "Choose 'Attach Image' or 'Choose Photo' for images")
                 NumberedStep(number: 4, text: "Select your file(s) from the picker")
                 NumberedStep(number: 5, text: "Enter your prompt and send")
             }
+
+            #if os(macOS)
+            InfoBox(text: "On macOS, you can also drag and drop files directly onto the chat input field. See the Drag & Drop section for details.")
+            #endif
 
             InfoBox(text: "Attached files are shown as chips above the input field. Tap the X to remove them before sending.")
 
@@ -1085,11 +1116,11 @@ struct FileAttachmentsContent: View {
                 .font(.title2)
                 .fontWeight(.semibold)
 
-            Text("Text Files:")
+            Text("Text & Code Files:")
                 .font(.headline)
                 .padding(.top, 8)
 
-            Text("The file contents are automatically included in your prompt with clear markers:")
+            Text("File contents are automatically included in your prompt with clear markers:")
                 .font(.body)
 
             CodeBlock(code: """
@@ -1106,10 +1137,8 @@ Attached documents:
                 .font(.headline)
                 .padding(.top, 8)
 
-            Text("Images are sent directly to vision-capable models (GPT-4o, Claude 3.5, Grok Vision) for analysis.")
+            Text("Images are sent directly to vision-capable models for analysis. Supported vision models include GPT-4o, Claude 3.5 Sonnet, Grok Vision, Gemini, and local models with multimodal support (e.g., Qwen 3.5 with mmproj).")
                 .font(.body)
-
-            InfoBox(text: "Vision capabilities vary by model. GPT-4o, Claude 3.5 Sonnet, and Grok Vision models work best with images.")
 
             Divider()
 
@@ -1118,7 +1147,7 @@ Attached documents:
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 8) {
-                UseCaseExample(title: "Code Review", description: "Attach your source code files and ask for a review or improvements")
+                UseCaseExample(title: "Code Review", description: "Attach source code files and ask for review or improvements")
                 UseCaseExample(title: "Document Analysis", description: "Attach meeting notes or reports and ask for summaries")
                 UseCaseExample(title: "Image Description", description: "Attach photos and ask the AI to describe or analyze them")
                 UseCaseExample(title: "Screenshot Help", description: "Attach error screenshots and ask for debugging assistance")
@@ -1211,78 +1240,310 @@ struct ShareConversationContent: View {
     }
 }
 
-struct OpenCodeContent: View {
+struct DragAndDropContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("OpenCode CLI Integration")
+            Text("Drag & Drop")
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
-            Text("Ari makes it easy to set up and launch OpenCode (Claude Code) CLI with your configured API keys. Ari generates the commands for you, and you run them in Terminal.")
+            Text("On macOS, you can drag and drop files and folders directly onto the chat input field to attach them or start a code session.")
                 .font(.body)
 
             Divider()
 
-            Text("One-Time Setup")
-                .font(.title2)
-                .fontWeight(.semibold)
-
-            VStack(alignment: .leading, spacing: 8) {
-                NumberedStep(number: 1, text: "Configure your API keys in Settings (OpenAI, Anthropic, or Grok)")
-                NumberedStep(number: 2, text: "Click the gear icon and select 'Setup OpenCode'")
-                NumberedStep(number: 3, text: "Ari will copy the installation commands to your clipboard")
-                NumberedStep(number: 4, text: "Click 'Open Terminal' in the dialog")
-                NumberedStep(number: 5, text: "In Terminal, paste the commands (⌘V) and press Enter")
-                NumberedStep(number: 6, text: "Wait for installation to complete")
-            }
-
-            InfoBox(text: "The setup commands will install OpenCode CLI and automatically configure it with your API keys from Ari. You only need to do this once.")
-
-            Divider()
-
-            Text("Launching OpenCode")
-                .font(.title2)
-                .fontWeight(.semibold)
-
-            VStack(alignment: .leading, spacing: 8) {
-                NumberedStep(number: 1, text: "Open Terminal")
-                NumberedStep(number: 2, text: "Navigate to your project folder using: cd /path/to/your/project")
-                NumberedStep(number: 3, text: "Run: opencode")
-                NumberedStep(number: 4, text: "OpenCode will start with the same API access as Ari, plus direct code capabilities")
-            }
-
-            InfoBox(text: "OpenCode uses the same API keys you configured in Ari, giving you a powerful CLI coding assistant with direct access to your project files.")
-
-            Divider()
-
-            Text("Features")
+            Text("Supported Drop Types")
                 .font(.title2)
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 12) {
-                BulletPoint(text: "Automatic installation command generation with your API keys")
-                BulletPoint(text: "One-click Terminal opening")
-                BulletPoint(text: "No manual API key entry needed")
-                BulletPoint(text: "Works seamlessly with multiple API providers (OpenAI, Anthropic, Grok)")
-                BulletPoint(text: "Same API access as Ari with direct code editing capabilities")
-                BulletPoint(text: "Mac App Store compliant (no special permissions required)")
+                BulletPoint(text: "Images (PNG, JPG, GIF, HEIC, WebP) — added as image attachments for vision models")
+                BulletPoint(text: "Code & text files (Swift, Python, JS, JSON, YAML, etc.) — added as document attachments")
+                BulletPoint(text: "Folders/directories — added as a workspace and start a Code Session")
             }
 
             Divider()
 
-            Text("What is OpenCode?")
+            Text("Dropping Files")
                 .font(.title2)
                 .fontWeight(.semibold)
 
-            Text("OpenCode (also known as Claude Code) is an open source command-line interface for AI-assisted coding that works with multiple AI providers. It provides:")
+            VStack(alignment: .leading, spacing: 8) {
+                NumberedStep(number: 1, text: "Drag a file from Finder onto the chat input text field")
+                NumberedStep(number: 2, text: "Images appear in the image attachment area")
+                NumberedStep(number: 3, text: "Text/code files appear as document chips above the input")
+                NumberedStep(number: 4, text: "Type your prompt and send — file contents are included automatically")
+            }
+
+            Divider()
+
+            Text("Dropping Folders")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Text("Dragging a folder onto the chat input creates a Code Session workspace:")
                 .font(.body)
 
             VStack(alignment: .leading, spacing: 8) {
-                BulletPoint(text: "Interactive coding assistance in your terminal")
-                BulletPoint(text: "File editing and code generation")
-                BulletPoint(text: "Project-aware context understanding")
-                BulletPoint(text: "Multi-file refactoring capabilities")
+                NumberedStep(number: 1, text: "Drag a project folder from Finder onto the chat input")
+                NumberedStep(number: 2, text: "The folder is added as a Code Session workspace")
+                NumberedStep(number: 3, text: "Code mode activates automatically")
+                NumberedStep(number: 4, text: "The AI can now read, write, search, and edit files in that folder")
             }
+
+            InfoBox(text: "Dropping a folder is the fastest way to start a code session. You can also drop multiple folders to add multiple workspaces to the same conversation.")
+        }
+    }
+}
+
+struct CodeSessionContent: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Code Session")
+                .font(.largeTitle)
+                .fontWeight(.bold)
+
+            Text("Code Sessions give the AI direct access to your project files, enabling agentic code editing with an approval-based workflow. The AI can read, write, search, and edit files within your selected workspace folder.")
+                .font(.body)
+
+            Divider()
+
+            Text("Getting Started")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 8) {
+                NumberedStep(number: 1, text: "Click the gear icon and select 'Code Session'")
+                NumberedStep(number: 2, text: "Select a project folder as your workspace (or drag a folder onto chat)")
+                NumberedStep(number: 3, text: "Code mode activates and the AI gains access to file tools")
+                NumberedStep(number: 4, text: "Ask the AI to make changes — it will use tool calls to modify files")
+                NumberedStep(number: 5, text: "Review and approve tool calls before they execute")
+            }
+
+            Divider()
+
+            Text("Available Tools")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "read_file — Read contents of a file in the workspace")
+                BulletPoint(text: "write_file — Create or overwrite a file with new content")
+                BulletPoint(text: "edit_file — Make targeted search-and-replace edits in a file")
+                BulletPoint(text: "list_files — List files and directories in the workspace")
+                BulletPoint(text: "run_command — Execute shell commands in the workspace directory")
+                BulletPoint(text: "search_files — Regex search across workspace files with glob filtering")
+                BulletPoint(text: "diff_files — Compare two files or a file against new content")
+            }
+
+            Divider()
+
+            Text("Approval Workflow")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Text("Tool calls go through an approval system to keep you in control:")
+                .font(.body)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Read operations (read_file, list_files, search_files, diff_files) can be auto-approved")
+                BulletPoint(text: "Write operations (write_file, edit_file) show a diff preview before execution")
+                BulletPoint(text: "Shell commands show the command for review before running")
+                BulletPoint(text: "You can approve or reject each tool call individually")
+            }
+
+            InfoBox(text: "Auto-approve settings are configurable. By default, read operations are auto-approved and workspace edits require manual approval. You can change these in the Code Session settings.")
+
+            Divider()
+
+            Text("Multiple Workspaces")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Each conversation can have multiple workspace folders")
+                BulletPoint(text: "Add workspaces via the Code Session sheet or by dragging folders")
+                BulletPoint(text: "File paths are resolved relative to the appropriate workspace")
+                BulletPoint(text: "Workspaces persist with the conversation and restore on reopen")
+            }
+
+            Divider()
+
+            Text("Security")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "All file access is sandboxed to the selected workspace folder(s)")
+                BulletPoint(text: "Path traversal attacks (../) are blocked — files outside the workspace are inaccessible")
+                BulletPoint(text: "Security-scoped bookmarks maintain folder access across app launches")
+                BulletPoint(text: "Dangerous shell commands always require manual approval")
+                BulletPoint(text: "Fully Mac App Store compliant — no special entitlements needed")
+            }
+        }
+    }
+}
+
+struct MCPServersContent: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("MCP Servers")
+                .font(.largeTitle)
+                .fontWeight(.bold)
+
+            Text("The Model Context Protocol (MCP) lets you connect Ari to external tool servers, extending the AI's capabilities beyond built-in tools. MCP servers provide specialized tools that the AI can call during code sessions.")
+                .font(.body)
+
+            Divider()
+
+            Text("What is MCP?")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Text("MCP is an open protocol that standardizes how AI applications communicate with external tool providers. When you connect an MCP server, its tools become available to the AI alongside built-in code session tools.")
+                .font(.body)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Servers expose tools with defined inputs and outputs")
+                BulletPoint(text: "The AI discovers available tools automatically on connection")
+                BulletPoint(text: "Tool calls use the same approval workflow as built-in tools")
+                BulletPoint(text: "Multiple servers can be connected simultaneously")
+            }
+
+            Divider()
+
+            Text("Adding a Server")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 8) {
+                NumberedStep(number: 1, text: "Open Settings and find the MCP Servers section")
+                NumberedStep(number: 2, text: "Tap the + button to add a new server")
+                NumberedStep(number: 3, text: "Enter a name and the server's HTTP endpoint URL")
+                NumberedStep(number: 4, text: "Optionally add a Bearer token for authentication")
+                NumberedStep(number: 5, text: "The server connects and discovers available tools")
+            }
+
+            Divider()
+
+            Text("Connection Status")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Green dot — Connected and tools are available")
+                BulletPoint(text: "Yellow dot — Currently connecting")
+                BulletPoint(text: "Red dot — Connection error (check endpoint URL)")
+                BulletPoint(text: "Gray dot — Disconnected")
+            }
+
+            InfoBox(text: "MCP tools appear in the AI's system prompt when a code session is active. The AI can call them using mcp:tool_name syntax, and they go through the same approval flow as other tool calls.")
+
+            Divider()
+
+            Text("Technical Details")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Uses JSON-RPC 2.0 over Streamable HTTP transport")
+                BulletPoint(text: "Session management via Mcp-Session-Id headers")
+                BulletPoint(text: "Server configurations persist across app launches")
+                BulletPoint(text: "Fully App Store sandbox compliant (HTTP only, no subprocess spawning)")
+            }
+        }
+    }
+}
+
+struct LocalModelsContent: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Local Models")
+                .font(.largeTitle)
+                .fontWeight(.bold)
+
+            Text("Run AI models directly on your device with complete privacy. Ari uses llama.cpp for high-performance local inference, supporting GGUF model format with Metal GPU acceleration.")
+                .font(.body)
+
+            Divider()
+
+            Text("Quick Start")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 8) {
+                NumberedStep(number: 1, text: "Open Settings and tap 'Model Management'")
+                NumberedStep(number: 2, text: "Browse available models and tap Download")
+                NumberedStep(number: 3, text: "Wait for the download to complete")
+                NumberedStep(number: 4, text: "Select the local model from the model picker in chat")
+                NumberedStep(number: 5, text: "Start chatting — all processing happens on-device")
+            }
+
+            Divider()
+
+            Text("Available Models")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Qwen 3.5 9B — Latest multimodal model with vision support and thinking mode")
+                BulletPoint(text: "Qwen 3 4B — Compact reasoning model with thinking capabilities")
+                BulletPoint(text: "Phi-4 Mini — Microsoft's efficient reasoning model")
+                BulletPoint(text: "DeepSeek R1 1.5B — Ultra-compact reasoning model")
+                BulletPoint(text: "Rocket 3B — Fast general-purpose model")
+            }
+
+            InfoBox(text: "You can also manually import any GGUF model file. Place it in the app's Documents directory and it will appear in the model list.")
+
+            Divider()
+
+            Text("Vision / Multimodal")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Text("Some local models support image understanding when paired with a vision projector (mmproj):")
+                .font(.body)
+
+            VStack(alignment: .leading, spacing: 8) {
+                NumberedStep(number: 1, text: "Download a vision-capable model (e.g., Qwen 3.5 9B)")
+                NumberedStep(number: 2, text: "Open Model Management and find the mmproj section")
+                NumberedStep(number: 3, text: "Download the matching mmproj for your model")
+                NumberedStep(number: 4, text: "Associate the mmproj with your model")
+                NumberedStep(number: 5, text: "Attach images to your prompts — the model can now see them")
+            }
+
+            Divider()
+
+            Text("Chat Templates")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Text("Ari automatically detects the correct chat template for downloaded models. Templates define how messages are formatted for the model. Supported templates include:")
+                .font(.body)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Qwen 3.5 / Qwen 3 — With optional thinking mode")
+                BulletPoint(text: "Gemma 3 — Google's open model format")
+                BulletPoint(text: "Phi — Microsoft's model format")
+                BulletPoint(text: "Llama / Mistral / ChatML — And many more")
+                BulletPoint(text: "Custom templates can be configured in the Template Customization view")
+            }
+
+            Divider()
+
+            Text("Performance Tips")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Smaller models (1.5B-4B) run well on iPhones and iPads")
+                BulletPoint(text: "Larger models (9B+) work best on Macs with Apple Silicon")
+                BulletPoint(text: "Metal GPU acceleration is used automatically on all Apple devices")
+                BulletPoint(text: "Q4_K_M quantization offers the best quality/performance balance")
+                BulletPoint(text: "Close other memory-intensive apps for best local model performance")
+            }
+
+            InfoBox(text: "Local model inference happens entirely on your device. No data is sent to any server, making it ideal for sensitive or private conversations.")
         }
     }
 }
@@ -1362,81 +1623,78 @@ struct ModelsContent: View {
                 .font(.largeTitle)
                 .fontWeight(.bold)
 
-            Text("Ari supports multiple AI providers and models, giving you flexibility to choose the best model for each task.")
+            Text("Ari supports six AI providers plus on-device local models, giving you maximum flexibility to choose the right model for every task.")
                 .font(.body)
 
             Divider()
 
-            Text("Supported Providers")
+            Text("Cloud Providers")
                 .font(.title2)
                 .fontWeight(.semibold)
 
             ProviderSection(
                 name: "OpenAI",
-                models: ["GPT-4o", "GPT-4o mini", "o1", "o1 mini"],
-                description: "Industry-leading models from OpenAI"
+                models: ["GPT-4o", "GPT-4o mini", "GPT-4.1", "o1", "o3-mini", "o4-mini"],
+                description: "Industry-leading models with vision and reasoning"
             )
 
             ProviderSection(
                 name: "Anthropic",
-                models: ["Claude 3.5 Sonnet", "Claude 3.5 Haiku", "Claude 3 Opus"],
-                description: "Advanced reasoning and creative capabilities"
+                models: ["Claude 4 Sonnet", "Claude 3.5 Sonnet", "Claude 3.5 Haiku"],
+                description: "Advanced reasoning, coding, and creative capabilities"
             )
 
             ProviderSection(
                 name: "Grok (xAI)",
-                models: ["Grok 4.1 (Reasoning)", "Grok 4.1 (Fast)", "Grok 4", "Grok Code Fast", "Grok 3", "Grok 2 Image"],
-                description: "Fast, capable models with optional web search"
+                models: ["Grok 4", "Grok 4 Heavy", "Grok 4 Fast", "Grok Code Fast", "Grok 3", "Grok 3 Mini"],
+                description: "Fast, capable models from xAI with image generation"
+            )
+
+            ProviderSection(
+                name: "Google Gemini",
+                models: ["Gemini 2.5 Pro", "Gemini 2.5 Flash", "Gemini 2.0 Flash"],
+                description: "Multimodal models with large context windows"
             )
 
             ProviderSection(
                 name: "Ollama",
-                models: ["Any locally installed model"],
-                description: "Run open-source models locally"
+                models: ["Any locally hosted model"],
+                description: "Connect to your local Ollama server for open-source models"
             )
 
             ProviderSection(
-                name: "Local Models",
-                models: ["MLX-optimized models"],
-                description: "Privacy-focused on-device inference"
-            )
-
-            ProviderSection(
-                name: "Draw Things",
-                models: ["Various SDXL models"],
-                description: "Local image generation"
+                name: "Local (On-Device)",
+                models: ["Qwen 3.5 9B", "Qwen 3 4B", "Phi-4 Mini", "DeepSeek R1", "and more"],
+                description: "Privacy-focused on-device inference via llama.cpp with Metal acceleration"
             )
 
             Divider()
 
-            Text("Automatic Model Selection")
-                .font(.title2)
-                .fontWeight(.semibold)
-
-            Text("Ari can automatically select the best model based on your prompt:")
-                .font(.body)
-
-            VStack(alignment: .leading, spacing: 8) {
-                BulletPoint(text: "Image generation prompts → Draw Things or Grok 2 Image")
-                BulletPoint(text: "Math and reasoning tasks → Reasoning models (o1, Grok 4.1 Reasoning)")
-                BulletPoint(text: "Quick questions → Fast models (GPT-4o mini, Grok 4.1 Fast)")
-                BulletPoint(text: "Coding tasks → Code-optimized models")
-            }
-
-            Divider()
-
-            Text("Configuring Models")
+            Text("Configuring API Keys")
                 .font(.title2)
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 8) {
                 NumberedStep(number: 1, text: "Tap the gear icon and select 'API Settings'")
-                NumberedStep(number: 2, text: "Enter API keys for cloud providers (OpenAI, Anthropic, Grok)")
-                NumberedStep(number: 3, text: "Configure Ollama base URL if using local Ollama")
-                NumberedStep(number: 4, text: "Download local models via Model Management")
+                NumberedStep(number: 2, text: "Enter API keys for your preferred cloud providers")
+                NumberedStep(number: 3, text: "Configure Ollama base URL if running a local Ollama server")
+                NumberedStep(number: 4, text: "For local models, use 'Model Management' to download GGUF files")
             }
 
-            InfoBox(text: "Each conversation remembers its last used model, making it easy to have different conversations with different models.")
+            InfoBox(text: "Each conversation remembers its last used model. You can have different conversations using different models and providers simultaneously.")
+
+            Divider()
+
+            Text("Per-Conversation Model Selection")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "Tap the model name at the top of any conversation to switch models")
+                BulletPoint(text: "Each conversation independently tracks its selected model")
+                BulletPoint(text: "Switching models mid-conversation preserves all previous messages")
+                BulletPoint(text: "The model picker shows all configured providers and their available models")
+            }
         }
     }
 }
