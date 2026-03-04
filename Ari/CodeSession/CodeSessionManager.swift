@@ -169,7 +169,7 @@ class CodeSessionManager: ObservableObject {
     }
 
     /// Add a workspace URL to the current conversation
-    private func addWorkspace(_ url: URL, for conversationID: UUID, chatModel: ChatModel) {
+    func addWorkspace(_ url: URL, for conversationID: UUID, chatModel: ChatModel) {
         // Don't add duplicates
         guard !workspaceURLs.contains(where: { $0.path == url.path }) else {
             print("📂 Workspace already added: \(url.path)")
