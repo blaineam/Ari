@@ -1,0 +1,7 @@
+Built: Wed Mar  4 10:46:07 PST 2026
+Commit: 7f5ee549
+Version: 0.0.8198
+Tag: b8198
+Features: Metal, Multimodal (CLIP/mtmd), Audio, BF16, BLAS/Accelerate
+Platforms: iOS (arm64), iOS Simulator (arm64/x86_64), macOS (arm64/x86_64)
+Architectures supported: Qwen3.5, Gemma3, Llama4, and all llama.cpp models
