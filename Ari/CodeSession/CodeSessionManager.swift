@@ -433,7 +433,35 @@ class CodeSessionManager: ObservableObject {
         - For edit_file, the search string must match the file content exactly.
         - File paths are relative to the workspace root. If multiple workspaces are available, paths are matched against each workspace in order.
         - Use web_search to find documentation, examples, or solutions. Use web_fetch to read a specific page.
+        \(mcpToolsPromptSection())
         """
+    }
+
+    /// Generate MCP tools section for system prompt
+    private func mcpToolsPromptSection() -> String {
+        let mcpManager = MCPManager.shared
+        guard !mcpManager.allTools.isEmpty else { return "" }
+
+        var section = "\n\n### MCP Tools (External)\n"
+        section += "These tools are provided by connected MCP servers. Prefix the tool name with \"mcp:\" to use them.\n"
+
+        for discovered in mcpManager.allTools {
+            let tool = discovered.tool
+            section += "\n#### mcp:\(tool.name) (\(discovered.serverName))\n"
+            if let desc = tool.description {
+                section += "\(desc)\n"
+            }
+            section += "{\"tool\": \"mcp:\(tool.name)\""
+            if let schema = tool.inputSchema, let props = schema.properties {
+                for (key, prop) in props {
+                    let example = prop.type == "number" ? "0" : "\"\""
+                    section += ", \"\(key)\": \(example)"
+                }
+            }
+            section += "}\n"
+        }
+
+        return section
     }
 
     // MARK: - Tool Call Processing
@@ -612,8 +640,57 @@ class CodeSessionManager: ObservableObject {
             return try await executeWebFetch(urlString: urlString)
 
         default:
+            // Check if it's an MCP tool call (prefixed with "mcp:")
+            if call.tool.hasPrefix("mcp:") {
+                let mcpToolName = String(call.tool.dropFirst(4))
+                return try await executeMCPTool(toolName: mcpToolName, parameters: call.parameters)
+            }
             throw ToolError.unknownTool(call.tool)
         }
+    }
+
+    // MARK: - MCP Tool Execution
+
+    private func executeMCPTool(toolName: String, parameters: [String: String]) async throws -> String {
+        let mcpManager = MCPManager.shared
+
+        // Find which server has this tool
+        guard let discovered = mcpManager.allTools.first(where: { $0.tool.name == toolName }) else {
+            throw ToolError.unknownTool("mcp:\(toolName) — tool not found on any connected MCP server")
+        }
+
+        // Convert string parameters to Any for MCP call
+        var args: [String: Any] = [:]
+        for (key, value) in parameters where key != "tool" && key != "server" {
+            // Try to parse as number or bool, otherwise keep as string
+            if let intVal = Int(value) {
+                args[key] = intVal
+            } else if let doubleVal = Double(value) {
+                args[key] = doubleVal
+            } else if value == "true" {
+                args[key] = true
+            } else if value == "false" {
+                args[key] = false
+            } else {
+                args[key] = value
+            }
+        }
+
+        let result = try await mcpManager.callTool(
+            serverID: discovered.serverID,
+            toolName: toolName,
+            arguments: args
+        )
+
+        // Format result content
+        let textParts = result.content.compactMap { $0.textValue }
+        let output = textParts.joined(separator: "\n")
+
+        if result.isError {
+            throw ToolError.mcpToolError(output)
+        }
+
+        return output.isEmpty ? "Tool completed successfully" : output
     }
 
     // MARK: - Web Search & Fetch
@@ -823,6 +900,7 @@ enum ToolError: LocalizedError {
     case noShellExecutor
     case noWorkspace
     case webError(String)
+    case mcpToolError(String)
 
     var errorDescription: String? {
         switch self {
@@ -836,6 +914,8 @@ enum ToolError: LocalizedError {
             return "No workspace available — select a workspace folder first"
         case .webError(let msg):
             return "Web error: \(msg)"
+        case .mcpToolError(let msg):
+            return "MCP tool error: \(msg)"
         }
     }
 }

@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0DMCP000000000000000020 /* MCPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000010 /* MCPClient.swift */; };
+		0DMCP000000000000000021 /* MCPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000011 /* MCPManager.swift */; };
+		0DMCP000000000000000022 /* MCPSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000012 /* MCPSettingsView.swift */; };
 		028B17103348499F8CCC678B /* iCloudManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0AD2A8ACC1D4937B82F1C48 /* iCloudManager.swift */; };
 		0A1B2C3D4E5F6A7B8C9D0E1F /* KeychainManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */; };
 		0A1B2C3D4E5F6A7B8C9D0E3F /* AriEncryptionProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */; };
@@ -116,6 +119,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0DMCP000000000000000010 /* MCPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPClient.swift; sourceTree = "<group>"; };
+		0DMCP000000000000000011 /* MCPManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPManager.swift; sourceTree = "<group>"; };
+		0DMCP000000000000000012 /* MCPSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSettingsView.swift; sourceTree = "<group>"; };
 		009D4406B24F43FE8E37350C /* DocumentationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentationView.swift; sourceTree = "<group>"; };
 		0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainManager.swift; sourceTree = "<group>"; };
 		0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriEncryptionProvider.swift; sourceTree = "<group>"; };
@@ -263,6 +269,7 @@
 			children = (
 				0D79B6A22F57A4A80025051D /* CodeSession */,
 				0D79B6AB2F57A4A80025051D /* RemoteDispatch */,
+				0DMCP000000000000000001 /* MCP */,
 				0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */,
 				0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */,
 				0A1B2C3D4E5F6A7B8C9D0E6F /* TempFileManager.swift */,
@@ -400,6 +407,16 @@
 				0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */,
 			);
 			path = RemoteDispatch;
+			sourceTree = "<group>";
+		};
+		0DMCP000000000000000001 /* MCP */ = {
+			isa = PBXGroup;
+			children = (
+				0DMCP000000000000000010 /* MCPClient.swift */,
+				0DMCP000000000000000011 /* MCPManager.swift */,
+				0DMCP000000000000000012 /* MCPSettingsView.swift */,
+			);
+			path = MCP;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -585,6 +602,9 @@
 				0D79B6B42F57A4A80025051D /* DevicePickerSheet.swift in Sources */,
 				0D79B6B52F57A4A80025051D /* CodeSessionManager.swift in Sources */,
 				0D79B6B62F57A4A80025051D /* ToolCallParser.swift in Sources */,
+				0DMCP000000000000000020 /* MCPClient.swift in Sources */,
+				0DMCP000000000000000021 /* MCPManager.swift in Sources */,
+				0DMCP000000000000000022 /* MCPSettingsView.swift in Sources */,
 				0D79B6B72F57A4A80025051D /* QueuedPrompt.swift in Sources */,
 				0D79B6B82F57A4A80025051D /* DeviceIdentification.swift in Sources */,
 				0D123ABC2ECDAB120073E9B5 /* LlamaMultimodal.swift in Sources */,

@@ -48,6 +48,10 @@ struct ToolCall: Identifiable, Codable {
             let short = url.count > 60 ? String(url.prefix(57)) + "..." : url
             return "Fetch: \(short)"
         default:
+            if tool.hasPrefix("mcp:") {
+                let mcpName = String(tool.dropFirst(4))
+                return "MCP: \(mcpName)"
+            }
             return "\(tool)"
         }
     }
@@ -55,6 +59,11 @@ struct ToolCall: Identifiable, Codable {
     /// Whether this tool call is read-only (safe to auto-approve)
     var isReadOnly: Bool {
         ["read_file", "list_files", "web_search", "web_fetch"].contains(tool)
+    }
+
+    /// Whether this tool call is an MCP tool
+    var isMCPTool: Bool {
+        tool.hasPrefix("mcp:")
     }
 
     /// Whether this tool call is a file operation (read, write, or edit)
@@ -82,6 +91,11 @@ struct ToolCallResult: Identifiable, Codable {
 // MARK: - Known tool names
 
 private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch"]
+
+/// Check if a tool name is valid (known built-in or MCP-prefixed)
+private func isValidToolName(_ name: String) -> Bool {
+    knownTools.contains(name) || name.hasPrefix("mcp:")
+}
 
 // MARK: - Parser
 
@@ -311,7 +325,7 @@ class ToolCallParser {
         guard let data = block.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let tool = json["tool"] as? String,
-              knownTools.contains(tool) else {
+              isValidToolName(tool) else {
             return nil
         }
 
@@ -334,7 +348,7 @@ class ToolCallParser {
     private static func tryRegexExtraction(_ block: String) -> ToolCall? {
         // Extract "tool" field
         guard let tool = extractStringField(named: "tool", from: block),
-              knownTools.contains(tool) else {
+              isValidToolName(tool) else {
             return nil
         }
 
@@ -636,8 +650,13 @@ class ToolCallParser {
             icon = "🌐"
             action = "Fetched URL"
         default:
-            icon = "🔧"
-            action = result.tool
+            if result.tool.hasPrefix("mcp:") {
+                icon = "🧩"
+                action = "MCP: \(String(result.tool.dropFirst(4)))"
+            } else {
+                icon = "🔧"
+                action = result.tool
+            }
         }
 
         if result.success {
