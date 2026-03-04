@@ -426,6 +426,22 @@ class CodeSessionManager: ObservableObject {
         Fetch the contents of a web page. Returns the page text (HTML tags stripped).
         {"tool": "web_fetch", "url": "https://example.com/docs"}
 
+        ### search_files
+        Search for a text pattern (regex) across files in the workspace. Returns matching lines with file paths and line numbers.
+        {"tool": "search_files", "pattern": "func viewDidLoad", "path": ".", "file_pattern": "*.swift"}
+        - `pattern` (required): regex pattern to search for
+        - `path` (optional): directory to search in, relative to workspace root (default: ".")
+        - `file_pattern` (optional): glob pattern to filter files (e.g., "*.swift", "*.ts")
+        - `max_results` (optional): maximum number of results to return (default: "50")
+
+        ### diff_files
+        Show differences between two files or between a file and a string. Returns a unified diff format.
+        {"tool": "diff_files", "path1": "src/old.swift", "path2": "src/new.swift"}
+        {"tool": "diff_files", "path1": "src/file.swift", "content": "expected content to diff against"}
+        - `path1` (required): path to the first file (relative to workspace)
+        - `path2` (optional): path to the second file. If omitted, use `content` instead
+        - `content` (optional): string content to diff against path1. Used when path2 is not provided
+
         ## Rules
         - Always explain what you're about to do before using a tool.
         - Use one tool at a time and wait for the result before proceeding.
@@ -433,6 +449,7 @@ class CodeSessionManager: ObservableObject {
         - For edit_file, the search string must match the file content exactly.
         - File paths are relative to the workspace root. If multiple workspaces are available, paths are matched against each workspace in order.
         - Use web_search to find documentation, examples, or solutions. Use web_fetch to read a specific page.
+        - Use search_files to find code patterns, function definitions, or usage across the codebase.
         \(mcpToolsPromptSection())
         """
     }
@@ -638,6 +655,23 @@ class CodeSessionManager: ObservableObject {
                 throw ToolError.missingParameter("url")
             }
             return try await executeWebFetch(urlString: urlString)
+
+        case "search_files":
+            guard let pattern = call.parameters["pattern"] else {
+                throw ToolError.missingParameter("pattern")
+            }
+            let searchPath = call.parameters["path"] ?? "."
+            let filePattern = call.parameters["file_pattern"]
+            let maxResults = Int(call.parameters["max_results"] ?? "50") ?? 50
+            return try executeSearchFiles(pattern: pattern, path: searchPath, filePattern: filePattern, maxResults: maxResults)
+
+        case "diff_files":
+            guard let path1 = call.parameters["path1"] else {
+                throw ToolError.missingParameter("path1")
+            }
+            let path2 = call.parameters["path2"]
+            let content = call.parameters["content"]
+            return try executeDiffFiles(path1: path1, path2: path2, content: content)
 
         default:
             // Check if it's an MCP tool call (prefixed with "mcp:")
@@ -869,6 +903,228 @@ class CodeSessionManager: ObservableObject {
         }
 
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - Search Files
+
+    /// Search for a regex pattern across workspace files, similar to grep
+    private func executeSearchFiles(pattern: String, path: String, filePattern: String?, maxResults: Int) throws -> String {
+        guard let (workspace, _) = findWorkspace(for: path) else {
+            throw ToolError.noWorkspace
+        }
+
+        let searchDir = try workspace.validatePath(path).path
+        guard FileManager.default.fileExists(atPath: searchDir) else {
+            throw ToolError.webError("Directory not found: \(path)")
+        }
+
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            throw ToolError.webError("Invalid regex pattern: \(pattern)")
+        }
+
+        var results: [String] = []
+        let fm = FileManager.default
+
+        // Recursively find files
+        guard let enumerator = fm.enumerator(atPath: searchDir) else {
+            throw ToolError.webError("Could not enumerate directory: \(path)")
+        }
+
+        while let filePath = enumerator.nextObject() as? String {
+            guard results.count < maxResults else { break }
+
+            // Skip hidden files and common non-code directories
+            let components = filePath.components(separatedBy: "/")
+            if components.contains(where: { $0.hasPrefix(".") || ["node_modules", "build", "DerivedData", ".git", "__pycache__"].contains($0) }) {
+                continue
+            }
+
+            // Apply file pattern filter if provided
+            if let glob = filePattern {
+                let fileName = (filePath as NSString).lastPathComponent
+                let globPattern = glob.replacingOccurrences(of: ".", with: "\\.").replacingOccurrences(of: "*", with: ".*")
+                if let globRegex = try? NSRegularExpression(pattern: "^\(globPattern)$"),
+                   globRegex.firstMatch(in: fileName, range: NSRange(fileName.startIndex..., in: fileName)) == nil {
+                    continue
+                }
+            }
+
+            let fullPath = (searchDir as NSString).appendingPathComponent(filePath)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: fullPath, isDirectory: &isDir), !isDir.boolValue else { continue }
+
+            // Skip binary files (check first few bytes)
+            guard let data = fm.contents(atPath: fullPath),
+                  data.count < 2_000_000, // Skip files > 2MB
+                  let content = String(data: data, encoding: .utf8) else { continue }
+
+            // Search line by line
+            let lines = content.components(separatedBy: "\n")
+            for (lineNum, line) in lines.enumerated() {
+                guard results.count < maxResults else { break }
+                if regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil {
+                    results.append("\(filePath):\(lineNum + 1): \(line.trimmingCharacters(in: .whitespaces))")
+                }
+            }
+        }
+
+        if results.isEmpty {
+            return "No matches found for '\(pattern)'\(filePattern.map { " in \($0) files" } ?? "")"
+        }
+
+        var output = "Found \(results.count) match\(results.count == 1 ? "" : "es")"
+        if results.count >= maxResults {
+            output += " (limit reached, showing first \(maxResults))"
+        }
+        output += ":\n\n"
+        output += results.joined(separator: "\n")
+        return output
+    }
+
+    // MARK: - Diff Files
+
+    /// Generate a unified diff between two files or between a file and provided content
+    private func executeDiffFiles(path1: String, path2: String?, content: String?) throws -> String {
+        guard let (workspace, _) = findWorkspace(for: path1) else {
+            throw ToolError.noWorkspace
+        }
+
+        let content1 = try workspace.readFile(relativePath: path1)
+        let content2: String
+
+        if let path2 = path2 {
+            guard let (workspace2, _) = findWorkspace(for: path2) else {
+                throw ToolError.noWorkspace
+            }
+            content2 = try workspace2.readFile(relativePath: path2)
+        } else if let provided = content {
+            content2 = provided
+        } else {
+            throw ToolError.missingParameter("path2 or content")
+        }
+
+        let lines1 = content1.components(separatedBy: "\n")
+        let lines2 = content2.components(separatedBy: "\n")
+
+        // Simple line-by-line diff using LCS (longest common subsequence)
+        let diff = generateUnifiedDiff(
+            oldLines: lines1,
+            newLines: lines2,
+            oldName: path1,
+            newName: path2 ?? "(provided content)",
+            contextLines: 3
+        )
+
+        return diff.isEmpty ? "Files are identical" : diff
+    }
+
+    /// Generate a unified diff output between two arrays of lines
+    private func generateUnifiedDiff(oldLines: [String], newLines: [String], oldName: String, newName: String, contextLines: Int) -> String {
+        // Compute LCS table
+        let m = oldLines.count
+        let n = newLines.count
+        var dp = Array(repeating: Array(repeating: 0, count: n + 1), count: m + 1)
+
+        for i in 1...max(m, 1) {
+            for j in 1...max(n, 1) {
+                if i <= m && j <= n && oldLines[i - 1] == newLines[j - 1] {
+                    dp[i][j] = dp[i - 1][j - 1] + 1
+                } else {
+                    dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])
+                }
+            }
+        }
+
+        // Backtrack to find operations
+        enum DiffOp { case equal(String), delete(String), insert(String) }
+        var ops: [DiffOp] = []
+        var i = m, j = n
+        while i > 0 || j > 0 {
+            if i > 0 && j > 0 && oldLines[i - 1] == newLines[j - 1] {
+                ops.append(.equal(oldLines[i - 1]))
+                i -= 1; j -= 1
+            } else if j > 0 && (i == 0 || dp[i][j - 1] >= dp[i - 1][j]) {
+                ops.append(.insert(newLines[j - 1]))
+                j -= 1
+            } else if i > 0 {
+                ops.append(.delete(oldLines[i - 1]))
+                i -= 1
+            }
+        }
+        ops.reverse()
+
+        // Format as unified diff with context
+        var output = "--- \(oldName)\n+++ \(newName)\n"
+        var hunks: [(start: Int, lines: [String])] = []
+        var currentHunk: [String] = []
+        var hunkStart = 0
+        var inChange = false
+        var lastChangeEnd = -1
+
+        for (idx, op) in ops.enumerated() {
+            switch op {
+            case .equal(let line):
+                let distToLastChange = idx - lastChangeEnd
+                if inChange && distToLastChange <= contextLines * 2 {
+                    currentHunk.append(" \(line)")
+                } else if inChange {
+                    // End current hunk
+                    for trailing in max(0, lastChangeEnd + 1)...min(idx - 1, lastChangeEnd + contextLines) {
+                        if trailing < ops.count, case .equal(let l) = ops[trailing] {
+                            currentHunk.append(" \(l)")
+                        }
+                    }
+                    hunks.append((start: hunkStart, lines: currentHunk))
+                    currentHunk = []
+                    inChange = false
+                }
+            case .delete(let line):
+                if !inChange {
+                    inChange = true
+                    hunkStart = max(0, idx - contextLines)
+                    // Add leading context
+                    for ctx in hunkStart..<idx {
+                        if case .equal(let l) = ops[ctx] {
+                            currentHunk.append(" \(l)")
+                        }
+                    }
+                }
+                currentHunk.append("-\(line)")
+                lastChangeEnd = idx
+            case .insert(let line):
+                if !inChange {
+                    inChange = true
+                    hunkStart = max(0, idx - contextLines)
+                    for ctx in hunkStart..<idx {
+                        if case .equal(let l) = ops[ctx] {
+                            currentHunk.append(" \(l)")
+                        }
+                    }
+                }
+                currentHunk.append("+\(line)")
+                lastChangeEnd = idx
+            }
+        }
+
+        if inChange && !currentHunk.isEmpty {
+            hunks.append((start: hunkStart, lines: currentHunk))
+        }
+
+        if hunks.isEmpty { return "" }
+
+        for hunk in hunks {
+            let deletes = hunk.lines.filter { $0.hasPrefix("-") }.count
+            let inserts = hunk.lines.filter { $0.hasPrefix("+") }.count
+            let context = hunk.lines.filter { $0.hasPrefix(" ") }.count
+            output += "@@ -\(hunk.start + 1),\(deletes + context) +\(hunk.start + 1),\(inserts + context) @@\n"
+            output += hunk.lines.joined(separator: "\n") + "\n"
+        }
+
+        let totalDeletes = ops.filter { if case .delete = $0 { return true }; return false }.count
+        let totalInserts = ops.filter { if case .insert = $0 { return true }; return false }.count
+        output += "\n\(totalDeletes) deletion\(totalDeletes == 1 ? "" : "s"), \(totalInserts) insertion\(totalInserts == 1 ? "" : "s")"
+
+        return output
     }
 
     // MARK: - Computed Properties
