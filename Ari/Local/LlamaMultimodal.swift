@@ -746,6 +746,8 @@ public class LlamaMultimodalManager: ObservableObject {
         // Desktop-only (large) mmproj files
         ("gemma-3-12b-mmproj", "https://huggingface.co/ggml-org/gemma-3-12b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3 12B", false),
         ("gemma-3-27b-mmproj", "https://huggingface.co/ggml-org/gemma-3-27b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3 27B", false),
+        // Qwen 3.5 9B - desktop-only (model is 5.68GB, mmproj ~922MB)
+        ("qwen3.5-9b-mmproj", "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/mmproj-BF16.gguf?download=true", "Qwen 3.5 9B", false),
         ("llava-v1.5-7b-mmproj", "https://huggingface.co/mys/ggml_llava-v1.5-7b/resolve/main/mmproj-model-f16.gguf", "LLaVA 7B", false),
         ("llava-v1.5-13b-mmproj", "https://huggingface.co/mys/ggml_llava-v1.5-13b/resolve/main/mmproj-model-f16.gguf", "LLaVA 13B", false),
     ]

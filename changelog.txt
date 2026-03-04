@@ -1,0 +1,225 @@
+Ari Changelog
+=============
+
+v4.0.0 (2026-03-04)
+--------------------
++ Qwen 3.5 chat template with thinking/non-thinking mode support
++ Qwen 3.5 auto-detection via filename matching (qwen3.5, qwen-3.5, qwen3_5)
++ Qwen 3.5 vision/multimodal support with mmproj and flexible resolution
++ Qwen 3.5 9B mmproj download entry and Q4_K_M model in downloads
++ Qwen 3.5 and Qwen 3.5 Thinking presets in template customization
++ Agentic code editing system for macOS with multi-workspace support
++ CodeSessionManager for agentic coding with workspace sandboxing
++ WorkspaceManager with sandboxed file I/O confined to workspaces
++ ShellExecutor with whitelist-based command security model
++ ToolCallParser to extract tool JSON blocks from LLM output
++ CodeSessionView UI for workspace management and tool call approvals
++ Supported tools: read_file, write_file, edit_file, list_files, run_command
++ web_search tool using DuckDuckGo HTML (no API key required)
++ web_fetch tool with intelligent HTML-to-text stripping
++ Agentic loop: parse tools -> approve -> execute -> inject results -> re-query
++ Auto-approve for reads and workspace-confined writes when enabled
++ Inline tool call display with status icons and action buttons in chat
++ Remote dispatch foundation via iCloud (device registry, queue processor)
++ Cold launch creates new empty conversation if last has messages
+* Updated llama.cpp build script for b8198+ with improved library discovery
+* Build script supports specifying a tag: ./build-llama.sh b8198
+* Build script adds mtmd-helper.h, mtmd-audio.h, ggml-blas.h headers
+* OpenCodeManager rewritten to delegate to CodeSessionManager
+* Conversation model updated to support multiple workspace paths
+- Removed old clipboard-based terminal command approach
+
+v3.0.2 (2026-02-26)
+--------------------
+* Switched Gemini 3 Pro Preview to Gemini 3.1 Pro Preview due to deprecation notice from Google
+
+v3.0.1 (2026-02-22)
+--------------------
++ Google AI Studio cloud models including Gemini 3 and Veo 3.1
++ Anthropic Claude Opus 4.6
++ Video model settings customization for resolution, aspect ratio, and duration
+
+v2.8.0 (2026-02-02)
+--------------------
+* Improved handling of GPT 5.2 Pro responses
+* Swapped Grok Image 2 models for new Grok Imagine Image and Grok Imagine Video models
+
+v2.7.1 (2026-01-26)
+--------------------
+- Fixed ChatGPT 5.2 Pro having incorrect path for requests
+- Fixed emoji encoding from streaming responses
+
+v2.7.0 (2026-01-20)
+--------------------
+* Swapped message rendering library for Markdown to one that allows selecting any part of the message
+
+v2.6.2 (2026-01-14)
+--------------------
+* Switched core app data to use iCloud Keychain and Encryption for improved security
+
+v2.6.1 (2026-01-09)
+--------------------
++ Confirmation dialog before automatic switching between text and image generation models
+
+v2.6.0 (2026-01-06)
+--------------------
++ Local model vision support
+* Library updates to support latest local models
+
+v2.5.7 (2025-12-28)
+--------------------
+* Memory optimization improvements for large media galleries
+
+v2.5.6 (2025-12-27)
+--------------------
++ OpenAI Sora 2 video generation models
++ Streaming responses for all text-based models
+
+v2.5.5 (2025-12-23)
+--------------------
++ OpenAI GPT 5.1 and GPT Image 1.5 models
+- Fixed image capture and selection buttons not shown for all Vision-capable models
+
+v2.5.4 (2025-12-21)
+--------------------
+- Fixed templating prompt dialog reappearing during typing
+
+v2.5.3 (2025-12-04)
+--------------------
++ Device will not go to sleep when an AI is actively generating a response (iOS)
+
+v2.5.2 (2025-12-03)
+--------------------
++ Cloud model API key clarification
+- Fixed biometric unlock issues
+- Fixed template prompt detection triggering on comma/curly bracket while typing
+- Fixed conversation title bugs
+- Fixed delete functionality
+
+v2.5.0 (2025-11-24)
+--------------------
++ In-app media gallery viewer with slideshow and bulk management
++ Drag-and-drop support for images and text files
++ Message timestamps in each message context menu
++ Automatic prompt metadata storage in image metadata
++ In-app documentation
++ Prompt draft persistence
++ OpenCode CLI configuration support
++ Prompt templating
++ Ability to delete individual messages in a conversation
++ Repeat a prompt up to 1000 times in a row
++ Side-by-side conversations running prompts in parallel
++ Prompt queue controls (pause/stop for template or repeat runs)
++ Model usage tracking and indicators
+
+v2.4.0 (2025-11-22)
+--------------------
++ Private conversation passphrase management
+* Improved conversation sync reliability
+
+v2.3.2 (2025-10-20)
+--------------------
++ Claude Sonnet 4.5 support
++ Private encrypted conversations
++ Batch export of generated images
++ Conversation sharing in HTML and image formats
++ Ollama vision input capability
+
+v2.3.1 (2025-10-17)
+--------------------
+- Fixed Draw Things image generation by correcting model name transmission
+
+v2.2.5 (2025-10-15)
+--------------------
+- Fixed image selection display issues
+
+v2.2.4 (2025-10-06)
+--------------------
+* Optimized cloud prompt guard restrictions for less restrictive filtering
+
+v2.2.3 (2025-10-01)
+--------------------
++ Asking questions about multiple images
+- General bug fixes
+
+v2.2.2 (2025-09-28)
+--------------------
++ Grok 4 fast support
+- Fixed prompt size limitations for cloud models
+- Fixed message history context
+* Updated local model engine
+
+v2.2.1 (2025-09-23)
+--------------------
++ Liquid Glass UI implementation
+- Fixed Conversation Mode prompt recording
+* Improved iCloud sync reliability
+
+v2.2.0 (2025-09-19)
+--------------------
++ Ability to select sections of AI responses
++ Automatic API key whitespace trimming
+
+v2.1.1 (2025-09-06)
+--------------------
++ Text selection within AI responses
++ Automatic API key whitespace trimming
+
+v2.1.0 (2025-09-06)
+--------------------
+* Migrated to Qwen3 as the bundled local model
+* Improved iOS response reliability
+* Improved scroll animation (fixed flicker)
++ Support for asking prompts via the return key
+- Removed political bias from local model responses
+
+v2.0.0 (2025-08-29)
+--------------------
++ Ollama self-hosted model support
++ Image generation with DrawThings over gRPC
++ Image and text file input (camera, photo library)
++ OpenAI models (GPT-4o, GPT-5, DALL-E 3, GPT Image 1)
++ Grok models support
++ Anthropic Claude models support
++ API settings interface with key storage for each provider
++ Downloading custom local .gguf models
++ Voice conversation mode with automatic pause detection
++ Text-to-Speech on macOS
++ Prompt guard system to prevent API violations
++ App Intents / Siri integration (Ask Ari)
++ Fallback to store chats on device if iCloud unavailable
+* Updated app icon with improved contrast
+* Switched default local model to Gemma 3 4B
+* Improved Previous Chats animations and spacing
+* Improved code block and header bar spacing
+
+v1.1.3 (2025-03-14)
+--------------------
+* Minor stability improvements
+
+v1.1.2 (2025-03-02)
+--------------------
+* Bug fixes and improvements
+
+v1.1.0 (2025-02-09)
+--------------------
++ Code syntax highlighting in chat messages
++ Code block copy button
++ Previous chats selection menu
++ Delete All and Delete context menu for conversations
++ Cross-device syncing via iCloud Drive
++ DeepSeek model support (stable)
+
+v1.0.2 (2025-02)
+-----------------
+- Fixed minimum OS requirements for all platforms
+
+v1.0.1 (2024-03-26)
+--------------------
++ Initial App Store release
++ Local LLM inference via llama.cpp with Metal GPU acceleration
++ Cloud API support for OpenAI
++ iCloud sync for conversations across devices
++ iOS, macOS, and visionOS support
++ Chat template system with auto-detection
++ Markdown rendering in chat messages

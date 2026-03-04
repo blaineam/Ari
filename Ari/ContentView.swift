@@ -95,6 +95,21 @@ struct ContentView: View {
                 }
             }
 
+            // On cold launch, start with a fresh conversation if the current one has messages
+            let wasPrivate = UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate")
+            if !wasPrivate {
+                let chatModel = ChatModel.shared
+                if let current = chatModel.current {
+                    let hasUserMessages = current.messages.contains(where: { $0.isCurrentUser })
+                    if hasUserMessages {
+                        // Current conversation has been used - create a fresh one
+                        chatModel.add(Conversation())
+                        bot?.history = []
+                    }
+                    // If current conversation is empty, just reuse it
+                }
+            }
+
             // Check if last active conversation was private and attempt to restore it
             Task {
                 // Debug logging

@@ -637,6 +637,10 @@ struct ChatView: View {
     @State private var showingQuickLook = false
     @State private var quickLookURL: URL?
     @State private var showingDocumentPicker = false
+    @State private var showingDevicePickerSheet = false
+    @State private var showingCodeSessionSheet = false
+    @ObservedObject private var dispatchRegistry = AriHelpersRegistry.shared
+    @ObservedObject private var dispatchProcessor = DispatchQueueProcessor.shared
     @State private var attachedDocumentURLs: [URL] = []
     @State private var attachedDocumentContents: [(name: String, content: String)] = []
     @State private var showingExportFolderPicker = false
@@ -717,6 +721,7 @@ struct ChatView: View {
                     if shouldShowSuggestedPrompts {
                         suggestedPromptsView.zIndex(1.0)
                     }
+                    dispatchQueueStatusBar.zIndex(2.0)
                     inputSection.zIndex(2.0)
                 }
                 
@@ -758,6 +763,16 @@ struct ChatView: View {
             // ChatModel loads automatically in init, don't reload here
             setupInitialState()
             setupVoiceManager()
+
+            // Start remote dispatch monitoring
+            dispatchRegistry.start()
+            dispatchProcessor.startMonitoring()
+
+            // Wire up the dispatch execution callback
+            dispatchProcessor.onExecutePrompt = { queuedPrompt, conversationID in
+                return await self.executeRemotePrompt(queuedPrompt, conversationID: conversationID)
+            }
+
             if startInConversationMode && !voiceManager.conversationMode {
                 voiceManager.startConversationMode()
             }
@@ -778,6 +793,10 @@ struct ChatView: View {
             // Clean up timer
             modelRefreshTimer?.invalidate()
             modelRefreshTimer = nil
+
+            // Stop remote dispatch monitoring
+            dispatchRegistry.stop()
+            dispatchProcessor.stopMonitoring()
         }
         .onReceive(NotificationCenter.default.publisher(for: LlamaMultimodalManager.mmprojAssociationChangedNotification)) { notification in
             // Mmproj association changed - update vision availability UI
@@ -795,6 +814,40 @@ struct ChatView: View {
                 }
             }
         }
+        #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: CodeSessionManager.toolCallsApprovedNotification)) { _ in
+            // User approved tool calls in CodeSessionView — execute them and continue the agentic loop
+            let codeSession = CodeSessionManager.shared
+            guard codeSession.isActive, codeSession.hasApprovedCalls else { return }
+            guard let conversationID = codeSession.activeConversationID ?? chatModel.current?.id else { return }
+
+            Task {
+                let results = await codeSession.executeApprovedToolCalls()
+                guard !results.isEmpty else { return }
+
+                // Inject tool results back into conversation and re-query
+                let resultText = ToolCallParser.formatResults(results)
+
+                await MainActor.run {
+                    if var conversation = chatModel.conversations.first(where: { $0.id == conversationID })
+                        ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
+                        let toolMessage = Message(content: resultText, isCurrentUser: true)
+                        conversation.messages.append(toolMessage)
+                        conversation.history.append(Chat(role: .user, content: resultText))
+                        chatModel.update(conversation)
+
+                        if chatModel.current?.id == conversationID {
+                            chatModel.current = conversation
+                        }
+                    }
+
+                    // Set tool results as pending message and re-query to continue the agentic loop
+                    pendingUserMessage = resultText
+                    executeQuery()
+                }
+            }
+        }
+        #endif
         .onChange(of: useSelectedModel) { _, _ in
             // Update prompts when switching between local and cloud models
             updateSuggestedPrompts()
@@ -908,6 +961,11 @@ struct ChatView: View {
 
                 // Reset template escape choice when switching conversations
                 templateEscapeChoiceMadeForCurrentDraft = false
+
+                // Switch code session to the new conversation's workspace
+                #if os(macOS)
+                CodeSessionManager.shared.switchToConversation(current)
+                #endif
 
                 scrollID = UUID()
 
@@ -1088,6 +1146,17 @@ struct ChatView: View {
                 DocumentPicker(documentURLs: $attachedDocumentURLs, documentContents: $attachedDocumentContents)
             }
         }
+        .sheet(isPresented: $showingDevicePickerSheet) {
+            PrivacyBlurWrapper {
+                DevicePickerSheet(prompt: inputText) { deviceID, executionType, repeatCount in
+                    queuePromptForRemoteDispatch(
+                        deviceID: deviceID,
+                        executionType: executionType,
+                        repeatCount: repeatCount
+                    )
+                }
+            }
+        }
         .sheet(isPresented: $showingExportFolderPicker) {
             PrivacyBlurWrapper {
                 ExportFolderPicker(isPresented: $showingExportFolderPicker) { url in
@@ -1099,6 +1168,9 @@ struct ChatView: View {
         }
         #endif
         #if os(macOS)
+        .sheet(isPresented: $showingCodeSessionSheet) {
+            CodeSessionView()
+        }
         .onChange(of: showingExportFolderPicker) { _, newValue in
             if newValue {
                 selectExportFolderOnMacOS()
@@ -1654,9 +1726,31 @@ struct ChatView: View {
             Divider()
 
             Button(action: {
-                handleOpenCodeAction()
+                showingCodeSessionSheet = true
             }) {
-                Label("Setup OpenCode CLI...", systemImage: "chevron.left.forwardslash.chevron.right")
+                Label(
+                    CodeSessionManager.shared.isActive ? "Code Session (Active)" : "Code Session...",
+                    systemImage: "chevron.left.forwardslash.chevron.right"
+                )
+            }
+
+            if CodeSessionManager.shared.workspaceURL != nil {
+                Toggle(isOn: Binding(
+                    get: { CodeSessionManager.shared.isActive },
+                    set: { newValue in
+                        if newValue {
+                            if CodeSessionManager.shared.workspaceURL != nil {
+                                CodeSessionManager.shared.activateSession(chatModel: chatModel)
+                            } else if let convID = chatModel.current?.id {
+                                CodeSessionManager.shared.selectWorkspace(for: convID, chatModel: chatModel)
+                            }
+                        } else {
+                            CodeSessionManager.shared.deactivateWorkspace(chatModel: chatModel)
+                        }
+                    }
+                )) {
+                    Label("Code Mode", systemImage: "terminal")
+                }
             }
             #endif
         } label: {
@@ -2116,7 +2210,12 @@ struct ChatView: View {
                                 }
                             }
                     }
-                    
+
+                    // MARK: Inline Tool Call Approval (macOS Code Session)
+                    #if os(macOS)
+                    inlineToolCallApprovalView
+                    #endif
+
                     Color.clear
                         .frame(height: 1)
                         .id("bottom")
@@ -2133,12 +2232,141 @@ struct ChatView: View {
                     // Now uses debounced scrollToBottom, no extra delay needed
                     scrollToBottom(with: proxy)
                 }
+                #if os(macOS)
+                .onChange(of: CodeSessionManager.shared.pendingToolCalls.count) { _, _ in
+                    scrollToBottom(with: proxy)
+                }
+                #endif
             }.scrollClipDisabled(true)
                 .ignoresSafeArea(edges: [.top, .bottom])
         }
         .id(chatModel.current?.id) // Force recreation when conversation changes
     }
     
+    // MARK: - Inline Tool Call Approval View (macOS Code Session)
+
+    #if os(macOS)
+    @ViewBuilder
+    private var inlineToolCallApprovalView: some View {
+        let codeSession = CodeSessionManager.shared
+        let pending = codeSession.pendingToolCalls.filter { $0.status == .pending }
+
+        if codeSession.isActive && !pending.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.shield.fill")
+                        .foregroundColor(.orange)
+                    Text("Tool \(pending.count == 1 ? "Call" : "Calls") Awaiting Approval")
+                        .font(.headline)
+                        .foregroundColor(.orange)
+                    Spacer()
+                }
+
+                ForEach(pending) { call in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Image(systemName: inlineToolIcon(for: call.tool))
+                                .foregroundColor(.orange)
+                                .font(.body)
+                            Text(call.description)
+                                .font(.system(.body, design: .monospaced))
+                                .lineLimit(2)
+                            Spacer()
+                        }
+
+                        // Show relevant parameters
+                        if let path = call.parameters["path"] {
+                            Text("Path: \(path)")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        if let command = call.parameters["command"] {
+                            Text("$ \(command)")
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .lineLimit(3)
+                        }
+                        if let content = call.parameters["content"] {
+                            Text(content.prefix(300) + (content.count > 300 ? "..." : ""))
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .lineLimit(8)
+                        }
+
+                        HStack(spacing: 8) {
+                            Button(action: {
+                                codeSession.approveToolCall(call)
+                            }) {
+                                Label("Approve", systemImage: "checkmark.circle.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.green)
+                            .controlSize(.small)
+
+                            if call.tool == "run_command" {
+                                Button(action: {
+                                    codeSession.approveToolCall(call, alwaysAllow: true)
+                                }) {
+                                    Label("Approve & Always Allow", systemImage: "checkmark.shield")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+
+                            Button(action: {
+                                codeSession.rejectToolCall(call)
+                            }) {
+                                Label("Reject", systemImage: "xmark.circle")
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.red)
+                            .controlSize(.small)
+
+                            Spacer()
+
+                            // Approve all button when multiple pending
+                            if pending.count > 1 {
+                                Button(action: {
+                                    for c in pending {
+                                        codeSession.approveToolCall(c)
+                                    }
+                                }) {
+                                    Label("Approve All", systemImage: "checkmark.circle.fill")
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.green)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                    .padding(10)
+                    .background(Color.orange.opacity(0.06))
+                    .cornerRadius(10)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.orange.opacity(0.3), lineWidth: 1)
+                    )
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func inlineToolIcon(for tool: String) -> String {
+        switch tool {
+        case "read_file": return "doc.text"
+        case "write_file": return "doc.text.fill"
+        case "edit_file": return "pencil"
+        case "list_files": return "folder"
+        case "run_command": return "terminal"
+        case "web_search": return "magnifyingglass"
+        case "web_fetch": return "globe"
+        default: return "wrench"
+        }
+    }
+    #endif
+
     // MARK: - Suggested Prompts View
     private var suggestedPromptsView: some View {
         GeometryReader { geometry in
@@ -2176,6 +2404,70 @@ struct ChatView: View {
         .frame(height: 80)
     }
     
+    // MARK: - Dispatch Queue Status Bar
+
+    @ViewBuilder
+    private var dispatchQueueStatusBar: some View {
+        if let conversationID = chatModel.current?.id {
+            let prompts = dispatchProcessor.queueItems.filter { $0.conversationID == conversationID }
+            let active = prompts.filter { $0.status == .queued || $0.status == .assigned || $0.status == .processing }
+            let processing = prompts.first(where: { $0.status == .processing })
+
+            if !active.isEmpty {
+                HStack(spacing: 8) {
+                    if let proc = processing {
+                        // Show processing status
+                        ProgressView()
+                            .scaleEffect(0.7)
+                        #if os(iOS)
+                            .progressViewStyle(CircularProgressViewStyle(tint: .orange))
+                        #endif
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Processing on \(proc.assignedDeviceID ?? "remote device")")
+                                .font(.caption)
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+
+                            if proc.progress > 0 {
+                                ProgressView(value: proc.progress)
+                                    .tint(.orange)
+                                    .frame(maxWidth: 120)
+                            }
+                        }
+                    } else {
+                        Image(systemName: "clock.fill")
+                            .foregroundColor(.orange)
+                            .font(.caption)
+                        Text("\(active.count) prompt\(active.count == 1 ? "" : "s") queued")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+
+                    Spacer()
+
+                    // Cancel button
+                    Button(action: {
+                        for prompt in active {
+                            dispatchProcessor.cancelPrompt(prompt.id)
+                        }
+                    }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(.secondary)
+                            .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.orange.opacity(0.08))
+                .cornerRadius(8)
+                .padding(.horizontal)
+                .padding(.bottom, 4)
+            }
+        }
+    }
+
     // MARK: - Input Section
     private var inputSection: some View {
         VStack(spacing: 0) {
@@ -2471,6 +2763,47 @@ struct ChatView: View {
                 .cornerRadius(30)
                 .glassEffect(.regular, in: .circle)
                 .buttonStyle(PlainButtonStyle())
+                .contextMenu {
+                    #if os(iOS)
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button(action: {
+                            imageSourceType = .camera
+                            showingImagePicker = true
+                        }) {
+                            Label("Take Photo", systemImage: "camera.fill")
+                        }
+                    }
+                    Button(action: {
+                        imageSourceType = .photoLibrary
+                        showingImagePicker = true
+                    }) {
+                        Label("Choose Photo", systemImage: "photo.on.rectangle")
+                    }
+                    #else
+                    Button(action: {
+                        selectImageOnMacOS()
+                    }) {
+                        Label("Attach Image", systemImage: "photo.on.rectangle")
+                    }
+                    #endif
+                    Button(action: {
+                        #if os(iOS)
+                        showingDocumentPicker = true
+                        #else
+                        selectDocumentOnMacOS()
+                        #endif
+                    }) {
+                        Label("Attach Document", systemImage: "doc.text.fill")
+                    }
+                    if !inputText.isEmpty {
+                        Divider()
+                        Button(action: {
+                            showingDevicePickerSheet = true
+                        }) {
+                            Label("Send to Remote Ari", systemImage: "antenna.radiowaves.left.and.right")
+                        }
+                    }
+                }
             }
             .padding(.horizontal, 15)
             .padding(.bottom, 15)
@@ -3666,8 +3999,171 @@ struct ChatView: View {
             }
         }
 
-        // Clean up and reset state
+        // MARK: Agentic Tool Call Detection
+        // CRITICAL: Must run BEFORE resetStateAfterBotFinishes, because reset destroys
+        // the bot instance and clears conversationsLoading — both needed for re-query.
+        #if os(macOS)
+        let didHandleToolCalls = await handleToolCallsIfNeeded(conversationID: conversationID, bot: conversationBot)
+        if didHandleToolCalls {
+            // Tool calls found and auto-executed — the agentic loop re-queries the LLM,
+            // which will call handleBotResponseForConversation again when done.
+            // Skip reset so the bot instance stays alive for the next round.
+            return
+        }
+        #endif
+
+        // Clean up and reset state (only if no tool calls were processed)
         resetStateAfterBotFinishes(conversationID: conversationID)
+    }
+
+    #if os(macOS)
+    /// Detect and process tool calls from the bot response (agentic loop)
+    /// Returns `true` if tool calls were found (auto-executed or queued for approval),
+    /// meaning the caller should NOT destroy the bot instance.
+    @discardableResult
+    private func handleToolCallsIfNeeded(conversationID: UUID, bot conversationBot: Bot) async -> Bool {
+        let codeSession = CodeSessionManager.shared
+        guard codeSession.isActive else { return false }
+
+        // Get the latest bot response
+        let responseText: String = await MainActor.run {
+            let cloudOutput = conversationBot.selectedModelClient.output
+            return !cloudOutput.isEmpty ? cloudOutput : conversationBot.response
+        }
+
+        print("🛠️ [CodeSession] Checking for tool calls in response (\(responseText.count) chars)")
+
+        // Parse tool calls from the response
+        let toolCalls = await MainActor.run {
+            codeSession.parseAndQueueToolCalls(from: responseText)
+        }
+
+        print("🛠️ [CodeSession] Parsed \(toolCalls.count) tool call(s)")
+
+        guard !toolCalls.isEmpty else { return false }
+
+        for call in toolCalls {
+            print("🛠️ [CodeSession]   → \(call.tool): \(call.description) [status: \(call.status.rawValue)]")
+        }
+
+        // Check the QUEUED status (set by parseAndQueueToolCalls auto-approval logic)
+        let hasAutoApproved = await MainActor.run {
+            codeSession.pendingToolCalls.contains { $0.status == .approved }
+        }
+        let hasNeedsApproval = await MainActor.run {
+            codeSession.pendingToolCalls.contains { $0.status == .pending }
+        }
+
+        if hasAutoApproved {
+            print("🛠️ [CodeSession] Auto-executing approved call(s)")
+            let results = await codeSession.executeApprovedToolCalls()
+
+            if !results.isEmpty {
+                // Inject tool results back into the conversation and re-query
+                let resultText = ToolCallParser.formatResults(results)
+
+                await MainActor.run {
+                    if var conversation = chatModel.conversations.first(where: { $0.id == conversationID })
+                        ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
+
+                        let toolMessage = Message(content: resultText, isCurrentUser: true)
+                        conversation.messages.append(toolMessage)
+                        conversation.history.append(Chat(role: .user, content: resultText))
+                        chatModel.update(conversation)
+
+                        if chatModel.current?.id == conversationID {
+                            chatModel.current = conversation
+                        }
+                    }
+
+                    // Remove conversation from loading set so executeQuery can re-add it
+                    conversationsLoading.remove(conversationID)
+                    loading = false
+
+                    // Set the tool results as the pending message so executeQuery has content
+                    pendingUserMessage = resultText
+                    executeQuery()
+                }
+            }
+        }
+
+        if hasNeedsApproval {
+            print("🛠️ [CodeSession] Some call(s) need user approval — waiting")
+            // These are already queued in codeSession.pendingToolCalls with .pending status.
+            // The CodeSessionView will show them and the user approves via that UI.
+            // When approved, the toolCallsApprovedNotification fires, which triggers
+            // execution + re-query in the .onReceive handler.
+
+            // Reset loading state so the UI isn't stuck in "loading" while waiting for approval
+            await MainActor.run {
+                conversationsLoading.remove(conversationID)
+                loading = false
+                // Store the conversation ID so the approval handler knows which conversation to resume
+                codeSession.activeConversationID = conversationID
+            }
+        }
+
+        return true
+    }
+    #endif
+
+    // MARK: - Remote Dispatch Execution
+
+    /// Execute a remote prompt from the dispatch queue
+    private func executeRemotePrompt(_ queuedPrompt: QueuedPrompt, conversationID: UUID) async -> String? {
+        // Find or create the conversation
+        let conversation: Conversation? = await MainActor.run {
+            chatModel.conversations.first(where: { $0.id == conversationID })
+            ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
+        }
+
+        guard conversation != nil else {
+            print("❌ Remote dispatch: conversation \(conversationID) not found")
+            return nil
+        }
+
+        // Execute the prompt using the existing query system
+        // Use the message parameter to run in background mode
+        await MainActor.run {
+            // Ensure the conversation is selected for execution
+            if chatModel.current?.id != conversationID {
+                if let conv = chatModel.conversations.first(where: { $0.id == conversationID }) {
+                    chatModel.select(conv)
+                }
+            }
+        }
+
+        // Submit the prompt through the normal execution pipeline
+        executeQuery(message: queuedPrompt.prompt)
+
+        // Wait for the response to complete
+        // Poll until the conversation is no longer loading
+        var attempts = 0
+        let maxAttempts = 600 // 10 minutes max (600 * 1 second)
+        while attempts < maxAttempts {
+            try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 second
+            attempts += 1
+
+            let stillLoading = await MainActor.run {
+                conversationsLoading.contains(conversationID)
+            }
+
+            if !stillLoading {
+                break
+            }
+        }
+
+        // Get the response
+        let response: String? = await MainActor.run {
+            if let conv = chatModel.conversations.first(where: { $0.id == conversationID })
+                ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
+                return conv.messages.last(where: { !$0.isCurrentUser })?.content
+            }
+            return nil
+        }
+
+        print("📤 Remote dispatch completed for conversation \(conversationID): \(response?.prefix(50) ?? "nil")")
+        return response
     }
 
     // MARK: - Image Generation Dialog Handlers
@@ -5530,6 +6026,33 @@ struct ChatView: View {
         print("📝 Stored lazy template task for conversation: \(targetConvID)")
     }
 
+    // MARK: - Remote Dispatch
+
+    func queuePromptForRemoteDispatch(
+        deviceID: String?,
+        executionType: QueuedPrompt.ExecutionType,
+        repeatCount: Int
+    ) {
+        guard !inputText.isEmpty else { return }
+        guard let conversationID = chatModel.current?.id else { return }
+
+        var prompt = QueuedPrompt(prompt: inputText)
+        prompt.targetDeviceID = deviceID
+        prompt.executionType = executionType
+        prompt.repeatCount = repeatCount
+        prompt.conversationID = conversationID
+
+        dispatchProcessor.enqueue(prompt)
+
+        // Save device selection for this conversation
+        chatModel.current?.lastSelectedDeviceID = deviceID
+        chatModel.save()
+
+        // Clear input
+        inputText = ""
+        print("📤 Queued prompt for remote dispatch to device: \(deviceID ?? "any")")
+    }
+
     func queryLLM() {
         print("🟢 queryLLM() called - inputText: \(inputText.prefix(50)), current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
         print("🟢 conversationsLoading: \(conversationsLoading.map { $0.uuidString })")
@@ -7062,6 +7585,25 @@ struct ChatView: View {
     private func handleTextGeneration(_ prompt: String, with images: Any, conversationID: UUID) async {
         var finalPrompt = prompt
 
+        // Inject Code Session tool definitions when Code Mode is active (macOS only)
+        #if os(macOS)
+        if CodeSessionManager.shared.isActive {
+            let codeSession = CodeSessionManager.shared
+            let toolPrompt = codeSession.getSystemPromptAddition()
+            if !toolPrompt.isEmpty {
+                // Check if tool instructions are already in the conversation history
+                let conversationBot = await MainActor.run(body: { conversationBots[conversationID] })
+                let historyAlreadyHasTools = conversationBot?.history.contains(where: { $0.content.contains("read_file") && $0.content.contains("write_file") && $0.content.contains("Tool Usage Format") }) ?? false
+
+                if !historyAlreadyHasTools {
+                    // First message with code mode — prepend full tool definitions
+                    finalPrompt = toolPrompt + "\n\n" + finalPrompt
+                    print("🛠️ Injected Code Session tool definitions into prompt")
+                }
+            }
+        }
+        #endif
+
         // Add document contents to the prompt if any are attached
         if !attachedDocumentContents.isEmpty {
             var documentContext = "\n\nAttached documents:\n"
@@ -7189,6 +7731,15 @@ struct ChatView: View {
                 return .modelBased
             }
         }
+
+        // Skip keyword-based image detection when Code Mode is active —
+        // code prompts routinely contain words like "create", "generate", "image"
+        // without intending to produce an actual image.
+        #if os(macOS)
+        if CodeSessionManager.shared.isActive {
+            return .none
+        }
+        #endif
 
         // Check for keyword-based detection
         let imageKeywords = ["generate", "create", "draw", "make", "produce", "design"]
@@ -7645,47 +8196,7 @@ struct ChatView: View {
         }
     }
 
-    #if os(macOS)
-    @MainActor
-    private func handleOpenCodeAction() {
-        // Gather API keys from UserDefaults
-        var apiKeys: [String: String] = [:]
-
-        if let openaiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) {
-            apiKeys["OpenAI_API_Key"] = openaiKey
-        }
-        if let anthropicKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey) {
-            apiKeys["Anthropic_API_Key"] = anthropicKey
-        }
-        if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) {
-            apiKeys["Grok_API_Key"] = grokKey
-        }
-
-        // Setup OpenCode - always show setup commands
-        OpenCodeManager.shared.setupOpenCode(apiKeys: apiKeys, ollamaModels: availableOllamaModels) { success, message in
-            DispatchQueue.main.async {
-                let alert = NSAlert()
-                alert.messageText = success ? "OpenCode Setup" : "Setup Error"
-                alert.informativeText = message
-                alert.alertStyle = success ? .informational : .warning
-
-                if success {
-                    alert.addButton(withTitle: "Open Terminal")
-                    alert.addButton(withTitle: "Close")
-
-                    let response = alert.runModal()
-                    if response == .alertFirstButtonReturn {
-                        // User clicked "Open Terminal"
-                        OpenCodeManager.shared.openTerminal()
-                    }
-                } else {
-                    alert.addButton(withTitle: "OK")
-                    alert.runModal()
-                }
-            }
-        }
-    }
-    #endif
+    // handleOpenCodeAction removed — replaced by Code Session integration
 
     private func capturePhotoOnMacOS() {
         // Create camera capture window with proper lifecycle management

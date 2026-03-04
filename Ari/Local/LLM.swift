@@ -234,6 +234,16 @@ open class LLM: ObservableObject {
                 self.stopSequence = stopSeq
                 self.stopSequenceLength = stopSeq.count - 1
             }
+        } else if modelName.contains("qwen3.5") || modelName.contains("qwen-3.5") || modelName.contains("qwen3_5") {
+            print("🔍 [INIT] Detected Qwen 3.5 model: \(modelName)")
+            let hasThinking = modelName.contains("thinking")
+            let t = Template.qwen35(nil, hasThinking)
+            self.template = t
+            self.preprocess = t.preprocess
+            if let stopSeq = t.stopSequence?.utf8CString {
+                self.stopSequence = stopSeq
+                self.stopSequenceLength = stopSeq.count - 1
+            }
         } else if modelName.contains("qwen3") || modelName.contains("qwen-3") {
             let hasThinking = modelName.contains("thinking") || modelName.contains("2507")
             let t = Template.qwen3(nil, hasThinking)
@@ -1119,9 +1129,10 @@ open class LLM: ObservableObject {
             let isVisionModel = modelName.contains("vision") || modelName.contains("gemma") ||
                                modelName.contains("llava") || modelName.contains("bakllava") ||
                                modelName.contains("minicpm") || modelName.contains("qwen2-vl") ||
+                               modelName.contains("qwen3.5") || modelName.contains("qwen-3.5") ||
                                modelName.contains("moondream") || modelName.contains("llama-3.2-vision") ||
                                modelName.contains("smolvlm")
-            
+
             if isVisionModel {
                 // Different models have different image size requirements
                 let targetSize: CGSize
@@ -1137,6 +1148,9 @@ open class LLM: ObservableObject {
                 } else if modelName.contains("minicpm") {
                     // MiniCPM-V models support various resolutions
                     targetSize = CGSize(width: 448, height: 448)
+                } else if modelName.contains("qwen3.5") || modelName.contains("qwen-3.5") {
+                    // Qwen 3.5 supports flexible resolutions
+                    targetSize = CGSize(width: 448, height: 448)
                 } else if modelName.contains("qwen2-vl") {
                     // Qwen2-VL supports flexible resolutions
                     targetSize = CGSize(width: 448, height: 448)
@@ -1150,7 +1164,7 @@ open class LLM: ObservableObject {
                     // Default size for other vision models
                     targetSize = CGSize(width: 512, height: 512)
                 }
-                
+
                 let resizedImage = resizeImage(image, to: targetSize)
 
                 // Process image for embedding
@@ -1250,9 +1264,10 @@ open class LLM: ObservableObject {
             let isVisionModel = modelName.contains("vision") || modelName.contains("gemma") ||
                                modelName.contains("llava") || modelName.contains("bakllava") ||
                                modelName.contains("minicpm") || modelName.contains("qwen2-vl") ||
+                               modelName.contains("qwen3.5") || modelName.contains("qwen-3.5") ||
                                modelName.contains("moondream") || modelName.contains("llama-3.2-vision") ||
                                modelName.contains("smolvlm")
-            
+
             if isVisionModel {
                 // Different models have different image size requirements
                 let targetSize: CGSize
@@ -1268,6 +1283,9 @@ open class LLM: ObservableObject {
                 } else if modelName.contains("minicpm") {
                     // MiniCPM-V models support various resolutions
                     targetSize = CGSize(width: 448, height: 448)
+                } else if modelName.contains("qwen3.5") || modelName.contains("qwen-3.5") {
+                    // Qwen 3.5 supports flexible resolutions
+                    targetSize = CGSize(width: 448, height: 448)
                 } else if modelName.contains("qwen2-vl") {
                     // Qwen2-VL supports flexible resolutions
                     targetSize = CGSize(width: 448, height: 448)
@@ -1281,7 +1299,7 @@ open class LLM: ObservableObject {
                     // Default size for other vision models
                     targetSize = CGSize(width: 512, height: 512)
                 }
-                
+
                 let resizedImage = resizeImage(image, to: targetSize)
                 
                 // Process image for embedding
@@ -1563,6 +1581,9 @@ open class LLM: ObservableObject {
         } else if modelName.contains("minicpm") {
             // MiniCPM-V
             return "<用户>\(marker)\n\(input)<AI>"
+        } else if modelName.contains("qwen3.5") || modelName.contains("qwen-3.5") {
+            // Qwen 3.5 vision uses ChatML format with image marker
+            return "<|im_start|>user\n\(marker)\n\(input)<|im_end|>\n<|im_start|>assistant\n"
         } else if modelName.contains("qwen2-vl") || modelName.contains("qwen-vl") {
             // Qwen2-VL
             return "<|im_start|>user\n\(marker)\n\(input)<|im_end|>\n<|im_start|>assistant\n"
@@ -1946,6 +1967,16 @@ public struct Template {
     }
     
     public static func qwen3(_ systemPrompt: String? = nil, _ thinking: Bool = false) -> Template {
+        return Template(
+            system: ("<|im_start|>system\n", "<|im_end|>\n"),
+            user: ("<|im_start|>user\n", (thinking ? " /think" : " /no_think") + "<|im_end|>\n"),
+            bot: ("<|im_start|>assistant\n", ""),
+            stopSequence: "<|im_end|>",
+            systemPrompt: systemPrompt
+        )
+    }
+
+    public static func qwen35(_ systemPrompt: String? = nil, _ thinking: Bool = false) -> Template {
         return Template(
             system: ("<|im_start|>system\n", "<|im_end|>\n"),
             user: ("<|im_start|>user\n", (thinking ? " /think" : " /no_think") + "<|im_end|>\n"),

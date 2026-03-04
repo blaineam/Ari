@@ -1,0 +1,331 @@
+//
+//  DispatchQueueProcessor.swift
+//  Ari
+//
+//  Monitors and processes queued prompts from iCloud sync
+//
+
+import Foundation
+import Combine
+
+@MainActor
+class DispatchQueueProcessor: ObservableObject {
+    static let shared = DispatchQueueProcessor()
+
+    @Published var isProcessing = false
+    @Published var currentPrompt: QueuedPrompt?
+    @Published var isRunning = false
+    @Published var queueItems: [QueuedPrompt] = []
+
+    /// Callback to execute a prompt — set by ChatView to integrate with Bot/LLM
+    var onExecutePrompt: ((QueuedPrompt, UUID) async -> String?)?
+
+    private var checkTimer: Timer?
+    private let queueFilename = "DispatchQueue.json"
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+
+    private init() {
+        encoder.dateEncodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .iso8601
+    }
+
+    // MARK: - Lifecycle
+
+    func startMonitoring() {
+        guard !isRunning else { return }
+        isRunning = true
+
+        // Check for work every 3 seconds
+        checkTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                await self?.checkForWork()
+            }
+        }
+
+        print("🔄 DispatchQueueProcessor started monitoring")
+    }
+
+    func stopMonitoring() {
+        checkTimer?.invalidate()
+        checkTimer = nil
+        isRunning = false
+        isProcessing = false
+        currentPrompt = nil
+        print("🔄 DispatchQueueProcessor stopped")
+    }
+
+    // MARK: - Queue File I/O
+
+    private func queueURL() -> URL? {
+        guard let containerURL = iCloudManager.shared.getICloudContainerURL() else {
+            return nil
+        }
+        return containerURL.appendingPathComponent(queueFilename)
+    }
+
+    func loadQueue() -> [QueuedPrompt] {
+        guard let url = queueURL() else { return [] }
+
+        do {
+            let data = try Data(contentsOf: url)
+            return try decoder.decode([QueuedPrompt].self, from: data)
+        } catch {
+            return []
+        }
+    }
+
+    func saveQueue(_ queue: [QueuedPrompt]) {
+        guard let url = queueURL() else { return }
+
+        do {
+            let data = try encoder.encode(queue)
+            try data.write(to: url, options: .atomic)
+        } catch {
+            print("❌ Failed to save dispatch queue: \(error)")
+        }
+    }
+
+    // MARK: - Queue Operations
+
+    func enqueue(_ prompt: QueuedPrompt) {
+        var queue = loadQueue()
+        var newPrompt = prompt
+        newPrompt.sourceDeviceID = DeviceIdentification.deviceID
+        queue.append(newPrompt)
+        saveQueue(queue)
+        print("📤 Enqueued prompt: \(prompt.prompt.prefix(50))...")
+    }
+
+    func updatePrompt(_ prompt: QueuedPrompt) {
+        var queue = loadQueue()
+        if let index = queue.firstIndex(where: { $0.id == prompt.id }) {
+            queue[index] = prompt
+            saveQueue(queue)
+        }
+    }
+
+    func cancelPrompt(_ promptID: UUID) {
+        var queue = loadQueue()
+        if let index = queue.firstIndex(where: { $0.id == promptID }) {
+            queue[index].cancelRequested = true
+            queue[index].status = .cancelled
+            saveQueue(queue)
+        }
+    }
+
+    /// Get prompts for a specific conversation
+    func getPrompts(for conversationID: UUID) -> [QueuedPrompt] {
+        loadQueue().filter { $0.conversationID == conversationID }
+    }
+
+    /// Get pending prompts count for a conversation
+    func pendingCount(for conversationID: UUID) -> Int {
+        getPrompts(for: conversationID).filter {
+            $0.status == .queued || $0.status == .assigned || $0.status == .processing
+        }.count
+    }
+
+    /// Clean up completed/cancelled prompts older than 1 hour
+    func cleanup() {
+        var queue = loadQueue()
+        let cutoff = Date().addingTimeInterval(-3600)
+        queue.removeAll { prompt in
+            (prompt.status == .completed || prompt.status == .cancelled || prompt.status == .failed) &&
+            (prompt.completedAt ?? prompt.createdAt) < cutoff
+        }
+        saveQueue(queue)
+    }
+
+    // MARK: - Processing
+
+    private func checkForWork() async {
+        let queue = loadQueue()
+        // Refresh published queue for UI status bar
+        queueItems = queue
+
+        guard !isProcessing else { return }
+
+        let currentDeviceID = DeviceIdentification.deviceID
+
+        // Find next prompt for this device
+        guard let prompt = queue.first(where: { qp in
+            qp.status == .queued &&
+            !qp.cancelRequested &&
+            (qp.targetDeviceID == nil || qp.targetDeviceID == currentDeviceID)
+        }) else {
+            return
+        }
+
+        await processPrompt(prompt)
+    }
+
+    private func processPrompt(_ prompt: QueuedPrompt) async {
+        isProcessing = true
+        currentPrompt = prompt
+
+        // Mark as assigned
+        var working = prompt
+        working.status = .assigned
+        working.assignedDeviceID = DeviceIdentification.deviceID
+        working.startedAt = Date()
+        updatePrompt(working)
+
+        // Process based on type
+        switch prompt.executionType {
+        case .single:
+            await processSingle(&working)
+        case .template:
+            await processTemplate(&working)
+        case .retry:
+            await processRetry(&working)
+        case .repeat:
+            await processRepeat(&working)
+        }
+
+        isProcessing = false
+        currentPrompt = nil
+    }
+
+    private func processSingle(_ prompt: inout QueuedPrompt) async {
+        prompt.status = .processing
+        prompt.progress = 0.0
+        updatePrompt(prompt)
+
+        guard let conversationID = prompt.conversationID,
+              let execute = onExecutePrompt else {
+            prompt.status = .failed
+            prompt.error = "No execution handler available"
+            prompt.completedAt = Date()
+            updatePrompt(prompt)
+            return
+        }
+
+        let result = await execute(prompt, conversationID)
+        prompt.result = result
+        prompt.status = result != nil ? .completed : .failed
+        prompt.progress = 1.0
+        prompt.completedAt = Date()
+        updatePrompt(prompt)
+    }
+
+    private func processTemplate(_ prompt: inout QueuedPrompt) async {
+        guard let variables = prompt.templateVariables,
+              let values = prompt.templateValues,
+              !values.isEmpty else {
+            prompt.status = .failed
+            prompt.error = "No template variables/values"
+            prompt.completedAt = Date()
+            updatePrompt(prompt)
+            return
+        }
+
+        prompt.status = .processing
+        let total = values.count
+        prompt.repeatCount = total
+
+        for (index, valueSet) in values.enumerated() {
+            // Check for cancel
+            let fresh = loadQueue().first(where: { $0.id == prompt.id })
+            if fresh?.cancelRequested == true {
+                prompt.status = .cancelled
+                prompt.completedAt = Date()
+                updatePrompt(prompt)
+                return
+            }
+
+            // Substitute variables into prompt
+            var expandedPrompt = prompt.prompt
+            for (i, variable) in variables.enumerated() where i < valueSet.count {
+                expandedPrompt = expandedPrompt.replacingOccurrences(of: "{\(variable)}", with: valueSet[i])
+            }
+
+            var iterationPrompt = prompt
+            iterationPrompt.prompt = expandedPrompt
+            iterationPrompt.currentIteration = index + 1
+            iterationPrompt.progress = Double(index) / Double(total)
+            updatePrompt(iterationPrompt)
+
+            if let conversationID = prompt.conversationID,
+               let execute = onExecutePrompt {
+                _ = await execute(iterationPrompt, conversationID)
+            }
+
+            prompt.currentIteration = index + 1
+            prompt.progress = Double(index + 1) / Double(total)
+            updatePrompt(prompt)
+        }
+
+        prompt.status = .completed
+        prompt.progress = 1.0
+        prompt.completedAt = Date()
+        updatePrompt(prompt)
+    }
+
+    private func processRetry(_ prompt: inout QueuedPrompt) async {
+        let maxRetries = prompt.repeatCount
+        prompt.status = .processing
+
+        for attempt in 1...maxRetries {
+            let fresh = loadQueue().first(where: { $0.id == prompt.id })
+            if fresh?.cancelRequested == true {
+                prompt.status = .cancelled
+                prompt.completedAt = Date()
+                updatePrompt(prompt)
+                return
+            }
+
+            prompt.currentIteration = attempt
+            prompt.progress = Double(attempt - 1) / Double(maxRetries)
+            updatePrompt(prompt)
+
+            if let conversationID = prompt.conversationID,
+               let execute = onExecutePrompt {
+                let result = await execute(prompt, conversationID)
+                if result != nil {
+                    prompt.result = result
+                    prompt.status = .completed
+                    prompt.progress = 1.0
+                    prompt.completedAt = Date()
+                    updatePrompt(prompt)
+                    return
+                }
+            }
+        }
+
+        prompt.status = .failed
+        prompt.error = "All \(maxRetries) retries exhausted"
+        prompt.completedAt = Date()
+        updatePrompt(prompt)
+    }
+
+    private func processRepeat(_ prompt: inout QueuedPrompt) async {
+        let repeatCount = prompt.repeatCount
+        prompt.status = .processing
+
+        for iteration in 1...repeatCount {
+            let fresh = loadQueue().first(where: { $0.id == prompt.id })
+            if fresh?.cancelRequested == true {
+                prompt.status = .cancelled
+                prompt.completedAt = Date()
+                updatePrompt(prompt)
+                return
+            }
+
+            prompt.currentIteration = iteration
+            prompt.progress = Double(iteration - 1) / Double(repeatCount)
+            updatePrompt(prompt)
+
+            if let conversationID = prompt.conversationID,
+               let execute = onExecutePrompt {
+                let result = await execute(prompt, conversationID)
+                prompt.result = result
+            }
+        }
+
+        prompt.status = .completed
+        prompt.progress = 1.0
+        prompt.completedAt = Date()
+        updatePrompt(prompt)
+    }
+}

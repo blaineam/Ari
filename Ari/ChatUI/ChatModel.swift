@@ -47,6 +47,13 @@ struct Conversation: Identifiable, Hashable, Codable {
 
     // Media gallery state - remember last viewed slide
     var lastViewedMediaIndex: Int? = nil
+
+    // Remote dispatch state
+    var lastSelectedDeviceID: String? = nil
+
+    // Code session state (macOS) — per-conversation workspace(s)
+    var codeSessionWorkspacePaths: [String] = []
+    var codeSessionIsActive: Bool = false
 }
 
 // V1 format (before isPrivate field was added) - for migration

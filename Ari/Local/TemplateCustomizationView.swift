@@ -44,6 +44,8 @@ struct TemplateCustomizationView: View {
             "DeepSeek",
             "Qwen3",
             "Qwen3 (Thinking)",
+            "Qwen3.5",
+            "Qwen3.5 (Thinking)",
             "Llama",
             "Mistral",
             "Alpaca",
@@ -356,7 +358,27 @@ struct TemplateCustomizationView: View {
             botSuffix = ""
             stopSequence = "<|im_end|>"
             prefix = ""
-            
+
+        case "Qwen3.5":
+            systemPrefix = "<|im_start|>system\n"
+            systemSuffix = "<|im_end|>\n"
+            userPrefix = "<|im_start|>user\n"
+            userSuffix = " /no_think<|im_end|>\n"
+            botPrefix = "<|im_start|>assistant\n"
+            botSuffix = ""
+            stopSequence = "<|im_end|>"
+            prefix = ""
+
+        case "Qwen3.5 (Thinking)":
+            systemPrefix = "<|im_start|>system\n"
+            systemSuffix = "<|im_end|>\n"
+            userPrefix = "<|im_start|>user\n"
+            userSuffix = " /think<|im_end|>\n"
+            botPrefix = "<|im_start|>assistant\n"
+            botSuffix = ""
+            stopSequence = "<|im_end|>"
+            prefix = ""
+
         case "Llama":
             prefix = "[INST] "
             systemPrefix = "<<SYS>>\n"
@@ -425,6 +447,10 @@ struct TemplateCustomizationView: View {
             selectedTemplate = "Qwen3"
         } else if isMatchingTemplate(preset: "Qwen3 (Thinking)") {
             selectedTemplate = "Qwen3 (Thinking)"
+        } else if isMatchingTemplate(preset: "Qwen3.5") {
+            selectedTemplate = "Qwen3.5"
+        } else if isMatchingTemplate(preset: "Qwen3.5 (Thinking)") {
+            selectedTemplate = "Qwen3.5 (Thinking)"
         } else if isMatchingTemplate(preset: "Llama") {
             selectedTemplate = "Llama"
         } else if isMatchingTemplate(preset: "Mistral") {
