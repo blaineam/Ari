@@ -419,6 +419,22 @@ struct MessageView: View {
 
     // Note: downloadFromiCloudIfNeeded is no longer needed as LocalImageView handles this
 
+    /// Returns human-readable content for display:
+    /// - Bot messages: strips raw tool call JSON blocks
+    /// - User messages containing tool results: converts to readable summary
+    private var displayContent: String {
+        let content = currentMessage.content
+        if !currentMessage.isCurrentUser {
+            // Strip tool call JSON from bot responses
+            let stripped = ToolCallParser.stripToolCalls(from: content)
+            return stripped.isEmpty ? content : stripped
+        } else if ToolCallParser.isToolResultMessage(content) {
+            // Convert raw [Tool Result - ...] blocks to readable summary
+            return ToolCallParser.humanReadableFromRawResult(content)
+        }
+        return content
+    }
+
     var body: some View {
         VStack(alignment: currentMessage.isCurrentUser ? .trailing : .leading, spacing: 8) {
             HStack(alignment: .bottom, spacing: 10) {
@@ -431,7 +447,7 @@ struct MessageView: View {
                     Spacer()
                 }
                 VStack(alignment: currentMessage.isCurrentUser ? .trailing : .leading, spacing: 4) {
-                    MessageCell(contentMessage: currentMessage.content,
+                    MessageCell(contentMessage: displayContent,
                                 isCurrentUser: currentMessage.isCurrentUser,
                                 timestamp: currentMessage.timestamp,
                                 onRetry: currentMessage.isCurrentUser ? onRetry : nil,
