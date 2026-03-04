@@ -827,11 +827,13 @@ struct ChatView: View {
 
                 // Inject tool results back into conversation and re-query
                 let resultText = ToolCallParser.formatResults(results)
+                let displayText = ToolCallParser.humanReadableResults(results)
 
                 await MainActor.run {
                     if var conversation = chatModel.conversations.first(where: { $0.id == conversationID })
                         ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
-                        let toolMessage = Message(content: resultText, isCurrentUser: true)
+                        // Display human-readable summary in chat, keep full output for LLM context
+                        let toolMessage = Message(content: displayText, isCurrentUser: true)
                         conversation.messages.append(toolMessage)
                         conversation.history.append(Chat(role: .user, content: resultText))
                         chatModel.update(conversation)
@@ -4061,12 +4063,14 @@ struct ChatView: View {
             if !results.isEmpty {
                 // Inject tool results back into the conversation and re-query
                 let resultText = ToolCallParser.formatResults(results)
+                let displayText = ToolCallParser.humanReadableResults(results)
 
                 await MainActor.run {
                     if var conversation = chatModel.conversations.first(where: { $0.id == conversationID })
                         ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
 
-                        let toolMessage = Message(content: resultText, isCurrentUser: true)
+                        // Display human-readable summary in chat, keep full output for LLM context
+                        let toolMessage = Message(content: displayText, isCurrentUser: true)
                         conversation.messages.append(toolMessage)
                         conversation.history.append(Chat(role: .user, content: resultText))
                         chatModel.update(conversation)

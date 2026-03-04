@@ -604,4 +604,116 @@ class ToolCallParser {
 
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
+
+    // MARK: - Human-Readable Formatting
+
+    /// Create a human-readable summary of a tool result for display in chat history.
+    /// The full result is kept for LLM context; this is a shorter version for the UI.
+    static func humanReadableResult(_ result: ToolCallResult) -> String {
+        let icon: String
+        let action: String
+
+        switch result.tool {
+        case "read_file":
+            icon = "📄"
+            action = "Read file"
+        case "write_file":
+            icon = "✏️"
+            action = "Wrote file"
+        case "edit_file":
+            icon = "🔧"
+            action = "Edited file"
+        case "list_files":
+            icon = "📁"
+            action = "Listed files"
+        case "run_command":
+            icon = "⚡"
+            action = "Ran command"
+        case "web_search":
+            icon = "🔍"
+            action = "Web search"
+        case "web_fetch":
+            icon = "🌐"
+            action = "Fetched URL"
+        default:
+            icon = "🔧"
+            action = result.tool
+        }
+
+        if result.success {
+            let outputPreview = truncateOutput(result.output, maxLines: 6, maxChars: 400)
+            return "\(icon) **\(action)** — success\n\(outputPreview)"
+        } else {
+            let errorMsg = result.error ?? "Unknown error"
+            return "\(icon) **\(action)** — failed\n> \(errorMsg)"
+        }
+    }
+
+    /// Create a combined human-readable summary for multiple tool results
+    static func humanReadableResults(_ results: [ToolCallResult]) -> String {
+        results.map { humanReadableResult($0) }.joined(separator: "\n\n---\n\n")
+    }
+
+    /// Truncate long output for display, keeping it readable
+    private static func truncateOutput(_ text: String, maxLines: Int, maxChars: Int) -> String {
+        let lines = text.components(separatedBy: "\n")
+        var result: String
+        if lines.count > maxLines {
+            result = lines.prefix(maxLines).joined(separator: "\n")
+            result += "\n… (\(lines.count - maxLines) more lines)"
+        } else {
+            result = text
+        }
+        if result.count > maxChars {
+            result = String(result.prefix(maxChars)) + "…"
+        }
+        return "```\n\(result)\n```"
+    }
+
+    /// Check if a message content string looks like raw tool result output
+    /// (the [Tool Result - ...] format used for LLM context injection)
+    static func isToolResultMessage(_ content: String) -> Bool {
+        content.hasPrefix("[Tool Result -") || content.hasPrefix("[Tool Error -")
+    }
+
+    /// Convert raw tool result message content into a human-readable form for display.
+    /// Handles the [Tool Result - tool_name]\n...\n[End Tool Result] format.
+    static func humanReadableFromRawResult(_ content: String) -> String {
+        var parts: [String] = []
+
+        // Split by [End Tool Result] / [End Tool Error] boundaries to handle multiple results
+        let resultPattern = "\\[Tool (?:Result|Error) - ([^\\]]+)\\]\\n([\\s\\S]*?)\\[End Tool (?:Result|Error)\\]"
+        guard let regex = try? NSRegularExpression(pattern: resultPattern) else {
+            return content
+        }
+
+        let nsContent = content as NSString
+        let matches = regex.matches(in: content, range: NSRange(location: 0, length: nsContent.length))
+
+        for match in matches {
+            guard match.numberOfRanges >= 3 else { continue }
+
+            let toolName = nsContent.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces)
+            let body = nsContent.substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let isError = nsContent.substring(with: match.range).contains("Tool Error")
+
+            let icon: String
+            switch toolName {
+            case "read_file": icon = "📄"
+            case "write_file": icon = "✏️"
+            case "edit_file": icon = "🔧"
+            case "list_files": icon = "📁"
+            case "run_command": icon = "⚡"
+            case "web_search": icon = "🔍"
+            case "web_fetch": icon = "🌐"
+            default: icon = "🔧"
+            }
+
+            let status = isError ? "failed" : "success"
+            let truncated = truncateOutput(body, maxLines: 6, maxChars: 400)
+            parts.append("\(icon) **\(toolName)** — \(status)\n\(truncated)")
+        }
+
+        return parts.isEmpty ? content : parts.joined(separator: "\n\n---\n\n")
+    }
 }
