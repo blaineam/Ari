@@ -1238,14 +1238,15 @@ struct ChatView: View {
                     modelProvider: modelInfo.provider.rawValue,
                     modelID: modelInfo.model,
                     imageCount: selectedImages.count
-                ) { deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate in
+                ) { deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate, videoSettings in
                     queuePromptForRemoteDispatch(
                         deviceID: deviceID,
                         executionType: executionType,
                         repeatCount: repeatCount,
                         modelProvider: modelProvider,
                         modelID: modelID,
-                        disableTemplate: disableTemplate
+                        disableTemplate: disableTemplate,
+                        videoSettings: videoSettings
                     )
                 }
             }
@@ -2541,7 +2542,7 @@ struct ChatView: View {
                 let isPaused = active.contains(where: { $0.pauseRequested })
 
                 HStack(spacing: 8) {
-                    if let proc = processing {
+                    if processing != nil {
                         // Show processing status with spinner
                         ProgressView()
                             .scaleEffect(0.7)
@@ -4568,6 +4569,24 @@ struct ChatView: View {
         let overrideProvider: ModelProvider? = queuedPrompt.selectedProvider.flatMap { ModelProvider(rawValue: $0) }
         let overrideModel: String? = queuedPrompt.selectedModel
 
+        // Apply video settings from QueuedPrompt (save originals, apply overrides, restore after)
+        // Video gen handlers read from AppStorage, so we temporarily override them
+        var origVideoSettings: (String, Int, String, String, Int, String, String, Int)? = nil
+        if let vs = queuedPrompt.videoSettings {
+            await MainActor.run {
+                origVideoSettings = (soraVideoSize, soraVideoDuration, grokVideoAspectRatio, grokVideoResolution, grokVideoDuration, veoAspectRatio, veoResolution, veoDuration)
+                if let v = vs.soraVideoSize { self.soraVideoSize = v }
+                if let v = vs.soraVideoDuration { self.soraVideoDuration = v }
+                if let v = vs.grokVideoAspectRatio { self.grokVideoAspectRatio = v }
+                if let v = vs.grokVideoResolution { self.grokVideoResolution = v }
+                if let v = vs.grokVideoDuration { self.grokVideoDuration = v }
+                if let v = vs.veoAspectRatio { self.veoAspectRatio = v }
+                if let v = vs.veoResolution { self.veoResolution = v }
+                if let v = vs.veoDuration { self.veoDuration = v }
+                print("📤 Remote dispatch: applied video settings override")
+            }
+        }
+
         // Execute in background — set target conversation ID and use message: parameter
         // This follows the same pattern as template/repeat background execution
         await MainActor.run {
@@ -4596,10 +4615,22 @@ struct ChatView: View {
             }
         }
 
-        // Cleanup target ID
+        // Cleanup target ID and restore video settings
         await MainActor.run {
             if remoteDispatchTargetConversationID == conversationID {
                 remoteDispatchTargetConversationID = nil
+            }
+
+            // Restore original video settings
+            if let orig = origVideoSettings {
+                self.soraVideoSize = orig.0
+                self.soraVideoDuration = orig.1
+                self.grokVideoAspectRatio = orig.2
+                self.grokVideoResolution = orig.3
+                self.grokVideoDuration = orig.4
+                self.veoAspectRatio = orig.5
+                self.veoResolution = orig.6
+                self.veoDuration = orig.7
             }
         }
 
@@ -6484,7 +6515,8 @@ struct ChatView: View {
         repeatCount: Int,
         modelProvider: String,
         modelID: String,
-        disableTemplate: Bool = false
+        disableTemplate: Bool = false,
+        videoSettings: QueuedPrompt.VideoSettings? = nil
     ) {
         guard !inputText.isEmpty else { return }
         guard let conversationID = chatModel.current?.id else { return }
@@ -6553,6 +6585,7 @@ struct ChatView: View {
             qp.batchIndex = prompts.count > 1 ? index + 1 : nil
             qp.batchTotal = batchTotal
             qp.imageData = compressedImages  // Attach images to each prompt in batch
+            qp.videoSettings = videoSettings  // Attach video settings for video-capable models
 
             dispatchProcessor.enqueue(qp)
         }
@@ -6916,6 +6949,12 @@ struct ChatView: View {
                     }
                     conversationBots[targetConversationID] = newBot
 
+                    // Apply remote dispatch model overrides to the Bot instance
+                    // Without this, Bot uses macOS global AppStorage settings instead of sender's model
+                    if let overrideProvider = overrideProvider {
+                        newBot.applyOverrideSettings(provider: overrideProvider, model: overrideModel)
+                    }
+
                     // Set up Combine subscription for streaming updates
                     // This monitors the bot's response and triggers UI updates in real-time
                     let convID = targetConversationID
@@ -6931,6 +6970,10 @@ struct ChatView: View {
                     print("🔗 Set up streaming subscription for conversation: \(targetConversationID)")
                 } else {
                     print("🤖 Reusing existing Bot instance for conversation: \(targetConversationID)")
+                    // Reusing existing Bot — still apply overrides in case model changed between prompts
+                    if let overrideProvider = overrideProvider, let existingBot = conversationBots[targetConversationID] {
+                        existingBot.applyOverrideSettings(provider: overrideProvider, model: overrideModel)
+                    }
                 }
                 // Set responseTargetConversationID for this specific execution
                 // This is set inside MainActor.run to ensure thread safety
@@ -7106,7 +7149,7 @@ struct ChatView: View {
             await MainActor.run {
                 // Only switch to the conversation if it's the one we're currently viewing
                 // or if we're not in template/repeat mode (normal user interaction)
-                let shouldSwitchToConversation = !self.isExecutingTemplate && !self.isRepeating
+                let shouldSwitchToConversation = !self.isExecutingTemplate && !self.isRepeating && self.remoteDispatchTargetConversationID == nil
 
                 if shouldSwitchToConversation || self.chatModel.current?.id == currentConversation.id {
                     // Force SwiftUI to detect the conversation change by reassigning current
@@ -7142,28 +7185,31 @@ struct ChatView: View {
                 self.loading = true
             }
             
-            // Save current model to conversation
-            if useSelectedModel {
-                currentConversation.lastUsedProvider = selectedCloudProvider
-                switch selectedCloudProvider {
-                case .openai:
-                    currentConversation.lastUsedModel = selectedOpenAIModel
-                case .grok:
-                    currentConversation.lastUsedModel = selectedGrokModel
-                case .anthropic:
-                    currentConversation.lastUsedModel = selectedAnthropicModel
-                case .gemini:
-                    currentConversation.lastUsedModel = selectedGeminiModel
-                case .ollama:
-                    currentConversation.lastUsedModel = selectedOllamaModel
-                case .local:
+            // Save current model to conversation — only for foreground (user-initiated) queries
+            // For background execution (remote dispatch), the conversation already has correct settings from QueuedPrompt
+            if !isBackgroundExecution {
+                if useSelectedModel {
+                    currentConversation.lastUsedProvider = selectedCloudProvider
+                    switch selectedCloudProvider {
+                    case .openai:
+                        currentConversation.lastUsedModel = selectedOpenAIModel
+                    case .grok:
+                        currentConversation.lastUsedModel = selectedGrokModel
+                    case .anthropic:
+                        currentConversation.lastUsedModel = selectedAnthropicModel
+                    case .gemini:
+                        currentConversation.lastUsedModel = selectedGeminiModel
+                    case .ollama:
+                        currentConversation.lastUsedModel = selectedOllamaModel
+                    case .local:
+                        currentConversation.lastUsedModel = selectedLocalModel
+                    case .drawThings:
+                        currentConversation.lastUsedModel = "draw-things"
+                    }
+                } else {
+                    currentConversation.lastUsedProvider = .local
                     currentConversation.lastUsedModel = selectedLocalModel
-                case .drawThings:
-                    currentConversation.lastUsedModel = "draw-things"
                 }
-            } else {
-                currentConversation.lastUsedProvider = .local
-                currentConversation.lastUsedModel = selectedLocalModel
             }
 
             // Auto-generate title if it's still "New Chat" and this is the first real message
@@ -7202,10 +7248,11 @@ struct ChatView: View {
             // Check if this is an image or video request - preserve pending flags
             // CRITICAL: Use conversation-specific settings, not global settings
             // Skip keyword detection if user explicitly chose "Continue with Text" from dialog
-            let shouldCheckKeywords = !skipKeywordImageDetection
+            // Skip keyword detection and stale pending flags for background executions (remote dispatch)
+            let shouldCheckKeywords = !skipKeywordImageDetection && !isBackgroundExecution
             skipKeywordImageDetection = false  // Reset flag
-            let isImageReq = pendingIsImageRequest || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
-            let isVideoReq = pendingIsVideoRequest || isVideoGenerationRequest(temporaryInput, conversation: currentConversation)
+            let isImageReq = (!isBackgroundExecution && pendingIsImageRequest) || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
+            let isVideoReq = (!isBackgroundExecution && pendingIsVideoRequest) || isVideoGenerationRequest(temporaryInput, conversation: currentConversation)
 
             print("🤖 About to process query - conversation provider: \(conversationProvider.rawValue), model: \(conversationModel)")
 

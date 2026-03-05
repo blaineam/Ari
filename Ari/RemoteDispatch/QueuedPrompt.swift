@@ -55,6 +55,25 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     // Image attachments for vision-capable models (compressed JPEG Data, synced via iCloud)
     var imageData: [Data]?          // Pre-compressed JPEG images from sender
 
+    // Video generation settings (passthrough from sender for video-capable models)
+    var videoSettings: VideoSettings?
+
+    struct VideoSettings: Codable, Equatable {
+        // Sora 2 (OpenAI)
+        var soraVideoSize: String?          // e.g. "1280x720", "1920x1080"
+        var soraVideoDuration: Int?         // 4, 8, or 12 seconds
+
+        // Grok Imagine Video
+        var grokVideoAspectRatio: String?   // e.g. "16:9", "9:16"
+        var grokVideoResolution: String?    // "720p", "480p"
+        var grokVideoDuration: Int?         // 5 or 10 seconds
+
+        // Gemini Veo
+        var veoAspectRatio: String?         // "16:9", "9:16"
+        var veoResolution: String?          // "720p", "1080p", "4k"
+        var veoDuration: Int?               // 4, 6, or 8 seconds
+    }
+
     enum PromptStatus: String, Codable {
         case queued
         case assigned

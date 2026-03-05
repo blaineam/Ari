@@ -150,9 +150,17 @@ class AriHelpersRegistry: ObservableObject {
         // Gather available local models for broadcasting
         let localModels = DeviceIdentification.getAvailableLocalModels()
 
+        // Detect which cloud providers have API keys configured (broadcast availability, not keys)
+        var cloudProviders: [String] = []
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty { cloudProviders.append(ModelProvider.openai.rawValue) }
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty { cloudProviders.append(ModelProvider.grok.rawValue) }
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty { cloudProviders.append(ModelProvider.anthropic.rawValue) }
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !key.isEmpty { cloudProviders.append(ModelProvider.gemini.rawValue) }
+
         let currentDevice = DeviceIdentification.currentDeviceInfo(
             canExecuteCode: DeviceIdentification.platform == .macOS,
-            availableLocalModels: localModels.isEmpty ? nil : localModels
+            availableLocalModels: localModels.isEmpty ? nil : localModels,
+            availableCloudProviders: cloudProviders.isEmpty ? nil : cloudProviders
         )
 
         // Write ONLY this device's info — no reading/modifying shared state

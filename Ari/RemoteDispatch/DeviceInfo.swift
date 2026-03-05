@@ -44,6 +44,7 @@ struct DeviceInfo: Codable, Identifiable, Equatable {
         var canExecuteCode: Bool = false   // macOS only
         var hasActiveCodeSession: Bool = false
         var availableLocalModels: [String]? = nil  // List of downloaded .gguf model filenames
+        var availableCloudProviders: [String]? = nil  // ModelProvider raw values where API keys exist
     }
 }
 

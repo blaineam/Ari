@@ -389,11 +389,31 @@ class Bot: LLM {
         ActiveBotTracker.shared.activeBot = self
     }
 
+    /// Apply override settings from remote dispatch (bypasses AppStorage snapshot)
+    /// Used when the sender specifies a different model than the executing device's global settings
+    func applyOverrideSettings(provider: ModelProvider, model: String?) {
+        self.instanceSelectedProvider = provider
+        self.instanceUseSelectedModel = (provider != .local)
+
+        if let model = model {
+            switch provider {
+            case .openai: self.instanceSelectedOpenAIModel = model
+            case .grok: self.instanceSelectedGrokModel = model
+            case .anthropic: self.instanceSelectedAnthropicModel = model
+            case .gemini: self.instanceSelectedGeminiModel = model
+            case .ollama: self.instanceSelectedOllamaModel = model
+            case .local, .drawThings: break
+            }
+        }
+
+        print("🤖 Bot override applied: provider=\(provider.rawValue), model=\(model ?? "default")")
+    }
+
     deinit {
         // Cancel subscriptions
         cloudOutputCancellable?.cancel()
         localOutputCancellable?.cancel()
-        
+
         // Ensure cleanup happens before deallocation
         cleanup()
     }
