@@ -240,12 +240,52 @@ class WorkspaceManager {
 
     // MARK: - File Operations
 
-    func readFile(relativePath: String) throws -> String {
+    func readFile(relativePath: String, startLine: Int? = nil, endLine: Int? = nil) throws -> String {
         let url = try validatePath(relativePath)
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw WorkspaceError.fileNotFound(relativePath)
         }
-        return try String(contentsOf: url, encoding: .utf8)
+        let fullContent = try String(contentsOf: url, encoding: .utf8)
+        let allLines = fullContent.components(separatedBy: "\n")
+        let totalLines = allLines.count
+
+        // Determine the line range to return (1-based, inclusive)
+        let start = max(1, startLine ?? 1)
+        let end = min(totalLines, endLine ?? totalLines)
+
+        guard start <= end else {
+            return "[Error: start_line (\(start)) is greater than end_line (\(end)). File has \(totalLines) lines.]"
+        }
+        guard start <= totalLines else {
+            return "[Error: start_line (\(start)) exceeds file length (\(totalLines) lines).]"
+        }
+
+        // Extract the requested line range (convert to 0-based indexing)
+        let selectedLines = Array(allLines[(start - 1)..<min(end, totalLines)])
+
+        // Format with line numbers for reference
+        var result = ""
+        for (offset, line) in selectedLines.enumerated() {
+            let lineNum = start + offset
+            result += "\(lineNum)\t\(line)\n"
+        }
+
+        // Add metadata header when reading a subset
+        let isSubset = start > 1 || end < totalLines
+        let maxOutputLines = 500
+        if isSubset {
+            result = "[Lines \(start)-\(end) of \(totalLines) in \(relativePath)]\n" + result
+        } else if totalLines > maxOutputLines {
+            // Auto-paginate large files — return first 500 lines with a hint
+            let truncatedLines = allLines.prefix(maxOutputLines)
+            result = "[\(relativePath): \(totalLines) lines total, showing lines 1-\(maxOutputLines)]\n"
+            for (offset, line) in truncatedLines.enumerated() {
+                result += "\(offset + 1)\t\(line)\n"
+            }
+            result += "\n[... \(totalLines - maxOutputLines) more lines. Use start_line/end_line to read the rest.]"
+        }
+
+        return result
     }
 
     func writeFile(relativePath: String, content: String) throws {

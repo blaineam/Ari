@@ -29,7 +29,15 @@ struct ToolCall: Identifiable, Codable {
     var description: String {
         switch tool {
         case "read_file":
-            return "Read \(parameters["path"] ?? "file")"
+            let path = parameters["path"] ?? "file"
+            if let start = parameters["start_line"], let end = parameters["end_line"] {
+                return "Read \(path) (lines \(start)-\(end))"
+            } else if let start = parameters["start_line"] {
+                return "Read \(path) (from line \(start))"
+            } else if let end = parameters["end_line"] {
+                return "Read \(path) (to line \(end))"
+            }
+            return "Read \(path)"
         case "write_file":
             let path = parameters["path"] ?? "file"
             let contentLen = parameters["content"]?.count ?? 0
@@ -365,6 +373,12 @@ class ToolCallParser {
             if let path = extractStringField(named: "path", from: block) {
                 params["path"] = path
             }
+            if let startLine = extractNumericField(named: "start_line", from: block) {
+                params["start_line"] = startLine
+            }
+            if let endLine = extractNumericField(named: "end_line", from: block) {
+                params["end_line"] = endLine
+            }
 
         case "write_file":
             if let path = extractStringField(named: "path", from: block) {
@@ -454,6 +468,24 @@ class ToolCallParser {
         return String(text[range]).replacingOccurrences(of: "\\\"", with: "\"")
             .replacingOccurrences(of: "\\n", with: "\n")
             .replacingOccurrences(of: "\\t", with: "\t")
+    }
+
+    /// Extract a numeric field value (e.g., "start_line": 10) — handles both quoted and unquoted numbers
+    private static func extractNumericField(named name: String, from text: String) -> String? {
+        // Pattern: "name" : 123  OR  "name": "123"
+        let unquotedPattern = #""\#(name)"\s*:\s*(\d+)"#
+        if let regex = try? NSRegularExpression(pattern: unquotedPattern),
+           let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+           match.numberOfRanges >= 2,
+           let range = Range(match.range(at: 1), in: text) {
+            return String(text[range])
+        }
+        // Fallback: try as quoted string
+        if let str = extractStringField(named: name, from: text),
+           Int(str) != nil {
+            return str
+        }
+        return nil
     }
 
     /// Extract the "content" field for write_file — takes everything between

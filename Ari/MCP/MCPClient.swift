@@ -351,8 +351,9 @@ class MCPClient: ObservableObject {
                 parsed.append(MCPTool(name: name, description: desc, inputSchema: inputSchema))
             }
 
-            await MainActor.run { self.tools = parsed }
-            print("[MCP] Discovered \(parsed.count) tools from \(config.name)")
+            let finalParsed = parsed
+            await MainActor.run { self.tools = finalParsed }
+            print("[MCP] Discovered \(finalParsed.count) tools from \(config.name)")
         }
     }
 
@@ -420,7 +421,8 @@ class MCPClient: ObservableObject {
                 parsed.append(MCPResource(uri: uri, name: name, description: desc, mimeType: mimeType))
             }
 
-            await MainActor.run { self.resources = parsed }
+            let finalParsed = parsed
+            await MainActor.run { self.resources = finalParsed }
         }
     }
 

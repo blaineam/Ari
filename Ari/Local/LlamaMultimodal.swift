@@ -391,115 +391,33 @@ public class MultimodalContext: @unchecked Sendable {
         }
 
         let nChunks = mtmd_input_chunks_size(chunks)
-        print("📷 Decoding \(nChunks) chunks into context...")
+        let useMRoPE = mtmd_decode_use_mrope(ctx)
+        print("📷 Decoding \(nChunks) chunks into context (M-RoPE: \(useMRoPE))...")
 
-        var currentPosition: Int32 = 0
-        let nEmbd = llama_model_n_embd_inp(model)
+        // Use mtmd_helper_eval_chunks which correctly handles:
+        // - M-RoPE positioning for Qwen 3.5 (2D grid positions for image tokens)
+        // - Normal linear positioning for Gemma 3 and other models
+        // - Non-causal attention setup for models that need it
+        // - Image encoding (mtmd_encode) and embedding decode (llama_decode) in proper order
+        var newPast: llama_pos = 0
+        let result = mtmd_helper_eval_chunks(
+            ctx,            // mtmd_context *
+            llamaContext,   // llama_context *
+            chunks,         // mtmd_input_chunks *
+            0,              // n_past (starting position)
+            0,              // seq_id
+            batchSize,      // n_batch
+            true,           // logits_last (enable logits on last token for generation)
+            &newPast        // new_n_past output
+        )
 
-        for chunkIdx in 0..<nChunks {
-            let chunk = mtmd_input_chunks_get(chunks, chunkIdx)
-            let chunkType = mtmd_input_chunk_get_type(chunk)
-
-            if chunkType == MTMD_INPUT_CHUNK_TYPE_TEXT {
-                // Text chunk - decode as tokens
-                var nTokensOutput: Int = 0
-                let tokensPtr = mtmd_input_chunk_get_tokens_text(chunk, &nTokensOutput)
-                let nTokens = nTokensOutput
-
-                if nTokens > 0, let tokens = tokensPtr {
-                    print("📷 Chunk \(chunkIdx): Decoding \(nTokens) text tokens at position \(currentPosition)")
-
-                    var textBatch = llama_batch_init(Int32(nTokens), 0, 1)
-                    defer { llama_batch_free(textBatch) }
-
-                    for i in 0..<Int(nTokens) {
-                        let isLast = (i == Int(nTokens) - 1) && (chunkIdx == nChunks - 1)
-                        textBatch.add(tokens[i], currentPosition + Int32(i), [0], isLast)
-                    }
-
-                    guard llama_decode(llamaContext, textBatch) == 0 else {
-                        print("❌ Failed to decode text chunk \(chunkIdx)")
-                        return nil
-                    }
-
-                    currentPosition += Int32(nTokens)
-                }
-
-            } else if chunkType == MTMD_INPUT_CHUNK_TYPE_IMAGE {
-                // Image chunk - encode through CLIP and decode embeddings
-                let imageTokens = mtmd_input_chunk_get_tokens_image(chunk)
-
-                print("📷 Chunk \(chunkIdx): Encoding image through CLIP...")
-                guard mtmd_encode(ctx, imageTokens) == 0 else {
-                    print("❌ Failed to encode image tokens for chunk \(chunkIdx)")
-                    return nil
-                }
-
-                guard let embd = mtmd_get_output_embd(ctx) else {
-                    print("❌ Failed to get image embeddings for chunk \(chunkIdx)")
-                    return nil
-                }
-
-                let nTokens = Int32(mtmd_input_chunk_get_n_tokens(chunk))
-                print("📷 Chunk \(chunkIdx): Decoding \(nTokens) image embeddings at position \(currentPosition)")
-
-                // Decode image embeddings in batches
-                let nImageBatches = (nTokens + batchSize - 1) / batchSize
-
-                for batchIdx in 0..<nImageBatches {
-                    let posOffset = batchIdx * batchSize
-                    let nTokensBatch = min(batchSize, nTokens - posOffset)
-
-                    let posArray = UnsafeMutablePointer<llama_pos>.allocate(capacity: Int(nTokensBatch))
-                    let nSeqIdArray = UnsafeMutablePointer<Int32>.allocate(capacity: Int(nTokensBatch))
-                    let seqIdPtrArray = UnsafeMutablePointer<UnsafeMutablePointer<llama_seq_id>?>.allocate(capacity: Int(nTokensBatch))
-                    let logitsArray = UnsafeMutablePointer<Int8>.allocate(capacity: Int(nTokensBatch))
-                    let seqIdValue = UnsafeMutablePointer<llama_seq_id>.allocate(capacity: 1)
-                    seqIdValue.pointee = 0
-
-                    defer {
-                        posArray.deallocate()
-                        nSeqIdArray.deallocate()
-                        seqIdPtrArray.deallocate()
-                        logitsArray.deallocate()
-                        seqIdValue.deallocate()
-                    }
-
-                    for i in 0..<Int(nTokensBatch) {
-                        posArray[i] = currentPosition + Int32(posOffset) + Int32(i)
-                        nSeqIdArray[i] = 1
-                        seqIdPtrArray[i] = seqIdValue
-                        // Enable logits only on very last token of very last chunk
-                        let isVeryLast = (chunkIdx == nChunks - 1) && (batchIdx == nImageBatches - 1) && (i == Int(nTokensBatch) - 1)
-                        logitsArray[i] = isVeryLast ? 1 : 0
-                    }
-
-                    var batch = llama_batch()
-                    batch.n_tokens = nTokensBatch
-                    batch.token = nil
-                    batch.embd = embd.advanced(by: Int(posOffset) * Int(nEmbd))
-                    batch.pos = posArray
-                    batch.n_seq_id = nSeqIdArray
-                    batch.seq_id = seqIdPtrArray
-                    batch.logits = logitsArray
-
-                    let result = llama_decode(llamaContext, batch)
-                    if result != 0 {
-                        print("❌ Failed to decode image embedding batch \(batchIdx) for chunk \(chunkIdx): error \(result)")
-                        return nil
-                    }
-                }
-
-                let nPos = mtmd_input_chunk_get_n_pos(chunk)
-                currentPosition += Int32(nPos)
-
-            } else {
-                print("⚠️ Unknown chunk type \(chunkType) at index \(chunkIdx), skipping")
-            }
+        if result != 0 {
+            print("❌ mtmd_helper_eval_chunks failed with error: \(result)")
+            return nil
         }
 
-        print("✅ All chunks decoded, final position: \(currentPosition)")
-        return currentPosition
+        print("✅ All chunks decoded via mtmd_helper, final position: \(newPast)")
+        return newPast
     }
 
     /// Free chunks after processing
@@ -743,6 +661,8 @@ public class LlamaMultimodalManager: ObservableObject {
     public static let availableMmproj: [(name: String, url: String, modelFamily: String, isMobileCompatible: Bool)] = [
         // Gemma 3 4B - works on both iOS and macOS
         ("gemma-3-4b-mmproj", "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/mmproj-F16.gguf?download=true", "Gemma 3 4B", true),
+        // Qwen 3.5 4B - works on both iOS and macOS (672 MB)
+        ("qwen3.5-4b-mmproj", "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/mmproj-F16.gguf?download=true", "Qwen 3.5 4B", true),
         // Desktop-only (large) mmproj files
         ("gemma-3-12b-mmproj", "https://huggingface.co/ggml-org/gemma-3-12b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3 12B", false),
         ("gemma-3-27b-mmproj", "https://huggingface.co/ggml-org/gemma-3-27b-it-mmproj/resolve/main/mmproj-model-f16.gguf", "Gemma 3 27B", false),

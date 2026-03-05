@@ -639,6 +639,12 @@ struct ChatView: View {
     @State private var showingDocumentPicker = false
     @State private var showingDevicePickerSheet = false
     @State private var showingCodeSessionSheet = false
+    #if os(macOS)
+    @ObservedObject private var codeSessionManager = CodeSessionManager.shared
+    @State private var isDropTargeted = false
+    @State private var codeSessionFeedbackMessage: String? = nil
+    @State private var codeSessionFeedbackIsError = false
+    #endif
     @ObservedObject private var dispatchRegistry = AriHelpersRegistry.shared
     @ObservedObject private var dispatchProcessor = DispatchQueueProcessor.shared
     @State private var attachedDocumentURLs: [URL] = []
@@ -702,6 +708,14 @@ struct ChatView: View {
     @AppStorage("GrokVideoDuration") private var grokVideoDuration = 5
     @AppStorage("SoraVideoSize") private var soraVideoSize = "1280x720"
     @AppStorage("SoraVideoDuration") private var soraVideoDuration = 8
+
+    private var codeSessionPlaceholder: String {
+        #if os(macOS)
+        return codeSessionManager.isActive ? "Ask Ari about your code..." : "Ask Ari anything..."
+        #else
+        return "Ask Ari anything..."
+        #endif
+    }
 
     private var shouldShowSuggestedPrompts: Bool {
         let hasUserMessages = chatModel.current?.messages.contains { $0.isCurrentUser } ?? false
@@ -773,6 +787,86 @@ struct ChatView: View {
                 return await self.executeRemotePrompt(queuedPrompt, conversationID: conversationID)
             }
 
+            // Wire up remote completion callback — reload conversation when a prompt
+            // this device sent finishes on a remote device
+            dispatchProcessor.onRemotePromptCompleted = { [weak chatModel] completedPrompt in
+                guard let conversationID = completedPrompt.conversationID else { return }
+                print("📥 Remote prompt completed for conversation \(conversationID), waiting for iCloud sync...")
+
+                // Record current message count so we can detect when new data arrives
+                let currentMessageCount = chatModel?.conversations.first(where: { $0.id == conversationID })?.messages.count
+                    ?? chatModel?.privateConversations.first(where: { $0.id == conversationID })?.messages.count
+                    ?? 0
+
+                // Start a retry loop — iCloud needs time to sync conversations.json from the remote device
+                Task { @MainActor in
+                    let maxAttempts = 15  // 15 × 2s = 30 seconds
+                    for attempt in 1...maxAttempts {
+                        // Trigger iCloud download of conversations.json before reading
+                        let cloudURL = Storage.getCloudURL()
+                        let conversationsURL = cloudURL.appendingPathComponent("conversations.json")
+                        do {
+                            let resourceValues = try conversationsURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+                            if resourceValues.isUbiquitousItem == true {
+                                let status = resourceValues.ubiquitousItemDownloadingStatus
+                                if status != .current {
+                                    try FileManager.default.startDownloadingUbiquitousItem(at: conversationsURL)
+                                } else if attempt == 5 {
+                                    // After 10s of stale data, evict and force re-download
+                                    print("📥 Force evicting conversations.json cache to trigger fresh download")
+                                    try FileManager.default.evictUbiquitousItem(at: conversationsURL)
+                                    try FileManager.default.startDownloadingUbiquitousItem(at: conversationsURL)
+                                }
+                            }
+                        } catch {
+                            // Not an iCloud file or already downloaded — fine
+                        }
+
+                        // Also trigger download for any versioned conversation files
+                        if let contents = try? FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: [.ubiquitousItemDownloadingStatusKey], options: []) {
+                            for file in contents where file.lastPathComponent.hasPrefix("conversations") && file.pathExtension == "json" {
+                                let rv = try? file.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+                                if rv?.isUbiquitousItem == true, rv?.ubiquitousItemDownloadingStatus != .current {
+                                    try? FileManager.default.startDownloadingUbiquitousItem(at: file)
+                                }
+                            }
+                        }
+
+                        // Wait for iCloud sync
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)  // 2 seconds
+
+                        // Reload from iCloud
+                        chatModel?.load()
+
+                        // Check if the conversation now has more messages
+                        let updatedConversation = chatModel?.conversations.first(where: { $0.id == conversationID })
+                            ?? chatModel?.privateConversations.first(where: { $0.id == conversationID })
+
+                        if let updated = updatedConversation,
+                           updated.messages.count > currentMessageCount {
+                            print("📥 Conversation \(conversationID) synced after \(attempt) attempts (messages: \(currentMessageCount) → \(updated.messages.count))")
+                            // Update the current view if this is the active conversation
+                            if chatModel?.current?.id == conversationID {
+                                chatModel?.current = updated
+                            }
+                            return
+                        }
+
+                        print("📥 Attempt \(attempt)/\(maxAttempts): waiting for iCloud sync (still \(updatedConversation?.messages.count ?? 0) messages)")
+                    }
+
+                    print("⚠️ Timed out waiting for conversation \(conversationID) to sync from iCloud")
+                    // Final reload — data may have partially arrived
+                    chatModel?.load()
+                    if let updated = chatModel?.conversations.first(where: { $0.id == conversationID })
+                        ?? chatModel?.privateConversations.first(where: { $0.id == conversationID }) {
+                        if chatModel?.current?.id == conversationID {
+                            chatModel?.current = updated
+                        }
+                    }
+                }
+            }
+
             if startInConversationMode && !voiceManager.conversationMode {
                 voiceManager.startConversationMode()
             }
@@ -817,32 +911,18 @@ struct ChatView: View {
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: CodeSessionManager.toolCallsApprovedNotification)) { _ in
             // User approved tool calls in CodeSessionView — execute them and continue the agentic loop
-            let codeSession = CodeSessionManager.shared
+            let codeSession = codeSessionManager
             guard codeSession.isActive, codeSession.hasApprovedCalls else { return }
-            guard let conversationID = codeSession.activeConversationID ?? chatModel.current?.id else { return }
+            guard codeSession.activeConversationID != nil || chatModel.current?.id != nil else { return }
 
             Task {
                 let results = await codeSession.executeApprovedToolCalls()
                 guard !results.isEmpty else { return }
 
-                // Inject tool results back into conversation and re-query
+                // Format tool results for re-query — executeQuery handles adding to messages/history
                 let resultText = ToolCallParser.formatResults(results)
-                let displayText = ToolCallParser.humanReadableResults(results)
 
                 await MainActor.run {
-                    if var conversation = chatModel.conversations.first(where: { $0.id == conversationID })
-                        ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
-                        // Display human-readable summary in chat, keep full output for LLM context
-                        let toolMessage = Message(content: displayText, isCurrentUser: true)
-                        conversation.messages.append(toolMessage)
-                        conversation.history.append(Chat(role: .user, content: resultText))
-                        chatModel.update(conversation)
-
-                        if chatModel.current?.id == conversationID {
-                            chatModel.current = conversation
-                        }
-                    }
-
                     // Set tool results as pending message and re-query to continue the agentic loop
                     pendingUserMessage = resultText
                     executeQuery()
@@ -966,7 +1046,7 @@ struct ChatView: View {
 
                 // Switch code session to the new conversation's workspace
                 #if os(macOS)
-                CodeSessionManager.shared.switchToConversation(current)
+                codeSessionManager.switchToConversation(current)
                 #endif
 
                 scrollID = UUID()
@@ -1731,23 +1811,23 @@ struct ChatView: View {
                 showingCodeSessionSheet = true
             }) {
                 Label(
-                    CodeSessionManager.shared.isActive ? "Code Session (Active)" : "Code Session...",
+                    codeSessionManager.isActive ? "Code Session (Active)" : "Code Session...",
                     systemImage: "chevron.left.forwardslash.chevron.right"
                 )
             }
 
-            if CodeSessionManager.shared.workspaceURL != nil {
+            if codeSessionManager.workspaceURL != nil {
                 Toggle(isOn: Binding(
-                    get: { CodeSessionManager.shared.isActive },
+                    get: { codeSessionManager.isActive },
                     set: { newValue in
                         if newValue {
-                            if CodeSessionManager.shared.workspaceURL != nil {
-                                CodeSessionManager.shared.activateSession(chatModel: chatModel)
+                            if codeSessionManager.workspaceURL != nil {
+                                codeSessionManager.activateSession(chatModel: chatModel)
                             } else if let convID = chatModel.current?.id {
-                                CodeSessionManager.shared.selectWorkspace(for: convID, chatModel: chatModel)
+                                codeSessionManager.selectWorkspace(for: convID, chatModel: chatModel)
                             }
                         } else {
-                            CodeSessionManager.shared.deactivateWorkspace(chatModel: chatModel)
+                            codeSessionManager.deactivateWorkspace(chatModel: chatModel)
                         }
                     }
                 )) {
@@ -2235,8 +2315,18 @@ struct ChatView: View {
                     scrollToBottom(with: proxy)
                 }
                 #if os(macOS)
-                .onChange(of: CodeSessionManager.shared.pendingToolCalls.count) { _, _ in
+                .onChange(of: codeSessionManager.pendingToolCalls.count) { _, _ in
                     scrollToBottom(with: proxy)
+                }
+                .onChange(of: codeSessionManager.workspaceFeedback) { _, newFeedback in
+                    if let feedback = newFeedback {
+                        withAnimation {
+                            codeSessionFeedbackMessage = feedback.message
+                            codeSessionFeedbackIsError = feedback.isError
+                        }
+                        // Clear source after consuming
+                        codeSessionManager.workspaceFeedback = nil
+                    }
                 }
                 #endif
             }.scrollClipDisabled(true)
@@ -2250,7 +2340,7 @@ struct ChatView: View {
     #if os(macOS)
     @ViewBuilder
     private var inlineToolCallApprovalView: some View {
-        let codeSession = CodeSessionManager.shared
+        let codeSession = codeSessionManager
         let pending = codeSession.pendingToolCalls.filter { $0.status == .pending }
 
         if codeSession.isActive && !pending.isEmpty {
@@ -2656,8 +2746,98 @@ struct ChatView: View {
                 }
             }
 
+            // Code session active indicator (macOS only)
+            #if os(macOS)
+            if codeSessionManager.isActive {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 8, height: 8)
+
+                    Text("Code Mode")
+                        .font(.caption)
+                        .fontWeight(.medium)
+                        .foregroundColor(.primary)
+
+                    let names = codeSessionManager.workspaceURLs.map(\.lastPathComponent)
+                    Text(names.joined(separator: ", "))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+
+                    Spacer()
+
+                    // Add workspace button
+                    Button(action: {
+                        if let convID = chatModel.current?.id {
+                            codeSessionManager.selectWorkspace(for: convID, chatModel: chatModel)
+                        }
+                    }) {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 14))
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .help("Add workspace folder")
+
+                    // Deactivate button
+                    Button(action: {
+                        codeSessionManager.deactivateWorkspace(chatModel: chatModel)
+                    }) {
+                        Image(systemName: "xmark.circle")
+                            .font(.system(size: 14))
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .help("Deactivate code session")
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.green.opacity(0.1))
+                .cornerRadius(8)
+                .padding(.horizontal, 12)
+            }
+
+            // Code session feedback banner (auto-dismisses after 3s)
+            if let feedback = codeSessionFeedbackMessage {
+                HStack(spacing: 8) {
+                    Image(systemName: codeSessionFeedbackIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundColor(codeSessionFeedbackIsError ? .red : .green)
+
+                    Text(feedback)
+                        .font(.caption)
+                        .foregroundColor(.primary)
+
+                    Spacer()
+
+                    Button(action: {
+                        withAnimation {
+                            codeSessionFeedbackMessage = nil
+                        }
+                    }) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10))
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background((codeSessionFeedbackIsError ? Color.red : Color.green).opacity(0.1))
+                .cornerRadius(8)
+                .padding(.horizontal, 12)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .onAppear {
+                    // Auto-dismiss after 3 seconds
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                        withAnimation {
+                            codeSessionFeedbackMessage = nil
+                        }
+                    }
+                }
+            }
+            #endif
+
             HStack(spacing: 8) {
-                TextField("Ask Ari anything...", text: $inputText, axis: .vertical)
+                TextField(codeSessionPlaceholder, text: $inputText, axis: .vertical)
                     .lineLimit(1...10)
                     .padding(10)
                     //.background(Color.secondary.opacity(0.2))
@@ -2675,10 +2855,29 @@ struct ChatView: View {
                             }
                         }
                     }
-                    .onDrop(of: [.fileURL, .image, .text, .folder], isTargeted: nil) { providers in
+                    #if os(macOS)
+                    .overlay(
+                        Group {
+                            if isDropTargeted {
+                                RoundedRectangle(cornerRadius: 20)
+                                    .stroke(Color.accentColor, lineWidth: 2)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 20)
+                                            .fill(Color.accentColor.opacity(0.08))
+                                    )
+                            }
+                        }
+                    )
+                    .onDrop(of: [.fileURL, .image, .text, .folder], isTargeted: $isDropTargeted) { providers in
                         _ = handleDroppedItems(providers)
                         return true
                     }
+                    #else
+                    .onDrop(of: [.fileURL, .image, .text], isTargeted: nil) { providers in
+                        _ = handleDroppedItems(providers)
+                        return true
+                    }
+                    #endif
                 
                 // Microphone button
                 #if os(iOS)
@@ -2797,6 +2996,25 @@ struct ChatView: View {
                     }) {
                         Label("Attach Document", systemImage: "doc.text.fill")
                     }
+                    #if os(macOS)
+                    Divider()
+                    Button(action: {
+                        if let convID = chatModel.current?.id {
+                            codeSessionManager.selectWorkspace(for: convID, chatModel: chatModel)
+                        }
+                    }) {
+                        Label("Add Workspace Folder...", systemImage: "folder.badge.plus")
+                    }
+                    if !codeSessionManager.isShellHelperInstalled {
+                        Button(action: {
+                            Task {
+                                await codeSessionManager.setupShellHelper()
+                            }
+                        }) {
+                            Label("Setup Shell Access...", systemImage: "terminal")
+                        }
+                    }
+                    #endif
                     if !inputText.isEmpty {
                         Divider()
                         Button(action: {
@@ -3432,6 +3650,24 @@ struct ChatView: View {
     }
 
     // MARK: - Drag and Drop Support
+
+    /// Extract a URL from an NSItemProvider result item.
+    /// Finder drops can provide the URL as a URL, Data (bookmark or path bytes), or String (path).
+    private static func extractURL(from item: NSSecureCoding?) -> URL? {
+        if let url = item as? URL {
+            return url
+        }
+        if let data = item as? Data {
+            // Try bookmark-style data first, then raw path bytes
+            return URL(dataRepresentation: data, relativeTo: nil)
+                ?? (String(data: data, encoding: .utf8).flatMap { URL(fileURLWithPath: $0) })
+        }
+        if let string = item as? String {
+            return URL(fileURLWithPath: string)
+        }
+        return nil
+    }
+
     private func handleDroppedItems(_ providers: [NSItemProvider]) -> Bool {
         print("📥 Handling dropped items: \(providers.count)")
 
@@ -3440,40 +3676,76 @@ struct ChatView: View {
 
             // Check for folder/directory drops → add as workspace (macOS code session)
             #if os(macOS)
-            if provider.hasItemConformingToTypeIdentifier(UTType.folder.identifier) {
+            let isFolderDrop = provider.hasItemConformingToTypeIdentifier(UTType.folder.identifier)
+                || provider.registeredTypeIdentifiers.contains(where: {
+                    UTType($0)?.conforms(to: .folder) == true || UTType($0)?.conforms(to: .directory) == true
+                })
+
+            if isFolderDrop {
                 print("📁 Provider \(index + 1) is a folder/directory")
-                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, error in
+                // Determine the best type identifier to load with.
+                // public.folder and public.file-url are in DIFFERENT UTType branches,
+                // so loadItem(forTypeIdentifier: .fileURL) fails if the provider only has .folder.
+                // Try file-url first (most reliable URL extraction), then folder, then first registered type.
+                let loadTypeId: String
+                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    loadTypeId = UTType.fileURL.identifier
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.folder.identifier) {
+                    loadTypeId = UTType.folder.identifier
+                } else {
+                    loadTypeId = provider.registeredTypeIdentifiers.first ?? UTType.fileURL.identifier
+                }
+                print("📁 Loading folder with type: \(loadTypeId)")
+
+                provider.loadItem(forTypeIdentifier: loadTypeId, options: nil) { item, error in
                     if let error = error {
-                        print("❌ Failed to load folder URL: \(error.localizedDescription)")
+                        print("❌ Failed to load folder URL (type: \(loadTypeId)): \(error.localizedDescription)")
+                        Task { @MainActor in
+                            self.codeSessionFeedbackMessage = "Could not load folder: \(error.localizedDescription)"
+                            self.codeSessionFeedbackIsError = true
+                        }
                         return
                     }
 
-                    var folderURL: URL?
-                    if let data = item as? Data {
-                        folderURL = URL(dataRepresentation: data, relativeTo: nil)
-                    } else if let url = item as? URL {
-                        folderURL = url
-                    } else if let string = item as? String {
-                        folderURL = URL(fileURLWithPath: string)
-                    }
+                    // Extract URL from the item — Finder drops can provide Data, URL, or String
+                    let folderURL = Self.extractURL(from: item)
 
                     guard let url = folderURL else {
-                        print("❌ Could not resolve folder URL from dropped item")
+                        print("❌ Could not resolve folder URL from dropped item (type: \(type(of: item as Any)))")
+                        Task { @MainActor in
+                            self.codeSessionFeedbackMessage = "Could not resolve folder path from drop"
+                            self.codeSessionFeedbackIsError = true
+                        }
                         return
                     }
 
+                    // Start security-scoped access if available (needed in sandbox)
+                    let accessing = url.startAccessingSecurityScopedResource()
+
                     var isDir: ObjCBool = false
-                    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
-                        print("⚠️ Dropped item is not a directory: \(url.path)")
+                    let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
+
+                    if !exists || !isDir.boolValue {
+                        if accessing { url.stopAccessingSecurityScopedResource() }
+                        print("⚠️ Dropped item is not a directory: \(url.path) (exists: \(exists), isDir: \(isDir.boolValue))")
+                        Task { @MainActor in
+                            self.codeSessionFeedbackMessage = "'\(url.lastPathComponent)' is not a valid folder"
+                            self.codeSessionFeedbackIsError = true
+                        }
                         return
                     }
+
+                    // Stop temporary access — addWorkspace will create its own bookmark
+                    if accessing { url.stopAccessingSecurityScopedResource() }
 
                     Task { @MainActor in
                         guard let convID = self.chatModel.current?.id else {
+                            self.codeSessionFeedbackMessage = "No active conversation for workspace"
+                            self.codeSessionFeedbackIsError = true
                             print("❌ No active conversation for workspace drop")
                             return
                         }
-                        CodeSessionManager.shared.addWorkspace(url, for: convID, chatModel: self.chatModel)
+                        self.codeSessionManager.addWorkspace(url, for: convID, chatModel: self.chatModel)
                         print("✅ Added dropped folder as workspace: \(url.lastPathComponent)")
                     }
                 }
@@ -4099,7 +4371,7 @@ struct ChatView: View {
     /// meaning the caller should NOT destroy the bot instance.
     @discardableResult
     private func handleToolCallsIfNeeded(conversationID: UUID, bot conversationBot: Bot) async -> Bool {
-        let codeSession = CodeSessionManager.shared
+        let codeSession = codeSessionManager
         guard codeSession.isActive else { return false }
 
         // Get the latest bot response
@@ -4136,30 +4408,15 @@ struct ChatView: View {
             let results = await codeSession.executeApprovedToolCalls()
 
             if !results.isEmpty {
-                // Inject tool results back into the conversation and re-query
+                // Format tool results for re-query — executeQuery handles adding to messages/history
                 let resultText = ToolCallParser.formatResults(results)
-                let displayText = ToolCallParser.humanReadableResults(results)
 
                 await MainActor.run {
-                    if var conversation = chatModel.conversations.first(where: { $0.id == conversationID })
-                        ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
-
-                        // Display human-readable summary in chat, keep full output for LLM context
-                        let toolMessage = Message(content: displayText, isCurrentUser: true)
-                        conversation.messages.append(toolMessage)
-                        conversation.history.append(Chat(role: .user, content: resultText))
-                        chatModel.update(conversation)
-
-                        if chatModel.current?.id == conversationID {
-                            chatModel.current = conversation
-                        }
-                    }
-
                     // Remove conversation from loading set so executeQuery can re-add it
                     conversationsLoading.remove(conversationID)
                     loading = false
 
-                    // Set the tool results as the pending message so executeQuery has content
+                    // Set the tool results as the pending message and re-query
                     pendingUserMessage = resultText
                     executeQuery()
                 }
@@ -4190,30 +4447,65 @@ struct ChatView: View {
 
     /// Execute a remote prompt from the dispatch queue
     private func executeRemotePrompt(_ queuedPrompt: QueuedPrompt, conversationID: UUID) async -> String? {
-        // Find or create the conversation
-        let conversation: Conversation? = await MainActor.run {
-            chatModel.conversations.first(where: { $0.id == conversationID })
-            ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
-        }
+        // Wait for the conversation to sync via iCloud Drive (up to 30 seconds)
+        var conversation: Conversation? = nil
+        let maxSyncAttempts = 15 // 15 * 2 seconds = 30 seconds max wait
+        for attempt in 0..<maxSyncAttempts {
+            conversation = await MainActor.run {
+                chatModel.conversations.first(where: { $0.id == conversationID })
+                ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
+            }
 
-        guard conversation != nil else {
-            print("❌ Remote dispatch: conversation \(conversationID) not found")
-            return nil
-        }
-
-        // Execute the prompt using the existing query system
-        // Use the message parameter to run in background mode
-        await MainActor.run {
-            // Ensure the conversation is selected for execution
-            if chatModel.current?.id != conversationID {
-                if let conv = chatModel.conversations.first(where: { $0.id == conversationID }) {
-                    chatModel.select(conv)
+            if conversation != nil {
+                if attempt > 0 {
+                    print("✅ Remote dispatch: conversation \(conversationID) found after \(attempt * 2)s sync wait")
                 }
+                break
+            }
+
+            // Conversation not found yet — wait for iCloud sync
+            if attempt == 0 {
+                print("⏳ Remote dispatch: conversation \(conversationID) not found locally, waiting for iCloud sync...")
+            }
+
+            // Trigger a reload of conversations from disk in case iCloud has synced the file
+            await MainActor.run {
+                chatModel.load()
+            }
+
+            try? await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
+        }
+
+        // If conversation still not found, create a stub so the remote prompt can execute
+        // This handles new conversations that haven't synced from the source device yet
+        if conversation == nil {
+            print("📝 Remote dispatch: creating stub conversation \(conversationID) for remote execution")
+            await MainActor.run {
+                var stub = Conversation()
+                stub.id = conversationID
+                stub.title = "Remote: \(queuedPrompt.prompt.prefix(30))..."
+                chatModel.conversations.insert(stub, at: 0)
+                chatModel.current = stub
+                chatModel.save()
+                conversation = stub
             }
         }
 
-        // Submit the prompt through the normal execution pipeline
-        executeQuery(message: queuedPrompt.prompt)
+        // Select the conversation and set input text for execution
+        await MainActor.run {
+            if chatModel.current?.id != conversationID {
+                if let conv = chatModel.conversations.first(where: { $0.id == conversationID })
+                    ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
+                    chatModel.select(conv)
+                }
+            }
+            // Set the prompt as inputText so executeQuery() processes it as a regular user submission
+            // (passing message: directly assumes template/repeat context which remote dispatch doesn't have)
+            inputText = queuedPrompt.prompt
+        }
+
+        // Submit through the normal user submission pipeline (no message parameter)
+        executeQuery()
 
         // Wait for the response to complete
         // Poll until the conversation is no longer loading
@@ -7666,8 +7958,8 @@ struct ChatView: View {
 
         // Inject Code Session tool definitions when Code Mode is active (macOS only)
         #if os(macOS)
-        if CodeSessionManager.shared.isActive {
-            let codeSession = CodeSessionManager.shared
+        if codeSessionManager.isActive {
+            let codeSession = codeSessionManager
             let toolPrompt = codeSession.getSystemPromptAddition()
             if !toolPrompt.isEmpty {
                 // Check if tool instructions are already in the conversation history
@@ -7815,7 +8107,7 @@ struct ChatView: View {
         // code prompts routinely contain words like "create", "generate", "image"
         // without intending to produce an actual image.
         #if os(macOS)
-        if CodeSessionManager.shared.isActive {
+        if codeSessionManager.isActive {
             return .none
         }
         #endif
@@ -7874,42 +8166,48 @@ struct ChatView: View {
     private func fetchOllamaModels() async {
         let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? ""
         guard !baseURL.isEmpty else { return }
-        
+
         let client = CloudModelClient()
         let models = await client.fetchOllamaModels(baseURL: baseURL)
-        
+
         await MainActor.run {
-            availableOllamaModels = models
+            // Only update if changed to avoid unnecessary re-renders (dismisses open menus)
+            if availableOllamaModels != models {
+                availableOllamaModels = models
+            }
             if !models.isEmpty && selectedOllamaModel.isEmpty {
                 selectedOllamaModel = models[0]
             }
         }
     }
-    
+
     private func fetchDrawThingsModels() async {
         let client = CloudModelClient()
         let models = await client.fetchDrawThingsModels()
-        
+        let sortedModels = models.values.sorted()
+
         await MainActor.run {
-            availableDrawThingsModels = models.values.sorted()
+            // Only update if changed to avoid unnecessary re-renders (dismisses open menus)
+            if availableDrawThingsModels != sortedModels {
+                availableDrawThingsModels = sortedModels
+            }
             if !models.isEmpty && selectedDrawThingsModel.isEmpty {
-                selectedDrawThingsModel = models.values.sorted()[0]
-                UserDefaults.standard.set(models.values.sorted()[0], forKey: "SelectedDrawThingsModel")
+                selectedDrawThingsModel = sortedModels[0]
+                UserDefaults.standard.set(sortedModels[0], forKey: "SelectedDrawThingsModel")
             }
         }
     }
-    
+
     private func refreshAllModels() async {
         // Prevent concurrent refreshes
         guard !isRefreshingModels else { return }
 
-        await MainActor.run {
-            isRefreshingModels = true
-        }
+        // Track refresh state without triggering re-render if possible
+        isRefreshingModels = true
 
         defer {
             Task { @MainActor in
-                isRefreshingModels = false
+                self.isRefreshingModels = false
             }
         }
 
@@ -7917,9 +8215,12 @@ struct ChatView: View {
         async let ollamaTask: () = fetchOllamaModels()
         async let drawThingsTask: () = fetchDrawThingsModels()
 
-        // Also refresh downloaded models
+        // Also refresh downloaded models (only update if changed)
         await MainActor.run {
-            downloadedModels = getDownloadedModels()
+            let newDownloaded = getDownloadedModels()
+            if downloadedModels != newDownloaded {
+                downloadedModels = newDownloaded
+            }
         }
 
         // Wait for all tasks to complete

@@ -1,33 +1,29 @@
 Ari Changelog
 =============
 
-v4.0.0 (2026-03-04)
+v4.0.0 (2026-03-05)
 --------------------
-+ Qwen 3.5 chat template with thinking/non-thinking mode support
-+ Qwen 3.5 auto-detection via filename matching (qwen3.5, qwen-3.5, qwen3_5)
-+ Qwen 3.5 vision/multimodal support with mmproj and flexible resolution
-+ Qwen 3.5 9B mmproj download entry and Q4_K_M model in downloads
++ Qwen 3.5 on-device model support with thinking/non-thinking modes
++ Qwen 3.5 4B and 9B models available for one-tap download
++ Qwen 3.5 vision — ask questions about images using on-device AI
++ Qwen 3.5 4B vision projector (mmproj) available on iOS and macOS
 + Qwen 3.5 and Qwen 3.5 Thinking presets in template customization
-+ Agentic code editing system for macOS with multi-workspace support
-+ CodeSessionManager for agentic coding with workspace sandboxing
-+ WorkspaceManager with sandboxed file I/O confined to workspaces
-+ ShellExecutor with whitelist-based command security model
-+ ToolCallParser to extract tool JSON blocks from LLM output
-+ CodeSessionView UI for workspace management and tool call approvals
-+ Supported tools: read_file, write_file, edit_file, list_files, run_command
-+ web_search tool using DuckDuckGo HTML (no API key required)
-+ web_fetch tool with intelligent HTML-to-text stripping
-+ Agentic loop: parse tools -> approve -> execute -> inject results -> re-query
-+ Auto-approve for reads and workspace-confined writes when enabled
-+ Inline tool call display with status icons and action buttons in chat
-+ Remote dispatch foundation via iCloud (device registry, queue processor)
-+ Cold launch creates new empty conversation if last has messages
-* Updated llama.cpp build script for b8198+ with improved library discovery
-* Build script supports specifying a tag: ./build-llama.sh b8198
-* Build script adds mtmd-helper.h, mtmd-audio.h, ggml-blas.h headers
-* OpenCodeManager rewritten to delegate to CodeSessionManager
-* Conversation model updated to support multiple workspace paths
-- Removed old clipboard-based terminal command approach
++ Remote Dispatch — send prompts from iPhone to Mac for faster processing
++ Device-to-device prompt routing with automatic iCloud sync
++ Conversations update automatically when remote device completes a prompt
++ Agentic coding on macOS — AI can read, write, and edit files in your projects
++ Web search and web fetch tools for AI-assisted research (no API key needed)
++ Tool call approvals with inline status display in chat
++ Auto-approve option for safe file reads and workspace-confined writes
++ Drag-and-drop folders to set up coding workspaces
++ Cold launch creates a fresh conversation automatically
+* Improved on-device vision processing for all supported models
+* Fixed iOS model selection menu closing unexpectedly
+* Fixed on-device model repetition loops for Qwen 3.5
+* Improved iCloud device discovery reliability between iPhone and Mac
+* Updated local AI engine to llama.cpp b8198
+- Fixed file reading tool returning errors for valid files
+- Fixed shell commands failing under App Sandbox restrictions
 
 v3.0.2 (2026-02-26)
 --------------------

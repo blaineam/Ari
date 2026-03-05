@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct QueuedPrompt: Codable, Identifiable {
+struct QueuedPrompt: Codable, Identifiable, Equatable {
     var id: UUID = UUID()
     var prompt: String
     var status: PromptStatus = .queued

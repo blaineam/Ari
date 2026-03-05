@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct DeviceInfo: Codable, Identifiable {
+struct DeviceInfo: Codable, Identifiable, Equatable {
     var id: String              // Unique device identifier
     var name: String            // User-friendly device name
     var platform: DevicePlatform
@@ -38,7 +38,7 @@ struct DeviceInfo: Codable, Identifiable {
         }
     }
 
-    struct DeviceCapabilities: Codable {
+    struct DeviceCapabilities: Codable, Equatable {
         var hasLocalModel: Bool = false
         var localModelName: String?
         var canExecuteCode: Bool = false   // macOS only
