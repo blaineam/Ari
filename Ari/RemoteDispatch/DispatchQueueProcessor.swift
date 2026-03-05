@@ -72,16 +72,31 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     func loadQueue() -> [QueuedPrompt] {
-        guard let url = queueURL() else { return [] }
+        guard let queue = loadQueueSafe() else { return queueItems }
+        return queue
+    }
+
+    /// Returns nil on file read/decode failure (iCloud sync in progress, partial write, etc.)
+    /// Returns [] only when the queue is genuinely empty and successfully decoded
+    private func loadQueueSafe() -> [QueuedPrompt]? {
+        guard let url = queueURL() else { return nil }
 
         // Ensure the file is downloaded from iCloud (iOS doesn't auto-download)
         ensureDownloaded(url)
 
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return []  // File doesn't exist = genuinely empty queue
+        }
+
         do {
             let data = try Data(contentsOf: url)
+            if data.isEmpty { return [] }
             return try decoder.decode([QueuedPrompt].self, from: data)
         } catch {
-            return []
+            // File read or decode failed — likely iCloud sync in progress
+            // Return nil so callers can keep using last-known state
+            print("⚠️ DispatchQueue read failed (iCloud sync?): \(error.localizedDescription)")
+            return nil
         }
     }
 
@@ -173,7 +188,11 @@ class DispatchQueueProcessor: ObservableObject {
     // MARK: - Processing
 
     private func checkForWork() async {
-        let queue = loadQueue()
+        // Use loadQueueSafe to avoid clearing state on iCloud sync failures
+        guard let queue = loadQueueSafe() else {
+            // File read failed (iCloud sync in progress) — keep last-known queueItems
+            return
+        }
         // Only update @Published if values actually changed to avoid unnecessary SwiftUI re-renders
         // (which would dismiss any open Menu/popover)
         if queue != queueItems {
