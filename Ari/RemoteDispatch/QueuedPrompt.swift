@@ -43,6 +43,15 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     // Conversation context
     var conversationID: UUID?
 
+    // Model to use on remote device (passthrough from sender)
+    var selectedProvider: String?   // ModelProvider raw value (e.g. "Local", "OpenAI")
+    var selectedModel: String?      // Model identifier (e.g. "qwen3.5-4b-Q4_K_M.gguf", "gpt-4o")
+
+    // Batch grouping for template/repeat dispatches
+    var batchID: UUID?              // Groups related prompts together
+    var batchIndex: Int?            // Position in batch (1-based)
+    var batchTotal: Int?            // Total items in batch
+
     enum PromptStatus: String, Codable {
         case queued
         case assigned

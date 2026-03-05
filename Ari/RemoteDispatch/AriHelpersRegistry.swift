@@ -147,8 +147,12 @@ class AriHelpersRegistry: ObservableObject {
     private func sendHeartbeat() async {
         guard let url = heartbeatURL(for: DeviceIdentification.deviceID) else { return }
 
+        // Gather available local models for broadcasting
+        let localModels = DeviceIdentification.getAvailableLocalModels()
+
         let currentDevice = DeviceIdentification.currentDeviceInfo(
-            canExecuteCode: DeviceIdentification.platform == .macOS
+            canExecuteCode: DeviceIdentification.platform == .macOS,
+            availableLocalModels: localModels.isEmpty ? nil : localModels
         )
 
         // Write ONLY this device's info — no reading/modifying shared state

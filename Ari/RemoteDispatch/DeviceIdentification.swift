@@ -59,7 +59,8 @@ struct DeviceIdentification {
         hasLocalModel: Bool = false,
         localModelName: String? = nil,
         canExecuteCode: Bool = false,
-        hasActiveCodeSession: Bool = false
+        hasActiveCodeSession: Bool = false,
+        availableLocalModels: [String]? = nil
     ) -> DeviceInfo {
         DeviceInfo(
             id: deviceID,
@@ -70,8 +71,26 @@ struct DeviceIdentification {
                 hasLocalModel: hasLocalModel,
                 localModelName: localModelName,
                 canExecuteCode: canExecuteCode,
-                hasActiveCodeSession: hasActiveCodeSession
+                hasActiveCodeSession: hasActiveCodeSession,
+                availableLocalModels: availableLocalModels
             )
         )
+    }
+
+    /// Scan Documents directory for available .gguf model files
+    static func getAvailableLocalModels() -> [String] {
+        guard let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return []
+        }
+
+        do {
+            let contents = try FileManager.default.contentsOfDirectory(at: documentsPath, includingPropertiesForKeys: nil)
+            return contents
+                .filter { $0.pathExtension == "gguf" }
+                .map { $0.lastPathComponent }
+                .sorted()
+        } catch {
+            return []
+        }
     }
 }
