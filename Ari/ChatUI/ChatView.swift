@@ -1236,7 +1236,8 @@ struct ChatView: View {
                     prompt: inputText,
                     modelName: getCurrentModelName(),
                     modelProvider: modelInfo.provider.rawValue,
-                    modelID: modelInfo.model
+                    modelID: modelInfo.model,
+                    imageCount: selectedImages.count
                 ) { deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate in
                     queuePromptForRemoteDispatch(
                         deviceID: deviceID,
@@ -2521,17 +2522,20 @@ struct ChatView: View {
                 let isBatch = !batchIDs.isEmpty
                 let processing = prompts.first(where: { $0.status == .processing })
 
-                // Calculate batch progress
-                let batchTotal: Int
-                let batchCompleted: Int
-                if isBatch, let firstBatchID = batchIDs.first {
-                    let batchPrompts = prompts.filter { $0.batchID == firstBatchID }
-                    batchTotal = batchPrompts.first?.batchTotal ?? batchPrompts.count
-                    batchCompleted = batchPrompts.filter { $0.status == .completed }.count
-                } else {
-                    batchTotal = active.count + completed.count
-                    batchCompleted = completed.count
-                }
+                // Calculate batch progress (use closures to avoid if/else let in @ViewBuilder)
+                let batchTotal: Int = {
+                    if isBatch, let firstBatchID = batchIDs.first {
+                        let batchPrompts = prompts.filter { $0.batchID == firstBatchID }
+                        return batchPrompts.first?.batchTotal ?? batchPrompts.count
+                    }
+                    return active.count + completed.count
+                }()
+                let batchCompleted: Int = {
+                    if isBatch, let firstBatchID = batchIDs.first {
+                        return prompts.filter { $0.batchID == firstBatchID && $0.status == .completed }.count
+                    }
+                    return completed.count
+                }()
 
                 // Check if paused (any active prompt has pauseRequested)
                 let isPaused = active.contains(where: { $0.pauseRequested })
@@ -4572,7 +4576,8 @@ struct ChatView: View {
 
         // Submit through background execution path (message: parameter routes via remoteDispatchTargetConversationID)
         // Note: executeQuery(message:) appends the user message to the conversation internally
-        executeQuery(message: queuedPrompt.prompt, overrideProvider: overrideProvider, overrideModel: overrideModel)
+        // Pass image data from QueuedPrompt if present (for vision-capable model dispatch)
+        executeQuery(message: queuedPrompt.prompt, overrideProvider: overrideProvider, overrideModel: overrideModel, imageData: queuedPrompt.imageData)
 
         // Wait for the response to complete
         // Poll until the conversation is no longer loading
@@ -6484,6 +6489,28 @@ struct ChatView: View {
         guard !inputText.isEmpty else { return }
         guard let conversationID = chatModel.current?.id else { return }
 
+        // Compress selected images for remote transmission (if any)
+        var compressedImages: [Data]? = nil
+        #if os(iOS)
+        if !selectedImages.isEmpty {
+            let compressed = selectedImages.compactMap { $0.compressedForAPI() }
+            if !compressed.isEmpty {
+                compressedImages = compressed
+                print("📤 Compressed \(compressed.count) images for remote dispatch")
+            }
+            selectedImages.removeAll()
+        }
+        #else
+        if !selectedImages.isEmpty {
+            let compressed = selectedImages.compactMap { $0.compressedForAPI() }
+            if !compressed.isEmpty {
+                compressedImages = compressed
+                print("📤 Compressed \(compressed.count) images for remote dispatch")
+            }
+            selectedImages.removeAll()
+        }
+        #endif
+
         // Detect templates and expand permutations (unless user disabled template detection)
         let isTemplate = !disableTemplate && PromptTemplateParser.isTemplatedPrompt(inputText)
         var prompts: [String] = []
@@ -6525,6 +6552,7 @@ struct ChatView: View {
             qp.batchID = batchID
             qp.batchIndex = prompts.count > 1 ? index + 1 : nil
             qp.batchTotal = batchTotal
+            qp.imageData = compressedImages  // Attach images to each prompt in batch
 
             dispatchProcessor.enqueue(qp)
         }
@@ -6535,7 +6563,7 @@ struct ChatView: View {
 
         // Clear input
         inputText = ""
-        print("📤 Queued \(prompts.count) prompt(s) for remote dispatch to device: \(deviceID ?? "any") using \(modelProvider)/\(modelID)")
+        print("📤 Queued \(prompts.count) prompt(s) for remote dispatch to device: \(deviceID ?? "any") using \(modelProvider)/\(modelID), images: \(compressedImages?.count ?? 0)")
     }
 
     func queryLLM() {
@@ -6744,7 +6772,7 @@ struct ChatView: View {
         executeQuery()
     }
     
-    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil) {
+    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil, imageData: [Data]? = nil) {
         print("🔵 executeQuery() called - message: \(message?.prefix(50) ?? "nil"), inputText: \(inputText.prefix(50)), pendingUserMessage: \(pendingUserMessage.prefix(50))")
         print("🔵 Current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
         print("🔵 Model overrides - provider: \(overrideProvider?.rawValue ?? "nil"), model: \(overrideModel ?? "nil")")
@@ -7016,21 +7044,39 @@ struct ChatView: View {
             var documentSavedURLs: [URL]? = nil
             
             // Store images temporarily for bot.respond before clearing from UI
+            // For remote dispatch, images arrive as pre-compressed Data from QueuedPrompt
             #if os(iOS)
-            let imagesToProcess: [UIImage] = selectedImages
+            let imagesToProcess: [UIImage]
+            if let remoteImages = imageData, !remoteImages.isEmpty {
+                imagesToProcess = remoteImages.compactMap { UIImage(data: $0) }
+                print("📸 Remote dispatch: decoded \(imagesToProcess.count) images from QueuedPrompt data")
+            } else {
+                imagesToProcess = selectedImages
+            }
             #else
-            let imagesToProcess: [NSImage] = selectedImages
+            let imagesToProcess: [NSImage]
+            if let remoteImages = imageData, !remoteImages.isEmpty {
+                imagesToProcess = remoteImages.compactMap { NSImage(data: $0) }
+                print("📸 Remote dispatch: decoded \(imagesToProcess.count) images from QueuedPrompt data")
+            } else {
+                imagesToProcess = selectedImages
+            }
             #endif
 
-            // Save selected images if present and clear them immediately from UI
+            // Save images if present and clear from UI
+            // For remote dispatch images (imageData), save them but don't touch selectedImages
             var userImageSavedURLs: [String] = []
             #if os(iOS)
-            if !selectedImages.isEmpty {
+            if imageData != nil && !imagesToProcess.isEmpty {
+                userImageSavedURLs = await saveUserImages(imagesToProcess)
+            } else if !selectedImages.isEmpty {
                 userImageSavedURLs = await saveUserImages(selectedImages)
                 selectedImages.removeAll()  // Clear immediately after saving
             }
             #elseif os(macOS)
-            if !selectedImages.isEmpty {
+            if imageData != nil && !imagesToProcess.isEmpty {
+                userImageSavedURLs = await saveUserImagesMacOS(imagesToProcess)
+            } else if !selectedImages.isEmpty {
                 userImageSavedURLs = await saveUserImagesMacOS(selectedImages)
                 selectedImages.removeAll()  // Clear immediately after saving
             }
