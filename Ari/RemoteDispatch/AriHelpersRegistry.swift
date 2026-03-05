@@ -2,7 +2,9 @@
 //  AriHelpersRegistry.swift
 //  Ari
 //
-//  Device discovery and heartbeat system via iCloud Documents
+//  Device discovery and heartbeat system via iCloud Documents.
+//  Each device writes its OWN heartbeat file (AriHelper_<deviceID>.json)
+//  to avoid read-modify-write race conditions on a shared file.
 //
 
 import Foundation
@@ -15,7 +17,8 @@ class AriHelpersRegistry: ObservableObject {
     @Published var registeredDevices: [DeviceInfo] = []
     @Published var isRunning = false
 
-    private let registryFilename = "AriHelpers.json"
+    private let heartbeatPrefix = "AriHelper_"
+    private let heartbeatExtension = ".json"
     private var heartbeatTimer: Timer?
     private var refreshTimer: Timer?
     private let encoder = JSONEncoder()
@@ -31,6 +34,9 @@ class AriHelpersRegistry: ObservableObject {
     func start() {
         guard !isRunning else { return }
         isRunning = true
+
+        // Migrate from old shared AriHelpers.json if it exists
+        Task { await migrateFromSharedRegistry() }
 
         // Send initial heartbeat
         Task { await sendHeartbeat() }
@@ -49,7 +55,7 @@ class AriHelpersRegistry: ObservableObject {
             }
         }
 
-        print("📡 AriHelpersRegistry started")
+        print("📡 AriHelpersRegistry started (per-device heartbeat files)")
     }
 
     func stop() {
@@ -61,73 +67,144 @@ class AriHelpersRegistry: ObservableObject {
         print("📡 AriHelpersRegistry stopped")
     }
 
-    // MARK: - Registry File I/O
+    // MARK: - Per-Device File I/O
 
-    private func registryURL() -> URL? {
+    /// Directory where heartbeat files are stored
+    private func heartbeatDirectory() -> URL? {
         guard let containerURL = iCloudManager.shared.getICloudContainerURL() else {
             return nil
         }
-        return containerURL.appendingPathComponent(registryFilename)
+        let dir = containerURL.appendingPathComponent("AriHelpers")
+        // Create directory if needed
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir
     }
 
-    private func loadRegistry() async -> DeviceRegistry {
-        guard let url = registryURL() else {
-            return DeviceRegistry()
-        }
+    /// URL for a specific device's heartbeat file
+    private func heartbeatURL(for deviceID: String) -> URL? {
+        heartbeatDirectory()?.appendingPathComponent("\(heartbeatPrefix)\(deviceID)\(heartbeatExtension)")
+    }
 
+    /// Read a single device's heartbeat file
+    private func loadDeviceInfo(from url: URL) -> DeviceInfo? {
+        ensureDownloaded(url)
         do {
             let data = try Data(contentsOf: url)
-            return try decoder.decode(DeviceRegistry.self, from: data)
+            return try decoder.decode(DeviceInfo.self, from: data)
         } catch {
-            // File might not exist yet
-            return DeviceRegistry()
+            return nil
         }
     }
 
-    private func saveRegistry(_ registry: DeviceRegistry) async {
-        guard let url = registryURL() else { return }
+    /// Read all device heartbeat files from the directory
+    private func loadAllDevices() -> [DeviceInfo] {
+        guard let dir = heartbeatDirectory() else { return [] }
 
+        // Trigger download of the directory contents
+        ensureDownloaded(dir)
+
+        var devices: [DeviceInfo] = []
         do {
-            let data = try encoder.encode(registry)
-            try data.write(to: url, options: .atomic)
+            let files = try FileManager.default.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: [.ubiquitousItemDownloadingStatusKey],
+                options: .skipsHiddenFiles
+            )
+
+            for file in files where file.lastPathComponent.hasPrefix(heartbeatPrefix)
+                                  && file.pathExtension == "json" {
+                ensureDownloaded(file)
+                if let device = loadDeviceInfo(from: file) {
+                    devices.append(device)
+                }
+            }
         } catch {
-            print("❌ Failed to save device registry: \(error)")
+            // Directory might not exist yet on this device
+        }
+
+        return devices
+    }
+
+    /// Trigger iCloud download if the file/directory is a cloud-only stub
+    private func ensureDownloaded(_ url: URL) {
+        do {
+            let resourceValues = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+            if resourceValues.isUbiquitousItem == true {
+                let status = resourceValues.ubiquitousItemDownloadingStatus
+                if status != .current {
+                    try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                }
+            }
+        } catch {
+            // Not an iCloud file or already downloaded — fine
         }
     }
 
     // MARK: - Heartbeat
 
     private func sendHeartbeat() async {
-        var registry = await loadRegistry()
+        guard let url = heartbeatURL(for: DeviceIdentification.deviceID) else { return }
 
         let currentDevice = DeviceIdentification.currentDeviceInfo(
             canExecuteCode: DeviceIdentification.platform == .macOS
         )
 
-        // Update or add current device
-        if let index = registry.devices.firstIndex(where: { $0.id == currentDevice.id }) {
-            registry.devices[index] = currentDevice
-        } else {
-            registry.devices.append(currentDevice)
+        // Write ONLY this device's info — no reading/modifying shared state
+        do {
+            let data = try encoder.encode(currentDevice)
+            try data.write(to: url, options: .atomic)
+        } catch {
+            print("❌ Failed to save heartbeat: \(error)")
         }
-
-        // Cleanup stale devices (offline > 5 minutes)
-        registry.devices.removeAll { device in
-            device.id != currentDevice.id && !device.isOnline
-        }
-
-        registry.lastUpdated = Date()
-        await saveRegistry(registry)
     }
 
     // MARK: - Refresh
 
     private func refreshRegistry() async {
-        let registry = await loadRegistry()
+        let allDevices = loadAllDevices()
 
-        // Update published list, excluding current device
+        // Filter: exclude current device, exclude stale devices (offline > 5 minutes)
         let currentID = DeviceIdentification.deviceID
-        registeredDevices = registry.devices.filter { $0.id != currentID }
+        let newDevices = allDevices.filter { $0.id != currentID && $0.isOnline }
+
+        // Only update @Published if values actually changed to avoid unnecessary SwiftUI re-renders
+        // (which would dismiss any open Menu/popover)
+        if newDevices != registeredDevices {
+            registeredDevices = newDevices
+        }
+
+        // Cleanup stale heartbeat files (offline > 1 hour) — only for non-current devices
+        await cleanupStaleHeartbeats(allDevices: allDevices)
+    }
+
+    /// Remove heartbeat files for devices that have been offline for over 1 hour
+    private func cleanupStaleHeartbeats(allDevices: [DeviceInfo]) async {
+        let currentID = DeviceIdentification.deviceID
+        for device in allDevices {
+            guard device.id != currentID else { continue }
+            // Only clean up very stale devices (1 hour)
+            if Date().timeIntervalSince(device.lastHeartbeat) > 3600 {
+                if let url = heartbeatURL(for: device.id) {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+        }
+    }
+
+    // MARK: - Migration
+
+    /// Migrate from old shared AriHelpers.json to per-device files
+    private func migrateFromSharedRegistry() async {
+        guard let containerURL = iCloudManager.shared.getICloudContainerURL() else { return }
+        let oldURL = containerURL.appendingPathComponent("AriHelpers.json")
+
+        guard FileManager.default.fileExists(atPath: oldURL.path) else { return }
+
+        // Try to delete the old shared file to avoid confusion
+        try? FileManager.default.removeItem(at: oldURL)
+        print("📡 Migrated: removed old shared AriHelpers.json")
     }
 
     // MARK: - Helpers

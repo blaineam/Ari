@@ -20,6 +20,13 @@ class DispatchQueueProcessor: ObservableObject {
     /// Callback to execute a prompt — set by ChatView to integrate with Bot/LLM
     var onExecutePrompt: ((QueuedPrompt, UUID) async -> String?)?
 
+    /// Callback when a prompt THIS device sent completes on a remote device
+    /// ChatView sets this to reload the conversation from iCloud
+    var onRemotePromptCompleted: ((QueuedPrompt) -> Void)?
+
+    /// Track prompt IDs we've already handled completion for (avoid duplicate reloads)
+    private var handledCompletions: Set<UUID> = []
+
     private var checkTimer: Timer?
     private let queueFilename = "DispatchQueue.json"
     private let encoder = JSONEncoder()
@@ -67,11 +74,29 @@ class DispatchQueueProcessor: ObservableObject {
     func loadQueue() -> [QueuedPrompt] {
         guard let url = queueURL() else { return [] }
 
+        // Ensure the file is downloaded from iCloud (iOS doesn't auto-download)
+        ensureDownloaded(url)
+
         do {
             let data = try Data(contentsOf: url)
             return try decoder.decode([QueuedPrompt].self, from: data)
         } catch {
             return []
+        }
+    }
+
+    /// Trigger iCloud download if the file is a cloud-only stub
+    private func ensureDownloaded(_ url: URL) {
+        do {
+            let resourceValues = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+            if resourceValues.isUbiquitousItem == true {
+                let status = resourceValues.ubiquitousItemDownloadingStatus
+                if status != .current {
+                    try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                }
+            }
+        } catch {
+            // Not an iCloud file or already downloaded — fine
         }
     }
 
@@ -141,14 +166,30 @@ class DispatchQueueProcessor: ObservableObject {
 
     private func checkForWork() async {
         let queue = loadQueue()
-        // Refresh published queue for UI status bar
-        queueItems = queue
-
-        guard !isProcessing else { return }
+        // Only update @Published if values actually changed to avoid unnecessary SwiftUI re-renders
+        // (which would dismiss any open Menu/popover)
+        if queue != queueItems {
+            queueItems = queue
+        }
 
         let currentDeviceID = DeviceIdentification.deviceID
 
-        // Find next prompt for this device
+        // Check for prompts THIS device sent that completed on a remote device
+        // This triggers a conversation reload so the sender sees the response
+        for prompt in queue {
+            if prompt.sourceDeviceID == currentDeviceID,
+               prompt.assignedDeviceID != currentDeviceID,
+               (prompt.status == .completed || prompt.status == .failed),
+               !handledCompletions.contains(prompt.id) {
+                handledCompletions.insert(prompt.id)
+                print("📥 Remote prompt completed: \(prompt.prompt.prefix(50))... status=\(prompt.status.rawValue)")
+                onRemotePromptCompleted?(prompt)
+            }
+        }
+
+        guard !isProcessing else { return }
+
+        // Find next prompt for this device to execute
         guard let prompt = queue.first(where: { qp in
             qp.status == .queued &&
             !qp.cancelRequested &&

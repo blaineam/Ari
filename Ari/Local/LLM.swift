@@ -65,16 +65,61 @@ open class LLM: ObservableObject {
     public var historyLimit: Int
     public var path: [CChar]
     
-    public func removeThinkText(from string: String) -> String {
-        guard let startRange = string.range(of: "<think>") else { return string }
-        let startIndex = startRange.upperBound
-        
-        if let endRange = string.range(of: "</think>", range: startIndex..<string.endIndex) {
-            let result = string.replacingCharacters(in: startRange.lowerBound..<endRange.upperBound, with: "")
-            return removeThinkText(from: result) // Handle nested cases recursively
-        } else {
-            return String(string[..<startRange.lowerBound])
+    /// Strips thinking blocks from model output for display.
+    /// When `isFinal` is true (called for history storage), returns empty string instead of indicator.
+    /// When `isFinal` is false (called during streaming), returns "Thinking..." indicator so user knows model is working.
+    public func removeThinkText(from string: String, isFinal: Bool = false) -> String {
+        var result = string
+        let thinkingIndicator = isFinal ? "" : "Thinking..."
+
+        // Handle standard <think>...</think> blocks (Qwen 3/3.5, DeepSeek)
+        while let startRange = result.range(of: "<think>") {
+            let startIndex = startRange.upperBound
+            if let endRange = result.range(of: "</think>", range: startIndex..<result.endIndex) {
+                result = result.replacingCharacters(in: startRange.lowerBound..<endRange.upperBound, with: "")
+            } else {
+                // No closing tag yet — strip from <think> to end (still streaming thinking)
+                let before = String(result[..<startRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                return before.isEmpty ? thinkingIndicator : before
+            }
         }
+
+        // Handle partial <think tag that hasn't completed yet during streaming
+        // e.g., output is just "<thin" or "<think" without the closing ">"
+        let trimmedForPartial = result.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedForPartial.isEmpty {
+            return result
+        }
+
+        // Check for incomplete <think> tag at the very start of output (streaming)
+        let thinkTag = "<think>"
+        if trimmedForPartial.count < thinkTag.count && thinkTag.hasPrefix(trimmedForPartial) {
+            // Output is just the beginning of a <think> tag — show indicator
+            return thinkingIndicator
+        }
+
+        // Handle Qwen 3.5 "Thinking Process:" pattern (untagged thinking output)
+        // Pattern: starts with "Thinking Process:" or "< Thinking Process:" before actual content
+        if trimmedForPartial.hasPrefix("Thinking Process:") ||
+           trimmedForPartial.hasPrefix("< Thinking Process:") ||
+           trimmedForPartial.hasPrefix("<\nThinking Process:") ||
+           trimmedForPartial.hasPrefix("**Thinking Process") {
+            // Find where the actual response starts (after the thinking block)
+            let responsePatterns = ["\n\n## ", "\n\n### ", "\n\n**Answer", "\n\n**Response",
+                                    "\n\nHere", "\n\nChanging", "\n\nTo ", "\n\nSure",
+                                    "\n\nI ", "\n\nThe ", "\n\nYes", "\n\nNo ", "\n\nOkay",
+                                    "\n\nBased on", "\n\nIn ", "\n\nIt ", "\n\nThis "]
+            for pattern in responsePatterns {
+                if let responseStart = result.range(of: pattern) {
+                    result = String(result[responseStart.lowerBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    return result
+                }
+            }
+            // Thinking still in progress — show indicator during streaming
+            return thinkingIndicator
+        }
+
+        return result
     }
     
     @Published public private(set) var output = ""    
@@ -100,6 +145,8 @@ open class LLM: ObservableObject {
         }
 
         for search in [
+            "</think>",
+            "<think>",
             "<</think>",
             "<<think>",
             "<</response>",
@@ -109,18 +156,17 @@ open class LLM: ObservableObject {
             "<｜begin▁of▁sentence｜>",
             "<｜Assistant｜>",
             "<｜User｜>",
-//            "<im_end>",
-//            "<im__end>",
-//            "<|im__end|>",
-//            "<im_start>assistant",
             "<|im__start|>assistant",
-//            "<im_start>system",
             "<|im__start|>system",
-//            "<im_start>user",
             "<|im__start|>user",
-//            "<im_start>",
-//            "<im__start>",
             "<|im__start|>",
+            // With special=true decode, these may appear as literal text
+            "<|im_end|>",
+            "<|im_start|>system",
+            "<|im_start|>user",
+            "<|im_start|>assistant",
+            "<|im_start|>",
+            "<|endoftext|>",
         ] {
             out = out.replacingOccurrences(of: search, with: "")
         }
@@ -244,6 +290,20 @@ open class LLM: ObservableObject {
                 self.stopSequence = stopSeq
                 self.stopSequenceLength = stopSeq.count - 1
             }
+            // Qwen 3.5 recommended sampling parameters (per official docs)
+            // Model always thinks by default; thinking output is stripped by removeThinkText()
+            if hasThinking {
+                // Thinking mode: temperature=1.0, top_p=0.95, top_k=20
+                self.topK = 20
+                self.topP = 0.95
+                self.temp = 1.0
+            } else {
+                // Non-thinking/general mode: temperature=0.7, top_p=0.8, top_k=20
+                self.topK = 20
+                self.topP = 0.8
+                self.temp = 0.7
+            }
+            print("✅ [INIT] Qwen 3.5 sampling: topK=\(self.topK), topP=\(self.topP), temp=\(self.temp)")
         } else if modelName.contains("qwen3") || modelName.contains("qwen-3") {
             let hasThinking = modelName.contains("thinking") || modelName.contains("2507")
             let t = Template.qwen3(nil, hasThinking)
@@ -520,22 +580,26 @@ open class LLM: ObservableObject {
         let samplerParams = llama_sampler_chain_default_params()
         let sampler = llama_sampler_chain_init(samplerParams)
         
+        let modelNameStr = String(cString: path).lowercased()
+        let isGemma = modelNameStr.contains("gemma")
+        let isQwen35 = modelNameStr.contains("qwen3.5") || modelNameStr.contains("qwen-3.5") || modelNameStr.contains("qwen3_5")
+
         llama_sampler_chain_add(sampler, llama_sampler_init_top_k(topK))
         llama_sampler_chain_add(sampler, llama_sampler_init_min_p(0.0, 1))
         llama_sampler_chain_add(sampler, llama_sampler_init_top_p(topP, 1))
         llama_sampler_chain_add(sampler, llama_sampler_init_temp(temp))
-        llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed))
-        
-        // Add DRY (Don't Repeat Yourself) sampler with proper configuration
-        // Parameters: vocab, dry_k, dry_base, dry_mult, dry_allowed_length, dry_penalty_last_n, seq_breakers, num_breakers
-        // dry_k: Number of top k tokens to consider for DRY penalty (4)
-        // dry_base: Base multiplier for DRY penalty (1.75)
-        // dry_mult: Multiplier for how much to amplify the penalty for repetitive patterns (3.0)
-        // dry_allowed_length: Allowed length before applying penalty (2)
-        // dry_penalty_last_n: How many recent tokens to check (-1 = all)
 
-        let modelNameStr = String(cString: path).lowercased()
-        let isGemma = modelNameStr.contains("gemma")
+        // Add presence penalty for Qwen 3.5 (recommended: 1.5 per official docs)
+        // This penalizes tokens that have already appeared, reducing repetitive loops.
+        // Applied after top_k/top_p to avoid scanning full vocabulary.
+        if isQwen35 {
+            llama_sampler_chain_add(sampler, llama_sampler_init_penalties(256, 1.0, 0.0, 1.5))
+        }
+
+        llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed))
+
+        // Add DRY (Don't Repeat Yourself) sampler with proper configuration
+        // Parameters: vocab, n_ctx_train, dry_multiplier, dry_base, dry_allowed_length, dry_penalty_last_n, seq_breakers, num_breakers
 
         // Skip DRY sampler for Gemma models - they seem sensitive to it
         if !isGemma {
@@ -550,9 +614,11 @@ open class LLM: ObservableObject {
                         let pointerArray = UnsafeMutablePointer<UnsafePointer<CChar>?>.allocate(capacity: 2)
                         pointerArray[0] = UnsafePointer(cString)
                         pointerArray[1] = nil
-                        // Check model type for stronger DRY settings
-                        if modelNameStr.contains("deepseek") || modelNameStr.contains("qwen") {
-                            // Much stronger DRY for DeepSeek and Qwen models
+                        if isQwen35 {
+                            // Moderate DRY for Qwen 3.5 since we already have presence penalty
+                            llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 4, 1.75, 3.0, 2, 256, pointerArray, 0))
+                        } else if modelNameStr.contains("deepseek") || modelNameStr.contains("qwen") {
+                            // Much stronger DRY for DeepSeek and Qwen 3 models
                             llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 8, 2.5, 5.0, 4, 512, pointerArray, 0))
                         } else {
                             // Standard DRY penalties for other models
@@ -562,8 +628,10 @@ open class LLM: ObservableObject {
                 }
             } else {
                 // Even without stop sequence, add DRY sampler with no sequence breakers
-                if modelNameStr.contains("deepseek") || modelNameStr.contains("qwen") {
-                    // Much stronger DRY for DeepSeek and Qwen models
+                if isQwen35 {
+                    llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 4, 1.75, 3.0, 2, 256, nil, 0))
+                } else if modelNameStr.contains("deepseek") || modelNameStr.contains("qwen") {
+                    // Much stronger DRY for DeepSeek and Qwen 3 models
                     llama_sampler_chain_add(sampler,llama_sampler_init_dry(llama_model_get_vocab(model), 8, 2.5, 5.0, 4, 512, nil, 0))
                 } else {
                     // Standard DRY penalties for other models
@@ -592,12 +660,25 @@ open class LLM: ObservableObject {
     private var recentOutput: String = ""  // Track raw output for character-level detection
     private let maxRecentTokens = 200
     private let maxRecentPhrases = 50
-    private let maxRecentOutput = 3000  // Characters to track
+    private let maxRecentOutput = 5000  // Characters to track (enough to see ~2 tool call blocks)
     private let repetitionThreshold = 4  // Require more repetitions before triggering
     private let phraseLength = 6  // Length of phrase to check for repetition
+    private var isGeneratingToolCall = false  // Tracks if we're inside a tool call JSON block
+    private var totalTokensGenerated = 0  // Total tokens in this generation (not windowed)
+    private var shebangCount = 0  // Persistent count of #!/ shebang lines across entire generation
 
     open func recoverFromLengthy(_ input: borrowing String, to output:  borrowing AsyncStream<String>.Continuation) {
         output.yield("tl;dr")
+    }
+
+    /// Returns true if a string consists of only a single character repeated (separator/divider lines).
+    /// e.g., "====", "----", "****", "────", "════" are all separator lines.
+    private func isSeparatorLine(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        // Check if all characters are the same (handles multi-byte chars like ═, ─, etc.)
+        let firstChar = trimmed.first!
+        return trimmed.allSatisfy { $0 == firstChar }
     }
 
     private func detectRepetition() -> Bool {
@@ -608,14 +689,106 @@ open class LLM: ObservableObject {
         // Check for exact token repetition
         guard recentTokens.count >= phraseLength else { return false }
 
+        // === CRITICAL CHECK: Repeated tool call blocks ===
+        // Detect the model looping by re-generating entire tool calls. The system prompt
+        // tells the model to use one tool at a time, so seeing {"tool" twice = loop.
+        // This check runs FIRST and ignores isGeneratingToolCall thresholds because
+        // macro-level loops (entire response blocks repeating) must always be caught.
+        if recentOutput.count >= 100 {
+            let toolMarker = "{\"tool\""
+            var markerCount = 0
+            var searchPos = recentOutput.startIndex
+            while let range = recentOutput.range(of: toolMarker, range: searchPos..<recentOutput.endIndex) {
+                markerCount += 1
+                searchPos = range.upperBound
+            }
+            if markerCount >= 2 {
+                print("🔴 [REPETITION] Repeated tool call blocks detected (\(markerCount) instances of '{\"tool\"')")
+                return true
+            }
+        }
+
+        // === CRITICAL CHECK: Multiple shebang lines ===
+        // #!/... should only appear once in a single generation (it's the first line of a script).
+        // Multiple shebangs means the model is regenerating the same script in a loop,
+        // even if each repetition is textually different (different format, rewritten code).
+        if shebangCount >= 3 {
+            print("🔴 [REPETITION] Multiple shebang lines detected (\(shebangCount) instances of '#!/')")
+            return true
+        }
+
+        // === CRITICAL CHECK: Tool call JSON + code fences ===
+        // The system prompt says "Do NOT wrap tool calls in markdown backticks or code fences."
+        // If we detect a tool call AND code fences, the model is format-thrashing in a loop
+        // (e.g., first attempt as JSON, then switches to markdown code blocks).
+        if isGeneratingToolCall && recentOutput.count >= 500 {
+            var fenceCount = 0
+            var searchPos = recentOutput.startIndex
+            while let range = recentOutput.range(of: "```", range: searchPos..<recentOutput.endIndex) {
+                fenceCount += 1
+                searchPos = range.upperBound
+            }
+            if fenceCount >= 2 {
+                print("🔴 [REPETITION] Tool call JSON + \(fenceCount) code fences — model is format-thrashing in a loop")
+                return true
+            }
+        }
+
+        // === CRITICAL CHECK: Large-block repetition ===
+        // Detect entire paragraphs, responses, or tool call blocks being repeated verbatim.
+        // A 200+ char exact substring appearing twice is almost never legitimate.
+        // This runs regardless of isGeneratingToolCall — macro loops must always be caught.
+        if recentOutput.count >= 600 {
+            for substringLength in [200, 400] {
+                if recentOutput.count >= substringLength * 3 {
+                    let lastChunk = String(recentOutput.suffix(substringLength))
+                    if isSeparatorLine(lastChunk) { continue }
+                    let searchRange = String(recentOutput.suffix(substringLength * 3).prefix(substringLength * 2))
+                    if searchRange.contains(lastChunk) {
+                        print("🔴 [REPETITION] Large-block repetition detected: \(substringLength)-char block repeated")
+                        return true
+                    }
+                }
+            }
+        }
+
+        // When generating tool call JSON (especially write_file with code content),
+        // legitimate code patterns can trigger false positives. Use higher thresholds
+        // to allow the model to finish generating the tool call while still catching
+        // genuine infinite loops.
+        //
+        // HOWEVER: after 400 tokens (~1200-2000 chars), the model should have completed
+        // its tool call. If it's still going, revert to normal (strict) thresholds to
+        // catch loops where the model regenerates similar-but-not-identical content.
+        let isLongGeneration = totalTokensGenerated >= 400
+        let useRelaxedThresholds = isGeneratingToolCall && !isLongGeneration
+
+        if isLongGeneration && isGeneratingToolCall {
+            // Log once when we transition to strict mode
+            if totalTokensGenerated == 400 {
+                print("🔧 [REPETITION] 400+ tokens in tool call generation — reverting to strict thresholds")
+            }
+        }
+
         // Get the last phrase
         let lastPhrase = recentTokens.suffix(phraseLength).joined()
         let trimmedPhrase = lastPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
         let isEmptyPhrase = trimmedPhrase.isEmpty
 
+        // Skip repetition check for separator/divider lines (e.g., "========", "--------")
+        // These are legitimate code output patterns
+        if isSeparatorLine(trimmedPhrase) { return false }
+
         // Check for phrase-level repetition
         // Use stricter threshold for empty/whitespace phrases (require 10+ reps vs 5 for content)
-        let thresholdForThisPhrase = isEmptyPhrase ? 10 : 5
+        // In tool calls, raise thresholds significantly — code has many repeating 6-token patterns
+        // (e.g., variable assignments, echo statements, comment lines)
+        let thresholdForThisPhrase: Int
+        if useRelaxedThresholds {
+            thresholdForThisPhrase = isEmptyPhrase ? 25 : 15
+        } else {
+            thresholdForThisPhrase = isEmptyPhrase ? 10 : 5
+        }
 
         var repetitionCount = 0
         for phrase in recentPhrases {
@@ -633,64 +806,97 @@ open class LLM: ObservableObject {
         }
 
         // Check for immediate repetition pattern (e.g., "the the the")
-        // Only trigger if the pattern is at least 3 consecutive repeats (18 tokens)
-        if recentTokens.count >= phraseLength * 3 {
-            let recentWords = Array(recentTokens.suffix(phraseLength * 3))
-            let pattern1 = recentWords.prefix(phraseLength).joined()
-            let pattern2 = recentWords.dropFirst(phraseLength).prefix(phraseLength).joined()
-            let pattern3 = recentWords.suffix(phraseLength).joined()
+        // In tool calls, require 5 consecutive repeats instead of 3 to avoid
+        // false positives on similar code blocks (e.g., repeated if-else patterns)
+        let immediateRepeatCount = useRelaxedThresholds ? 5 : 3
+        if recentTokens.count >= phraseLength * immediateRepeatCount {
+            let recentWords = Array(recentTokens.suffix(phraseLength * immediateRepeatCount))
+            var allMatch = true
+            let firstPattern = recentWords.prefix(phraseLength).joined()
+            for i in 1..<immediateRepeatCount {
+                let start = phraseLength * i
+                let pattern = Array(recentWords[start..<(start + phraseLength)]).joined()
+                if pattern != firstPattern {
+                    allMatch = false
+                    break
+                }
+            }
 
-            if pattern1 == pattern2 && pattern2 == pattern3 {
-                print("Immediate repetition detected: '\(pattern1)' repeated 3 times")
-                return true
+            if allMatch {
+                // Don't flag separator lines as repetition
+                if !isSeparatorLine(firstPattern) {
+                    print("Immediate repetition detected: '\(firstPattern)' repeated \(immediateRepeatCount) times")
+                    return true
+                }
             }
         }
 
         // Check for single token repetition (e.g., same word repeated many times)
-        // Made less strict: require 90% (18/20) instead of 80% (12/15)
+        // NOTE: Only skip the single-token check for short tokens — do NOT return false
+        // for the entire function, as that would skip all subsequent checks.
         if recentTokens.count >= 20 {
             let lastToken = recentTokens.last!
-            // Skip check for very short tokens (spaces, single chars) as they're often legitimate
-            guard lastToken.count > 1 else { return false }
+            if lastToken.count > 1 && !isSeparatorLine(lastToken) {
+                let lastTwentyTokens = recentTokens.suffix(20)
+                let sameTokenCount = lastTwentyTokens.filter { $0 == lastToken }.count
 
-            let lastTwentyTokens = recentTokens.suffix(20)
-            let sameTokenCount = lastTwentyTokens.filter { $0 == lastToken }.count
-
-            if sameTokenCount >= 18 {  // 90% of last 20 tokens are the same
-                print("Single token repetition detected: '\(lastToken)' repeated \(sameTokenCount) times in last 20 tokens")
-                return true
+                if sameTokenCount >= 18 {  // 90% of last 20 tokens are the same
+                    print("Single token repetition detected: '\(lastToken)' repeated \(sameTokenCount) times in last 20 tokens")
+                    return true
+                }
             }
         }
 
-        // Check for longer pattern repetition (15-25 tokens) - require 3 consecutive repeats
+        // Check for longer pattern repetition (15-25 tokens)
+        // In tool calls, require 5 consecutive repeats instead of 3 — code often has
+        // structurally similar blocks (functions, variable declarations) that repeat 3x legitimately
+        let longPatternRepeatCount = useRelaxedThresholds ? 5 : 3
         if recentTokens.count >= 75 {
             for patternLength in [15, 20, 25] {
-                if recentTokens.count >= patternLength * 3 {
-                    let pattern1 = Array(recentTokens.suffix(patternLength))
-                    let pattern2 = Array(recentTokens.suffix(patternLength * 2).prefix(patternLength))
-                    let pattern3 = Array(recentTokens.suffix(patternLength * 3).prefix(patternLength))
-                    if pattern1 == pattern2 && pattern2 == pattern3 {
-                        print("Long pattern repetition detected: \(patternLength) tokens repeating 3 times")
-                        return true
+                if recentTokens.count >= patternLength * longPatternRepeatCount {
+                    var allMatch = true
+                    let basePattern = Array(recentTokens.suffix(patternLength))
+                    for i in 1..<longPatternRepeatCount {
+                        let offset = patternLength * (i + 1)
+                        let comparePattern = Array(recentTokens.suffix(offset).prefix(patternLength))
+                        if basePattern != comparePattern {
+                            allMatch = false
+                            break
+                        }
+                    }
+                    if allMatch {
+                        // Don't flag if it's a separator line
+                        let joined = basePattern.joined()
+                        if !isSeparatorLine(joined) {
+                            print("Long pattern repetition detected: \(patternLength) tokens repeating \(longPatternRepeatCount) times")
+                            return true
+                        }
                     }
                 }
             }
         }
 
         // Check for character-level repetition (catches "..." loops, emoji loops, etc.)
+        // In tool calls, skip this check entirely for shorter substrings (20, 40) since
+        // code naturally has many repeating character patterns (indentation, similar lines).
+        // Only check longer substrings (60+) with a higher occurrence threshold.
         if recentOutput.count >= 200 {
-            // Check for repeating substrings of various lengths
-            for substringLength in [20, 40, 60] {
-                if recentOutput.count >= substringLength * 4 {
+            let substringLengths: [Int] = useRelaxedThresholds ? [60] : [20, 40, 60]
+            let charRepeatThreshold = useRelaxedThresholds ? 5 : 3  // Occurrences in search range
+
+            for substringLength in substringLengths {
+                if recentOutput.count >= substringLength * (charRepeatThreshold + 1) {
                     let lastChunk = String(recentOutput.suffix(substringLength))
-                    let searchRange = String(recentOutput.suffix(substringLength * 4).prefix(substringLength * 3))
+                    // Skip if the chunk is a separator line (all same character)
+                    if isSeparatorLine(lastChunk) { continue }
+                    let searchRange = String(recentOutput.suffix(substringLength * (charRepeatThreshold + 1)).prefix(substringLength * charRepeatThreshold))
                     // Count occurrences
                     var count = 0
                     var searchStart = searchRange.startIndex
                     while let range = searchRange.range(of: lastChunk, range: searchStart..<searchRange.endIndex) {
                         count += 1
                         searchStart = range.upperBound
-                        if count >= 3 {  // Require 4 total occurrences (3 in search + 1 current)
+                        if count >= charRepeatThreshold {
                             print("Character-level repetition detected: '\(lastChunk.prefix(30))...' repeated \(count + 1) times")
                             return true
                         }
@@ -699,31 +905,32 @@ open class LLM: ObservableObject {
             }
         }
 
-        // Check for alternating pattern (A B A B A B...) - require at least 16 tokens (8 complete alternations)
-        // This is more forgiving for legitimate conversational patterns
-        if recentTokens.count >= 16 {
-            let last16 = Array(recentTokens.suffix(16))
-            let token0 = last16[0]
-            let token1 = last16[1]
+        // Check for alternating pattern (A B A B A B...)
+        // In tool calls, require 24 tokens (12 alternations) to avoid false positives
+        let alternatingLength = useRelaxedThresholds ? 24 : 16
+        if recentTokens.count >= alternatingLength {
+            let lastTokens = Array(recentTokens.suffix(alternatingLength))
+            let token0 = lastTokens[0]
+            let token1 = lastTokens[1]
 
-            // Skip if tokens are the same
-            guard token0 != token1 else { return false }
-
-            // Check if pattern alternates perfectly: A B A B A B A B A B A B A B A B
-            var isAlternating = true
-            var idx = 0
-            while idx < 16 {
-                let expectedToken = (idx % 2 == 0) ? token0 : token1
-                if last16[idx] != expectedToken {
-                    isAlternating = false
-                    break
+            // Skip if tokens are the same or if both are separator characters
+            if token0 != token1 && !(isSeparatorLine(token0) && isSeparatorLine(token1)) {
+                // Check if pattern alternates perfectly
+                var isAlternating = true
+                var idx = 0
+                while idx < alternatingLength {
+                    let expectedToken = (idx % 2 == 0) ? token0 : token1
+                    if lastTokens[idx] != expectedToken {
+                        isAlternating = false
+                        break
+                    }
+                    idx += 1
                 }
-                idx += 1
-            }
 
-            if isAlternating {
-                print("Alternating pattern detected: '\(token0)' and '\(token1)' alternating 8 times")
-                return true
+                if isAlternating {
+                    print("Alternating pattern detected: '\(token0)' and '\(token1)' alternating \(alternatingLength / 2) times")
+                    return true
+                }
             }
         }
 
@@ -731,6 +938,8 @@ open class LLM: ObservableObject {
     }
 
     private func updateRepetitionTracking(_ token: String) {
+        totalTokensGenerated += 1
+
         // Add token to recent tokens
         recentTokens.append(token)
         if recentTokens.count > maxRecentTokens {
@@ -741,6 +950,32 @@ open class LLM: ObservableObject {
         recentOutput += token
         if recentOutput.count > maxRecentOutput {
             recentOutput = String(recentOutput.suffix(maxRecentOutput))
+        }
+
+        // Detect if we're generating a tool call JSON block (e.g., write_file with code content).
+        // Once detected, stays true for the rest of the generation to use higher repetition thresholds,
+        // preventing false positives on legitimate code patterns inside tool call content.
+        if !isGeneratingToolCall && recentOutput.count > 15 {
+            // Check for JSON tool call patterns: {"tool": or { "tool":
+            if recentOutput.contains("\"tool\"") && (recentOutput.contains("\"content\"") || recentOutput.contains("\"tool_calls\"")) {
+                isGeneratingToolCall = true
+                print("🔧 [REPETITION] Detected tool call JSON in output — raising repetition thresholds")
+            }
+        }
+
+        // Track shebang lines (#!/...) — these should only appear once per generation.
+        // Multiple shebangs = model regenerating scripts in a loop.
+        // Check if the token or the junction with previous output forms "#!/"
+        if token.contains("#!/") {
+            shebangCount += 1
+        } else if recentOutput.count >= 3 {
+            let tail = String(recentOutput.suffix(3))
+            if tail == "#!/" && shebangCount == 0 {
+                // First shebang was formed across a token boundary
+                shebangCount += 1
+            } else if tail.hasSuffix("#!/") {
+                shebangCount += 1
+            }
         }
 
         // Update phrase tracking
@@ -757,6 +992,9 @@ open class LLM: ObservableObject {
         recentTokens.removeAll()
         recentPhrases.removeAll()
         recentOutput = ""
+        isGeneratingToolCall = false
+        totalTokensGenerated = 0
+        shebangCount = 0
     }
     
     private func prepare(from input: borrowing String, to output: borrowing AsyncStream<String>.Continuation) -> Bool {
@@ -781,8 +1019,18 @@ open class LLM: ObservableObject {
         context = newContext
         var tokens = encode(input)
         print("🔍 [DEBUG] Encoded to \(tokens.count) tokens")
-        print("🔍 [DEBUG] Model end token: \(model.endToken), newline token: \(newlineToken)")
+
+        // Log special tokens with their decoded values for debugging
+        let bosToken = llama_vocab_bos(llama_model_get_vocab(model))
+        let eosToken = model.endToken
+        let eotToken = llama_vocab_eot(llama_model_get_vocab(model))
+        let metadataBOS = llama_vocab_get_add_bos(llama_model_get_vocab(model))
+        print("🔍 [DEBUG] BOS token: \(bosToken) (decoded: '\(model.decodeOnly(bosToken))'), metadata add_bos: \(metadataBOS)")
+        print("🔍 [DEBUG] EOS token: \(eosToken) (decoded: '\(model.decodeOnly(eosToken))')")
+        print("🔍 [DEBUG] EOT token: \(eotToken) (decoded: '\(eotToken >= 0 ? model.decodeOnly(eotToken) : "N/A")')")
+        print("🔍 [DEBUG] Newline token: \(newlineToken)")
         print("🔍 [DEBUG] Model vocab size: \(totalTokenCount)")
+        print("🔍 [DEBUG] First token in prompt: \(tokens.first.map { "ID=\($0), decoded='\(model.decodeOnly($0))'" } ?? "empty")")
         print("🔍 [DEBUG] Prompt token IDs: \(tokens)")
 
         // Decode prompt tokens to verify they're correct
@@ -878,11 +1126,15 @@ open class LLM: ObservableObject {
         }
 
         // Always clean common tokens and ALL variations
+        // With special=true in decode(), special tokens render as text — clean them here
         cleaned = cleaned
             .replacingOccurrences(of: "<start_of_turn>", with: "")
             .replacingOccurrences(of: "<end_of_turn>", with: "")
             .replacingOccurrences(of: "<bos>", with: "")
             .replacingOccurrences(of: "<eos>", with: "")
+            .replacingOccurrences(of: "<|im_end|>", with: "")
+            .replacingOccurrences(of: "<|im_start|>", with: "")
+            .replacingOccurrences(of: "<|endoftext|>", with: "")
 
         if cleaned.count != originalLength {
             print("🧹 [CLEAN] Removed \(originalLength - cleaned.count) chars: '\(text)' -> '\(cleaned)'")
@@ -909,9 +1161,24 @@ open class LLM: ObservableObject {
             saved.hasLoggedStopSequenceStatus = true
         }
 
-        guard let model = model, token != model.endToken else {
-            print("🔍 [DEBUG] End token reached (token ID: \(token))")
-            saved.hasLoggedStopSequenceStatus = false  // Reset for next generation
+        guard let model = model else {
+            print("🔍 [DEBUG] Model is nil in process()")
+            saved.hasLoggedStopSequenceStatus = false
+            return false
+        }
+
+        // Check end-of-generation tokens (EOS and EOT)
+        // Always stop on these — the model is signaling it's done generating.
+        // decode() now uses special=true so decoding special tokens won't crash.
+        let eotToken = llama_vocab_eot(llama_model_get_vocab(model))
+        if token == model.endToken {
+            print("🔍 [DEBUG] EOS token reached (token ID: \(token))")
+            saved.hasLoggedStopSequenceStatus = false
+            return false
+        }
+        if eotToken >= 0 && token == eotToken && eotToken != model.endToken {
+            print("🔍 [DEBUG] EOT token reached (token ID: \(token))")
+            saved.hasLoggedStopSequenceStatus = false
             return false
         }
         var word = decode(token)
@@ -1057,8 +1324,14 @@ open class LLM: ObservableObject {
         if trimmed.isEmpty { return true }
         if trimmed.contains("[Generation stopped: Repetitive output detected]") { return true }
         if trimmed == "..." || trimmed == ".." || trimmed == "." { return true }
+        if trimmed == "Thinking..." { return true }
         if trimmed.allSatisfy({ $0.isWhitespace || $0 == "." || $0 == "…" }) { return true }
-        if trimmed.count < 10 && !trimmed.contains(" ") { return true }  // Very short without spaces
+
+        // Don't flag short output as unhelpful if it looks like the start of real content
+        // (code blocks, markdown, punctuation that's part of a response)
+        if trimmed.count < 5 && !trimmed.contains(" ") && !trimmed.contains("`") && !trimmed.contains("#") {
+            return true
+        }
 
         return false
     }
@@ -1090,20 +1363,22 @@ open class LLM: ObservableObject {
         let response = getResponse(from: processedInput)
         var output = await makeOutputFrom(response)
 
-        // Final aggressive cleaning of ALL template tokens from output
+        // Final aggressive cleaning of ALL template tokens and thinking blocks from output
         output = cleanOutput(output)
+        output = removeThinkText(from: output, isFinal: true)
         print("🔍 [RESPOND] After final cleaning - length: \(output.count), content: '\(output.prefix(100))...'")
 
         // Check if output is unhelpful and replace with prompt guide
         if isUnhelpfulOutput(output) {
             print("✅ [RESPOND] Output is unhelpful, replacing with prompt guide for input: '\(input)'")
             output = getPromptGuide(for: input)
+            // DON'T add prompt guide to history — it would pollute the context for the
+            // next attempt, making the model more likely to produce another unhelpful response.
         } else {
             print("✅ [RESPOND] Output is acceptable")
+            history += [Chat(role: .user, content: input),
+                        Chat(role: .bot, content: output)]
         }
-
-        history += [Chat(role: .user, content: input),
-                    Chat(role: .bot, content: output)]
         let historyCount = history.count
         if historyLimit < historyCount {
             history.removeFirst(min(2, historyCount))
@@ -1206,19 +1481,22 @@ open class LLM: ObservableObject {
             // Regular text-only response
             await respond(to: processedInput) { [self] response in
                 await setOutput(to: "")
+                var rawOutput = ""
                 for await responseDelta in response {
                     update(responseDelta)
-                    await setOutput(to: output + responseDelta)
+                    rawOutput += responseDelta
+                    await setOutput(to: rawOutput)
                 }
                 update(nil)
-                let trimmedOutput = output.trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleanedOutput = removeThinkText(from: rawOutput, isFinal: true)
+                let trimmedOutput = cleanedOutput.trimmingCharacters(in: .whitespacesAndNewlines)
                 await setOutput(to: trimmedOutput.isEmpty ? "..." : trimmedOutput)
                 return output
             }
         }
     }
-    
-    
+
+
     private func resizeImage(_ image: UIImage, to size: CGSize) -> UIImage? {
         // Maintain aspect ratio while fitting within target size
         let aspectRatio = image.size.width / image.size.height
@@ -1346,18 +1624,21 @@ open class LLM: ObservableObject {
             // Regular text-only response
             await respond(to: processedInput) { [self] response in
                 await setOutput(to: "")
+                var rawOutput = ""
                 for await responseDelta in response {
                     update(responseDelta)
-                    await setOutput(to: output + responseDelta)
+                    rawOutput += responseDelta
+                    await setOutput(to: rawOutput)
                 }
                 update(nil)
-                let trimmedOutput = output.trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleanedOutput = removeThinkText(from: rawOutput, isFinal: true)
+                let trimmedOutput = cleanedOutput.trimmingCharacters(in: .whitespacesAndNewlines)
                 await setOutput(to: trimmedOutput.isEmpty ? "..." : trimmedOutput)
                 return output
             }
         }
     }
-    
+
     private func resizeImage(_ image: NSImage, to size: CGSize) -> NSImage? {
         // Create a new image with the target size
         let newImage = NSImage(size: size)
@@ -1624,15 +1905,28 @@ open class LLM: ObservableObject {
             llama_sampler_chain_add(sampler, llama_sampler_init_top_k(topK))
             llama_sampler_chain_add(sampler, llama_sampler_init_top_p(topP, 1))
             llama_sampler_chain_add(sampler, llama_sampler_init_temp(temp))
+
+            // Add presence penalty for Qwen 3.5 multimodal responses
+            let mmModelName = String(cString: path).lowercased()
+            if mmModelName.contains("qwen3.5") || mmModelName.contains("qwen-3.5") || mmModelName.contains("qwen3_5") {
+                llama_sampler_chain_add(sampler, llama_sampler_init_penalties(256, 1.0, 0.0, 1.5))
+            }
+
             llama_sampler_chain_add(sampler, llama_sampler_init_dist(seed))
 
             let token = llama_sampler_sample(sampler, context, -1)
 
-            // Check for cancellation or end token
-            guard !Task.isCancelled, token != model.endToken else { break }
+            // Check for cancellation
+            guard !Task.isCancelled else { break }
 
             // Decode token to string
             let tokenStr = model.decodeOnly(token)
+
+            // Check for end tokens (EOS and EOT) — always stop
+            let eotToken = llama_vocab_eot(llama_model_get_vocab(model))
+            if token == model.endToken || (eotToken >= 0 && token == eotToken) {
+                break
+            }
 
             // Track for repetition detection
             updateRepetitionTracking(tokenStr)
@@ -1641,7 +1935,7 @@ open class LLM: ObservableObject {
                 break
             }
 
-            // Check for stop sequence
+            // Check for stop sequence in decoded text
             if let stopSeq = stopSequence, tokenStr.contains(String(cString: Array(stopSeq))) {
                 break
             }
@@ -1675,10 +1969,12 @@ open class LLM: ObservableObject {
 
         await MainActor.run { [self, generatedOutput] in
             update(nil)
-            let trimmed = generatedOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Strip thinking blocks from multimodal output before display and history
+            let cleaned = removeThinkText(from: generatedOutput, isFinal: true)
+            let trimmed = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
             output = trimmed.isEmpty ? "..." : trimmed
 
-            // Add to history
+            // Add cleaned output to history (no thinking blocks)
             history.append(Chat(role: .user, content: "[Image attached] \(input)"))
             history.append(Chat(role: .bot, content: trimmed))
         }
@@ -1688,12 +1984,21 @@ open class LLM: ObservableObject {
     open func respond(to input: String) async {
         await respond(to: input) { [self] response in
             await setOutput(to: "")
+            // Accumulate raw output separately so removeThinkText (inside setOutput)
+            // can always see the full <think>...</think> block structure.
+            // Previously we did `output + responseDelta` where `output` was already cleaned,
+            // which stripped <think> but then leaked inner thinking content since </think>
+            // had no matching opening tag.
+            var rawOutput = ""
             for await responseDelta in response {
                 update(responseDelta)
-                await setOutput(to: output + responseDelta)
+                rawOutput += responseDelta
+                await setOutput(to: rawOutput)
             }
             update(nil)
-            let trimmedOutput = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Apply removeThinkText to complete raw output for final clean result
+            let cleanedOutput = removeThinkText(from: rawOutput, isFinal: true)
+            let trimmedOutput = cleanedOutput.trimmingCharacters(in: .whitespacesAndNewlines)
             await setOutput(to: trimmedOutput.isEmpty ? "..." : trimmedOutput)
             return output
         }
@@ -1771,12 +2076,15 @@ extension Model {
 
         var bufferLength = 16
         var buffer: [CChar] = .init(repeating: 0, count: bufferLength)
-        let actualLength = Int(llama_token_to_piece(llama_model_get_vocab(self), token, &buffer, Int32(bufferLength), 0, false))
+        // special=true so that special tokens (EOS, EOT, <|im_end|>, etc.) are decoded
+        // to their text representation instead of crashing or returning empty.
+        // cleanOutput() handles stripping any template tokens from the actual output.
+        let actualLength = Int(llama_token_to_piece(llama_model_get_vocab(self), token, &buffer, Int32(bufferLength), 0, true))
         guard 0 != actualLength else { return "" }
         if actualLength < 0 {
             bufferLength = -actualLength
             buffer = .init(repeating: 0, count: bufferLength)
-            llama_token_to_piece(self, token, &buffer, Int32(bufferLength), 0, false)
+            llama_token_to_piece(llama_model_get_vocab(self), token, &buffer, Int32(bufferLength), 0, true)
         } else {
             buffer.removeLast(bufferLength - actualLength)
         }
@@ -1789,12 +2097,31 @@ extension Model {
         return decoded
     }
 
-    public func encode(_ text: borrowing String) -> [Token] {
-        let addBOS = true
-        let count = Int32(text.cString(using: .utf8)!.count)
+    public func encode(_ text: borrowing String, addBOS: Bool? = nil) -> [Token] {
+        // Use the model's metadata to decide whether to add BOS, unless explicitly overridden
+        let shouldAddBOS: Bool
+        if let addBOS = addBOS {
+            shouldAddBOS = addBOS
+        } else {
+            // Respect the model's metadata: only add BOS for SPM vocabularies when metadata says to
+            let metadataBOS = llama_vocab_get_add_bos(llama_model_get_vocab(self))
+            if metadataBOS {
+                shouldAddBOS = llama_vocab_type(llama_model_get_vocab(self)) == LLAMA_VOCAB_TYPE_SPM
+            } else {
+                shouldAddBOS = false
+            }
+        }
+        // Use utf8.count for the byte length WITHOUT the null terminator.
+        // cString(using:).count includes the null terminator, which caused llama_tokenize
+        // to process the \0 byte as text, producing a stray token (e.g., token 188 on Qwen 3.5)
+        // that confused the model into immediately generating EOS.
+        let count = Int32(text.utf8.count)
         var tokenCount = count + 1
         let cTokens = UnsafeMutablePointer<llama_token>.allocate(capacity: Int(tokenCount)); defer { cTokens.deallocate() }
-        tokenCount = llama_tokenize(llama_model_get_vocab(self), text, count, cTokens, tokenCount, addBOS, false)
+        // parse_special=true so that special tokens like <|im_start|>, <|im_end|>, <end_of_turn>, etc.
+        // are tokenized as single special tokens rather than being split into individual characters.
+        // Without this, models like Qwen 3.5 can't recognize the chat template structure.
+        tokenCount = llama_tokenize(llama_model_get_vocab(self), text, count, cTokens, tokenCount, shouldAddBOS, true)
         let tokens = (0..<Int(tokenCount)).map { cTokens[$0] }
         return tokens
     }
@@ -1970,19 +2297,36 @@ public struct Template {
         return Template(
             system: ("<|im_start|>system\n", "<|im_end|>\n"),
             user: ("<|im_start|>user\n", (thinking ? " /think" : " /no_think") + "<|im_end|>\n"),
-            bot: ("<|im_start|>assistant\n", ""),
+            bot: ("<|im_start|>assistant\n", "<|im_end|>\n"),
             stopSequence: "<|im_end|>",
             systemPrompt: systemPrompt
         )
     }
 
     public static func qwen35(_ systemPrompt: String? = nil, _ thinking: Bool = false) -> Template {
+        // Qwen 3.5 uses standard ChatML format.
+        // IMPORTANT: Unlike Qwen 3, Qwen 3.5 does NOT support /think and /no_think soft switches.
+        //
+        // Non-thinking mode (default):
+        //   Prefix the assistant turn with an empty think block: <think>\n</think>\n\n
+        //   This is the standard Qwen 3.5 technique equivalent to enable_thinking=False
+        //   in the Jinja chat template. It prevents the model from entering the thinking phase.
+        //
+        // Thinking mode:
+        //   Use standard assistant prefix. Model will generate <think>...</think> before response.
+        //   removeThinkText() strips thinking blocks, showing only the final answer.
+        //
+        // Recommended sampling params (set in init):
+        //   Non-thinking: temperature=0.7, top_p=0.8, top_k=20, presence_penalty=1.5
+        //   Thinking:     temperature=1.0, top_p=0.95, top_k=20, presence_penalty=1.5
+        let defaultSystemPrompt = systemPrompt ?? "You are a helpful, friendly, and concise AI assistant."
+        let botPrefix = thinking ? "<|im_start|>assistant\n" : "<|im_start|>assistant\n<think>\n</think>\n\n"
         return Template(
             system: ("<|im_start|>system\n", "<|im_end|>\n"),
-            user: ("<|im_start|>user\n", (thinking ? " /think" : " /no_think") + "<|im_end|>\n"),
-            bot: ("<|im_start|>assistant\n", ""),
+            user: ("<|im_start|>user\n", "<|im_end|>\n"),
+            bot: (botPrefix, "<|im_end|>\n"),
             stopSequence: "<|im_end|>",
-            systemPrompt: systemPrompt
+            systemPrompt: defaultSystemPrompt
         )
     }
 
@@ -1997,7 +2341,7 @@ public struct Template {
             prefix: "<bos>",
             system: ("<start_of_turn>system\n", "<end_of_turn>\n"),
             user: ("<start_of_turn>user\n", "<end_of_turn>\n"),
-            bot: ("<start_of_turn>model\n", ""),  // Model generates content + <end_of_turn>
+            bot: ("<start_of_turn>model\n", "<end_of_turn>\n"),  // Suffix used for history messages; stop sequence handles current generation
             stopSequence: "<end_of_turn>",
             systemPrompt: defaultSystemPrompt
         )

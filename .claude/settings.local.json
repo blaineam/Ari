@@ -124,7 +124,8 @@
       "Bash(./scripts/check-llama-version.sh:*)",
       "Bash(../scripts/check-llama-version.sh:*)",
       "Bash(./scripts/build-llama-xcframework.sh:*)",
-      "WebFetch(domain:ai.google.dev)"
+      "WebFetch(domain:ai.google.dev)",
+      "Bash(git:*)"
     ],
     "deny": [],
     "ask": [],

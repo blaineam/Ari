@@ -36,6 +36,36 @@ class CodeSessionManager: ObservableObject {
     /// Currently active conversation ID for code session
     @Published var activeConversationID: UUID?
 
+    /// Brief feedback message for workspace actions (auto-clears after display)
+    struct WorkspaceFeedback: Equatable {
+        let message: String
+        let isError: Bool
+        let id: UUID = UUID() // Ensures each feedback is unique for .onChange
+        static func == (lhs: WorkspaceFeedback, rhs: WorkspaceFeedback) -> Bool {
+            lhs.id == rhs.id
+        }
+    }
+    @Published var workspaceFeedback: WorkspaceFeedback? = nil
+
+    /// Whether the shell helper script is installed (for unsandboxed command execution)
+    @Published var isShellHelperInstalled: Bool = ShellExecutor.isHelperInstalled
+
+    // MARK: - Shell Helper Setup
+
+    /// Install the shell helper script for unsandboxed command execution.
+    /// Presents an NSOpenPanel for the user to grant write access to Application Scripts.
+    func setupShellHelper() async {
+        do {
+            try await ShellExecutor.installHelper()
+            isShellHelperInstalled = true
+            workspaceFeedback = WorkspaceFeedback(message: "Shell access configured successfully", isError: false)
+        } catch is CancellationError {
+            workspaceFeedback = WorkspaceFeedback(message: "Shell setup cancelled", isError: true)
+        } catch {
+            workspaceFeedback = WorkspaceFeedback(message: "Shell setup failed: \(error.localizedDescription)", isError: true)
+        }
+    }
+
     // MARK: - Private
 
     /// One WorkspaceManager per workspace URL
@@ -173,6 +203,7 @@ class CodeSessionManager: ObservableObject {
         // Don't add duplicates
         guard !workspaceURLs.contains(where: { $0.path == url.path }) else {
             print("📂 Workspace already added: \(url.path)")
+            workspaceFeedback = WorkspaceFeedback(message: "Workspace already added: \(url.lastPathComponent)", isError: false)
             return
         }
 
@@ -187,6 +218,7 @@ class CodeSessionManager: ObservableObject {
             UserDefaults.standard.set(bookmark, forKey: bookmarkKey(for: conversationID, url: url))
         } catch {
             print("⚠️ Could not create security-scoped bookmark: \(error)")
+            workspaceFeedback = WorkspaceFeedback(message: "Bookmark failed for \(url.lastPathComponent) — access may not persist", isError: true)
         }
 
         let manager = WorkspaceManager(url: url, bookmark: workspaceBookmarks[url])
@@ -198,7 +230,18 @@ class CodeSessionManager: ObservableObject {
         activeConversationID = conversationID
 
         saveStateToConversation(conversationID, chatModel: chatModel)
-        print("📂 Workspace added for conversation \(conversationID): \(url.path)")
+
+        // Check if shell helper is installed — if not, prompt setup automatically
+        if !ShellExecutor.isHelperInstalled {
+            workspaceFeedback = WorkspaceFeedback(message: "Added workspace: \(url.lastPathComponent). Setting up shell access...", isError: false)
+            print("📂 Workspace added for conversation \(conversationID): \(url.path)")
+            Task {
+                await setupShellHelper()
+            }
+        } else {
+            workspaceFeedback = WorkspaceFeedback(message: "Added workspace: \(url.lastPathComponent)", isError: false)
+            print("📂 Workspace added for conversation \(conversationID): \(url.path)")
+        }
     }
 
     /// Remove a workspace URL from the current conversation
@@ -219,6 +262,7 @@ class CodeSessionManager: ObservableObject {
             isActive = false
         }
 
+        workspaceFeedback = WorkspaceFeedback(message: "Removed workspace: \(url.lastPathComponent)", isError: false)
         print("📂 Workspace removed: \(url.path)")
     }
 
@@ -256,6 +300,7 @@ class CodeSessionManager: ObservableObject {
             saveStateToConversation(convID, chatModel: chatModel)
         }
 
+        workspaceFeedback = WorkspaceFeedback(message: "Code session deactivated", isError: false)
         print("📂 Code session deactivated")
     }
 
@@ -401,6 +446,11 @@ class CodeSessionManager: ObservableObject {
         ### read_file
         Read the contents of a file. The path is relative to a workspace root.
         {"tool": "read_file", "path": "relative/path/to/file"}
+        {"tool": "read_file", "path": "relative/path/to/file", "start_line": 10, "end_line": 50}
+        - `path` (required): file path relative to workspace root
+        - `start_line` (optional): first line number to read (1-based). If omitted, reads from the beginning
+        - `end_line` (optional): last line number to read (1-based, inclusive). If omitted, reads to the end
+        - Output includes line numbers for reference. Large files (>500 lines) are automatically paginated — use start_line/end_line to read specific sections
 
         ### write_file
         Write content to a file (creates or overwrites). Properly escape the content as a JSON string.
@@ -586,7 +636,9 @@ class CodeSessionManager: ObservableObject {
             guard let (workspace, _) = findWorkspace(for: path) else {
                 throw ToolError.noWorkspace
             }
-            return try workspace.readFile(relativePath: path)
+            let startLine = call.parameters["start_line"].flatMap { Int($0) }
+            let endLine = call.parameters["end_line"].flatMap { Int($0) }
+            return try workspace.readFile(relativePath: path, startLine: startLine, endLine: endLine)
 
         case "write_file":
             guard let path = call.parameters["path"],
