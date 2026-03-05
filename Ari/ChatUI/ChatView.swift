@@ -7267,7 +7267,9 @@ struct ChatView: View {
             // Skip keyword detection and stale pending flags for background executions (remote dispatch)
             let shouldCheckKeywords = !skipKeywordImageDetection && !isBackgroundExecution
             skipKeywordImageDetection = false  // Reset flag
-            let isImageReq = (!isBackgroundExecution && pendingIsImageRequest) || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
+            // Force image generation for image-only providers (DrawThings) even during background execution
+            let isDrawThingsProvider = conversationProvider == .drawThings
+            let isImageReq = isDrawThingsProvider || (!isBackgroundExecution && pendingIsImageRequest) || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
             let isVideoReq = (!isBackgroundExecution && pendingIsVideoRequest) || isVideoGenerationRequest(temporaryInput, conversation: currentConversation)
 
             print("🤖 About to process query - conversation provider: \(conversationProvider.rawValue), model: \(conversationModel)")
