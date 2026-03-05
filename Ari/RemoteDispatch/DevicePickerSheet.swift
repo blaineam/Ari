@@ -73,6 +73,16 @@ struct DevicePickerSheet: View {
         return providers.compactMap { ModelProvider(rawValue: $0) }
     }
 
+    /// Available Ollama models on the selected remote device
+    private var remoteAvailableOllamaModels: [String] {
+        selectedDevice?.capabilities.availableOllamaModels ?? []
+    }
+
+    /// Available Draw Things models on the selected remote device
+    private var remoteAvailableDrawThingsModels: [String] {
+        selectedDevice?.capabilities.availableDrawThingsModels ?? []
+    }
+
     /// Whether an override is active (any model or provider override)
     private var hasOverride: Bool {
         overrideModelID != nil || overrideProvider != nil
@@ -96,6 +106,9 @@ struct DevicePickerSheet: View {
         if let overrideModel = overrideModelID, let overrideProv = overrideProvider {
             if overrideProv == .local {
                 return overrideModel.replacingOccurrences(of: ".gguf", with: "")
+            }
+            if overrideProv == .ollama || overrideProv == .drawThings {
+                return overrideModel
             }
             return ModelSelectionHelper.getDisplayName(for: overrideModel, provider: overrideProv)
         }
@@ -190,7 +203,7 @@ struct DevicePickerSheet: View {
                             }
 
                             // Show override options when a specific device is selected
-                            if selectedDeviceID != nil && (!remoteAvailableModels.isEmpty || !remoteAvailableCloudProviders.isEmpty) {
+                            if selectedDeviceID != nil && (!remoteAvailableModels.isEmpty || !remoteAvailableCloudProviders.isEmpty || !remoteAvailableOllamaModels.isEmpty || !remoteAvailableDrawThingsModels.isEmpty) {
                                 Divider()
 
                                 // Default: use sender's model
@@ -231,6 +244,54 @@ struct DevicePickerSheet: View {
                                             }
                                             .buttonStyle(.plain)
                                         }
+                                    }
+                                }
+
+                                // Ollama models section
+                                if !remoteAvailableOllamaModels.isEmpty {
+                                    Text("Ollama")
+                                        .font(.caption2)
+                                        .fontWeight(.semibold)
+                                        .foregroundColor(.secondary)
+                                        .padding(.top, 4)
+
+                                    ForEach(remoteAvailableOllamaModels, id: \.self) { model in
+                                        Button(action: { selectOverride(provider: .ollama, model: model) }) {
+                                            HStack {
+                                                Image(systemName: isSelected(provider: .ollama, model: model) ? "checkmark.circle.fill" : "circle")
+                                                    .foregroundColor(isSelected(provider: .ollama, model: model) ? .accentColor : .secondary)
+                                                    .font(.system(size: 14))
+                                                Text(model)
+                                                    .font(.caption)
+                                                    .foregroundColor(.primary)
+                                                Spacer()
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+
+                                // Draw Things models section
+                                if !remoteAvailableDrawThingsModels.isEmpty {
+                                    Text("Draw Things")
+                                        .font(.caption2)
+                                        .fontWeight(.semibold)
+                                        .foregroundColor(.secondary)
+                                        .padding(.top, 4)
+
+                                    ForEach(remoteAvailableDrawThingsModels, id: \.self) { model in
+                                        Button(action: { selectOverride(provider: .drawThings, model: model) }) {
+                                            HStack {
+                                                Image(systemName: isSelected(provider: .drawThings, model: model) ? "checkmark.circle.fill" : "circle")
+                                                    .foregroundColor(isSelected(provider: .drawThings, model: model) ? .accentColor : .secondary)
+                                                    .font(.system(size: 14))
+                                                Text(model)
+                                                    .font(.caption)
+                                                    .foregroundColor(.primary)
+                                                Spacer()
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
                                     }
                                 }
 
