@@ -15,8 +15,9 @@ struct DevicePickerSheet: View {
     let modelName: String
     let modelProvider: String
     let modelID: String
+    let imageCount: Int
     let onSend: (String?, QueuedPrompt.ExecutionType, Int, String, String, Bool) -> Void
-    // (deviceID, executionType, repeatCount, modelProvider, modelID, expandTemplate)
+    // (deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate)
 
     @State private var selectedDeviceID: String? = nil
     @State private var executionType: QueuedPrompt.ExecutionType = .single
@@ -89,6 +90,18 @@ struct DevicePickerSheet: View {
                             Text(prompt)
                                 .lineLimit(3)
                                 .font(.body)
+
+                            if imageCount > 0 {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "photo.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.blue)
+                                    Text("\(imageCount) image\(imageCount == 1 ? "" : "s") attached")
+                                        .font(.caption)
+                                        .foregroundColor(.blue)
+                                }
+                                .padding(.top, 2)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -193,7 +206,7 @@ struct DevicePickerSheet: View {
                                             .foregroundColor(.primary)
                                     }
 
-                                    Slider(value: $repeatCount, in: 1...100, step: 1)
+                                    Slider(value: $repeatCount, in: 1...1000, step: 1)
                                         .tint(.purple)
                                 }
                             }

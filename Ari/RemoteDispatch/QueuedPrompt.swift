@@ -52,6 +52,9 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     var batchIndex: Int?            // Position in batch (1-based)
     var batchTotal: Int?            // Total items in batch
 
+    // Image attachments for vision-capable models (compressed JPEG Data, synced via iCloud)
+    var imageData: [Data]?          // Pre-compressed JPEG images from sender
+
     enum PromptStatus: String, Codable {
         case queued
         case assigned
