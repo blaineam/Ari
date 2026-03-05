@@ -4587,6 +4587,17 @@ struct ChatView: View {
             }
         }
 
+        // If Draw Things provider is selected, temporarily set the selected model via AppStorage
+        // (image generation reads from selectedDrawThingsModel AppStorage, not Bot instance)
+        var origDrawThingsModel: String? = nil
+        if overrideProvider == .drawThings, let model = overrideModel {
+            await MainActor.run {
+                origDrawThingsModel = self.selectedDrawThingsModel
+                self.selectedDrawThingsModel = model
+                print("📤 Remote dispatch: applied Draw Things model override → \(model)")
+            }
+        }
+
         // Execute in background — set target conversation ID and use message: parameter
         // This follows the same pattern as template/repeat background execution
         await MainActor.run {
@@ -4631,6 +4642,11 @@ struct ChatView: View {
                 self.veoAspectRatio = orig.5
                 self.veoResolution = orig.6
                 self.veoDuration = orig.7
+            }
+
+            // Restore original Draw Things model
+            if let orig = origDrawThingsModel {
+                self.selectedDrawThingsModel = orig
             }
         }
 

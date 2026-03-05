@@ -45,6 +45,8 @@ struct DeviceInfo: Codable, Identifiable, Equatable {
         var hasActiveCodeSession: Bool = false
         var availableLocalModels: [String]? = nil  // List of downloaded .gguf model filenames
         var availableCloudProviders: [String]? = nil  // ModelProvider raw values where API keys exist
+        var availableOllamaModels: [String]? = nil  // Model names from Ollama /api/tags
+        var availableDrawThingsModels: [String]? = nil  // Model display names from Draw Things
     }
 }
 

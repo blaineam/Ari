@@ -157,10 +157,35 @@ class AriHelpersRegistry: ObservableObject {
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty { cloudProviders.append(ModelProvider.anthropic.rawValue) }
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !key.isEmpty { cloudProviders.append(ModelProvider.gemini.rawValue) }
 
+        // Fetch available Ollama models if server is configured
+        var ollamaModels: [String]? = nil
+        let ollamaURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? ""
+        if !ollamaURL.isEmpty {
+            let client = CloudModelClient()
+            let models = await client.fetchOllamaModels(baseURL: ollamaURL)
+            if !models.isEmpty {
+                ollamaModels = models
+            }
+        }
+
+        // Fetch available Draw Things models if server is configured
+        var drawThingsModels: [String]? = nil
+        let drawThingsURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? ""
+        if !drawThingsURL.isEmpty {
+            let client = CloudModelClient()
+            let models = await client.fetchDrawThingsModels()
+            if !models.isEmpty {
+                // Store raw model keys for dispatch; keys are already cleaned by gRPC client
+                drawThingsModels = Array(models.keys).sorted()
+            }
+        }
+
         let currentDevice = DeviceIdentification.currentDeviceInfo(
             canExecuteCode: DeviceIdentification.platform == .macOS,
             availableLocalModels: localModels.isEmpty ? nil : localModels,
-            availableCloudProviders: cloudProviders.isEmpty ? nil : cloudProviders
+            availableCloudProviders: cloudProviders.isEmpty ? nil : cloudProviders,
+            availableOllamaModels: ollamaModels,
+            availableDrawThingsModels: drawThingsModels
         )
 
         // Write ONLY this device's info — no reading/modifying shared state

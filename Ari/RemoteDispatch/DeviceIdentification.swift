@@ -61,7 +61,9 @@ struct DeviceIdentification {
         canExecuteCode: Bool = false,
         hasActiveCodeSession: Bool = false,
         availableLocalModels: [String]? = nil,
-        availableCloudProviders: [String]? = nil
+        availableCloudProviders: [String]? = nil,
+        availableOllamaModels: [String]? = nil,
+        availableDrawThingsModels: [String]? = nil
     ) -> DeviceInfo {
         DeviceInfo(
             id: deviceID,
@@ -74,7 +76,9 @@ struct DeviceIdentification {
                 canExecuteCode: canExecuteCode,
                 hasActiveCodeSession: hasActiveCodeSession,
                 availableLocalModels: availableLocalModels,
-                availableCloudProviders: availableCloudProviders
+                availableCloudProviders: availableCloudProviders,
+                availableOllamaModels: availableOllamaModels,
+                availableDrawThingsModels: availableDrawThingsModels
             )
         )
     }
