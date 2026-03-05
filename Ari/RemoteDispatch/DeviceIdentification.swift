@@ -60,7 +60,8 @@ struct DeviceIdentification {
         localModelName: String? = nil,
         canExecuteCode: Bool = false,
         hasActiveCodeSession: Bool = false,
-        availableLocalModels: [String]? = nil
+        availableLocalModels: [String]? = nil,
+        availableCloudProviders: [String]? = nil
     ) -> DeviceInfo {
         DeviceInfo(
             id: deviceID,
@@ -72,7 +73,8 @@ struct DeviceIdentification {
                 localModelName: localModelName,
                 canExecuteCode: canExecuteCode,
                 hasActiveCodeSession: hasActiveCodeSession,
-                availableLocalModels: availableLocalModels
+                availableLocalModels: availableLocalModels,
+                availableCloudProviders: availableCloudProviders
             )
         )
     }
