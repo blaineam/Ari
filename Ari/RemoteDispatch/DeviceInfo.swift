@@ -43,6 +43,7 @@ struct DeviceInfo: Codable, Identifiable, Equatable {
         var localModelName: String?
         var canExecuteCode: Bool = false   // macOS only
         var hasActiveCodeSession: Bool = false
+        var availableLocalModels: [String]? = nil  // List of downloaded .gguf model filenames
     }
 }
 

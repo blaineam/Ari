@@ -139,6 +139,14 @@ class DispatchQueueProcessor: ObservableObject {
         }
     }
 
+    func togglePause(_ promptID: UUID, pause: Bool) {
+        var queue = loadQueue()
+        if let index = queue.firstIndex(where: { $0.id == promptID }) {
+            queue[index].pauseRequested = pause
+            saveQueue(queue)
+        }
+    }
+
     /// Get prompts for a specific conversation
     func getPrompts(for conversationID: UUID) -> [QueuedPrompt] {
         loadQueue().filter { $0.conversationID == conversationID }
@@ -190,11 +198,20 @@ class DispatchQueueProcessor: ObservableObject {
         guard !isProcessing else { return }
 
         // Find next prompt for this device to execute
-        guard let prompt = queue.first(where: { qp in
-            qp.status == .queued &&
-            !qp.cancelRequested &&
-            (qp.targetDeviceID == nil || qp.targetDeviceID == currentDeviceID)
-        }) else {
+        // Respect pause signals and batch ordering (lower batchIndex first)
+        guard let prompt = queue
+            .filter({ qp in
+                qp.status == .queued &&
+                !qp.cancelRequested &&
+                !qp.pauseRequested &&
+                (qp.targetDeviceID == nil || qp.targetDeviceID == currentDeviceID)
+            })
+            .sorted(by: { a, b in
+                // Prefer prompts with lower batchIndex for ordered execution
+                (a.batchIndex ?? 0) < (b.batchIndex ?? 0)
+            })
+            .first
+        else {
             return
         }
 

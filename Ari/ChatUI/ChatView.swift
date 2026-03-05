@@ -584,6 +584,7 @@ struct ChatView: View {
     @State private var isExecutingTemplate = false
     @State private var shouldStopTemplate = false
     @State private var templateTargetConversationID: UUID? = nil  // Track which conversation template belongs to
+    @State private var remoteDispatchTargetConversationID: UUID? = nil  // Track remote dispatch background execution target
     @State private var pendingIsImageRequest = false
     @State private var pendingIsVideoRequest = false
     @State private var showImageGenerationConfirmDialog = false
@@ -1230,11 +1231,20 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showingDevicePickerSheet) {
             PrivacyBlurWrapper {
-                DevicePickerSheet(prompt: inputText) { deviceID, executionType, repeatCount in
+                let modelInfo = getCurrentModelInfo()
+                DevicePickerSheet(
+                    prompt: inputText,
+                    modelName: getCurrentModelName(),
+                    modelProvider: modelInfo.provider.rawValue,
+                    modelID: modelInfo.model
+                ) { deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate in
                     queuePromptForRemoteDispatch(
                         deviceID: deviceID,
                         executionType: executionType,
-                        repeatCount: repeatCount
+                        repeatCount: repeatCount,
+                        modelProvider: modelProvider,
+                        modelID: modelID,
+                        disableTemplate: disableTemplate
                     )
                 }
             }
@@ -2503,58 +2513,101 @@ struct ChatView: View {
         if let conversationID = chatModel.current?.id {
             let prompts = dispatchProcessor.queueItems.filter { $0.conversationID == conversationID }
             let active = prompts.filter { $0.status == .queued || $0.status == .assigned || $0.status == .processing }
-            let processing = prompts.first(where: { $0.status == .processing })
+            let completed = prompts.filter { $0.status == .completed }
 
             if !active.isEmpty {
+                // Group by batch for batch progress display
+                let batchIDs = Set(active.compactMap(\.batchID))
+                let isBatch = !batchIDs.isEmpty
+                let processing = prompts.first(where: { $0.status == .processing })
+
+                // Calculate batch progress
+                let batchTotal: Int
+                let batchCompleted: Int
+                if isBatch, let firstBatchID = batchIDs.first {
+                    let batchPrompts = prompts.filter { $0.batchID == firstBatchID }
+                    batchTotal = batchPrompts.first?.batchTotal ?? batchPrompts.count
+                    batchCompleted = batchPrompts.filter { $0.status == .completed }.count
+                } else {
+                    batchTotal = active.count + completed.count
+                    batchCompleted = completed.count
+                }
+
+                // Check if paused (any active prompt has pauseRequested)
+                let isPaused = active.contains(where: { $0.pauseRequested })
+
                 HStack(spacing: 8) {
                     if let proc = processing {
-                        // Show processing status
+                        // Show processing status with spinner
                         ProgressView()
                             .scaleEffect(0.7)
                         #if os(iOS)
-                            .progressViewStyle(CircularProgressViewStyle(tint: .orange))
+                            .progressViewStyle(CircularProgressViewStyle(tint: .purple))
                         #endif
+                    } else if isPaused {
+                        Image(systemName: "pause.circle.fill")
+                            .foregroundColor(.purple)
+                            .font(.caption)
+                    } else {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .foregroundColor(.purple)
+                            .font(.caption)
+                    }
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Processing on \(proc.assignedDeviceID ?? "remote device")")
+                    VStack(alignment: .leading, spacing: 2) {
+                        if isBatch {
+                            Text("Remote: \(batchCompleted)/\(batchTotal)")
+                                .font(.caption)
+                                .fontWeight(.medium)
+                                .foregroundColor(.primary)
+                        } else if processing != nil {
+                            Text("Remote: processing...")
+                                .font(.caption)
+                                .fontWeight(.medium)
+                                .foregroundColor(.primary)
+                        } else {
+                            Text("\(active.count) prompt\(active.count == 1 ? "" : "s") queued")
                                 .font(.caption)
                                 .foregroundColor(.primary)
-                                .lineLimit(1)
-
-                            if proc.progress > 0 {
-                                ProgressView(value: proc.progress)
-                                    .tint(.orange)
-                                    .frame(maxWidth: 120)
-                            }
                         }
-                    } else {
-                        Image(systemName: "clock.fill")
-                            .foregroundColor(.orange)
-                            .font(.caption)
-                        Text("\(active.count) prompt\(active.count == 1 ? "" : "s") queued")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+
+                        if let proc = processing, let device = proc.assignedDeviceID {
+                            Text("on \(device)")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
                     }
 
                     Spacer()
 
-                    // Cancel button
+                    // Pause/Resume button
+                    Button(action: {
+                        for prompt in active {
+                            dispatchProcessor.togglePause(prompt.id, pause: !isPaused)
+                        }
+                    }) {
+                        Image(systemName: isPaused ? "play.fill" : "pause.fill")
+                            .font(.system(size: 14))
+                    }
+                    .buttonStyle(.plain)
+
+                    // Cancel/Stop button
                     Button(action: {
                         for prompt in active {
                             dispatchProcessor.cancelPrompt(prompt.id)
                         }
                     }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundColor(.secondary)
-                            .font(.caption)
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 14))
                     }
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Color.orange.opacity(0.08))
+                .padding(.vertical, 8)
+                .background(Color.purple.opacity(0.1))
                 .cornerRadius(8)
-                .padding(.horizontal)
+                .padding(.horizontal, 12)
                 .padding(.bottom, 4)
             }
         }
@@ -4445,7 +4498,7 @@ struct ChatView: View {
 
     // MARK: - Remote Dispatch Execution
 
-    /// Execute a remote prompt from the dispatch queue
+    /// Execute a remote prompt from the dispatch queue — runs in BACKGROUND without switching foreground conversation
     private func executeRemotePrompt(_ queuedPrompt: QueuedPrompt, conversationID: UUID) async -> String? {
         // Wait for the conversation to sync via iCloud Drive (up to 30 seconds)
         var conversation: Conversation? = nil
@@ -4478,34 +4531,48 @@ struct ChatView: View {
 
         // If conversation still not found, create a stub so the remote prompt can execute
         // This handles new conversations that haven't synced from the source device yet
+        // IMPORTANT: Do NOT select or switch to this conversation — it runs in the background
         if conversation == nil {
-            print("📝 Remote dispatch: creating stub conversation \(conversationID) for remote execution")
+            print("📝 Remote dispatch: creating stub conversation \(conversationID) for background execution")
             await MainActor.run {
                 var stub = Conversation()
                 stub.id = conversationID
                 stub.title = "Remote: \(queuedPrompt.prompt.prefix(30))..."
                 chatModel.conversations.insert(stub, at: 0)
-                chatModel.current = stub
                 chatModel.save()
                 conversation = stub
             }
         }
 
-        // Select the conversation and set input text for execution
+        // Apply model settings from the QueuedPrompt to the conversation (sender's model selection)
         await MainActor.run {
-            if chatModel.current?.id != conversationID {
-                if let conv = chatModel.conversations.first(where: { $0.id == conversationID })
-                    ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
-                    chatModel.select(conv)
-                }
+            guard var conv = chatModel.conversations.first(where: { $0.id == conversationID })
+                    ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) else { return }
+
+            if let providerRaw = queuedPrompt.selectedProvider,
+               let provider = ModelProvider(rawValue: providerRaw) {
+                conv.selectedProvider = provider
+                conv.selectedModel = queuedPrompt.selectedModel ?? conv.selectedModel
+                print("📤 Remote dispatch: applying sender model settings — \(provider.rawValue)/\(conv.selectedModel)")
             }
-            // Set the prompt as inputText so executeQuery() processes it as a regular user submission
-            // (passing message: directly assumes template/repeat context which remote dispatch doesn't have)
-            inputText = queuedPrompt.prompt
+
+            chatModel.update(conv)
+            conversation = conv
         }
 
-        // Submit through the normal user submission pipeline (no message parameter)
-        executeQuery()
+        // Determine override provider/model from QueuedPrompt for background execution
+        let overrideProvider: ModelProvider? = queuedPrompt.selectedProvider.flatMap { ModelProvider(rawValue: $0) }
+        let overrideModel: String? = queuedPrompt.selectedModel
+
+        // Execute in background — set target conversation ID and use message: parameter
+        // This follows the same pattern as template/repeat background execution
+        await MainActor.run {
+            remoteDispatchTargetConversationID = conversationID
+        }
+
+        // Submit through background execution path (message: parameter routes via remoteDispatchTargetConversationID)
+        // Note: executeQuery(message:) appends the user message to the conversation internally
+        executeQuery(message: queuedPrompt.prompt, overrideProvider: overrideProvider, overrideModel: overrideModel)
 
         // Wait for the response to complete
         // Poll until the conversation is no longer loading
@@ -4524,6 +4591,13 @@ struct ChatView: View {
             }
         }
 
+        // Cleanup target ID
+        await MainActor.run {
+            if remoteDispatchTargetConversationID == conversationID {
+                remoteDispatchTargetConversationID = nil
+            }
+        }
+
         // Get the response
         let response: String? = await MainActor.run {
             if let conv = chatModel.conversations.first(where: { $0.id == conversationID })
@@ -4533,7 +4607,7 @@ struct ChatView: View {
             return nil
         }
 
-        print("📤 Remote dispatch completed for conversation \(conversationID): \(response?.prefix(50) ?? "nil")")
+        print("📤 Remote dispatch completed in background for conversation \(conversationID): \(response?.prefix(50) ?? "nil")")
         return response
     }
 
@@ -6402,18 +6476,58 @@ struct ChatView: View {
     func queuePromptForRemoteDispatch(
         deviceID: String?,
         executionType: QueuedPrompt.ExecutionType,
-        repeatCount: Int
+        repeatCount: Int,
+        modelProvider: String,
+        modelID: String,
+        disableTemplate: Bool = false
     ) {
         guard !inputText.isEmpty else { return }
         guard let conversationID = chatModel.current?.id else { return }
 
-        var prompt = QueuedPrompt(prompt: inputText)
-        prompt.targetDeviceID = deviceID
-        prompt.executionType = executionType
-        prompt.repeatCount = repeatCount
-        prompt.conversationID = conversationID
+        // Detect templates and expand permutations (unless user disabled template detection)
+        let isTemplate = !disableTemplate && PromptTemplateParser.isTemplatedPrompt(inputText)
+        var prompts: [String] = []
 
-        dispatchProcessor.enqueue(prompt)
+        if isTemplate {
+            let template = PromptTemplateParser.extractTemplate(inputText)
+            if let permutations = try? PromptTemplateParser.generatePermutations(template), permutations.count > 1 {
+                prompts = permutations
+                print("📤 Template detected: \(permutations.count) permutations")
+            } else {
+                // Template parsing failed or single result — treat as single prompt
+                prompts = [inputText]
+            }
+        } else {
+            prompts = [inputText]
+        }
+
+        // For repeats, duplicate the prompt list
+        if executionType == .repeat && repeatCount > 1 {
+            var repeated: [String] = []
+            for _ in 1...repeatCount {
+                repeated.append(contentsOf: prompts)
+            }
+            prompts = repeated
+        }
+
+        // Queue prompts — use batch grouping if more than one
+        let batchID = prompts.count > 1 ? UUID() : nil
+        let batchTotal = prompts.count > 1 ? prompts.count : nil
+
+        for (index, promptText) in prompts.enumerated() {
+            var qp = QueuedPrompt(prompt: promptText)
+            qp.targetDeviceID = deviceID
+            qp.executionType = .single  // Each queued item is a single execution
+            qp.repeatCount = 1
+            qp.conversationID = conversationID
+            qp.selectedProvider = modelProvider
+            qp.selectedModel = modelID
+            qp.batchID = batchID
+            qp.batchIndex = prompts.count > 1 ? index + 1 : nil
+            qp.batchTotal = batchTotal
+
+            dispatchProcessor.enqueue(qp)
+        }
 
         // Save device selection for this conversation
         chatModel.current?.lastSelectedDeviceID = deviceID
@@ -6421,7 +6535,7 @@ struct ChatView: View {
 
         // Clear input
         inputText = ""
-        print("📤 Queued prompt for remote dispatch to device: \(deviceID ?? "any")")
+        print("📤 Queued \(prompts.count) prompt(s) for remote dispatch to device: \(deviceID ?? "any") using \(modelProvider)/\(modelID)")
     }
 
     func queryLLM() {
@@ -6687,8 +6801,19 @@ struct ChatView: View {
                         print("💬 ERROR: Repeat target conversation not found!")
                         return
                     }
+                } else if let remoteTarget = remoteDispatchTargetConversationID {
+                    // Remote dispatch background execution
+                    print("🔵 Remote dispatch execution - finding target conversation \(remoteTarget)")
+                    if let targetConv = chatModel.conversations.first(where: { $0.id == remoteTarget }) {
+                        currentConversation = targetConv
+                    } else if let targetConv = chatModel.privateConversations.first(where: { $0.id == remoteTarget }) {
+                        currentConversation = targetConv
+                    } else {
+                        print("💬 ERROR: Remote dispatch target conversation not found!")
+                        return
+                    }
                 } else {
-                    print("💬 ERROR: Message provided but no template/repeat target!")
+                    print("💬 ERROR: Message provided but no template/repeat/dispatch target!")
                     return
                 }
             } else {
@@ -6752,8 +6877,9 @@ struct ChatView: View {
                     let newBot: Bot
                     if isUsingLocalModel {
                         // Local model - need to provide model path
-                        let modelPath = getModelPath(for: selectedLocalModel)
-                        print("🤖 Creating Bot with LOCAL model at path: \(modelPath)")
+                        // Use conversationModel (which may be overridden for remote dispatch) instead of global selectedLocalModel
+                        let modelPath = getModelPath(for: conversationModel)
+                        print("🤖 Creating Bot with LOCAL model at path: \(modelPath) (model: \(conversationModel))")
                         newBot = Bot(modelPath, false, nil, false, history: currentConversation.history, forceCloudModel: false)
                     } else {
                         // Cloud model - no path needed
