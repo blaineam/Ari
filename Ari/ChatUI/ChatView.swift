@@ -868,6 +868,23 @@ struct ChatView: View {
                 }
             }
 
+            // Wire up remote processing callback — reload conversations periodically
+            // while a remote device is actively processing, so we can see AI responses in real-time
+            dispatchProcessor.onRemotePromptProcessing = { [weak chatModel] in
+                // Trigger iCloud download and reload conversations
+                let cloudURL = Storage.getCloudURL()
+                let conversationsURL = cloudURL.appendingPathComponent("conversations.json")
+                do {
+                    let rv = try conversationsURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+                    if rv.isUbiquitousItem == true, rv.ubiquitousItemDownloadingStatus != .current {
+                        try FileManager.default.startDownloadingUbiquitousItem(at: conversationsURL)
+                    }
+                } catch {
+                    // Not an iCloud file — fine
+                }
+                chatModel?.load()
+            }
+
             if startInConversationMode && !voiceManager.conversationMode {
                 voiceManager.startConversationMode()
             }

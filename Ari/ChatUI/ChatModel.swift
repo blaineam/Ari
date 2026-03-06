@@ -575,22 +575,26 @@ class ChatModel: ObservableObject {
     
 public func load() {
     var allConversations: [Conversation] = []
-    
+
     // Load from main file
     if let mainConvos = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) {
         allConversations.append(contentsOf: mainConvos)
+    } else if !self.conversations.isEmpty {
+        // File read failed but we have in-memory conversations — keep them to avoid data loss
+        print("⚠️ LOAD: conversations.json read failed (iCloud sync?), keeping \(self.conversations.count) in-memory conversations")
+        allConversations.append(contentsOf: self.conversations)
     }
-    
+
     // Load from versioned files
     let cloudURL = Storage.getCloudURL()
     do {
         let contents = try FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: [.contentModificationDateKey], options: [])
-        
+
         let versionedFiles = contents.filter { url in
             let name = url.lastPathComponent
             return name.hasPrefix("conversations ") && name.hasSuffix(".json")  // Note the space before number
         }
-        
+
         for fileURL in versionedFiles {
             if let data = try? Data(contentsOf: fileURL),
                let convos = try? JSONDecoder().decode([Conversation].self, from: data) {
@@ -601,7 +605,7 @@ public func load() {
     } catch {
         print("Error loading versioned files: \(error)")
     }
-    
+
     // Merge unique conversations by ID, keeping the one with most content
     var uniqueConversations: [UUID: Conversation] = [:]
     for convo in allConversations {
@@ -869,7 +873,20 @@ if let contents = contents {
         let memoryConversations = Array(self.conversations)
 
         // Load latest from disk to avoid overwriting changes from other devices
-        let diskConversations = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self) ?? []
+        // CRITICAL: If disk read fails (iCloud sync in progress, partial write), skip the save
+        // to avoid wiping out conversation data with stale in-memory state
+        let diskConversationsOptional = Storage.retrieve("conversations.json", from: .cloud, as: [Conversation].self)
+        let diskConversations: [Conversation]
+        if let loaded = diskConversationsOptional {
+            diskConversations = loaded
+        } else {
+            // File read/decode failed — do NOT merge with empty disk state
+            // Just save in-memory conversations directly (they're the most recent source of truth on this device)
+            print("⚠️ SAVE: Disk read failed (iCloud sync?), saving in-memory only to avoid data loss")
+            createBackupBeforeSaving()
+            Storage.store(memoryConversations, to: .cloud, as: "conversations.json")
+            return
+        }
         // print("💾 SAVE: Loaded \(diskConversations.count) conversations from disk")
         // print("💾 SAVE: Current in-memory has \(memoryConversations.count) conversations")
 
