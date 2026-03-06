@@ -24,6 +24,10 @@ class DispatchQueueProcessor: ObservableObject {
     /// ChatView sets this to reload the conversation from iCloud
     var onRemotePromptCompleted: ((QueuedPrompt) -> Void)?
 
+    /// Callback fired every 3 seconds while remote prompts are actively processing
+    /// ChatView sets this to periodically reload conversations for real-time visibility
+    var onRemotePromptProcessing: (() -> Void)?
+
     /// Track prompt IDs we've already handled completion for (avoid duplicate reloads)
     private var handledCompletions: Set<UUID> = []
 
@@ -203,15 +207,27 @@ class DispatchQueueProcessor: ObservableObject {
 
         // Check for prompts THIS device sent that completed on a remote device
         // This triggers a conversation reload so the sender sees the response
+        var hasActiveRemoteProcessing = false
         for prompt in queue {
             if prompt.sourceDeviceID == currentDeviceID,
-               prompt.assignedDeviceID != currentDeviceID,
-               (prompt.status == .completed || prompt.status == .failed),
-               !handledCompletions.contains(prompt.id) {
-                handledCompletions.insert(prompt.id)
-                print("📥 Remote prompt completed: \(prompt.prompt.prefix(50))... status=\(prompt.status.rawValue)")
-                onRemotePromptCompleted?(prompt)
+               prompt.assignedDeviceID != nil,
+               prompt.assignedDeviceID != currentDeviceID {
+                if prompt.status == .completed || prompt.status == .failed {
+                    if !handledCompletions.contains(prompt.id) {
+                        handledCompletions.insert(prompt.id)
+                        print("📥 Remote prompt completed: \(prompt.prompt.prefix(50))... status=\(prompt.status.rawValue)")
+                        onRemotePromptCompleted?(prompt)
+                    }
+                } else if prompt.status == .processing || prompt.status == .assigned {
+                    hasActiveRemoteProcessing = true
+                }
             }
+        }
+
+        // While remote prompts are actively processing, trigger periodic conversation reload
+        // so the sender device can see AI responses as they stream in
+        if hasActiveRemoteProcessing {
+            onRemotePromptProcessing?()
         }
 
         guard !isProcessing else { return }
