@@ -2089,7 +2089,9 @@ extension CloudModelClient {
             requestBody["prompt"] = prompt
             requestBody["n"] = 1
             requestBody["model"] = model
-            requestBody["size"] = "1024x1024"
+            // Read overridable image size from UserDefaults (set by remote dispatch, defaults to 1024x1024)
+            let imageSize = UserDefaults.standard.string(forKey: "ImageGeneration_Size") ?? "1024x1024"
+            requestBody["size"] = imageSize
 
             // gpt-image-1.5 and gpt-image-1 only support b64_json format
             // dall-e-2 and dall-e-3 support both url (default) and b64_json
@@ -2203,19 +2205,30 @@ extension CloudModelClient {
         // Get Draw Things server URL from UserDefaults
         let serverURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888"
         let sharedSecret = UserDefaults.standard.string(forKey: "DrawThings_SharedSecret")
-        
+
+        // Read overridable settings from UserDefaults (set by remote dispatch, defaults to hardcoded values)
+        let steps = UserDefaults.standard.object(forKey: "DrawThings_Steps") as? Int ?? 20
+        let guidanceScale = UserDefaults.standard.object(forKey: "DrawThings_GuidanceScale") as? Double ?? 7.0
+        let width = UserDefaults.standard.object(forKey: "DrawThings_Width") as? Int ?? 1024
+        let height = UserDefaults.standard.object(forKey: "DrawThings_Height") as? Int ?? 1024
+        let seed: Int? = {
+            let val = UserDefaults.standard.object(forKey: "DrawThings_Seed") as? Int
+            return (val == nil || val == -1) ? nil : val
+        }()
+
         let client = DrawThingsGRPCClientV2(baseURL: serverURL, sharedSecret: sharedSecret)
-        
+
         do {
             // Generate image using the gRPC client (returns raw Draw Things data)
             guard let rawImageData = try await client.generateImage(
                 prompt: prompt,
                 negativePrompt: "",
                 model: model,
-                steps: 20,  // Use 20 steps as requested
-                guidanceScale: 7.0,
-                width: 1024,  // Use 1024x1024 as requested
-                height: 1024
+                steps: steps,
+                guidanceScale: Float(guidanceScale),
+                width: width,
+                height: height,
+                seed: seed
             ) else {
                 print("Failed to generate image via Draw Things")
                 return nil

@@ -16,15 +16,40 @@ struct DevicePickerSheet: View {
     let modelProvider: String
     let modelID: String
     let imageCount: Int
-    let onSend: (String?, QueuedPrompt.ExecutionType, Int, String, String, Bool, QueuedPrompt.VideoSettings?) -> Void
-    // (deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate, videoSettings)
+    let onSend: (String?, QueuedPrompt.ExecutionType, Int, String, String, Bool, QueuedPrompt.VideoSettings?, QueuedPrompt.ImageSettings?, QueuedPrompt.DrawThingsSettings?) -> Void
+    // (deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate, videoSettings, imageSettings, drawThingsSettings)
 
     @State private var selectedDeviceID: String? = nil
     @State private var executionType: QueuedPrompt.ExecutionType = .single
     @State private var repeatCount: Double = 1
     @State private var overrideModelID: String? = nil  // nil = use sender's model
     @State private var overrideProvider: ModelProvider? = nil  // nil = use sender's provider
-    @State private var expandTemplate: Bool = true  // true = expand template permutations
+    @State private var expandTemplate: Bool
+
+    init(prompt: String, modelName: String, modelProvider: String, modelID: String, imageCount: Int, onSend: @escaping (String?, QueuedPrompt.ExecutionType, Int, String, String, Bool, QueuedPrompt.VideoSettings?, QueuedPrompt.ImageSettings?, QueuedPrompt.DrawThingsSettings?) -> Void) {
+        self.prompt = prompt
+        self.modelName = modelName
+        self.modelProvider = modelProvider
+        self.modelID = modelID
+        self.imageCount = imageCount
+        self.onSend = onSend
+        // Default: expand if prompt has explicit "templated:" prefix, OFF if just has syntax
+        _expandTemplate = State(initialValue: PromptTemplateParser.isTemplatedPrompt(prompt))
+    }
+
+    /// Whether the prompt has explicit "templated:" prefix
+    private var hasTemplatedPrefix: Bool {
+        PromptTemplateParser.isTemplatedPrompt(prompt)
+    }
+
+    /// Whether the prompt looks like it has template syntax ({...} with commas) even without "templated:" prefix
+    private var hasTemplateSyntax: Bool {
+        if hasTemplatedPrefix { return true }
+        // Check for {text,text} pattern — template-like syntax
+        let regex = try? NSRegularExpression(pattern: "\\{[^}]*,[^}]*\\}", options: [])
+        let range = NSRange(prompt.startIndex..., in: prompt)
+        return regex?.firstMatch(in: prompt, options: [], range: range) != nil
+    }
 
     // Video generation settings
     @State private var soraVideoSize = "1280x720"
@@ -36,15 +61,27 @@ struct DevicePickerSheet: View {
     @State private var veoResolution = "720p"
     @State private var veoDuration = 8
 
+    // Image generation settings
+    @State private var imageSize = "1024x1024"
+    @State private var imageQuality = "standard"
+
+    // Draw Things settings
+    @State private var dtSteps: Double = 20
+    @State private var dtGuidanceScale: Double = 7.5
+    @State private var dtSeed: String = "-1"
+    @State private var dtWidth: Double = 512
+    @State private var dtHeight: Double = 512
+
     // Template detection
     private var isTemplate: Bool {
-        expandTemplate && PromptTemplateParser.isTemplatedPrompt(prompt)
+        expandTemplate && hasTemplateSyntax
     }
 
     private var templatePermutationCount: Int? {
         guard isTemplate else { return nil }
-        let template = PromptTemplateParser.extractTemplate(prompt)
-        if let permutations = try? PromptTemplateParser.generatePermutations(template) {
+        // For prompts without "templated:" prefix, prepend it for parsing
+        let templateText = hasTemplatedPrefix ? PromptTemplateParser.extractTemplate(prompt) : prompt
+        if let permutations = try? PromptTemplateParser.generatePermutations(templateText) {
             return permutations.count
         }
         return nil
@@ -125,6 +162,26 @@ struct DevicePickerSheet: View {
         return nil
     }
 
+    /// Detect if effective model is an image generation model (not video, not Draw Things)
+    private var isImageModel: Bool {
+        let provider = ModelProvider(rawValue: effectiveProvider)
+        let model = effectiveModelID
+        if videoModelType != nil { return false }
+        if provider == .drawThings { return false }  // Draw Things has its own settings
+        // OpenAI image models
+        if provider == .openai && ["gpt-image-1.5", "gpt-image-1", "dall-e-3"].contains(model) { return true }
+        // Grok image model
+        if provider == .grok && model == "grok-imagine-image" { return true }
+        // Gemini image models
+        if provider == .gemini && (model.contains("image") || model == "gemini-3-pro-image-preview") { return true }
+        return false
+    }
+
+    /// Detect if effective model is a Draw Things model
+    private var isDrawThingsModel: Bool {
+        ModelProvider(rawValue: effectiveProvider) == .drawThings
+    }
+
     private func selectOverride(provider: ModelProvider, model: String) {
         overrideProvider = provider
         overrideModelID = model
@@ -186,137 +243,150 @@ struct DevicePickerSheet: View {
                         clearOverride()
                     }
 
-                    // Model selection
+                    // Model selection — nested Menu matching the ellipsis model picker pattern
                     GroupBox {
                         VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                Text("Model")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                                Image(systemName: "cpu")
-                                    .font(.caption)
-                                    .foregroundColor(.accentColor)
-                                Text(effectiveModelName)
-                                    .font(.caption)
-                                    .fontWeight(.medium)
-                            }
+                            Text("Model")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
 
-                            // Show override options when a specific device is selected
+                            // Show model picker when a specific device is selected and has models
                             if selectedDeviceID != nil && (!remoteAvailableModels.isEmpty || !remoteAvailableCloudProviders.isEmpty || !remoteAvailableOllamaModels.isEmpty || !remoteAvailableDrawThingsModels.isEmpty) {
-                                Divider()
-
-                                // Default: use sender's model
-                                Button(action: { clearOverride() }) {
-                                    HStack {
-                                        Image(systemName: !hasOverride ? "checkmark.circle.fill" : "circle")
-                                            .foregroundColor(!hasOverride ? .accentColor : .secondary)
-                                            .font(.system(size: 14))
-                                        Text("Use sender's model (\(modelName))")
-                                            .font(.caption)
-                                            .foregroundColor(.primary)
-                                        Spacer()
+                                Menu {
+                                    // Default: use sender's model
+                                    Button(action: { clearOverride() }) {
+                                        HStack {
+                                            Text("Sender's model (\(modelName))")
+                                            if !hasOverride {
+                                                Image(systemName: "checkmark")
+                                            }
+                                        }
                                     }
-                                }
-                                .buttonStyle(.plain)
 
-                                // Cloud provider sections
-                                ForEach(remoteAvailableCloudProviders, id: \.self) { provider in
-                                    let models = modelsForProvider(provider)
-                                    if !models.isEmpty {
-                                        Text(provider.rawValue)
-                                            .font(.caption2)
-                                            .fontWeight(.semibold)
-                                            .foregroundColor(.secondary)
-                                            .padding(.top, 4)
+                                    Divider()
 
-                                        ForEach(models, id: \.self) { model in
-                                            Button(action: { selectOverride(provider: provider, model: model) }) {
+                                    // Cloud provider submenus
+                                    ForEach(remoteAvailableCloudProviders, id: \.self) { provider in
+                                        let models = modelsForProvider(provider)
+                                        if !models.isEmpty {
+                                            Menu {
+                                                ForEach(models, id: \.self) { model in
+                                                    Button(action: { selectOverride(provider: provider, model: model) }) {
+                                                        HStack {
+                                                            Text(ModelSelectionHelper.getDisplayName(for: model, provider: provider))
+                                                            if isSelected(provider: provider, model: model) {
+                                                                Image(systemName: "checkmark")
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } label: {
                                                 HStack {
-                                                    Image(systemName: isSelected(provider: provider, model: model) ? "checkmark.circle.fill" : "circle")
-                                                        .foregroundColor(isSelected(provider: provider, model: model) ? .accentColor : .secondary)
-                                                        .font(.system(size: 14))
-                                                    Text(ModelSelectionHelper.getDisplayName(for: model, provider: provider))
-                                                        .font(.caption)
-                                                        .foregroundColor(.primary)
-                                                    Spacer()
+                                                    Label(provider.rawValue, systemImage: "cloud")
+                                                    if overrideProvider == provider {
+                                                        Image(systemName: "checkmark.circle.fill")
+                                                    }
                                                 }
                                             }
-                                            .buttonStyle(.plain)
                                         }
                                     }
-                                }
 
-                                // Ollama models section
-                                if !remoteAvailableOllamaModels.isEmpty {
-                                    Text("Ollama")
-                                        .font(.caption2)
-                                        .fontWeight(.semibold)
-                                        .foregroundColor(.secondary)
-                                        .padding(.top, 4)
-
-                                    ForEach(remoteAvailableOllamaModels, id: \.self) { model in
-                                        Button(action: { selectOverride(provider: .ollama, model: model) }) {
+                                    // Ollama submenu
+                                    if !remoteAvailableOllamaModels.isEmpty {
+                                        Menu {
+                                            ForEach(remoteAvailableOllamaModels, id: \.self) { model in
+                                                Button(action: { selectOverride(provider: .ollama, model: model) }) {
+                                                    HStack {
+                                                        Text(model)
+                                                        if isSelected(provider: .ollama, model: model) {
+                                                            Image(systemName: "checkmark")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } label: {
                                             HStack {
-                                                Image(systemName: isSelected(provider: .ollama, model: model) ? "checkmark.circle.fill" : "circle")
-                                                    .foregroundColor(isSelected(provider: .ollama, model: model) ? .accentColor : .secondary)
-                                                    .font(.system(size: 14))
-                                                Text(model)
-                                                    .font(.caption)
-                                                    .foregroundColor(.primary)
-                                                Spacer()
+                                                Label("Ollama", systemImage: "server.rack")
+                                                if overrideProvider == .ollama {
+                                                    Image(systemName: "checkmark.circle.fill")
+                                                }
                                             }
                                         }
-                                        .buttonStyle(.plain)
                                     }
-                                }
 
-                                // Draw Things models section
-                                if !remoteAvailableDrawThingsModels.isEmpty {
-                                    Text("Draw Things")
-                                        .font(.caption2)
-                                        .fontWeight(.semibold)
-                                        .foregroundColor(.secondary)
-                                        .padding(.top, 4)
-
-                                    ForEach(remoteAvailableDrawThingsModels, id: \.self) { model in
-                                        Button(action: { selectOverride(provider: .drawThings, model: model) }) {
+                                    // Draw Things submenu
+                                    if !remoteAvailableDrawThingsModels.isEmpty {
+                                        Menu {
+                                            ForEach(remoteAvailableDrawThingsModels, id: \.self) { model in
+                                                Button(action: { selectOverride(provider: .drawThings, model: model) }) {
+                                                    HStack {
+                                                        Text(model)
+                                                        if isSelected(provider: .drawThings, model: model) {
+                                                            Image(systemName: "checkmark")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } label: {
                                             HStack {
-                                                Image(systemName: isSelected(provider: .drawThings, model: model) ? "checkmark.circle.fill" : "circle")
-                                                    .foregroundColor(isSelected(provider: .drawThings, model: model) ? .accentColor : .secondary)
-                                                    .font(.system(size: 14))
-                                                Text(model)
-                                                    .font(.caption)
-                                                    .foregroundColor(.primary)
-                                                Spacer()
+                                                Label("Draw Things", systemImage: "paintbrush")
+                                                if overrideProvider == .drawThings {
+                                                    Image(systemName: "checkmark.circle.fill")
+                                                }
                                             }
                                         }
-                                        .buttonStyle(.plain)
                                     }
-                                }
 
-                                // Local models section
-                                if !remoteAvailableModels.isEmpty {
-                                    Text("Local Models")
-                                        .font(.caption2)
-                                        .fontWeight(.semibold)
-                                        .foregroundColor(.secondary)
-                                        .padding(.top, 4)
-
-                                    ForEach(remoteAvailableModels, id: \.self) { model in
-                                        Button(action: { selectOverride(provider: .local, model: model) }) {
+                                    // Local models submenu
+                                    if !remoteAvailableModels.isEmpty {
+                                        Menu {
+                                            ForEach(remoteAvailableModels, id: \.self) { model in
+                                                Button(action: { selectOverride(provider: .local, model: model) }) {
+                                                    HStack {
+                                                        Text(model.replacingOccurrences(of: ".gguf", with: ""))
+                                                        if isSelected(provider: .local, model: model) {
+                                                            Image(systemName: "checkmark")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } label: {
                                             HStack {
-                                                Image(systemName: isSelected(provider: .local, model: model) ? "checkmark.circle.fill" : "circle")
-                                                    .foregroundColor(isSelected(provider: .local, model: model) ? .accentColor : .secondary)
-                                                    .font(.system(size: 14))
-                                                Text(model.replacingOccurrences(of: ".gguf", with: ""))
-                                                    .font(.caption)
-                                                    .foregroundColor(.primary)
-                                                Spacer()
+                                                Label("Local Models", systemImage: "cpu")
+                                                if overrideProvider == .local {
+                                                    Image(systemName: "checkmark.circle.fill")
+                                                }
                                             }
                                         }
-                                        .buttonStyle(.plain)
                                     }
+                                } label: {
+                                    HStack {
+                                        Image(systemName: "cpu")
+                                            .font(.caption)
+                                            .foregroundColor(.accentColor)
+                                        Text(effectiveModelName)
+                                            .font(.body)
+                                            .foregroundColor(.primary)
+                                        Spacer()
+                                        Image(systemName: "chevron.up.chevron.down")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    .padding(.vertical, 4)
+                                    .padding(.horizontal, 8)
+                                    .background(Color.secondarySystemBackground)
+                                    .cornerRadius(8)
+                                }
+                            } else {
+                                // No override options — just show current model
+                                HStack(spacing: 8) {
+                                    Image(systemName: "cpu")
+                                        .font(.caption)
+                                        .foregroundColor(.accentColor)
+                                    Text(effectiveModelName)
+                                        .font(.caption)
+                                        .fontWeight(.medium)
+                                    Spacer()
                                 }
                             }
                         }
@@ -343,11 +413,13 @@ struct DevicePickerSheet: View {
                                         Text("Square (1080x1080)").tag("1080x1080")
                                         Text("Portrait (720x1280)").tag("720x1280")
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     Picker("Duration", selection: $soraVideoDuration) {
                                         Text("4 seconds").tag(4)
                                         Text("8 seconds").tag(8)
                                         Text("12 seconds").tag(12)
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 case "grok":
                                     Picker("Aspect Ratio", selection: $grokVideoAspectRatio) {
                                         Text("16:9 (Landscape)").tag("16:9")
@@ -358,31 +430,164 @@ struct DevicePickerSheet: View {
                                         Text("3:2").tag("3:2")
                                         Text("2:3").tag("2:3")
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     Picker("Resolution", selection: $grokVideoResolution) {
                                         Text("720p").tag("720p")
                                         Text("480p").tag("480p")
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     Picker("Duration", selection: $grokVideoDuration) {
                                         Text("5 seconds").tag(5)
                                         Text("10 seconds").tag(10)
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 case "veo":
                                     Picker("Aspect Ratio", selection: $veoAspectRatio) {
                                         Text("16:9 (Landscape)").tag("16:9")
                                         Text("9:16 (Portrait)").tag("9:16")
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     Picker("Resolution", selection: $veoResolution) {
                                         Text("720p").tag("720p")
                                         Text("1080p").tag("1080p")
                                         Text("4K").tag("4k")
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                     Picker("Duration", selection: $veoDuration) {
                                         Text("4 seconds").tag(4)
                                         Text("6 seconds").tag(6)
                                         Text("8 seconds").tag(8)
                                     }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 default:
                                     EmptyView()
+                                }
+                            }
+                        }
+                    }
+
+                    // Image settings (shown when an image model is selected, not video, not Draw Things)
+                    if isImageModel {
+                        GroupBox {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "photo.artframe")
+                                        .font(.caption)
+                                        .foregroundColor(.blue)
+                                    Text("Image Settings")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Picker("Size", selection: $imageSize) {
+                                    Text("Square (1024x1024)").tag("1024x1024")
+                                    Text("Landscape (1792x1024)").tag("1792x1024")
+                                    Text("Portrait (1024x1792)").tag("1024x1792")
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                if ModelProvider(rawValue: effectiveProvider) == .openai && effectiveModelID == "dall-e-3" {
+                                    Picker("Quality", selection: $imageQuality) {
+                                        Text("Standard").tag("standard")
+                                        Text("HD").tag("hd")
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        }
+                    }
+
+                    // Draw Things settings
+                    if isDrawThingsModel {
+                        GroupBox {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "paintbrush.pointed")
+                                        .font(.caption)
+                                        .foregroundColor(.green)
+                                    Text("Draw Things Settings")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                // Steps
+                                VStack(spacing: 2) {
+                                    HStack {
+                                        Text("Steps")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                        Spacer()
+                                        Text("\(Int(dtSteps))")
+                                            .font(.system(.caption, design: .monospaced))
+                                            .fontWeight(.medium)
+                                    }
+                                    Slider(value: $dtSteps, in: 1...150, step: 1)
+                                        .tint(.green)
+                                }
+
+                                // Guidance Scale (CFG)
+                                VStack(spacing: 2) {
+                                    HStack {
+                                        Text("Guidance Scale")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                        Spacer()
+                                        Text(String(format: "%.1f", dtGuidanceScale))
+                                            .font(.system(.caption, design: .monospaced))
+                                            .fontWeight(.medium)
+                                    }
+                                    Slider(value: $dtGuidanceScale, in: 1...30, step: 0.5)
+                                        .tint(.green)
+                                }
+
+                                // Size
+                                HStack(spacing: 12) {
+                                    VStack(spacing: 2) {
+                                        Text("Width")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                        Picker("Width", selection: $dtWidth) {
+                                            Text("256").tag(256.0)
+                                            Text("384").tag(384.0)
+                                            Text("512").tag(512.0)
+                                            Text("640").tag(640.0)
+                                            Text("768").tag(768.0)
+                                            Text("1024").tag(1024.0)
+                                        }
+                                        .labelsHidden()
+                                        .frame(maxWidth: .infinity)
+                                    }
+                                    VStack(spacing: 2) {
+                                        Text("Height")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                        Picker("Height", selection: $dtHeight) {
+                                            Text("256").tag(256.0)
+                                            Text("384").tag(384.0)
+                                            Text("512").tag(512.0)
+                                            Text("640").tag(640.0)
+                                            Text("768").tag(768.0)
+                                            Text("1024").tag(1024.0)
+                                        }
+                                        .labelsHidden()
+                                        .frame(maxWidth: .infinity)
+                                    }
+                                }
+
+                                // Seed
+                                HStack {
+                                    Text("Seed")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                    Spacer()
+                                    TextField("-1 = random", text: $dtSeed)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .frame(maxWidth: 100)
+                                        .multilineTextAlignment(.trailing)
+                                        #if os(iOS)
+                                        .keyboardType(.numbersAndPunctuation)
+                                        #endif
+                                        .textFieldStyle(.roundedBorder)
                                 }
                             }
                         }
@@ -419,8 +624,8 @@ struct DevicePickerSheet: View {
                                 }
                             }
 
-                            // Template detection info
-                            if PromptTemplateParser.isTemplatedPrompt(prompt) {
+                            // Template detection info — show when prompt has template-like syntax
+                            if hasTemplateSyntax {
                                 Divider()
 
                                 // Toggle to control template expansion
@@ -485,6 +690,8 @@ struct DevicePickerSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Send") {
                         let videoSettings = buildVideoSettings()
+                        let imageSettings = buildImageSettings()
+                        let drawThingsSettings = buildDrawThingsSettings()
                         onSend(
                             selectedDeviceID,
                             executionType,
@@ -492,7 +699,9 @@ struct DevicePickerSheet: View {
                             effectiveProvider,
                             effectiveModelID,
                             !expandTemplate,  // disableTemplate = opposite of expandTemplate
-                            videoSettings
+                            videoSettings,
+                            imageSettings,
+                            drawThingsSettings
                         )
                         dismiss()
                     }
@@ -529,5 +738,28 @@ struct DevicePickerSheet: View {
         default:
             return nil
         }
+    }
+
+    private func buildImageSettings() -> QueuedPrompt.ImageSettings? {
+        guard isImageModel else { return nil }
+        var settings = QueuedPrompt.ImageSettings()
+        settings.size = imageSize
+        if ModelProvider(rawValue: effectiveProvider) == .openai && effectiveModelID == "dall-e-3" {
+            settings.quality = imageQuality
+        }
+        return settings
+    }
+
+    private func buildDrawThingsSettings() -> QueuedPrompt.DrawThingsSettings? {
+        guard isDrawThingsModel else { return nil }
+        var settings = QueuedPrompt.DrawThingsSettings()
+        settings.steps = Int(dtSteps)
+        settings.guidanceScale = dtGuidanceScale
+        if let seedVal = Int(dtSeed), seedVal != -1 {
+            settings.seed = seedVal
+        }
+        settings.width = Int(dtWidth)
+        settings.height = Int(dtHeight)
+        return settings
     }
 }
