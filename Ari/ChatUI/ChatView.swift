@@ -2576,8 +2576,9 @@ struct ChatView: View {
                                 .foregroundColor(.primary)
                         }
 
-                        if let proc = processing, let device = proc.assignedDeviceID {
-                            Text("on \(device)")
+                        if let proc = processing, let deviceID = proc.assignedDeviceID {
+                            let deviceName = dispatchRegistry.registeredDevices.first(where: { $0.id == deviceID })?.name ?? deviceID
+                            Text("on \(deviceName)")
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
