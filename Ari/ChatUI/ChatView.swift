@@ -792,72 +792,217 @@ struct ChatView: View {
             // this device sent finishes on a remote device
             dispatchProcessor.onRemotePromptCompleted = { [weak chatModel] completedPrompt in
                 guard let conversationID = completedPrompt.conversationID else { return }
-                print("📥 Remote prompt completed for conversation \(conversationID), waiting for iCloud sync...")
+                print("📥 Remote prompt completed for conversation \(conversationID)")
 
-                // Record current message count so we can detect when new data arrives
+                // PRIMARY: Reconstruct messages locally from QueuedPrompt data
+                // This is instant and doesn't depend on iCloud sync at all
+                if let resultText = completedPrompt.result {
+                    print("📥 Reconstructing messages locally from QueuedPrompt data")
+
+                    // Find the conversation in the correct array
+                    var conversationIndex: Int?
+                    var isPrivate = completedPrompt.isPrivateConversation
+                    if isPrivate {
+                        if let idx = chatModel?.privateConversations.firstIndex(where: { $0.id == conversationID }) {
+                            conversationIndex = idx
+                        }
+                    } else {
+                        if let idx = chatModel?.conversations.firstIndex(where: { $0.id == conversationID }) {
+                            conversationIndex = idx
+                        }
+                    }
+                    // Fallback: check the other array in case it ended up there
+                    if conversationIndex == nil {
+                        if let idx = chatModel?.conversations.firstIndex(where: { $0.id == conversationID }) {
+                            conversationIndex = idx
+                            isPrivate = false
+                        } else if let idx = chatModel?.privateConversations.firstIndex(where: { $0.id == conversationID }) {
+                            conversationIndex = idx
+                            isPrivate = true
+                        }
+                    }
+
+                    if let idx = conversationIndex {
+                        // Build the AI response message with image/video info
+                        var aiMessage = Message(content: resultText, isCurrentUser: false)
+
+                        // Set imageFilename from the iCloud-synced filename (primary for cross-device)
+                        if let imgFilename = completedPrompt.resultImageFilename {
+                            aiMessage.imageFilename = imgFilename
+                        }
+                        // Set remoteImageURL only if it's a publicly accessible URL
+                        if let imageURLString = completedPrompt.resultImageURL,
+                           imageURLString.hasPrefix("http") {
+                            aiMessage.remoteImageURL = URL(string: imageURLString)
+                        }
+                        if let videoFilenameString = completedPrompt.resultVideoURL {
+                            aiMessage.videoFilename = videoFilenameString
+                        }
+                        // Tag with model info from the completed prompt
+                        if let providerRaw = completedPrompt.selectedProvider,
+                           let provider = ModelProvider(rawValue: providerRaw) {
+                            aiMessage.generatedByProvider = provider
+                        }
+                        aiMessage.generatedByModel = completedPrompt.selectedModel
+
+                        // Get a reference to the messages array
+                        let messages: [Message]
+                        if isPrivate {
+                            messages = chatModel?.privateConversations[idx].messages ?? []
+                        } else {
+                            messages = chatModel?.conversations[idx].messages ?? []
+                        }
+
+                        // Check if real-time sync already brought in these messages
+                        // Look for the user prompt in the last few messages to detect duplicates
+                        let promptText = completedPrompt.prompt
+                        var alreadySynced = false
+                        let searchRange = messages.suffix(10)
+                        for (i, msg) in searchRange.enumerated() {
+                            if msg.isCurrentUser && msg.content == promptText {
+                                // Found the user message — check if the AI response after it needs updating
+                                let absoluteIndex = messages.count - searchRange.count + i
+                                if absoluteIndex + 1 < messages.count {
+                                    let existingAI = messages[absoluteIndex + 1]
+                                    if !existingAI.isCurrentUser {
+                                        // AI response exists — update it with final result + image data
+                                        let aiIndex = absoluteIndex + 1
+                                        if isPrivate {
+                                            chatModel?.privateConversations[idx].messages[aiIndex].content = resultText
+                                            if let fn = aiMessage.imageFilename {
+                                                chatModel?.privateConversations[idx].messages[aiIndex].imageFilename = fn
+                                            }
+                                            if let url = aiMessage.remoteImageURL {
+                                                chatModel?.privateConversations[idx].messages[aiIndex].remoteImageURL = url
+                                            }
+                                            if let vfn = aiMessage.videoFilename {
+                                                chatModel?.privateConversations[idx].messages[aiIndex].videoFilename = vfn
+                                            }
+                                        } else {
+                                            chatModel?.conversations[idx].messages[aiIndex].content = resultText
+                                            if let fn = aiMessage.imageFilename {
+                                                chatModel?.conversations[idx].messages[aiIndex].imageFilename = fn
+                                            }
+                                            if let url = aiMessage.remoteImageURL {
+                                                chatModel?.conversations[idx].messages[aiIndex].remoteImageURL = url
+                                            }
+                                            if let vfn = aiMessage.videoFilename {
+                                                chatModel?.conversations[idx].messages[aiIndex].videoFilename = vfn
+                                            }
+                                        }
+                                        alreadySynced = true
+                                        print("📥 Updated existing synced AI response at index \(aiIndex)")
+                                        break
+                                    }
+                                }
+                            }
+                        }
+
+                        if !alreadySynced {
+                            // Messages haven't been synced yet — append both user + AI
+                            let userMessage = Message(content: promptText, isCurrentUser: true)
+                            if isPrivate {
+                                chatModel?.privateConversations[idx].messages.append(userMessage)
+                                chatModel?.privateConversations[idx].messages.append(aiMessage)
+                            } else {
+                                chatModel?.conversations[idx].messages.append(userMessage)
+                                chatModel?.conversations[idx].messages.append(aiMessage)
+                            }
+                        }
+
+                        // Update metadata
+                        if isPrivate {
+                            chatModel?.privateConversations[idx].lastModified = Date()
+                            chatModel?.privateConversations[idx].hasUnreadMessages = true
+                            if chatModel?.current?.id == conversationID {
+                                chatModel?.current = chatModel?.privateConversations[idx]
+                            }
+                        } else {
+                            chatModel?.conversations[idx].lastModified = Date()
+                            chatModel?.conversations[idx].hasUnreadMessages = true
+                            if chatModel?.current?.id == conversationID {
+                                chatModel?.current = chatModel?.conversations[idx]
+                            }
+                        }
+
+                        chatModel?.save()
+                        print("📥 ✅ Locally reconstructed (synced=\(alreadySynced)) \(promptText.prefix(40))... → \(resultText.prefix(40))... (imageFile: \(completedPrompt.resultImageFilename ?? "nil"), imageURL: \(completedPrompt.resultImageURL ?? "nil"), video: \(completedPrompt.resultVideoURL != nil))")
+                        return
+                    }
+                }
+
+                // FALLBACK: If QueuedPrompt has no result data, fall back to sync file approach
+                print("📥 No result in QueuedPrompt, falling back to sync file approach...")
+
                 let currentMessageCount = chatModel?.conversations.first(where: { $0.id == conversationID })?.messages.count
                     ?? chatModel?.privateConversations.first(where: { $0.id == conversationID })?.messages.count
                     ?? 0
 
-                // Start a retry loop — iCloud needs time to sync conversations.json from the remote device
                 Task { @MainActor in
-                    let maxAttempts = 15  // 15 × 2s = 30 seconds
+                    let maxAttempts = 20  // 20 × 2s = 40 seconds
                     for attempt in 1...maxAttempts {
-                        // Trigger iCloud download of conversations.json before reading
-                        let cloudURL = Storage.getCloudURL()
-                        let conversationsURL = cloudURL.appendingPathComponent("conversations.json")
-                        do {
-                            let resourceValues = try conversationsURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
-                            if resourceValues.isUbiquitousItem == true {
-                                let status = resourceValues.ubiquitousItemDownloadingStatus
-                                if status != .current {
-                                    try FileManager.default.startDownloadingUbiquitousItem(at: conversationsURL)
-                                } else if attempt == 5 {
-                                    // After 10s of stale data, evict and force re-download
-                                    print("📥 Force evicting conversations.json cache to trigger fresh download")
-                                    try FileManager.default.evictUbiquitousItem(at: conversationsURL)
-                                    try FileManager.default.startDownloadingUbiquitousItem(at: conversationsURL)
+                        // Check for per-conversation sync file
+                        if let syncedConversation = self.readConversationSyncFile(conversationID: conversationID) {
+                            if syncedConversation.messages.count > currentMessageCount {
+                                print("📥 Conversation \(conversationID) synced via sync file after \(attempt) attempts (messages: \(currentMessageCount) → \(syncedConversation.messages.count))")
+
+                                if let existingIndex = chatModel?.conversations.firstIndex(where: { $0.id == conversationID }) {
+                                    chatModel?.conversations[existingIndex] = syncedConversation
+                                } else if let existingIndex = chatModel?.privateConversations.firstIndex(where: { $0.id == conversationID }) {
+                                    chatModel?.privateConversations[existingIndex] = syncedConversation
+                                } else if completedPrompt.isPrivateConversation || syncedConversation.isPrivate {
+                                    chatModel?.privateConversations.insert(syncedConversation, at: 0)
+                                } else {
+                                    chatModel?.conversations.insert(syncedConversation, at: 0)
                                 }
-                            }
-                        } catch {
-                            // Not an iCloud file or already downloaded — fine
-                        }
 
-                        // Also trigger download for any versioned conversation files
-                        if let contents = try? FileManager.default.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: [.ubiquitousItemDownloadingStatusKey], options: []) {
-                            for file in contents where file.lastPathComponent.hasPrefix("conversations") && file.pathExtension == "json" {
-                                let rv = try? file.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
-                                if rv?.isUbiquitousItem == true, rv?.ubiquitousItemDownloadingStatus != .current {
-                                    try? FileManager.default.startDownloadingUbiquitousItem(at: file)
+                                if chatModel?.current?.id == conversationID {
+                                    chatModel?.current = syncedConversation
                                 }
+
+                                chatModel?.save()
+                                self.cleanupConversationSyncFile(conversationID: conversationID)
+                                return
                             }
                         }
 
-                        // Wait for iCloud sync
-                        try? await Task.sleep(nanoseconds: 2_000_000_000)  // 2 seconds
+                        // Also try conversations.json every few attempts
+                        if attempt % 3 == 0 {
+                            let cloudURL = Storage.getCloudURL()
+                            let conversationsURL = cloudURL.appendingPathComponent("conversations.json")
+                            do {
+                                let resourceValues = try conversationsURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+                                if resourceValues.isUbiquitousItem == true {
+                                    let status = resourceValues.ubiquitousItemDownloadingStatus
+                                    if status != .current {
+                                        try FileManager.default.startDownloadingUbiquitousItem(at: conversationsURL)
+                                    } else if attempt == 6 {
+                                        try FileManager.default.evictUbiquitousItem(at: conversationsURL)
+                                        try FileManager.default.startDownloadingUbiquitousItem(at: conversationsURL)
+                                    }
+                                }
+                            } catch {}
 
-                        // Reload from iCloud
-                        chatModel?.load()
+                            chatModel?.load()
 
-                        // Check if the conversation now has more messages
-                        let updatedConversation = chatModel?.conversations.first(where: { $0.id == conversationID })
-                            ?? chatModel?.privateConversations.first(where: { $0.id == conversationID })
+                            let updatedConversation = chatModel?.conversations.first(where: { $0.id == conversationID })
+                                ?? chatModel?.privateConversations.first(where: { $0.id == conversationID })
 
-                        if let updated = updatedConversation,
-                           updated.messages.count > currentMessageCount {
-                            print("📥 Conversation \(conversationID) synced after \(attempt) attempts (messages: \(currentMessageCount) → \(updated.messages.count))")
-                            // Update the current view if this is the active conversation
-                            if chatModel?.current?.id == conversationID {
-                                chatModel?.current = updated
+                            if let updated = updatedConversation,
+                               updated.messages.count > currentMessageCount {
+                                print("📥 Conversation \(conversationID) synced via conversations.json after \(attempt) attempts")
+                                if chatModel?.current?.id == conversationID {
+                                    chatModel?.current = updated
+                                }
+                                return
                             }
-                            return
                         }
 
-                        print("📥 Attempt \(attempt)/\(maxAttempts): waiting for iCloud sync (still \(updatedConversation?.messages.count ?? 0) messages)")
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        print("📥 Attempt \(attempt)/\(maxAttempts): waiting for sync (still \(currentMessageCount) messages)")
                     }
 
-                    print("⚠️ Timed out waiting for conversation \(conversationID) to sync from iCloud")
-                    // Final reload — data may have partially arrived
+                    print("⚠️ Timed out waiting for conversation \(conversationID) to sync")
                     chatModel?.load()
                     if let updated = chatModel?.conversations.first(where: { $0.id == conversationID })
                         ?? chatModel?.privateConversations.first(where: { $0.id == conversationID }) {
@@ -871,7 +1016,41 @@ struct ChatView: View {
             // Wire up remote processing callback — reload conversations periodically
             // while a remote device is actively processing, so we can see AI responses in real-time
             dispatchProcessor.onRemotePromptProcessing = { [weak chatModel] in
-                // Trigger iCloud download and reload conversations
+
+                // Check sync files for any actively processing conversations
+                let activePrompts = self.dispatchProcessor.queueItems.filter {
+                    $0.sourceDeviceID == DeviceIdentification.deviceID &&
+                    ($0.status == .processing || $0.status == .assigned) &&
+                    $0.assignedDeviceID != nil &&
+                    $0.assignedDeviceID != DeviceIdentification.deviceID
+                }
+
+                for prompt in activePrompts {
+                    guard let conversationID = prompt.conversationID else { continue }
+                    if let syncedConversation = self.readConversationSyncFile(conversationID: conversationID) {
+                        let localConversation = chatModel?.conversations.first(where: { $0.id == conversationID })
+                            ?? chatModel?.privateConversations.first(where: { $0.id == conversationID })
+                        let localCount = localConversation?.messages.count ?? 0
+
+                        if syncedConversation.messages.count > localCount {
+                            print("📥 Real-time sync: \(conversationID) updated via sync file (\(localCount) → \(syncedConversation.messages.count) messages)")
+                            if let existingIndex = chatModel?.conversations.firstIndex(where: { $0.id == conversationID }) {
+                                chatModel?.conversations[existingIndex] = syncedConversation
+                            } else if let existingIndex = chatModel?.privateConversations.firstIndex(where: { $0.id == conversationID }) {
+                                chatModel?.privateConversations[existingIndex] = syncedConversation
+                            } else if prompt.isPrivateConversation || syncedConversation.isPrivate {
+                                chatModel?.privateConversations.insert(syncedConversation, at: 0)
+                            } else {
+                                chatModel?.conversations.insert(syncedConversation, at: 0)
+                            }
+                            if chatModel?.current?.id == conversationID {
+                                chatModel?.current = syncedConversation
+                            }
+                        }
+                    }
+                }
+
+                // Also trigger iCloud download of conversations.json as fallback
                 let cloudURL = Storage.getCloudURL()
                 let conversationsURL = cloudURL.appendingPathComponent("conversations.json")
                 do {
@@ -882,7 +1061,6 @@ struct ChatView: View {
                 } catch {
                     // Not an iCloud file — fine
                 }
-                chatModel?.load()
             }
 
             if startInConversationMode && !voiceManager.conversationMode {
@@ -1255,7 +1433,7 @@ struct ChatView: View {
                     modelProvider: modelInfo.provider.rawValue,
                     modelID: modelInfo.model,
                     imageCount: selectedImages.count
-                ) { deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate, videoSettings in
+                ) { deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate, videoSettings, imageSettings, drawThingsSettings in
                     queuePromptForRemoteDispatch(
                         deviceID: deviceID,
                         executionType: executionType,
@@ -1263,7 +1441,9 @@ struct ChatView: View {
                         modelProvider: modelProvider,
                         modelID: modelID,
                         disableTemplate: disableTemplate,
-                        videoSettings: videoSettings
+                        videoSettings: videoSettings,
+                        imageSettings: imageSettings,
+                        drawThingsSettings: drawThingsSettings
                     )
                 }
             }
@@ -2594,7 +2774,9 @@ struct ChatView: View {
                         }
 
                         if let proc = processing, let deviceID = proc.assignedDeviceID {
-                            let deviceName = dispatchRegistry.registeredDevices.first(where: { $0.id == deviceID })?.name ?? deviceID
+                            let deviceName = deviceID == DeviceIdentification.deviceID
+                                ? DeviceIdentification.deviceName
+                                : (dispatchRegistry.registeredDevices.first(where: { $0.id == deviceID })?.name ?? deviceID)
                             Text("on \(deviceName)")
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
@@ -2606,8 +2788,14 @@ struct ChatView: View {
 
                     // Pause/Resume button
                     Button(action: {
-                        for prompt in active {
-                            dispatchProcessor.togglePause(prompt.id, pause: !isPaused)
+                        let newPause = !isPaused
+                        // Pause/resume ALL prompts in this conversation (including batch siblings)
+                        let allConvPrompts = dispatchProcessor.queueItems.filter {
+                            $0.conversationID == conversationID &&
+                            ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
+                        }
+                        for prompt in allConvPrompts {
+                            dispatchProcessor.togglePause(prompt.id, pause: newPause)
                         }
                     }) {
                         Image(systemName: isPaused ? "play.fill" : "pause.fill")
@@ -2615,9 +2803,13 @@ struct ChatView: View {
                     }
                     .buttonStyle(.plain)
 
-                    // Cancel/Stop button
+                    // Cancel/Stop button — cancels ALL prompts for this conversation
                     Button(action: {
-                        for prompt in active {
+                        let allConvPrompts = dispatchProcessor.queueItems.filter {
+                            $0.conversationID == conversationID &&
+                            ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
+                        }
+                        for prompt in allConvPrompts {
                             dispatchProcessor.cancelPrompt(prompt.id)
                         }
                     }) {
@@ -4525,11 +4717,18 @@ struct ChatView: View {
     private func executeRemotePrompt(_ queuedPrompt: QueuedPrompt, conversationID: UUID) async -> String? {
         // Wait for the conversation to sync via iCloud Drive (up to 30 seconds)
         var conversation: Conversation? = nil
+        let isPrivate = queuedPrompt.isPrivateConversation
         let maxSyncAttempts = 15 // 15 * 2 seconds = 30 seconds max wait
         for attempt in 0..<maxSyncAttempts {
             conversation = await MainActor.run {
-                chatModel.conversations.first(where: { $0.id == conversationID })
-                ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
+                // Look in the correct array first based on privacy flag
+                if isPrivate {
+                    return chatModel.privateConversations.first(where: { $0.id == conversationID })
+                        ?? chatModel.conversations.first(where: { $0.id == conversationID })
+                } else {
+                    return chatModel.conversations.first(where: { $0.id == conversationID })
+                        ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
+                }
             }
 
             if conversation != nil {
@@ -4556,21 +4755,37 @@ struct ChatView: View {
         // This handles new conversations that haven't synced from the source device yet
         // IMPORTANT: Do NOT select or switch to this conversation — it runs in the background
         if conversation == nil {
-            print("📝 Remote dispatch: creating stub conversation \(conversationID) for background execution")
+            print("📝 Remote dispatch: creating stub conversation \(conversationID) for background execution (isPrivate: \(queuedPrompt.isPrivateConversation))")
             await MainActor.run {
                 var stub = Conversation()
                 stub.id = conversationID
-                stub.title = "Remote: \(queuedPrompt.prompt.prefix(30))..."
-                chatModel.conversations.insert(stub, at: 0)
+                stub.title = "New Chat"
+                stub.isPrivate = queuedPrompt.isPrivateConversation
+                if queuedPrompt.isPrivateConversation {
+                    chatModel.privateConversations.insert(stub, at: 0)
+                } else {
+                    chatModel.conversations.insert(stub, at: 0)
+                }
                 chatModel.save()
                 conversation = stub
             }
         }
 
         // Apply model settings from the QueuedPrompt to the conversation (sender's model selection)
+        // Look in the correct array first based on privacy flag to avoid cross-contamination
         await MainActor.run {
-            guard var conv = chatModel.conversations.first(where: { $0.id == conversationID })
-                    ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) else { return }
+            var conv: Conversation?
+            if queuedPrompt.isPrivateConversation {
+                conv = chatModel.privateConversations.first(where: { $0.id == conversationID })
+                    ?? chatModel.conversations.first(where: { $0.id == conversationID })
+            } else {
+                conv = chatModel.conversations.first(where: { $0.id == conversationID })
+                    ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
+            }
+            guard var conv = conv else { return }
+
+            // Ensure isPrivate flag is correct (in case conversation was found in the wrong array)
+            conv.isPrivate = queuedPrompt.isPrivateConversation
 
             if let providerRaw = queuedPrompt.selectedProvider,
                let provider = ModelProvider(rawValue: providerRaw) {
@@ -4616,6 +4831,34 @@ struct ChatView: View {
             }
         }
 
+        // Apply Draw Things generation settings via UserDefaults (read by ModelClients)
+        var origDTSettings: (Int?, Double?, Int?, Int?, Int?)? = nil
+        if let dts = queuedPrompt.drawThingsSettings {
+            let origSteps = UserDefaults.standard.object(forKey: "DrawThings_Steps") as? Int
+            let origGuidance = UserDefaults.standard.object(forKey: "DrawThings_GuidanceScale") as? Double
+            let origWidth = UserDefaults.standard.object(forKey: "DrawThings_Width") as? Int
+            let origHeight = UserDefaults.standard.object(forKey: "DrawThings_Height") as? Int
+            let origSeed = UserDefaults.standard.object(forKey: "DrawThings_Seed") as? Int
+            origDTSettings = (origSteps, origGuidance, origWidth, origHeight, origSeed)
+
+            if let v = dts.steps { UserDefaults.standard.set(v, forKey: "DrawThings_Steps") }
+            if let v = dts.guidanceScale { UserDefaults.standard.set(v, forKey: "DrawThings_GuidanceScale") }
+            if let v = dts.width { UserDefaults.standard.set(v, forKey: "DrawThings_Width") }
+            if let v = dts.height { UserDefaults.standard.set(v, forKey: "DrawThings_Height") }
+            if let v = dts.seed { UserDefaults.standard.set(v, forKey: "DrawThings_Seed") }
+            print("📤 Remote dispatch: applied Draw Things settings override (steps:\(dts.steps ?? 20), guidance:\(dts.guidanceScale ?? 7.0), \(dts.width ?? 1024)x\(dts.height ?? 1024))")
+        }
+
+        // Apply image generation settings via UserDefaults (read by ModelClients)
+        var origImageSize: String? = nil
+        if let imgSettings = queuedPrompt.imageSettings {
+            origImageSize = UserDefaults.standard.string(forKey: "ImageGeneration_Size")
+            if let size = imgSettings.size {
+                UserDefaults.standard.set(size, forKey: "ImageGeneration_Size")
+                print("📤 Remote dispatch: applied image size override → \(size)")
+            }
+        }
+
         // Execute in background — set target conversation ID and use message: parameter
         // This follows the same pattern as template/repeat background execution
         await MainActor.run {
@@ -4629,11 +4872,22 @@ struct ChatView: View {
 
         // Wait for the response to complete
         // Poll until the conversation is no longer loading
+        // Write sync files periodically so the sender can see progress in real-time
         var attempts = 0
         let maxAttempts = 600 // 10 minutes max (600 * 1 second)
         while attempts < maxAttempts {
             try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 second
             attempts += 1
+
+            // Write sync file every 3 seconds for real-time visibility on sender
+            if attempts % 3 == 0 {
+                await MainActor.run {
+                    if let conv = chatModel.conversations.first(where: { $0.id == conversationID })
+                        ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
+                        writeConversationSyncFile(conv)
+                    }
+                }
+            }
 
             let stillLoading = await MainActor.run {
                 conversationsLoading.contains(conversationID)
@@ -4666,19 +4920,169 @@ struct ChatView: View {
             if let orig = origDrawThingsModel {
                 self.selectedDrawThingsModel = orig
             }
+
+            // Restore original Draw Things generation settings
+            if let orig = origDTSettings {
+                if let v = orig.0 { UserDefaults.standard.set(v, forKey: "DrawThings_Steps") }
+                else { UserDefaults.standard.removeObject(forKey: "DrawThings_Steps") }
+                if let v = orig.1 { UserDefaults.standard.set(v, forKey: "DrawThings_GuidanceScale") }
+                else { UserDefaults.standard.removeObject(forKey: "DrawThings_GuidanceScale") }
+                if let v = orig.2 { UserDefaults.standard.set(v, forKey: "DrawThings_Width") }
+                else { UserDefaults.standard.removeObject(forKey: "DrawThings_Width") }
+                if let v = orig.3 { UserDefaults.standard.set(v, forKey: "DrawThings_Height") }
+                else { UserDefaults.standard.removeObject(forKey: "DrawThings_Height") }
+                if let v = orig.4 { UserDefaults.standard.set(v, forKey: "DrawThings_Seed") }
+                else { UserDefaults.standard.removeObject(forKey: "DrawThings_Seed") }
+            }
+
+            // Restore original image generation size
+            if queuedPrompt.imageSettings != nil {
+                if let orig = origImageSize {
+                    UserDefaults.standard.set(orig, forKey: "ImageGeneration_Size")
+                } else {
+                    UserDefaults.standard.removeObject(forKey: "ImageGeneration_Size")
+                }
+            }
         }
 
-        // Get the response
+        // Get the response and also update the QueuedPrompt with image/video URLs
+        // so the sender device can display them without waiting for full conversation sync
         let response: String? = await MainActor.run {
             if let conv = chatModel.conversations.first(where: { $0.id == conversationID })
-                ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
-                return conv.messages.last(where: { !$0.isCurrentUser })?.content
+                ?? chatModel.privateConversations.first(where: { $0.id == conversationID }),
+               let lastAIMessage = conv.messages.last(where: { !$0.isCurrentUser }) {
+                // Write image/video info to the QueuedPrompt so the sender can reconstruct locally
+                var updatedPrompt = queuedPrompt
+                // Always include imageFilename — this is what syncs via iCloud Documents
+                if let imgFilename = lastAIMessage.imageFilename {
+                    updatedPrompt.resultImageFilename = imgFilename
+                }
+                // Also include remote URL if it's a publicly-accessible HTTP(S) URL
+                // (Skip localhost URLs like Draw Things which aren't reachable from other devices)
+                if let imgURL = lastAIMessage.remoteImageURL {
+                    let urlStr = imgURL.absoluteString
+                    if urlStr.hasPrefix("http") && !urlStr.contains("localhost") && !urlStr.contains("127.0.0.1") {
+                        updatedPrompt.resultImageURL = urlStr
+                    }
+                }
+                if let vidFilename = lastAIMessage.videoFilename {
+                    updatedPrompt.resultVideoURL = vidFilename
+                }
+                updatedPrompt.result = lastAIMessage.content
+                updatedPrompt.status = .completed
+                updatedPrompt.completedAt = Date()
+                dispatchProcessor.updatePrompt(updatedPrompt)
+
+                return lastAIMessage.content
             }
             return nil
         }
 
+        // Write per-conversation sync file so the sender device can pick up changes
+        // (iCloud syncs new files more reliably than updates to the shared conversations.json)
+        await MainActor.run {
+            if let conv = chatModel.conversations.first(where: { $0.id == conversationID })
+                ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
+                writeConversationSyncFile(conv)
+            }
+        }
+
         print("📤 Remote dispatch completed in background for conversation \(conversationID): \(response?.prefix(50) ?? "nil")")
         return response
+    }
+
+    /// Write a per-conversation sync file to iCloud for cross-device sync
+    /// The sender device reads this file to pick up conversation changes faster than waiting for conversations.json
+    private func writeConversationSyncFile(_ conversation: Conversation) {
+        let cloudURL = Storage.getCloudURL()
+        let syncDir = cloudURL.appendingPathComponent("ConversationSync")
+
+        // Create sync directory if needed
+        if !FileManager.default.fileExists(atPath: syncDir.path) {
+            try? FileManager.default.createDirectory(at: syncDir, withIntermediateDirectories: true)
+        }
+
+        // Use .encrypted extension for private conversations so reader knows to decrypt
+        let filename = conversation.isPrivate
+            ? "sync_\(conversation.id.uuidString).encrypted"
+            : "sync_\(conversation.id.uuidString).json"
+        let syncURL = syncDir.appendingPathComponent(filename)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        do {
+            let data = try encoder.encode(conversation)
+            if conversation.isPrivate {
+                // Encrypt private conversation data before writing to iCloud
+                let encryptedData = try EncryptionManager.shared.encrypt(data)
+                try encryptedData.write(to: syncURL, options: .atomic)
+                print("📤 Wrote encrypted conversation sync file: \(filename) (\(conversation.messages.count) messages)")
+            } else {
+                try data.write(to: syncURL, options: .atomic)
+                print("📤 Wrote conversation sync file: \(filename) (\(conversation.messages.count) messages)")
+            }
+        } catch {
+            print("❌ Failed to write conversation sync file: \(error)")
+        }
+    }
+
+    /// Read and merge a per-conversation sync file from iCloud
+    /// Returns the synced conversation if found, nil otherwise
+    private func readConversationSyncFile(conversationID: UUID) -> Conversation? {
+        let cloudURL = Storage.getCloudURL()
+        let syncDir = cloudURL.appendingPathComponent("ConversationSync")
+        let encryptedURL = syncDir.appendingPathComponent("sync_\(conversationID.uuidString).encrypted")
+        let plaintextURL = syncDir.appendingPathComponent("sync_\(conversationID.uuidString).json")
+
+        // Trigger iCloud download for both possible files
+        for url in [encryptedURL, plaintextURL, syncDir] {
+            do {
+                let resourceValues = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+                if resourceValues.isUbiquitousItem == true {
+                    let status = resourceValues.ubiquitousItemDownloadingStatus
+                    if status != .current {
+                        try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                    }
+                }
+            } catch {}
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+
+        // Try encrypted file first (private conversations)
+        if FileManager.default.fileExists(atPath: encryptedURL.path) {
+            do {
+                let encryptedData = try Data(contentsOf: encryptedURL)
+                let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
+                let conversation = try decoder.decode(Conversation.self, from: decryptedData)
+                return conversation
+            } catch {
+                print("⚠️ Failed to read encrypted conversation sync file: \(error)")
+            }
+        }
+
+        // Fall back to plaintext file (normal conversations)
+        if FileManager.default.fileExists(atPath: plaintextURL.path) {
+            do {
+                let data = try Data(contentsOf: plaintextURL)
+                let conversation = try decoder.decode(Conversation.self, from: data)
+                return conversation
+            } catch {
+                print("⚠️ Failed to read conversation sync file: \(error)")
+            }
+        }
+
+        return nil
+    }
+
+    /// Clean up a conversation sync file after it's been consumed
+    private func cleanupConversationSyncFile(conversationID: UUID) {
+        let cloudURL = Storage.getCloudURL()
+        // Remove both plaintext and encrypted variants
+        let plaintextURL = cloudURL.appendingPathComponent("ConversationSync/sync_\(conversationID.uuidString).json")
+        let encryptedURL = cloudURL.appendingPathComponent("ConversationSync/sync_\(conversationID.uuidString).encrypted")
+        try? FileManager.default.removeItem(at: plaintextURL)
+        try? FileManager.default.removeItem(at: encryptedURL)
     }
 
     // MARK: - Image Generation Dialog Handlers
@@ -6550,10 +6954,13 @@ struct ChatView: View {
         modelProvider: String,
         modelID: String,
         disableTemplate: Bool = false,
-        videoSettings: QueuedPrompt.VideoSettings? = nil
+        videoSettings: QueuedPrompt.VideoSettings? = nil,
+        imageSettings: QueuedPrompt.ImageSettings? = nil,
+        drawThingsSettings: QueuedPrompt.DrawThingsSettings? = nil
     ) {
         guard !inputText.isEmpty else { return }
         guard let conversationID = chatModel.current?.id else { return }
+        let isPrivateConversation = chatModel.current?.isPrivate ?? false
 
         // Compress selected images for remote transmission (if any)
         var compressedImages: [Data]? = nil
@@ -6578,12 +6985,20 @@ struct ChatView: View {
         #endif
 
         // Detect templates and expand permutations (unless user disabled template detection)
-        let isTemplate = !disableTemplate && PromptTemplateParser.isTemplatedPrompt(inputText)
+        let hasPrefix = PromptTemplateParser.isTemplatedPrompt(inputText)
+        let isTemplate = !disableTemplate && (hasPrefix || {
+            // Also check for raw template syntax ({text,text} pattern) without "templated:" prefix
+            let regex = try? NSRegularExpression(pattern: "\\{[^}]*,[^}]*\\}", options: [])
+            let range = NSRange(inputText.startIndex..., in: inputText)
+            return regex?.firstMatch(in: inputText, options: [], range: range) != nil
+        }())
         var prompts: [String] = []
 
         if isTemplate {
-            let template = PromptTemplateParser.extractTemplate(inputText)
-            if let permutations = try? PromptTemplateParser.generatePermutations(template), permutations.count > 1 {
+            // For prompts with "templated:" prefix, extract the template content
+            // For raw template syntax, use the text as-is for parsing
+            let templateText = hasPrefix ? PromptTemplateParser.extractTemplate(inputText) : inputText
+            if let permutations = try? PromptTemplateParser.generatePermutations(templateText), permutations.count > 1 {
                 prompts = permutations
                 print("📤 Template detected: \(permutations.count) permutations")
             } else {
@@ -6613,6 +7028,7 @@ struct ChatView: View {
             qp.executionType = .single  // Each queued item is a single execution
             qp.repeatCount = 1
             qp.conversationID = conversationID
+            qp.isPrivateConversation = isPrivateConversation
             qp.selectedProvider = modelProvider
             qp.selectedModel = modelID
             qp.batchID = batchID
@@ -6620,6 +7036,8 @@ struct ChatView: View {
             qp.batchTotal = batchTotal
             qp.imageData = compressedImages  // Attach images to each prompt in batch
             qp.videoSettings = videoSettings  // Attach video settings for video-capable models
+            qp.imageSettings = imageSettings  // Attach image settings (size, quality)
+            qp.drawThingsSettings = drawThingsSettings  // Attach Draw Things settings (steps, guidance, etc.)
 
             dispatchProcessor.enqueue(qp)
         }

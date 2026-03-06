@@ -159,7 +159,7 @@ class AriHelpersRegistry: ObservableObject {
 
         // Fetch available Ollama models if server is configured
         var ollamaModels: [String]? = nil
-        let ollamaURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? ""
+        let ollamaURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
         if !ollamaURL.isEmpty {
             let client = CloudModelClient()
             let models = await client.fetchOllamaModels(baseURL: ollamaURL)

@@ -557,20 +557,21 @@ class ChatModel: ObservableObject {
             return convo1ContentLength > convo2ContentLength
         }
 
-        // If same content length, compare number of images
+        // If same content length, compare number of images (local files + remote URLs)
         let convo1ImageCount = convo1.messages.reduce(0) { count, msg in
-            count + (msg.imageFilename != nil ? 1 : 0) + (msg.userImageFilenames?.count ?? 0)
+            count + (msg.imageFilename != nil ? 1 : 0) + (msg.remoteImageURL != nil ? 1 : 0) + (msg.userImageFilenames?.count ?? 0) + (msg.videoFilename != nil ? 1 : 0)
         }
         let convo2ImageCount = convo2.messages.reduce(0) { count, msg in
-            count + (msg.imageFilename != nil ? 1 : 0) + (msg.userImageFilenames?.count ?? 0)
+            count + (msg.imageFilename != nil ? 1 : 0) + (msg.remoteImageURL != nil ? 1 : 0) + (msg.userImageFilenames?.count ?? 0) + (msg.videoFilename != nil ? 1 : 0)
         }
 
         if convo1ImageCount != convo2ImageCount {
             return convo1ImageCount > convo2ImageCount
         }
 
-        // If everything is equal, keep convo1 (arbitrary but consistent)
-        return true
+        // If everything is equal, DON'T replace — keep the existing version (convo2)
+        // This prevents stale iCloud versioned files from overwriting the main file's data
+        return false
     }
     
 public func load() {
@@ -902,28 +903,20 @@ if let contents = contents {
             mergedConversations[diskConvo.id] = diskConvo
         }
 
-        // Then merge in-memory conversations, preferring newer versions
+        // Then merge in-memory conversations
+        // IMPORTANT: Content comparison is primary — never let a stale iCloud disk version
+        // overwrite in-memory data that has more messages/images (prevents image vanishing)
         for memConvo in memoryConversations {
             if let diskConvo = mergedConversations[memConvo.id] {
-                // Conversation exists in both - use timestamp and content to decide
-                if memConvo.lastModified > diskConvo.lastModified {
-                    // print("💾 SAVE: In-memory version of \(memConvo.id) is newer (\(memConvo.lastModified) > \(diskConvo.lastModified))")
+                // Always prefer the version with more content (data should never shrink)
+                // This protects against iCloud replacing local files with stale versions
+                if !hasMoreContent(diskConvo, memConvo) {
+                    // In-memory has equal or more content — keep it (this device's latest state)
                     mergedConversations[memConvo.id] = memConvo
-                } else if memConvo.lastModified < diskConvo.lastModified {
-                    // print("💾 SAVE: Disk version of \(diskConvo.id) is newer (\(diskConvo.lastModified) > \(memConvo.lastModified))")
-                    // Keep disk version
-                } else {
-                    // Same timestamp - prefer the one with more content
-                    if hasMoreContent(memConvo, diskConvo) {
-                        // print("💾 SAVE: Same timestamp, in-memory has more content for \(memConvo.id)")
-                        mergedConversations[memConvo.id] = memConvo
-                    } else {
-                        // print("💾 SAVE: Same timestamp, disk has more content for \(diskConvo.id)")
-                    }
                 }
+                // else: disk has strictly more content (e.g., from another device) — keep disk
             } else {
                 // New conversation only in memory
-                // print("💾 SAVE: New conversation from memory: \(memConvo.id)")
                 mergedConversations[memConvo.id] = memConvo
             }
         }

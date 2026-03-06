@@ -29,6 +29,9 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     // Progress
     var progress: Double = 0.0
     var result: String?
+    var resultImageURL: String?       // Remote image URL from image generation (for cross-device display)
+    var resultImageFilename: String?  // iCloud-synced image filename (GeneratedImages/<filename>)
+    var resultVideoURL: String?       // Remote video URL (for cross-device display)
     var error: String?
 
     // Control signals
@@ -42,6 +45,8 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
 
     // Conversation context
     var conversationID: UUID?
+    var isPrivateConversation: Bool = false  // Whether this belongs to a private (encrypted) conversation
+    var isEncrypted: Bool = false            // Whether prompt/result fields are currently encrypted
 
     // Model to use on remote device (passthrough from sender)
     var selectedProvider: String?   // ModelProvider raw value (e.g. "Local", "OpenAI")
@@ -58,6 +63,12 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     // Video generation settings (passthrough from sender for video-capable models)
     var videoSettings: VideoSettings?
 
+    // Image generation settings (passthrough from sender for image-capable models)
+    var imageSettings: ImageSettings?
+
+    // Draw Things generation settings (passthrough from sender)
+    var drawThingsSettings: DrawThingsSettings?
+
     struct VideoSettings: Codable, Equatable {
         // Sora 2 (OpenAI)
         var soraVideoSize: String?          // e.g. "1280x720", "1920x1080"
@@ -72,6 +83,19 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
         var veoAspectRatio: String?         // "16:9", "9:16"
         var veoResolution: String?          // "720p", "1080p", "4k"
         var veoDuration: Int?               // 4, 6, or 8 seconds
+    }
+
+    struct ImageSettings: Codable, Equatable {
+        var size: String?                   // e.g. "1024x1024", "1792x1024", "1024x1792"
+        var quality: String?                // "standard", "hd" (DALL-E 3)
+    }
+
+    struct DrawThingsSettings: Codable, Equatable {
+        var steps: Int?                     // Number of inference steps (default varies by model)
+        var guidanceScale: Double?          // CFG scale (typically 1.0-20.0)
+        var seed: Int?                      // Random seed (-1 for random)
+        var width: Int?                     // Output width in pixels
+        var height: Int?                    // Output height in pixels
     }
 
     enum PromptStatus: String, Codable {

@@ -19,6 +19,8 @@ struct ModelManagementView: View {
     @State private var customModelName = ""
     @State private var showingTemplateCustomization = false
     @State private var templateModelToCustomize = ""
+    @State private var showingParamTuning = false
+    @State private var paramTuningModelName = ""
     @State private var showingMmprojPicker = false
     @State private var modelForMmprojAssociation = ""
     @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-Q4_K_M.gguf"
@@ -96,6 +98,11 @@ struct ModelManagementView: View {
         .sheet(isPresented: $showingTemplateCustomization) {
             PrivacyBlurWrapper {
                 TemplateCustomizationViewForModel(modelName: templateModelToCustomize)
+            }
+        }
+        .sheet(isPresented: $showingParamTuning) {
+            PrivacyBlurWrapper {
+                ModelParamTuningView(modelName: paramTuningModelName)
             }
         }
         #else
@@ -277,6 +284,13 @@ struct ModelManagementView: View {
                                 showingTemplateCustomization = true
                             } label: {
                                 Label("Customize Template", systemImage: "text.alignleft")
+                            }
+
+                            Button {
+                                paramTuningModelName = model.name
+                                showingParamTuning = true
+                            } label: {
+                                Label("Tune Parameters", systemImage: "slider.horizontal.3")
                             }
 
                             Divider()
@@ -463,6 +477,11 @@ struct ModelManagementView: View {
                     TemplateCustomizationViewForModel(modelName: templateModelToCustomize)
                 }
             }
+            .sheet(isPresented: $showingParamTuning) {
+                PrivacyBlurWrapper {
+                    ModelParamTuningView(modelName: paramTuningModelName)
+                }
+            }
         }
         #endif
     }
@@ -647,6 +666,12 @@ struct ModelManagementView: View {
                     } label: {
                         Label("Customize Template", systemImage: "text.alignleft")
                     }
+                    Button {
+                        paramTuningModelName = model.name
+                        showingParamTuning = true
+                    } label: {
+                        Label("Tune Parameters", systemImage: "slider.horizontal.3")
+                    }
                     Divider()
                     Button(role: .destructive) {
                         deleteModel(model.name)
@@ -657,7 +682,7 @@ struct ModelManagementView: View {
             }
         }
     }
-    
+
     private var availableModelsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Available Models")
@@ -1014,6 +1039,226 @@ struct ModelManagementView: View {
         }
 
         session.invalidateAndCancel()
+    }
+}
+
+// MARK: - Model Parameter Tuning View
+
+struct ModelParamTuningView: View {
+    @Environment(\.dismiss) var dismiss
+    let modelName: String
+
+    @State private var temperature: Float
+    @State private var topK: Float       // Use Float for Slider, convert to Int32
+    @State private var topP: Float
+    @State private var repeatPenalty: Float
+    @State private var hasCustomParams: Bool
+
+    // Default values (matches LLM.swift init defaults)
+    private static let defaultTemp: Float = 0.6
+    private static let defaultTopK: Float = 64
+    private static let defaultTopP: Float = 0.95
+    private static let defaultRepeatPenalty: Float = 1.1
+
+    init(modelName: String) {
+        self.modelName = modelName
+        let saved = ModelSamplingParams.load(for: modelName)
+        _temperature = State(initialValue: saved?.temperature ?? Self.defaultTemp)
+        _topK = State(initialValue: Float(saved?.topK ?? Int32(Self.defaultTopK)))
+        _topP = State(initialValue: saved?.topP ?? Self.defaultTopP)
+        _repeatPenalty = State(initialValue: saved?.repeatPenalty ?? Self.defaultRepeatPenalty)
+        _hasCustomParams = State(initialValue: saved != nil)
+    }
+
+    var body: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            // Title bar
+            HStack {
+                Text("Tune Parameters")
+                    .font(.title3)
+                    .fontWeight(.semibold)
+                Spacer()
+                if hasCustomParams {
+                    Button("Reset to Defaults") {
+                        resetToDefaults()
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Button("Done") {
+                    saveAndDismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding()
+            .background(Color(NSColor.windowBackgroundColor))
+
+            Divider()
+
+            ScrollView {
+                VStack(spacing: 16) {
+                    parameterControls
+                }
+                .padding()
+            }
+        }
+        .frame(width: 480, height: 420)
+        #else
+        NavigationView {
+            Form {
+                parameterControls
+            }
+            .navigationTitle("Tune Parameters")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if hasCustomParams {
+                        Button("Reset") {
+                            resetToDefaults()
+                        }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        saveAndDismiss()
+                    }
+                }
+            }
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var parameterControls: some View {
+        Section {
+            Text(modelName.replacingOccurrences(of: ".gguf", with: ""))
+                .font(.headline)
+                .foregroundColor(.secondary)
+        }
+
+        Section("Temperature") {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Controls randomness")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text(String(format: "%.2f", temperature))
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+                Slider(value: $temperature, in: 0.0...2.0, step: 0.05)
+                HStack {
+                    Text("Precise")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("Creative")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+
+        Section("Top-K") {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Number of top tokens to consider")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("\(Int(topK))")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+                Slider(value: $topK, in: 1...200, step: 1)
+                HStack {
+                    Text("Focused")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("Diverse")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+
+        Section("Top-P (Nucleus Sampling)") {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Cumulative probability threshold")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text(String(format: "%.2f", topP))
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+                Slider(value: $topP, in: 0.0...1.0, step: 0.05)
+                HStack {
+                    Text("Narrow")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("Broad")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+
+        Section("Repeat Penalty") {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Penalizes repeated tokens")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text(String(format: "%.2f", repeatPenalty))
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundColor(.secondary)
+                }
+                Slider(value: $repeatPenalty, in: 1.0...3.0, step: 0.05)
+                HStack {
+                    Text("Allow repeats")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text("Penalize repeats")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+
+        Section {
+            Text("Changes apply next time this model is loaded. The model will use its built-in defaults for any parameter you haven't customized.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    private func saveAndDismiss() {
+        let params = ModelSamplingParams(
+            temperature: temperature,
+            topK: Int32(topK),
+            topP: topP,
+            repeatPenalty: repeatPenalty
+        )
+        params.save(for: modelName)
+        dismiss()
+    }
+
+    private func resetToDefaults() {
+        ModelSamplingParams.remove(for: modelName)
+        temperature = Self.defaultTemp
+        topK = Self.defaultTopK
+        topP = Self.defaultTopP
+        repeatPenalty = Self.defaultRepeatPenalty
+        hasCustomParams = false
+        dismiss()
     }
 }
 

@@ -95,7 +95,9 @@ class DispatchQueueProcessor: ObservableObject {
         do {
             let data = try Data(contentsOf: url)
             if data.isEmpty { return [] }
-            return try decoder.decode([QueuedPrompt].self, from: data)
+            let raw = try decoder.decode([QueuedPrompt].self, from: data)
+            // Decrypt any encrypted private conversation prompts
+            return raw.map { decryptIfNeeded($0) }
         } catch {
             // File read or decode failed — likely iCloud sync in progress
             // Return nil so callers can keep using last-known state
@@ -119,15 +121,123 @@ class DispatchQueueProcessor: ObservableObject {
         }
     }
 
+    /// Force iCloud to re-download the queue file to get the latest version from the sender
+    /// This is critical for cancel/pause signals to propagate from the sender to the executor
+    private func forceRefreshQueueFile() async {
+        guard let url = queueURL() else { return }
+        do {
+            let resourceValues = try url.resourceValues(forKeys: [.isUbiquitousItemKey])
+            if resourceValues.isUbiquitousItem == true {
+                // Evict the local cached copy so iCloud is forced to re-download
+                try FileManager.default.evictUbiquitousItem(at: url)
+                try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                // Wait for the re-download (up to 3 seconds)
+                for _ in 0..<6 {
+                    try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s
+                    let rv = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+                    if rv?.ubiquitousItemDownloadingStatus == .current {
+                        return // File is fresh
+                    }
+                }
+            }
+        } catch {
+            // Evict failed — file may not be iCloud-backed on this device
+        }
+    }
+
+    /// Check if any prompt in the same batch has been cancelled or paused
+    /// Returns true if the batch should be stopped
+    func isBatchCancelledOrPaused(_ prompt: QueuedPrompt) -> Bool {
+        guard let batchID = prompt.batchID else { return false }
+        let queue = loadQueue()
+        let batchMates = queue.filter { $0.batchID == batchID }
+        return batchMates.contains { $0.cancelRequested || $0.status == .cancelled || $0.pauseRequested }
+    }
+
+    /// Cancel all remaining queued prompts in a batch
+    func cancelBatch(_ batchID: UUID) {
+        var queue = loadQueue()
+        var changed = false
+        for i in queue.indices {
+            if queue[i].batchID == batchID &&
+               (queue[i].status == .queued || queue[i].status == .assigned) {
+                queue[i].cancelRequested = true
+                queue[i].status = .cancelled
+                queue[i].completedAt = Date()
+                changed = true
+            }
+        }
+        if changed {
+            saveQueue(queue)
+            print("🛑 Cancelled all remaining prompts in batch \(batchID)")
+        }
+    }
+
     func saveQueue(_ queue: [QueuedPrompt]) {
         guard let url = queueURL() else { return }
 
         do {
-            let data = try encoder.encode(queue)
+            // Re-encrypt any private conversation prompts before writing to iCloud
+            // This ensures ALL write paths are safe, not just enqueue/updatePrompt
+            let encryptedQueue = queue.map { encryptIfPrivate($0) }
+            let data = try encoder.encode(encryptedQueue)
             try data.write(to: url, options: .atomic)
         } catch {
             print("❌ Failed to save dispatch queue: \(error)")
         }
+    }
+
+    // MARK: - Private Conversation Encryption
+    // Private conversation prompts/results are encrypted before writing to iCloud
+    // so sensitive data never sits in plaintext in DispatchQueue.json
+
+    /// Encrypt sensitive fields of a QueuedPrompt if it belongs to a private conversation
+    /// Safe to call multiple times — skips if already encrypted
+    private func encryptIfPrivate(_ prompt: QueuedPrompt) -> QueuedPrompt {
+        guard prompt.isPrivateConversation, !prompt.isEncrypted else { return prompt }
+        var encrypted = prompt
+        // Encrypt prompt text
+        if let encData = try? EncryptionManager.shared.encrypt(prompt.prompt) {
+            encrypted.prompt = encData.base64EncodedString()
+        }
+        // Encrypt result text if present
+        if let result = prompt.result,
+           let encData = try? EncryptionManager.shared.encrypt(result) {
+            encrypted.result = encData.base64EncodedString()
+        }
+        // Encrypt error text if present (may contain prompt context)
+        if let error = prompt.error,
+           let encData = try? EncryptionManager.shared.encrypt(error) {
+            encrypted.error = encData.base64EncodedString()
+        }
+        // Mark as encrypted so we know to decrypt on read
+        encrypted.isEncrypted = true
+        return encrypted
+    }
+
+    /// Decrypt sensitive fields of a QueuedPrompt if it was encrypted
+    private func decryptIfNeeded(_ prompt: QueuedPrompt) -> QueuedPrompt {
+        guard prompt.isEncrypted else { return prompt }
+        var decrypted = prompt
+        // Decrypt prompt text
+        if let data = Data(base64Encoded: prompt.prompt),
+           let plaintext = try? EncryptionManager.shared.decryptToString(data) {
+            decrypted.prompt = plaintext
+        }
+        // Decrypt result text if present
+        if let result = prompt.result,
+           let data = Data(base64Encoded: result),
+           let plaintext = try? EncryptionManager.shared.decryptToString(data) {
+            decrypted.result = plaintext
+        }
+        // Decrypt error text if present
+        if let error = prompt.error,
+           let data = Data(base64Encoded: error),
+           let plaintext = try? EncryptionManager.shared.decryptToString(data) {
+            decrypted.error = plaintext
+        }
+        decrypted.isEncrypted = false
+        return decrypted
     }
 
     // MARK: - Queue Operations
@@ -137,15 +247,15 @@ class DispatchQueueProcessor: ObservableObject {
         var newPrompt = prompt
         newPrompt.sourceDeviceID = DeviceIdentification.deviceID
         queue.append(newPrompt)
-        saveQueue(queue)
-        print("📤 Enqueued prompt: \(prompt.prompt.prefix(50))...")
+        saveQueue(queue)  // saveQueue handles encryption for private conversations
+        print("📤 Enqueued prompt: \(prompt.prompt.prefix(50))... (encrypted: \(prompt.isPrivateConversation))")
     }
 
     func updatePrompt(_ prompt: QueuedPrompt) {
         var queue = loadQueue()
         if let index = queue.firstIndex(where: { $0.id == prompt.id }) {
             queue[index] = prompt
-            saveQueue(queue)
+            saveQueue(queue)  // saveQueue handles encryption for private conversations
         }
     }
 
@@ -233,13 +343,19 @@ class DispatchQueueProcessor: ObservableObject {
         guard !isProcessing else { return }
 
         // Find next prompt for this device to execute
-        // Respect pause signals and batch ordering (lower batchIndex first)
+        // Respect pause/cancel signals and batch ordering (lower batchIndex first)
         guard let prompt = queue
             .filter({ qp in
                 qp.status == .queued &&
                 !qp.cancelRequested &&
                 !qp.pauseRequested &&
                 (qp.targetDeviceID == nil || qp.targetDeviceID == currentDeviceID)
+            })
+            .filter({ qp in
+                // Skip prompts whose batch has been cancelled/paused
+                guard let batchID = qp.batchID else { return true }
+                let batchMates = queue.filter { $0.batchID == batchID }
+                return !batchMates.contains { $0.cancelRequested || $0.status == .cancelled || $0.pauseRequested }
             })
             .sorted(by: { a, b in
                 // Prefer prompts with lower batchIndex for ordered execution
@@ -254,6 +370,30 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     private func processPrompt(_ prompt: QueuedPrompt) async {
+        // Force iCloud to give us the latest queue file before checking cancel status
+        // This is critical: the sender (iOS) may have cancelled while we were processing the previous prompt
+        await forceRefreshQueueFile()
+
+        // Re-read from disk to check if cancel/pause was requested
+        let freshPrompt = loadQueue().first(where: { $0.id == prompt.id })
+        if freshPrompt?.cancelRequested == true || freshPrompt?.status == .cancelled {
+            print("⏭️ Skipping cancelled prompt: \(prompt.prompt.prefix(50))...")
+            return
+        }
+        if freshPrompt?.pauseRequested == true {
+            print("⏸️ Skipping paused prompt: \(prompt.prompt.prefix(50))...")
+            return
+        }
+
+        // Check batch-level cancellation — if any sibling prompt was cancelled, cancel the whole batch
+        if isBatchCancelledOrPaused(prompt) {
+            print("🛑 Batch cancelled/paused, skipping: \(prompt.prompt.prefix(50))...")
+            if let batchID = prompt.batchID {
+                cancelBatch(batchID)
+            }
+            return
+        }
+
         isProcessing = true
         currentPrompt = prompt
 
@@ -281,6 +421,16 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     private func processSingle(_ prompt: inout QueuedPrompt) async {
+        // Check for cancel/pause before starting execution (already force-refreshed in processPrompt)
+        let fresh = loadQueue().first(where: { $0.id == prompt.id })
+        if fresh?.cancelRequested == true || fresh?.pauseRequested == true {
+            prompt.status = fresh?.cancelRequested == true ? .cancelled : .queued
+            prompt.completedAt = fresh?.cancelRequested == true ? Date() : nil
+            if fresh?.pauseRequested == true { prompt.pauseRequested = true }
+            updatePrompt(prompt)
+            return
+        }
+
         prompt.status = .processing
         prompt.progress = 0.0
         updatePrompt(prompt)
@@ -295,6 +445,17 @@ class DispatchQueueProcessor: ObservableObject {
         }
 
         let result = await execute(prompt, conversationID)
+
+        // After execution completes, re-check cancel in case it arrived during processing
+        // (Don't discard the result — it's already been applied to the conversation)
+        let postFresh = loadQueue().first(where: { $0.id == prompt.id })
+        if postFresh?.cancelRequested == true {
+            prompt.status = .cancelled
+            prompt.completedAt = Date()
+            updatePrompt(prompt)
+            return
+        }
+
         prompt.result = result
         prompt.status = result != nil ? .completed : .failed
         prompt.progress = 1.0
@@ -318,11 +479,19 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.repeatCount = total
 
         for (index, valueSet) in values.enumerated() {
-            // Check for cancel
+            // Check for cancel/pause — force refresh from iCloud between iterations
+            await forceRefreshQueueFile()
             let fresh = loadQueue().first(where: { $0.id == prompt.id })
-            if fresh?.cancelRequested == true {
+            if fresh?.cancelRequested == true || isBatchCancelledOrPaused(prompt) {
                 prompt.status = .cancelled
                 prompt.completedAt = Date()
+                updatePrompt(prompt)
+                if let batchID = prompt.batchID { cancelBatch(batchID) }
+                return
+            }
+            if fresh?.pauseRequested == true {
+                // Leave as processing so it can be resumed
+                prompt.pauseRequested = true
                 updatePrompt(prompt)
                 return
             }
@@ -360,10 +529,17 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.status = .processing
 
         for attempt in 1...maxRetries {
+            await forceRefreshQueueFile()
             let fresh = loadQueue().first(where: { $0.id == prompt.id })
-            if fresh?.cancelRequested == true {
+            if fresh?.cancelRequested == true || isBatchCancelledOrPaused(prompt) {
                 prompt.status = .cancelled
                 prompt.completedAt = Date()
+                updatePrompt(prompt)
+                if let batchID = prompt.batchID { cancelBatch(batchID) }
+                return
+            }
+            if fresh?.pauseRequested == true {
+                prompt.pauseRequested = true
                 updatePrompt(prompt)
                 return
             }
@@ -397,10 +573,17 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.status = .processing
 
         for iteration in 1...repeatCount {
+            await forceRefreshQueueFile()
             let fresh = loadQueue().first(where: { $0.id == prompt.id })
-            if fresh?.cancelRequested == true {
+            if fresh?.cancelRequested == true || isBatchCancelledOrPaused(prompt) {
                 prompt.status = .cancelled
                 prompt.completedAt = Date()
+                updatePrompt(prompt)
+                if let batchID = prompt.batchID { cancelBatch(batchID) }
+                return
+            }
+            if fresh?.pauseRequested == true {
+                prompt.pauseRequested = true
                 updatePrompt(prompt)
                 return
             }

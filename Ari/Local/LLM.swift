@@ -62,6 +62,7 @@ open class LLM: ObservableObject {
     public var topK: Int32
     public var topP: Float
     public var temp: Float
+    public var repeatPenalty: Float?   // Custom repeat penalty override (nil = use model default)
     public var historyLimit: Int
     public var path: [CChar]
     
@@ -372,7 +373,18 @@ open class LLM: ObservableObject {
                 print("✅ [INIT] Using default template (no custom override found)")
             }
         }
-        
+
+        // Apply custom sampling parameter overrides (user-tuned per-model params)
+        // Not available for the bundled Gemma model
+        let modelFileName = URL(fileURLWithPath: String(cString: self.path)).lastPathComponent
+        if !isBundledGemmaModel,
+           let customParams = ModelSamplingParams.load(for: modelFileName) {
+            if let t = customParams.temperature { self.temp = t; print("🎛️ [INIT] Custom temp: \(t)") }
+            if let k = customParams.topK { self.topK = k; print("🎛️ [INIT] Custom topK: \(k)") }
+            if let p = customParams.topP { self.topP = p; print("🎛️ [INIT] Custom topP: \(p)") }
+            if let rp = customParams.repeatPenalty { self.repeatPenalty = rp; print("🎛️ [INIT] Custom repeatPenalty: \(rp)") }
+        }
+
         params = llama_context_default_params()
         
         guard let model = llama_model_load_from_file(self.path, modelParams) else {
@@ -594,7 +606,11 @@ open class LLM: ObservableObject {
         // Add presence penalty for Qwen 3.5 (recommended: 1.5 per official docs)
         // This penalizes tokens that have already appeared, reducing repetitive loops.
         // Applied after top_k/top_p to avoid scanning full vocabulary.
-        if isQwen35 {
+        if let rp = repeatPenalty {
+            // User-specified repeat penalty overrides model defaults
+            // llama_sampler_init_penalties(penalty_last_n, penalty_repeat, penalty_freq, penalty_present)
+            llama_sampler_chain_add(sampler, llama_sampler_init_penalties(256, rp, 0.0, 0.0))
+        } else if isQwen35 {
             llama_sampler_chain_add(sampler, llama_sampler_init_penalties(256, 1.0, 0.0, 1.5))
         }
 
@@ -2404,6 +2420,40 @@ public struct CustomTemplate: Codable {
         self.stopSequence = stopSequence
         self.systemPrompt = systemPrompt
         self.imageMarker = imageMarker
+    }
+}
+
+/// Per-model sampling parameter overrides stored in UserDefaults as "ModelParams_<modelName>"
+/// When nil/absent, the model-specific defaults from LLM.swift are used
+public struct ModelSamplingParams: Codable {
+    public var temperature: Float?
+    public var topK: Int32?
+    public var topP: Float?
+    public var repeatPenalty: Float?
+
+    public init(temperature: Float? = nil, topK: Int32? = nil, topP: Float? = nil, repeatPenalty: Float? = nil) {
+        self.temperature = temperature
+        self.topK = topK
+        self.topP = topP
+        self.repeatPenalty = repeatPenalty
+    }
+
+    /// Save to UserDefaults for a specific model
+    public func save(for modelName: String) {
+        if let data = try? JSONEncoder().encode(self) {
+            UserDefaults.standard.set(data, forKey: "ModelParams_\(modelName)")
+        }
+    }
+
+    /// Load from UserDefaults for a specific model (nil if not customized)
+    public static func load(for modelName: String) -> ModelSamplingParams? {
+        guard let data = UserDefaults.standard.data(forKey: "ModelParams_\(modelName)") else { return nil }
+        return try? JSONDecoder().decode(ModelSamplingParams.self, from: data)
+    }
+
+    /// Remove custom params for a model (revert to defaults)
+    public static func remove(for modelName: String) {
+        UserDefaults.standard.removeObject(forKey: "ModelParams_\(modelName)")
     }
 }
 
