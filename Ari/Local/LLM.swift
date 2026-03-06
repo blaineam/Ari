@@ -405,6 +405,8 @@ open class LLM: ObservableObject {
         params.n_threads = processorCount
         params.n_threads_batch = processorCount
         self.model = model
+        // Mark that a local model was loaded (sticky flag for graceful termination)
+        ActiveBotTracker.shared.markLocalModelLoaded()
         // Set the remaining values
         self.totalTokenCount = Int(llama_vocab_n_tokens(llama_model_get_vocab(model)))
         self.newlineToken = model.newLineToken

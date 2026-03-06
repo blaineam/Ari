@@ -12,12 +12,58 @@ import AppKit
 #endif
 
 // MARK: - Active Bot Tracker
-// Allows the app delegate to access the active Bot for cleanup during termination
+// Allows the app delegate to access active Bot instances for cleanup during termination
 class ActiveBotTracker {
     static let shared = ActiveBotTracker()
-    weak var activeBot: Bot?
+
+    /// All active Bot instances (weak references, auto-nil when deallocated)
+    private var trackedBots: [WeakBot] = []
+
+    /// Whether any tracked bot ever loaded a local model (persists through cleanup)
+    private(set) var hasEverLoadedLocalModel = false
 
     private init() {}
+
+    /// Register a bot instance for tracking
+    func register(_ bot: Bot) {
+        // Clean up nil references
+        trackedBots.removeAll { $0.bot == nil }
+        // Add new bot
+        trackedBots.append(WeakBot(bot))
+    }
+
+    /// Mark that a local model was loaded (sticky flag — survives cleanup)
+    func markLocalModelLoaded() {
+        hasEverLoadedLocalModel = true
+    }
+
+    /// Stop and clean up ALL tracked bots
+    func stopAndCleanupAll() {
+        for weakBot in trackedBots {
+            weakBot.bot?.stop()
+            weakBot.bot?.cleanup()
+        }
+    }
+
+    /// Check if any tracked bot is currently working
+    var isAnyBotWorking: Bool {
+        trackedBots.contains { $0.bot?.working == true }
+    }
+
+    /// For backward compatibility
+    var activeBot: Bot? {
+        get { trackedBots.last(where: { $0.bot != nil })?.bot }
+        set {
+            if let bot = newValue {
+                register(bot)
+            }
+        }
+    }
+
+    private struct WeakBot {
+        weak var bot: Bot?
+        init(_ bot: Bot) { self.bot = bot }
+    }
 }
 
 #if os(macOS)
@@ -25,29 +71,22 @@ class ActiveBotTracker {
 // Handles graceful termination to prevent crashes when quitting during LLM inference
 class AriAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // Check if there's an active bot with a local model running
-        guard let bot = ActiveBotTracker.shared.activeBot else {
-            // No active bot, safe to terminate immediately
-            return .terminateNow
-        }
+        let tracker = ActiveBotTracker.shared
 
-        // Check if the bot is currently working (inference in progress)
-        if bot.working {
-            print("🛑 Termination requested during active inference - stopping LLM...")
+        // Check if any local model was ever loaded during this session
+        // This MUST be checked BEFORE cleanup (which sets model to nil)
+        let needsForceExit = tracker.hasEverLoadedLocalModel || tracker.isAnyBotWorking
 
-            // Stop inference immediately
-            bot.stop()
+        if tracker.isAnyBotWorking {
+            print("🛑 Termination requested during active inference - stopping all bots...")
 
             // Schedule cleanup and force exit
             Task {
-                // Give the inference a moment to stop
-                try? await Task.sleep(nanoseconds: 200_000_000) // 200ms
+                // Stop all bots immediately
+                tracker.stopAndCleanupAll()
 
-                // Clean up resources
-                bot.cleanup()
-
-                // Give Metal resources time to be freed
-                try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
+                // Give inference and Metal resources time to be freed
+                try? await Task.sleep(nanoseconds: 300_000_000) // 300ms
 
                 // Force immediate exit to skip C++ static destructors
                 // which cause crashes in ggml_metal_device cleanup
@@ -61,13 +100,12 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
             return .terminateLater
         }
 
-        // Bot exists but not working - check if a local model was ever loaded
-        // If so, we need to clean up and force exit to avoid Metal cleanup crash
-        bot.stop()
-        bot.cleanup()
+        // No active inference — clean up all bots
+        tracker.stopAndCleanupAll()
 
-        // If the bot has a local LLM model, force exit to avoid crash
-        if bot.hasLocalModel {
+        // If a local model was ever loaded, force exit to avoid Metal cleanup crash
+        // (C++ static destructors in ggml_metal try to free already-released resources)
+        if needsForceExit {
             Task {
                 try? await Task.sleep(nanoseconds: 100_000_000) // 100ms for cleanup
                 await MainActor.run {
@@ -82,11 +120,9 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // Final cleanup - ensure any remaining resources are freed
-        if let bot = ActiveBotTracker.shared.activeBot {
-            bot.stop()
-            bot.cleanup()
-        }
+        // Final cleanup safety net — only reached if terminateNow was returned
+        // (force exit paths use _exit which skips this)
+        ActiveBotTracker.shared.stopAndCleanupAll()
     }
 }
 #endif
