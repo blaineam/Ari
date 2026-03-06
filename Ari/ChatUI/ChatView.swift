@@ -10272,7 +10272,11 @@ struct TemplateEscapeDialogView: View {
             }
             .padding()
         }
+        #if os(macOS)
         .frame(width: 500)
+        #else
+        .frame(maxWidth: .infinity)
+        #endif
         .padding()
     }
 }
