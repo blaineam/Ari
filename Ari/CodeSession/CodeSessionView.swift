@@ -16,6 +16,8 @@ struct CodeSessionView: View {
     @Environment(\.dismiss) var dismiss
     @State private var newWhitelistCommand = ""
     @State private var newDangerousCommand = ""
+    @State private var expandedDiffIDs: Set<UUID> = []
+    @State private var questionAnswers: [String] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,6 +30,28 @@ struct CodeSessionView: View {
                 Spacer()
 
                 if sessionManager.isActive {
+                    if sessionManager.currentIterationCount > 0 {
+                        Text("Iter \(sessionManager.currentIterationCount)/\(CodeSessionManager.maxAgenticIterations)")
+                            .font(.caption2)
+                            .foregroundColor(sessionManager.isAtIterationLimit ? .red : .secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(sessionManager.isAtIterationLimit ? Color.red.opacity(0.1) : Color.secondary.opacity(0.1))
+                            .cornerRadius(4)
+                    }
+
+                    if sessionManager.sessionMetrics.totalTokens > 0 {
+                        Text("~\(formatTokenCount(sessionManager.sessionMetrics.totalTokens)) tok")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+
+                        if sessionManager.sessionMetrics.totalCost > 0.0001 {
+                            Text(String(format: "~$%.4f", sessionManager.sessionMetrics.totalCost))
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
                     HStack(spacing: 4) {
                         Circle()
                             .fill(Color.green)
@@ -35,6 +59,22 @@ struct CodeSessionView: View {
                         Text("Active")
                             .font(.caption)
                             .foregroundColor(.green)
+                    }
+
+                    if sessionManager.agenticLoopTask != nil {
+                        Button {
+                            sessionManager.stopAgenticLoop()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "stop.fill")
+                                    .font(.caption)
+                                Text("Stop")
+                                    .font(.caption)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                        .keyboardShortcut(.cancelAction)
                     }
                 }
 
@@ -55,13 +95,27 @@ struct CodeSessionView: View {
                     if sessionManager.isActive {
                         securitySection
                         pendingApprovalsSection
-                        historySection
+                        skillsSection
                     }
                 }
                 .padding()
             }
         }
         .frame(minWidth: 550, idealWidth: 650, maxWidth: 750, minHeight: 450, idealHeight: 550)
+        // Question modal — suspends the agentic loop until user answers
+        .sheet(isPresented: Binding(
+            get: { sessionManager.pendingQuestion != nil },
+            set: { if !$0 {
+                // User dismissed without answering — treat as cancel
+                sessionManager.answerQuestion(sessionManager.pendingQuestion?.questions.map { _ in "cancelled" } ?? [])
+            }}
+        )) {
+            if let q = sessionManager.pendingQuestion {
+                AgentQuestionView(question: q) { answers in
+                    sessionManager.answerQuestion(answers)
+                }
+            }
+        }
     }
 
     // MARK: - Workspace Section
@@ -152,7 +206,22 @@ struct CodeSessionView: View {
                     set: { sessionManager.autoApproveWorkspaceEdits = $0 }
                 ))
 
-                Text("When enabled, file writes and edits are auto-approved if the target path is strictly within a workspace directory. Symlinks, hardlinks, and all filesystem escapes are blocked. Shell commands always require your approval.")
+                Toggle("Auto-approve safe read-only shell commands", isOn: Binding(
+                    get: { sessionManager.autoApproveReadCommands },
+                    set: { sessionManager.autoApproveReadCommands = $0 }
+                ))
+
+                Toggle("Run diagnostics after edits (type-check/build)", isOn: Binding(
+                    get: { sessionManager.autoDiagnostics },
+                    set: { sessionManager.autoDiagnostics = $0 }
+                ))
+
+                Toggle("Auto-format after edits (gofmt, prettier, rustfmt, etc.)", isOn: Binding(
+                    get: { sessionManager.autoFormat },
+                    set: { sessionManager.autoFormat = $0 }
+                ))
+
+                Text("Safe commands (ls, cat, grep, git status/log/diff, etc.) are auto-approved when the toggle is on. Diagnostics run a type-check or build after each file edit to surface errors immediately. Auto-format runs the language's formatter (gofmt, prettier, rustfmt, ruff, etc.) after each write or edit.")
                     .font(.caption)
                     .foregroundColor(.secondary)
 
@@ -319,6 +388,76 @@ struct CodeSessionView: View {
                     .lineLimit(5)
             }
 
+            // Diff preview for edit_file — show search → replace
+            if call.tool == "edit_file",
+               let search = call.parameters["search"],
+               let replace = call.parameters["replace"] {
+                DisclosureGroup(
+                    isExpanded: Binding(
+                        get: { expandedDiffIDs.contains(call.id) },
+                        set: { if $0 { expandedDiffIDs.insert(call.id) } else { expandedDiffIDs.remove(call.id) } }
+                    ),
+                    content: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("BEFORE:")
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundColor(.red)
+                                .fontWeight(.semibold)
+                            Text(search.prefix(600) + (search.count > 600 ? "\n..." : ""))
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundColor(.red.opacity(0.85))
+                                .padding(6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.red.opacity(0.05))
+                                .cornerRadius(4)
+
+                            Text("AFTER:")
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundColor(.green)
+                                .fontWeight(.semibold)
+                            Text(replace.prefix(600) + (replace.count > 600 ? "\n..." : ""))
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundColor(.green.opacity(0.85))
+                                .padding(6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.green.opacity(0.05))
+                                .cornerRadius(4)
+                        }
+                        .padding(.top, 4)
+                    },
+                    label: {
+                        Text("Show diff preview")
+                            .font(.caption)
+                            .foregroundColor(.accentColor)
+                    }
+                )
+            }
+
+            // Patch preview — show list of files being changed
+            if call.tool == "patch", let changesJSON = call.parameters["changes"],
+               let data = changesJSON.data(using: .utf8),
+               let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Files to patch:")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    ForEach(changes.compactMap { $0["path"] as? String }, id: \.self) { path in
+                        HStack(spacing: 4) {
+                            Image(systemName: "pencil.circle.fill")
+                                .font(.caption2)
+                                .foregroundColor(.orange)
+                            Text(path)
+                                .font(.system(.caption2, design: .monospaced))
+                        }
+                    }
+                }
+                .padding(6)
+                .background(Color.orange.opacity(0.05))
+                .cornerRadius(4)
+            }
+
+            multieditPreview(for: call)
+
             HStack {
                 Button("Approve") {
                     sessionManager.approveToolCall(call)
@@ -349,47 +488,387 @@ struct CodeSessionView: View {
         )
     }
 
+    @ViewBuilder
+    private func multieditPreview(for call: ToolCall) -> some View {
+        if call.tool == "multiedit",
+           let editsJSON = call.parameters["edits"],
+           let data = editsJSON.data(using: .utf8),
+           let edits = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
+            let searches = edits.compactMap { $0["search"] as? String }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(edits.count) edit\(edits.count == 1 ? "" : "s") to apply atomically:")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                ForEach(Array(searches.prefix(5).enumerated()), id: \.offset) { i, search in
+                    HStack(spacing: 4) {
+                        Image(systemName: "pencil.circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.blue)
+                        Text("Edit \(i + 1): \(String(search.prefix(60)).trimmingCharacters(in: .whitespacesAndNewlines))")
+                            .font(.system(.caption2, design: .monospaced))
+                            .lineLimit(1)
+                    }
+                }
+                if searches.count > 5 {
+                    Text("...and \(searches.count - 5) more")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding(6)
+            .background(Color.blue.opacity(0.05))
+            .cornerRadius(4)
+        }
+    }
+
     // MARK: - History Section
 
     private var historySection: some View {
         GroupBox {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
+                // Header + stats
                 HStack {
-                    Label("Session History", systemImage: "clock")
+                    Label("Live Activity", systemImage: "bolt.horizontal.fill")
                         .font(.headline)
                     Spacer()
                     if !sessionManager.executedResults.isEmpty {
-                        Button("Clear") {
-                            sessionManager.clearHistory()
-                        }
-                        .font(.caption)
+                        Button("Clear") { sessionManager.clearHistory() }
+                            .font(.caption)
                     }
                 }
 
-                if sessionManager.executedResults.isEmpty {
-                    Text("No tool calls executed yet")
+                // Stats bar — always shown during active session
+                if sessionManager.currentIterationCount > 0 || !sessionManager.executedResults.isEmpty {
+                    statsBar
+                }
+
+                // Currently executing tool (live indicator)
+                if let toolName = sessionManager.currentToolName {
+                    currentlyExecutingRow(tool: toolName, summary: sessionManager.currentToolSummary)
+                }
+
+                // Tool call history
+                if sessionManager.executedResults.isEmpty && sessionManager.currentToolName == nil {
+                    Text("No tool calls yet — the agent will appear here as it works")
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .padding(.vertical, 8)
                 } else {
-                    ForEach(sessionManager.executedResults.suffix(20).reversed()) { result in
-                        HStack {
-                            Image(systemName: result.success ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                .foregroundColor(result.success ? .green : .red)
-                                .font(.caption)
-                            Text(result.tool)
-                                .font(.system(.caption, design: .monospaced))
-                            Spacer()
-                            if let duration = result.duration {
-                                Text(String(format: "%.1fs", duration))
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
+                    // Show ALL results, newest first
+                    let results = Array(sessionManager.executedResults.reversed())
+                    ForEach(Array(results.enumerated()), id: \.element.id) { _, result in
+                        toolResultRow(result)
                     }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var statsBar: some View {
+        HStack(spacing: 12) {
+            statChip(
+                value: "\(sessionManager.currentIterationCount)",
+                label: "tool rounds",
+                icon: "arrow.triangle.2.circlepath",
+                color: sessionManager.currentIterationCount >= CodeSessionManager.maxAgenticIterations - 3 ? .orange : .blue
+            )
+            statChip(
+                value: "\(sessionManager.executedResults.count)",
+                label: "calls",
+                icon: "wrench",
+                color: .purple
+            )
+            if sessionManager.filesModifiedCount > 0 {
+                statChip(
+                    value: "\(sessionManager.filesModifiedCount)",
+                    label: "edits",
+                    icon: "pencil",
+                    color: .green
+                )
+            }
+            if sessionManager.commandsRunCount > 0 {
+                statChip(
+                    value: "\(sessionManager.commandsRunCount)",
+                    label: "cmds",
+                    icon: "terminal",
+                    color: .orange
+                )
+            }
+            if sessionManager.agenticLoopStartTime != nil || sessionManager.agenticLoopTask != nil {
+                Spacer()
+                ElapsedTimerView(startTime: sessionManager.agenticLoopStartTime)
+            }
+        }
+        .padding(.vertical, 4)
+        .padding(.horizontal, 8)
+        .background(Color.secondary.opacity(0.07))
+        .cornerRadius(8)
+    }
+
+    private func statChip(value: String, label: String, icon: String, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 9))
+                .foregroundColor(color)
+            Text(value)
+                .font(.system(.caption2, design: .rounded).bold())
+                .foregroundColor(color)
+            Text(label)
+                .font(.caption2)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func currentlyExecutingRow(tool: String, summary: String?) -> some View {
+        HStack(spacing: 8) {
+            // Pulsing dot
+            PulsingDotView()
+
+            Image(systemName: toolIcon(for: tool))
+                .font(.caption)
+                .foregroundColor(.accentColor)
+                .frame(width: 16)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(tool)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundColor(.primary)
+                if let summary {
+                    Text(summary)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer()
+
+            ProgressView()
+                .scaleEffect(0.6)
+                .progressViewStyle(.circular)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Color.accentColor.opacity(0.07))
+        .cornerRadius(6)
+    }
+
+    private func toolResultRow(_ result: ToolCallResult) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: result.success ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .font(.caption)
+                .foregroundColor(result.success ? .green : .red)
+
+            Image(systemName: toolIcon(for: result.tool))
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+                .frame(width: 14)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(result.tool)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundColor(.primary)
+                if let summary = result.paramSummary {
+                    Text(summary)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                } else if let err = result.error {
+                    Text(err)
+                        .font(.caption2)
+                        .foregroundColor(.red)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer()
+
+            if let duration = result.duration {
+                Text(String(format: "%.1fs", duration))
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                    .monospacedDigit()
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+    }
+
+    // MARK: - Plan Mode Section
+
+    private var planModeSection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Session Mode", systemImage: "doc.text.magnifyingglass")
+                    .font(.headline)
+
+                Picker("Mode", selection: Binding(
+                    get: { sessionManager.sessionMode },
+                    set: { sessionManager.sessionMode = $0 }
+                )) {
+                    ForEach(CodeSessionManager.SessionMode.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                if sessionManager.sessionMode == .plan {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                            .font(.caption)
+                        Text("Plan Mode: write/edit/run operations are blocked. The agent will write a plan to '.ari/plan.md' and submit it for your review before implementing.")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                    }
+                    .padding(8)
+                    .background(Color.orange.opacity(0.1))
+                    .cornerRadius(6)
+                }
+            }
+        }
+    }
+
+    // MARK: - Skills Section
+
+    private var skillsSection: some View {
+        let appSupportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        let skillsDir = appSupportURL?.appendingPathComponent("Ari/Skills")
+
+        return GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Skills", systemImage: "star.circle.fill")
+                        .font(.headline)
+                    Spacer()
+                    if let dir = skillsDir {
+                        Button("Open Skills Folder") {
+                            // Create the directory if it doesn't exist, then open it
+                            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                            // Also create a sample skill if folder is empty
+                            let sampleDir = dir.appendingPathComponent("example-skill")
+                            if !FileManager.default.fileExists(atPath: sampleDir.path) {
+                                try? FileManager.default.createDirectory(at: sampleDir, withIntermediateDirectories: true)
+                                let sampleContent = """
+---
+name: Example Skill
+description: A sample skill showing the SKILL.md format
+---
+
+# Example Skill
+
+This skill demonstrates how to write a SKILL.md file.
+
+## What I Do
+
+Describe what this skill does and when the agent should use it.
+
+## Instructions
+
+Provide step-by-step instructions or guidelines for the agent to follow.
+
+## Example Usage
+
+Show examples of prompts or patterns where this skill is useful.
+
+## Notes
+
+Any caveats, limitations, or important context.
+"""
+                                try? sampleContent.write(to: sampleDir.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+                            }
+                            NSWorkspace.shared.open(dir)
+                        }
+                        .font(.caption)
+                        .foregroundColor(.accentColor)
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                // SKILL.md format instructions
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("How to create a skill:")
+                        .font(.caption)
+                        .fontWeight(.medium)
+                    Text("1. Create a folder inside the Skills directory (e.g. \"my-skill/\")")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Text("2. Add a SKILL.md file with a YAML frontmatter header:")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+
+                    Text("""
+---
+name: My Skill
+description: Short description of what this skill does
+---
+
+# My Skill
+
+Instructions and context for the agent...
+""")
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .padding(6)
+                        .background(Color(NSColor.textBackgroundColor))
+                        .cornerRadius(4)
+
+                    Text("3. The agent loads skills with: {\"tool\": \"skill\", \"action\": \"load\", \"id\": \"my-skill\"}")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Text("4. You can also include helper files (scripts, templates) in the skill folder")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.vertical, 4)
+
+                Divider()
+
+                // Installed skills list
+                if let dir = skillsDir,
+                   FileManager.default.fileExists(atPath: dir.path),
+                   let entries = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey]),
+                   !entries.filter({ (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }).isEmpty {
+                    let skills = entries.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+                    Text("Installed skills (\(skills.count)):")
+                        .font(.caption)
+                        .fontWeight(.medium)
+                    ForEach(skills, id: \.path) { skillDir in
+                        let hasMD = FileManager.default.fileExists(atPath: skillDir.appendingPathComponent("SKILL.md").path)
+                        HStack(spacing: 6) {
+                            Image(systemName: hasMD ? "star.fill" : "star")
+                                .foregroundColor(hasMD ? .yellow : .secondary)
+                                .font(.caption)
+                            Text(skillDir.lastPathComponent)
+                                .font(.system(.caption, design: .monospaced))
+                            if !hasMD {
+                                Text("(missing SKILL.md)")
+                                    .font(.caption2)
+                                    .foregroundColor(.orange)
+                            }
+                            Spacer()
+                        }
+                    }
+                } else {
+                    HStack(spacing: 6) {
+                        Image(systemName: "info.circle")
+                            .foregroundColor(.secondary)
+                            .font(.caption)
+                        Text("No skills installed yet. Click \"Open Skills Folder\" to get started.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                Text("The agent can list available skills with {\"tool\": \"skill\", \"action\": \"list\"} and load one with {\"tool\": \"skill\", \"action\": \"load\", \"id\": \"skill-name\"}")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                    .padding(.top, 2)
+            }
         }
     }
 
@@ -404,8 +883,142 @@ struct CodeSessionView: View {
         case "run_command": return "terminal"
         case "web_search": return "magnifyingglass"
         case "web_fetch": return "globe"
+        case "search_files": return "doc.text.magnifyingglass"
+        case "diff_files": return "arrow.left.arrow.right"
+        case "undo_edit": return "arrow.uturn.backward"
+        case "patch": return "arrow.triangle.merge"
+        case "multiedit": return "pencil.and.list.clipboard"
+        case "glob": return "folder.badge.magnifyingglass"
+        case "todoread": return "checklist"
+        case "todowrite": return "checklist.checked"
+        case "question": return "questionmark.circle"
+        case "batch": return "square.stack.3d.up"
+        case "plan_submit": return "checkmark.seal"
+        case "skill": return "star.circle"
+        case "task": return "person.crop.circle.badge.clock"
+        case "lsp": return "brain.head.profile"
         default: return "wrench"
         }
+    }
+
+    private func formatTokenCount(_ count: Int) -> String {
+        if count >= 1_000_000 {
+            return String(format: "%.1fM", Double(count) / 1_000_000)
+        } else if count >= 1_000 {
+            return String(format: "%.1fK", Double(count) / 1_000)
+        }
+        return "\(count)"
+    }
+}
+
+// MARK: - Agent Question View
+
+/// Modal view presented when the agent uses the `question` tool.
+/// The user answers and execution resumes with their answers.
+struct AgentQuestionView: View {
+    let question: CodeSessionManager.AgentQuestion
+    let onAnswer: ([String]) -> Void
+
+    @State private var answers: [String]
+    @Environment(\.dismiss) var dismiss
+
+    init(question: CodeSessionManager.AgentQuestion, onAnswer: @escaping ([String]) -> Void) {
+        self.question = question
+        self.onAnswer = onAnswer
+        self._answers = State(initialValue: Array(repeating: "", count: question.questions.count))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack {
+                Image(systemName: "questionmark.circle.fill")
+                    .foregroundColor(.accentColor)
+                    .font(.title2)
+                Text("Agent Question")
+                    .font(.title2)
+                    .fontWeight(.semibold)
+                Spacer()
+            }
+            .padding()
+            .background(Color(NSColor.windowBackgroundColor))
+
+            Divider()
+
+            ScrollView {
+                VStack(spacing: 20) {
+                    Text("The agent needs your input to continue:")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+
+                    ForEach(Array(question.questions.enumerated()), id: \.offset) { idx, qa in
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(qa.text)
+                                .font(.body)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if qa.options.isEmpty {
+                                // Free-text answer
+                                TextField("Your answer…", text: Binding(
+                                    get: { answers.indices.contains(idx) ? answers[idx] : "" },
+                                    set: { val in if answers.indices.contains(idx) { answers[idx] = val } }
+                                ))
+                                .textFieldStyle(.roundedBorder)
+                            } else {
+                                // Structured options
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ForEach(qa.options, id: \.self) { option in
+                                        let isSelected = answers.indices.contains(idx) && answers[idx] == option
+                                        Button {
+                                            if answers.indices.contains(idx) { answers[idx] = option }
+                                        } label: {
+                                            HStack {
+                                                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                                    .foregroundColor(isSelected ? .accentColor : .secondary)
+                                                Text(option)
+                                                    .foregroundColor(.primary)
+                                                Spacer()
+                                            }
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(isSelected ? Color.accentColor.opacity(0.1) : Color.clear)
+                                            .cornerRadius(6)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                        .padding()
+                        .background(Color(NSColor.controlBackgroundColor))
+                        .cornerRadius(8)
+                    }
+                }
+                .padding()
+            }
+
+            Divider()
+
+            HStack {
+                Button("Cancel") {
+                    onAnswer(question.questions.map { _ in "cancelled" })
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Spacer()
+
+                Button("Submit Answer") {
+                    onAnswer(answers)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(answers.contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+            }
+            .padding()
+        }
+        .frame(minWidth: 420, idealWidth: 480, maxWidth: 600, minHeight: 300)
     }
 }
 
@@ -451,6 +1064,65 @@ struct FlowLayout: Layout {
             currentX += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }
+    }
+}
+
+// MARK: - Pulsing Dot (live activity indicator)
+
+private struct PulsingDotView: View {
+    @State private var scale: CGFloat = 1.0
+    var body: some View {
+        Circle()
+            .fill(Color.accentColor)
+            .frame(width: 8, height: 8)
+            .scaleEffect(scale)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
+                    scale = 1.4
+                }
+            }
+    }
+}
+
+// MARK: - Elapsed Timer
+
+private struct ElapsedTimerView: View {
+    let startTime: Date?
+    @State private var elapsed: TimeInterval = 0
+    @State private var timer: Timer?
+
+    var body: some View {
+        Text(formatElapsed(elapsed))
+            .font(.system(.caption2, design: .monospaced))
+            .foregroundColor(.secondary)
+            .monospacedDigit()
+            .onAppear { startTimer() }
+            .onDisappear { stopTimer() }
+            .onChange(of: startTime) {
+                elapsed = 0
+                stopTimer()
+                startTimer()
+            }
+    }
+
+    private func startTimer() {
+        guard startTime != nil else { return }
+        elapsed = Date().timeIntervalSince(startTime ?? Date())
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
+            elapsed = Date().timeIntervalSince(startTime ?? Date())
+        }
+    }
+
+    private func stopTimer() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func formatElapsed(_ t: TimeInterval) -> String {
+        let total = Int(t)
+        let m = total / 60
+        let s = total % 60
+        return m > 0 ? "\(m)m \(s)s" : "\(s)s"
     }
 }
 

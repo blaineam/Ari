@@ -515,13 +515,15 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
+                    let ollamaSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
                     response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,
-                        history: history
+                        history: history,
+                        systemPrompt: ollamaSystemPrompt
                     )
-                    
+
                 case .local:
                     // User explicitly selected local model - use it
                     lastUsedProvider = .local
@@ -682,12 +684,14 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
+                    let ollamaImageSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
                     response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,
                         history: history,
-                        imageDataArray: imageDataArray
+                        imageDataArray: imageDataArray,
+                        systemPrompt: ollamaImageSystemPrompt
                     )
 
                 case .local:
@@ -854,12 +858,14 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
+                    let ollamaImageSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
                     response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,
                         history: history,
-                        imageDataArray: imageDataArray
+                        imageDataArray: imageDataArray,
+                        systemPrompt: ollamaImageSystemPrompt
                     )
 
                 case .local:

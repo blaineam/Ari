@@ -44,13 +44,19 @@ enum ModelError: LocalizedError {
 class CloudModelClient: ObservableObject {
     @Published private(set) var output = ""
     @Published var isLoading = false
-    
+
+    /// Actual token counts reported by the API for the last request.
+    /// These are set by each streaming parser when the provider sends usage data.
+    /// 0 means "not yet reported" (fall back to estimation at call sites).
+    var lastInputTokens: Int = 0
+    var lastOutputTokens: Int = 0
+
     func setOutput(to newOutput: String) async {
         await MainActor.run {
             self.output = newOutput
         }
     }
-    
+
     func clearOutput() async {
         await setOutput(to: "")
     }
@@ -92,7 +98,7 @@ extension CloudModelClient {
             ["role": "system", "content": "You are a helpful assistant named Ari."]
         ]
 
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -101,7 +107,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
+           ["gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -120,7 +126,7 @@ extension CloudModelClient {
             "messages": messages
         ]
 
-        if ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
+        if ["gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
             // GPT-5 family models only support temperature=1
             requestBody["temperature"] = 1.0
         } else {
@@ -225,7 +231,7 @@ extension CloudModelClient {
             ["role": "system", "content": "You are a helpful assistant named Ari."]
         ]
 
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -234,7 +240,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
+           ["gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -247,14 +253,16 @@ extension CloudModelClient {
             messages.append(["role": "user", "content": prompt])
         }
 
-        // Build request body with streaming enabled
+        // Build request body with streaming enabled.
+        // stream_options.include_usage causes OpenAI to append a final chunk with real token counts.
         var requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
-            "stream": true  // Enable streaming
+            "stream": true,
+            "stream_options": ["include_usage": true]
         ]
 
-        if ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
+        if ["gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
             // GPT-5 family models only support temperature=1
             requestBody["temperature"] = 1.0
         } else {
@@ -314,19 +322,28 @@ extension CloudModelClient {
                     break
                 }
 
-                // Parse JSON chunk
+                // Parse JSON chunk — must handle two chunk shapes:
+                //   1. Normal content chunk: choices[0].delta.content has text
+                //   2. Final usage chunk (from stream_options): choices=[], usage={...}
                 guard let jsonData = jsonString.data(using: .utf8),
-                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
-                      let choices = json["choices"] as? [[String: Any]],
-                      let firstChoice = choices.first,
-                      let delta = firstChoice["delta"] as? [String: Any],
-                      let content = delta["content"] as? String else {
+                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
                     continue
                 }
 
-                // Append content and update output
-                fullContent += content
-                await setOutput(to: fullContent)
+                // Capture real token counts from the final usage chunk.
+                if let usage = json["usage"] as? [String: Any] {
+                    if let inputToks = usage["prompt_tokens"] as? Int { self.lastInputTokens = inputToks }
+                    if let outputToks = usage["completion_tokens"] as? Int { self.lastOutputTokens = outputToks }
+                }
+
+                // Extract streamed text (absent in the usage-only chunk — that's fine).
+                if let choices = json["choices"] as? [[String: Any]],
+                   let firstChoice = choices.first,
+                   let delta = firstChoice["delta"] as? [String: Any],
+                   let content = delta["content"] as? String {
+                    fullContent += content
+                    await setOutput(to: fullContent)
+                }
             }
 
             // Keep only the unprocessed portion in the buffer
@@ -369,7 +386,7 @@ extension CloudModelClient {
         ])
 
         // Add conversation history
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             input.append(["role": role, "content": chat.content])
         }
@@ -466,7 +483,7 @@ extension CloudModelClient {
         ])
 
         // Add conversation history
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             input.append(["role": role, "content": chat.content])
         }
@@ -620,7 +637,7 @@ extension CloudModelClient {
         
         var messages: [[String: Any]] = []
         
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -696,7 +713,7 @@ extension CloudModelClient {
 
         var messages: [[String: Any]] = []
 
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -785,18 +802,34 @@ extension CloudModelClient {
                         continue
                     }
 
-                    // Handle content_block_delta events - this is where the text comes
-                    if let eventType = json["type"] as? String, eventType == "content_block_delta" {
-                        if let delta = json["delta"] as? [String: Any],
-                           let text = delta["text"] as? String {
-                            fullContent += text
-                            await setOutput(to: fullContent)
+                    if let eventType = json["type"] as? String {
+                        switch eventType {
+                        case "message_start":
+                            // Anthropic reports actual input token count in the first event.
+                            if let msg = json["message"] as? [String: Any],
+                               let usage = msg["usage"] as? [String: Any],
+                               let inputToks = usage["input_tokens"] as? Int {
+                                self.lastInputTokens = inputToks
+                                self.lastOutputTokens = 0
+                            }
+                        case "message_delta":
+                            // Anthropic reports cumulative output token count here.
+                            if let usage = json["usage"] as? [String: Any],
+                               let outputToks = usage["output_tokens"] as? Int {
+                                self.lastOutputTokens = outputToks
+                            }
+                        case "content_block_delta":
+                            if let delta = json["delta"] as? [String: Any],
+                               let text = delta["text"] as? String {
+                                fullContent += text
+                                await setOutput(to: fullContent)
+                            }
+                        case "message_stop":
+                            break
+                        default:
+                            break
                         }
-                    }
-
-                    // Check for message_stop to end parsing
-                    if let eventType = json["type"] as? String, eventType == "message_stop" {
-                        break
+                        if eventType == "message_stop" { break }
                     }
                 }
             }
@@ -836,7 +869,7 @@ extension CloudModelClient {
             ["role": "system", "content": "You are Grok, a helpful AI assistant."]
         ]
         
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -879,6 +912,12 @@ extension CloudModelClient {
             throw ModelError.invalidResponse
         }
 
+        // Capture token counts from non-streaming Grok response.
+        if let usage = json["usage"] as? [String: Any] {
+            if let inputToks  = usage["prompt_tokens"]     as? Int { self.lastInputTokens  = inputToks }
+            if let outputToks = usage["completion_tokens"] as? Int { self.lastOutputTokens = outputToks }
+        }
+
         return content.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -905,7 +944,7 @@ extension CloudModelClient {
             ["role": "system", "content": "You are Grok, a helpful AI assistant."]
         ]
 
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -927,11 +966,13 @@ extension CloudModelClient {
             messages.append(["role": "user", "content": prompt])
         }
 
+        // Grok uses the OpenAI-compatible format; stream_options.include_usage gives real token counts.
         let requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
             "temperature": 0.7,
-            "stream": true  // Enable streaming
+            "stream": true,
+            "stream_options": ["include_usage": true]
         ]
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
@@ -986,16 +1027,22 @@ extension CloudModelClient {
                     break
                 }
 
-                // Parse JSON chunk
+                // Parse JSON chunk — handles both content chunks and the final usage-only chunk.
                 guard let jsonData = jsonString.data(using: .utf8),
-                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
-                      let choices = json["choices"] as? [[String: Any]],
-                      let firstChoice = choices.first else {
+                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
                     continue
                 }
 
-                // Extract content from delta
-                if let delta = firstChoice["delta"] as? [String: Any],
+                // Capture real token counts from the final usage chunk.
+                if let usage = json["usage"] as? [String: Any] {
+                    if let inputToks  = usage["prompt_tokens"]     as? Int { self.lastInputTokens  = inputToks }
+                    if let outputToks = usage["completion_tokens"] as? Int { self.lastOutputTokens = outputToks }
+                }
+
+                // Extract streamed text (absent in the usage-only chunk).
+                if let choices = json["choices"] as? [[String: Any]],
+                   let firstChoice = choices.first,
+                   let delta = firstChoice["delta"] as? [String: Any],
                    let content = delta["content"] as? String {
                     fullContent += content
                     await setOutput(to: fullContent)
@@ -1038,7 +1085,7 @@ extension CloudModelClient {
         var contents: [[String: Any]] = []
 
         // Add conversation history
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "model"
             contents.append([
                 "role": role,
@@ -1107,6 +1154,12 @@ extension CloudModelClient {
             }
         }
 
+        // Capture token counts from non-streaming Gemini response.
+        if let usage = json["usageMetadata"] as? [String: Any] {
+            if let inputToks  = usage["promptTokenCount"]     as? Int { self.lastInputTokens  = inputToks }
+            if let outputToks = usage["candidatesTokenCount"] as? Int { self.lastOutputTokens = outputToks }
+        }
+
         return fullText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -1137,7 +1190,7 @@ extension CloudModelClient {
         var contents: [[String: Any]] = []
 
         // Add conversation history
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "model"
             contents.append([
                 "role": role,
@@ -1278,6 +1331,13 @@ extension CloudModelClient {
                                 }
                             }
                         }
+
+                        // Capture real token counts from Gemini's usageMetadata field.
+                        // Gemini includes this in every chunk; the last one has the final totals.
+                        if let usage = json["usageMetadata"] as? [String: Any] {
+                            if let inputToks  = usage["promptTokenCount"]     as? Int { self.lastInputTokens  = inputToks }
+                            if let outputToks = usage["candidatesTokenCount"] as? Int { self.lastOutputTokens = outputToks }
+                        }
                     }
 
                     // Remove processed object from buffer
@@ -1335,7 +1395,7 @@ extension CloudModelClient {
         var messages: [[String: Any]] = []
 
         // Add conversation history
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -1390,7 +1450,8 @@ extension CloudModelClient {
         baseURL: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         guard let url = URL(string: "\(baseURL)/api/chat") else {
             throw ModelError.invalidURL
@@ -1404,8 +1465,14 @@ extension CloudModelClient {
         // Build messages array for chat endpoint
         var messages: [[String: Any]] = []
 
-        // Add conversation history
-        for chat in history.suffix(20) {
+        // Prepend system message when provided (e.g. code session tool definitions)
+        if !systemPrompt.isEmpty {
+            messages.append(["role": "system", "content": systemPrompt])
+        }
+
+        // Add conversation history (excluding any history that already contains tool definitions
+        // to avoid duplicating them when a system message is provided)
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -1445,7 +1512,8 @@ extension CloudModelClient {
                 baseURL: baseURL,
                 history: history,
                 imageData: imageData,
-                imageDataArray: imageDataArray
+                imageDataArray: imageDataArray,
+                systemPrompt: systemPrompt
             )
         }
 
@@ -1484,8 +1552,10 @@ extension CloudModelClient {
                     await setOutput(to: fullContent)
                 }
 
-                // Check if done
+                // Check if done — final chunk includes real token counts from Ollama.
                 if let done = json["done"] as? Bool, done {
+                    if let inputToks = json["prompt_eval_count"] as? Int { self.lastInputTokens = inputToks }
+                    if let outputToks = json["eval_count"] as? Int { self.lastOutputTokens = outputToks }
                     break
                 }
             }
@@ -1507,7 +1577,8 @@ extension CloudModelClient {
         baseURL: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         guard let url = URL(string: "\(baseURL)/api/generate") else {
             throw ModelError.invalidURL
@@ -1520,7 +1591,7 @@ extension CloudModelClient {
 
         // Build conversation context
         var contextPrompt = ""
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "User" : "Assistant"
             contextPrompt += "\(role): \(chat.content)\n"
         }
@@ -1531,6 +1602,11 @@ extension CloudModelClient {
             "prompt": contextPrompt,
             "stream": true  // Enable streaming
         ]
+
+        // Pass system prompt when provided (e.g. code session tool definitions)
+        if !systemPrompt.isEmpty {
+            requestBody["system"] = systemPrompt
+        }
 
         // Add images as base64-encoded strings if provided
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
@@ -1585,8 +1661,10 @@ extension CloudModelClient {
                     await setOutput(to: fullContent)
                 }
 
-                // Check if done
+                // Check if done — final chunk includes real token counts from Ollama.
                 if let done = json["done"] as? Bool, done {
+                    if let inputToks = json["prompt_eval_count"] as? Int { self.lastInputTokens = inputToks }
+                    if let outputToks = json["eval_count"] as? Int { self.lastOutputTokens = outputToks }
                     break
                 }
             }
@@ -1621,7 +1699,7 @@ extension CloudModelClient {
 
         // Build conversation context
         var contextPrompt = ""
-        for chat in history.suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "User" : "Assistant"
             contextPrompt += "\(role): \(chat.content)\n"
         }
@@ -2089,9 +2167,15 @@ extension CloudModelClient {
             requestBody["prompt"] = prompt
             requestBody["n"] = 1
             requestBody["model"] = model
-            // Read overridable image size from UserDefaults (set by remote dispatch, defaults to 1024x1024)
+            // Read overridable image size from UserDefaults (set by cog menu / remote dispatch, defaults to 1024x1024)
             let imageSize = UserDefaults.standard.string(forKey: "ImageGeneration_Size") ?? "1024x1024"
             requestBody["size"] = imageSize
+
+            // Read overridable image quality from UserDefaults (set by cog menu / remote dispatch)
+            let imageQuality = UserDefaults.standard.string(forKey: "ImageGeneration_Quality") ?? "auto"
+            if imageQuality != "auto" {
+                requestBody["quality"] = imageQuality
+            }
 
             // gpt-image-1.5 and gpt-image-1 only support b64_json format
             // dall-e-2 and dall-e-3 support both url (default) and b64_json

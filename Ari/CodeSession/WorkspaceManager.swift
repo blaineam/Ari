@@ -245,6 +245,34 @@ class WorkspaceManager {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw WorkspaceError.fileNotFound(relativePath)
         }
+
+        // Binary file detection — block reading of non-text files
+        let ext = url.pathExtension.lowercased()
+        let knownBinaryExtensions: Set<String> = [
+            "wasm", "pyc", "pyo", "o", "a", "so", "dylib", "dll", "exe",
+            "class", "jar", "war", "zip", "gz", "tar", "bz2", "xz", "7z",
+            "png", "jpg", "jpeg", "gif", "bmp", "ico", "webp", "tiff", "heic",
+            "pdf", "mp4", "mp3", "wav", "aiff", "aac", "mov", "avi", "mkv", "m4v",
+            "xcassets", "xcarchive", "ipa", "dSYM", "nib", "storyboardc",
+            "sqlite", "db", "realm"
+        ]
+        if knownBinaryExtensions.contains(ext) {
+            throw WorkspaceError.binaryFile(relativePath)
+        }
+        // Sample first 4096 bytes: if >30% are non-printable ASCII bytes (excluding tab/LF/CR), treat as binary
+        if let fileHandle = try? FileHandle(forReadingFrom: url) {
+            let sample = fileHandle.readData(ofLength: 4096)
+            fileHandle.closeFile()
+            if !sample.isEmpty {
+                let nonPrintable = sample.filter { byte in
+                    (byte < 0x20 || byte > 0x7E) && byte != 0x09 && byte != 0x0A && byte != 0x0D
+                }.count
+                if Double(nonPrintable) / Double(sample.count) > 0.30 {
+                    throw WorkspaceError.binaryFile(relativePath)
+                }
+            }
+        }
+
         let fullContent = try String(contentsOf: url, encoding: .utf8)
         let allLines = fullContent.components(separatedBy: "\n")
         let totalLines = allLines.count
@@ -310,17 +338,290 @@ class WorkspaceManager {
 
         let oldContent = try String(contentsOf: url, encoding: .utf8)
 
-        guard oldContent.contains(search) else {
-            throw WorkspaceError.searchStringNotFound(search, relativePath)
+        // Strategy 1: Exact match
+        if oldContent.contains(search) {
+            // Uniqueness enforcement: count how many times the search string appears
+            let occurrences = countOccurrences(of: search, in: oldContent)
+            if occurrences > 1 {
+                throw WorkspaceError.ambiguousEditMatch(occurrences: occurrences, path: relativePath)
+            }
+            let newContent = oldContent.replacingOccurrences(of: search, with: replace)
+            try newContent.write(to: url, atomically: true, encoding: .utf8)
+            try verifyResolvedPath(url, relativePath: relativePath)
+            return (oldContent, newContent)
         }
 
-        let newContent = oldContent.replacingOccurrences(of: search, with: replace)
-        try newContent.write(to: url, atomically: true, encoding: .utf8)
+        // Strategy 2: Normalized whitespace matching
+        let fuzzyMatches = fuzzyMatchAll(search: search, in: oldContent)
+        if fuzzyMatches.count == 1 {
+            let newContent = oldContent.replacingCharacters(in: fuzzyMatches[0], with: replace)
+            try newContent.write(to: url, atomically: true, encoding: .utf8)
+            try verifyResolvedPath(url, relativePath: relativePath)
+            print("🛠️ edit_file: fuzzy match succeeded (whitespace normalization)")
+            return (oldContent, newContent)
+        } else if fuzzyMatches.count > 1 {
+            throw WorkspaceError.ambiguousEditMatch(occurrences: fuzzyMatches.count, path: relativePath)
+        }
 
-        // Post-write verification
-        try verifyResolvedPath(url, relativePath: relativePath)
+        // Strategy 3: TrimmedBoundary — trim leading/trailing whitespace from search and a sliding window
+        let trimmedSearch = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedSearch.isEmpty {
+            let oldLines = oldContent.components(separatedBy: "\n")
+            let searchLines = trimmedSearch.components(separatedBy: "\n")
+            let windowSize = searchLines.count
+            if windowSize <= oldLines.count {
+                for startLine in 0...(oldLines.count - windowSize) {
+                    let windowLines = Array(oldLines[startLine..<(startLine + windowSize)])
+                    let windowStr = windowLines.joined(separator: "\n")
+                    if windowStr.trimmingCharacters(in: .whitespacesAndNewlines) == trimmedSearch {
+                        // Build the range in original content
+                        var startOffset = 0
+                        for i in 0..<startLine { startOffset += oldLines[i].count + 1 }
+                        let endOffset = startOffset + windowStr.count
+                        let startIdx = oldContent.index(oldContent.startIndex, offsetBy: min(startOffset, oldContent.count))
+                        let endIdx = oldContent.index(oldContent.startIndex, offsetBy: min(endOffset, oldContent.count))
+                        let newContent = oldContent.replacingCharacters(in: startIdx..<endIdx, with: replace)
+                        try newContent.write(to: url, atomically: true, encoding: .utf8)
+                        try verifyResolvedPath(url, relativePath: relativePath)
+                        print("🛠️ edit_file: fuzzy match succeeded (trimmed boundary)")
+                        return (oldContent, newContent)
+                    }
+                }
+            }
+        }
 
-        return (oldContent, newContent)
+        // Strategy 4: EscapeNormalized — unescape \n, \t, \" in search string before matching
+        let unescapedSearch = search
+            .replacingOccurrences(of: "\\n", with: "\n")
+            .replacingOccurrences(of: "\\t", with: "\t")
+            .replacingOccurrences(of: "\\\"", with: "\"")
+        if unescapedSearch != search && !unescapedSearch.isEmpty {
+            if oldContent.contains(unescapedSearch) {
+                let occurrences = countOccurrences(of: unescapedSearch, in: oldContent)
+                if occurrences > 1 {
+                    throw WorkspaceError.ambiguousEditMatch(occurrences: occurrences, path: relativePath)
+                }
+                let newContent = oldContent.replacingOccurrences(of: unescapedSearch, with: replace)
+                try newContent.write(to: url, atomically: true, encoding: .utf8)
+                try verifyResolvedPath(url, relativePath: relativePath)
+                print("🛠️ edit_file: fuzzy match succeeded (escape-normalized)")
+                return (oldContent, newContent)
+            }
+        }
+
+        // Strategy 5: BlockAnchor with Levenshtein (threshold 0.5) — use first+last non-empty lines as anchors
+        if let blockMatch = blockAnchorMatch(search: search, in: oldContent, threshold: 0.5) {
+            if blockMatch.count == 1 {
+                let newContent = oldContent.replacingCharacters(in: blockMatch[0], with: replace)
+                try newContent.write(to: url, atomically: true, encoding: .utf8)
+                try verifyResolvedPath(url, relativePath: relativePath)
+                print("🛠️ edit_file: fuzzy match succeeded (block anchor + Levenshtein ≥0.5)")
+                return (oldContent, newContent)
+            } else if blockMatch.count > 1 {
+                throw WorkspaceError.ambiguousEditMatch(occurrences: blockMatch.count, path: relativePath)
+            }
+        }
+
+        // Strategy 6: ContextAware — same but with 0.3 similarity threshold (more permissive fallback)
+        if let blockMatch = blockAnchorMatch(search: search, in: oldContent, threshold: 0.3) {
+            if blockMatch.count == 1 {
+                let newContent = oldContent.replacingCharacters(in: blockMatch[0], with: replace)
+                try newContent.write(to: url, atomically: true, encoding: .utf8)
+                try verifyResolvedPath(url, relativePath: relativePath)
+                print("🛠️ edit_file: fuzzy match succeeded (context-aware Levenshtein ≥0.3)")
+                return (oldContent, newContent)
+            }
+        }
+
+        // No match found across all strategies
+        throw WorkspaceError.searchStringNotFound(search, relativePath)
+    }
+
+    // MARK: - Levenshtein + Block Anchor Helpers
+
+    /// Normalized Levenshtein similarity (0.0 = completely different, 1.0 = identical).
+    func levenshteinSimilarity(_ a: String, _ b: String) -> Double {
+        let aChars = Array(a), bChars = Array(b)
+        let m = aChars.count, n = bChars.count
+        if m == 0 && n == 0 { return 1.0 }
+        if m == 0 || n == 0 { return 0.0 }
+        var dp = [[Int]](repeating: [Int](repeating: 0, count: n + 1), count: m + 1)
+        for i in 0...m { dp[i][0] = i }
+        for j in 0...n { dp[0][j] = j }
+        for i in 1...m {
+            for j in 1...n {
+                dp[i][j] = aChars[i-1] == bChars[j-1]
+                    ? dp[i-1][j-1]
+                    : 1 + min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1])
+            }
+        }
+        let dist = dp[m][n]
+        return 1.0 - Double(dist) / Double(max(m, n))
+    }
+
+    /// Find block anchor matches using first+last non-empty lines of search as anchors,
+    /// then score middle content with Levenshtein. Returns array of ranges in content.
+    private func blockAnchorMatch(search: String, in content: String, threshold: Double) -> [Range<String.Index>]? {
+        let searchLines = search.components(separatedBy: "\n")
+        let nonEmpty = searchLines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        guard let firstAnchor = nonEmpty.first, let lastAnchor = nonEmpty.last,
+              firstAnchor != lastAnchor else { return nil }
+
+        let contentLines = content.components(separatedBy: "\n")
+        var candidates: [Range<String.Index>] = []
+
+        // Find positions where first anchor appears
+        for (startLine, line) in contentLines.enumerated() {
+            guard line.contains(firstAnchor) else { continue }
+            // Search forward for last anchor within 2x search length
+            let maxWindow = searchLines.count * 2 + 5
+            for endLine in startLine..<min(startLine + maxWindow, contentLines.count) {
+                guard contentLines[endLine].contains(lastAnchor) else { continue }
+                let windowLines = Array(contentLines[startLine...endLine])
+                let windowStr = windowLines.joined(separator: "\n")
+                let similarity = levenshteinSimilarity(search, windowStr)
+                if similarity >= threshold {
+                    // Build range in original content
+                    var startOffset = 0
+                    for i in 0..<startLine { startOffset += contentLines[i].count + 1 }
+                    var endOffset = startOffset
+                    for i in startLine...endLine { endOffset += contentLines[i].count + (i < endLine ? 1 : 0) }
+                    if startOffset <= content.count && endOffset <= content.count {
+                        let si = content.index(content.startIndex, offsetBy: startOffset)
+                        let ei = content.index(content.startIndex, offsetBy: endOffset)
+                        candidates.append(si..<ei)
+                    }
+                }
+                break // Found lastAnchor, stop scanning forward from this startLine
+            }
+        }
+        return candidates.isEmpty ? nil : candidates
+    }
+
+    /// Count non-overlapping occurrences of a substring in a string.
+    private func countOccurrences(of search: String, in content: String) -> Int {
+        var count = 0
+        var searchRange = content.startIndex..<content.endIndex
+        while let foundRange = content.range(of: search, range: searchRange) {
+            count += 1
+            searchRange = foundRange.upperBound..<content.endIndex
+        }
+        return count
+    }
+
+    /// Normalize whitespace for fuzzy comparison: trim each line, collapse runs of whitespace.
+    private func normalizeWhitespace(_ s: String) -> String {
+        s.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .joined(separator: "\n")
+            .replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
+    }
+
+    /// Find ALL fuzzy matches of the search string in content using normalized whitespace comparison.
+    /// Returns an array of Ranges in the original content.
+    private func fuzzyMatchAll(search: String, in content: String) -> [Range<String.Index>] {
+        let normalizedSearch = normalizeWhitespace(search)
+        let normalizedContent = normalizeWhitespace(content)
+
+        guard normalizedContent.contains(normalizedSearch) else { return [] }
+
+        let normalizedLines = normalizedContent.components(separatedBy: "\n")
+        let originalLines = content.components(separatedBy: "\n")
+        let searchNormLines = normalizedSearch.components(separatedBy: "\n")
+
+        guard searchNormLines.count >= 1 else { return [] }
+
+        var results: [Range<String.Index>] = []
+
+        outer: for startLine in 0...(normalizedLines.count - searchNormLines.count) {
+            for (offset, searchLine) in searchNormLines.enumerated() {
+                let contentLine = normalizedLines[startLine + offset]
+                if offset == 0 || offset == searchNormLines.count - 1 {
+                    if !contentLine.contains(searchLine) && contentLine != searchLine {
+                        continue outer
+                    }
+                } else {
+                    if contentLine != searchLine {
+                        continue outer
+                    }
+                }
+            }
+
+            if let range = buildRangeForMatch(startLine: startLine, searchNormLines: searchNormLines, originalLines: originalLines, content: content, normalizedSearch: normalizedSearch) {
+                results.append(range)
+            }
+        }
+
+        return results
+    }
+
+    /// Build a character Range in the original content for a line-based fuzzy match.
+    private func buildRangeForMatch(startLine: Int, searchNormLines: [String], originalLines: [String], content: String, normalizedSearch: String) -> Range<String.Index>? {
+        let endLine = startLine + searchNormLines.count - 1
+
+        guard startLine < originalLines.count && endLine < originalLines.count else { return nil }
+
+        var startCharOffset = 0
+        for i in 0..<startLine {
+            startCharOffset += originalLines[i].count + 1 // +1 for \n
+        }
+
+        let firstOrigLine = originalLines[startLine]
+        let firstNormLine = normalizeWhitespace(firstOrigLine)
+        let firstSearchLine = searchNormLines[0]
+
+        if searchNormLines.count == 1 {
+            if let subRange = firstNormLine.range(of: firstSearchLine) {
+                let normOffset = firstNormLine.distance(from: firstNormLine.startIndex, to: subRange.lowerBound)
+                let normEndOffset = firstNormLine.distance(from: firstNormLine.startIndex, to: subRange.upperBound)
+
+                let startIdx = content.index(content.startIndex, offsetBy: startCharOffset + normOffset, limitedBy: content.endIndex) ?? content.startIndex
+                let endIdx = content.index(content.startIndex, offsetBy: startCharOffset + normEndOffset, limitedBy: content.endIndex) ?? content.endIndex
+
+                let candidate = String(content[startIdx..<endIdx])
+                if normalizeWhitespace(candidate) == firstSearchLine {
+                    return startIdx..<endIdx
+                }
+            }
+        }
+
+        let startIdx = content.index(content.startIndex, offsetBy: startCharOffset, limitedBy: content.endIndex) ?? content.startIndex
+
+        var endCharOffset = startCharOffset
+        for i in startLine...endLine {
+            endCharOffset += originalLines[i].count + (i < endLine ? 1 : 0)
+        }
+
+        let endIdx = content.index(content.startIndex, offsetBy: endCharOffset, limitedBy: content.endIndex) ?? content.endIndex
+
+        let candidate = String(content[startIdx..<endIdx])
+        if normalizeWhitespace(candidate) == normalizedSearch {
+            return startIdx..<endIdx
+        }
+
+        return nil
+    }
+
+    /// Load .gitignore patterns from the workspace root (simple glob patterns only).
+    private func loadGitignorePatterns() -> [String] {
+        let gitignoreURL = workspaceURL.appendingPathComponent(".gitignore")
+        guard let content = try? String(contentsOf: gitignoreURL, encoding: .utf8) else { return [] }
+        return content.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") && !$0.hasPrefix("!") }
+    }
+
+    /// Check if a file/dir name or relative path matches any gitignore pattern.
+    private func matchesGitignorePattern(_ name: String, _ relPath: String, patterns: [String]) -> Bool {
+        for pattern in patterns {
+            let p = pattern.hasSuffix("/") ? String(pattern.dropLast()) : pattern
+            // Simple glob: just compare name or relPath component
+            if fnmatch(p, name, 0) == 0 { return true }
+            if fnmatch(p, relPath, 0) == 0 { return true }
+            // Handle ** patterns
+            if p.contains("/") && fnmatch(p, relPath, FNM_PATHNAME) == 0 { return true }
+        }
+        return false
     }
 
     func listFiles(relativePath: String = ".", recursive: Bool = false) throws -> [FileInfo] {
@@ -335,6 +636,17 @@ class WorkspaceManager {
             throw WorkspaceError.notADirectory(relativePath)
         }
 
+        // Default directories to always skip
+        let defaultIgnored: Set<String> = [
+            "node_modules", "__pycache__", ".git", "dist", "build", "target",
+            "vendor", "DerivedData", ".build", ".gradle", ".idea", ".vscode",
+            "Pods", "Carthage", ".svn", ".hg", "coverage", ".nyc_output",
+            ".next", ".nuxt", "out", ".turbo"
+        ]
+
+        // Load .gitignore patterns from workspace root
+        let gitignorePatterns = loadGitignorePatterns()
+
         var files: [FileInfo] = []
 
         if recursive {
@@ -342,12 +654,17 @@ class WorkspaceManager {
                 return files
             }
             for case let fileURL as URL in enumerator {
-                // Skip hidden files and common ignored directories
                 let name = fileURL.lastPathComponent
-                if name.hasPrefix(".") || name == "node_modules" || name == "__pycache__" || name == ".git" {
-                    if fileURL.hasDirectoryPath {
-                        enumerator.skipDescendants()
-                    }
+                let relPath = String(fileURL.standardized.path.dropFirst(resolvedWorkspacePath.count + 1))
+
+                // Skip hidden files and default ignored directories
+                if name.hasPrefix(".") || defaultIgnored.contains(name) {
+                    if fileURL.hasDirectoryPath { enumerator.skipDescendants() }
+                    continue
+                }
+                // Skip .gitignore matched entries
+                if !gitignorePatterns.isEmpty && matchesGitignorePattern(name, relPath, patterns: gitignorePatterns) {
+                    if fileURL.hasDirectoryPath { enumerator.skipDescendants() }
                     continue
                 }
 
@@ -359,7 +676,6 @@ class WorkspaceManager {
                 }
 
                 let values = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-                let relPath = String(fileURL.standardized.path.dropFirst(resolvedWorkspacePath.count + 1))
                 files.append(FileInfo(
                     name: name,
                     relativePath: relPath,
@@ -371,14 +687,18 @@ class WorkspaceManager {
             let contents = try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey])
             for fileURL in contents.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
                 let name = fileURL.lastPathComponent
-                if name.hasPrefix(".") { continue }
+                let relPath = String(fileURL.standardized.path.dropFirst(resolvedWorkspacePath.count + 1))
+
+                // Skip hidden files and default-ignored dirs
+                if name.hasPrefix(".") || defaultIgnored.contains(name) { continue }
+                // Skip .gitignore patterns
+                if !gitignorePatterns.isEmpty && matchesGitignorePattern(name, relPath, patterns: gitignorePatterns) { continue }
 
                 // Verify within workspace
                 let resolved = fileURL.resolvingSymlinksInPath().path
                 guard resolved.hasPrefix(resolvedWorkspacePath + "/") else { continue }
 
                 let values = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
-                let relPath = String(fileURL.standardized.path.dropFirst(resolvedWorkspacePath.count + 1))
                 files.append(FileInfo(
                     name: name,
                     relativePath: relPath,
@@ -406,6 +726,8 @@ enum WorkspaceError: LocalizedError {
     case directoryNotFound(String)
     case notADirectory(String)
     case searchStringNotFound(String, String)
+    case ambiguousEditMatch(occurrences: Int, path: String)
+    case binaryFile(String)
 
     var errorDescription: String? {
         switch self {
@@ -421,6 +743,10 @@ enum WorkspaceError: LocalizedError {
             return "'\(path)' is a file, not a directory. Use read_file to read its contents."
         case .searchStringNotFound(let search, let path):
             return "Search string not found in '\(path)': '\(search.prefix(50))'"
+        case .ambiguousEditMatch(let occurrences, let path):
+            return "Ambiguous edit: search string matches \(occurrences) locations in '\(path)'. Provide a more unique search string."
+        case .binaryFile(let path):
+            return "Binary file — cannot read '\(path)' as text. It appears to be a binary or compiled file."
         }
     }
 }

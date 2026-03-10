@@ -25,6 +25,7 @@
 		0D26740D2EA29F40005A432E /* PassphraseManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26740C2EA29F40005A432E /* PassphraseManager.swift */; };
 		0D26740E2EA29F40005A432E /* PassphraseManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26740B2EA29F40005A432E /* PassphraseManagementView.swift */; };
 		0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */; };
+		0D3A9CFC2F5E7D3900C071C1 /* LanguageClient in Frameworks */ = {isa = PBXBuildFile; productRef = 0D3A9CFB2F5E7D3900C071C1 /* LanguageClient */; };
 		0D4BEDED2ED27F6500966750 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0D4BEDEC2ED27F6500966750 /* MediaStream */; };
 		0D53BCDB2F1E96080025ABCE /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0D53BCDA2F1E96080025ABCE /* MarkdownUI */; };
 		0D685BE42E5FB8CE0073E9B5 /* GRPCCodeGen in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BE32E5FB8CE0073E9B5 /* GRPCCodeGen */; };
@@ -79,6 +80,9 @@
 		0DA924252E78C5B000912461 /* Ari.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0DA924242E78C5B000912461 /* Ari.icon */; };
 		0DE8359D2ECFC1D10007EDE8 /* OpenCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */; };
 		0DF7B0E02EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0DF7B0DF2EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf */; };
+		0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA012F5CB00100000001 /* FileVersionStore.swift */; };
+		0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA042F5CB00100000004 /* NotificationManager.swift */; };
+		0DFFAA052F5CB00100000005 /* LSPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA062F5CB00100000006 /* LSPManager.swift */; };
 		0DMCP000000000000000020 /* MCPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000010 /* MCPClient.swift */; };
 		0DMCP000000000000000021 /* MCPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000011 /* MCPManager.swift */; };
 		0DMCP000000000000000022 /* MCPSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000012 /* MCPSettingsView.swift */; };
@@ -186,6 +190,9 @@
 		0DF7B0DF2EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "gemma-3-4b-it-Q4_K_M.gguf"; sourceTree = "<group>"; };
 		0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0DFACDC82BB2DD5C00257687 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		0DFFAA012F5CB00100000001 /* FileVersionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileVersionStore.swift; sourceTree = "<group>"; };
+		0DFFAA042F5CB00100000004 /* NotificationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationManager.swift; sourceTree = "<group>"; };
+		0DFFAA062F5CB00100000006 /* LSPManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LSPManager.swift; sourceTree = "<group>"; };
 		0DMCP000000000000000010 /* MCPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPClient.swift; sourceTree = "<group>"; };
 		0DMCP000000000000000011 /* MCPManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPManager.swift; sourceTree = "<group>"; };
 		0DMCP000000000000000012 /* MCPSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSettingsView.swift; sourceTree = "<group>"; };
@@ -213,6 +220,7 @@
 			files = (
 				0D94C87E2E5EDC830029A9C6 /* GRPCCodeGen in Frameworks */,
 				0D94C8802E5EDC830029A9C6 /* GRPCCore in Frameworks */,
+				0D3A9CFC2F5E7D3900C071C1 /* LanguageClient in Frameworks */,
 				0D685BE62E5FB8CE0073E9B5 /* GRPCCore in Frameworks */,
 				0D53BCDB2F1E96080025ABCE /* MarkdownUI in Frameworks */,
 				0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */,
@@ -388,6 +396,9 @@
 				0D79B69D2F57A4A80025051D /* CodeSessionManager.swift */,
 				0D79B69E2F57A4A80025051D /* CodeSessionView.swift */,
 				0D79B69F2F57A4A80025051D /* ShellExecutor.swift */,
+				0DFFAA012F5CB00100000001 /* FileVersionStore.swift */,
+				0DFFAA042F5CB00100000004 /* NotificationManager.swift */,
+				0DFFAA062F5CB00100000006 /* LSPManager.swift */,
 				0D79B6A02F57A4A80025051D /* ToolCallParser.swift */,
 				0D79B6A12F57A4A80025051D /* WorkspaceManager.swift */,
 			);
@@ -448,6 +459,7 @@
 				0D4BEDEC2ED27F6500966750 /* MediaStream */,
 				0D53BCDA2F1E96080025ABCE /* MarkdownUI */,
 				0DSPLASHPROD001F1E96080025 /* Splash */,
+				0D3A9CFB2F5E7D3900C071C1 /* LanguageClient */,
 			);
 			productName = Ari;
 			productReference = 0D0ED0AC2BB2894F009D69C2 /* Ari.app */;
@@ -537,6 +549,7 @@
 				0D4BEDEB2ED27F6500966750 /* XCLocalSwiftPackageReference "../Packages/MediaStream" */,
 				0DMARKDOWN001F1E96070025 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */,
 				0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */,
+				0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0D0ED0AD2BB2894F009D69C2 /* Products */;
@@ -593,6 +606,9 @@
 				0D685C072E6113420073E9B5 /* LLM.swift in Sources */,
 				0D79B6AC2F57A4A80025051D /* CodeSessionView.swift in Sources */,
 				0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */,
+				0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */,
+				0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */,
+				0DFFAA052F5CB00100000005 /* LSPManager.swift in Sources */,
 				0D79B6AE2F57A4A80025051D /* DispatchQueueProcessor.swift in Sources */,
 				0D79B6AF2F57A4A80025051D /* RemoteDispatchCommand.swift in Sources */,
 				0D79B6B02F57A4A80025051D /* DeviceInfo.swift in Sources */,
@@ -806,7 +822,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 402;
+				CURRENT_PROJECT_VERSION = 404;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -853,7 +869,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 4.0.0;
+				MARKETING_VERSION = 4.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -882,7 +898,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 402;
+				CURRENT_PROJECT_VERSION = 404;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -929,7 +945,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 4.0.0;
+				MARKETING_VERSION = 4.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -1090,6 +1106,14 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/ChimeHQ/LanguageClient";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.8.2;
+			};
+		};
 		0D685BE22E5FB8CE0073E9B5 /* XCRemoteSwiftPackageReference "grpc-swift-2" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/grpc/grpc-swift-2";
@@ -1141,6 +1165,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		0D3A9CFB2F5E7D3900C071C1 /* LanguageClient */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */;
+			productName = LanguageClient;
+		};
 		0D4BEDEC2ED27F6500966750 /* MediaStream */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MediaStream;
