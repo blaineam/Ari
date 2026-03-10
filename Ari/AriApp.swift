@@ -7,6 +7,7 @@
 
 import SwiftUI
 import StoreKit
+import UserNotifications
 #if os(macOS)
 import AppKit
 #endif
@@ -147,6 +148,13 @@ struct AriApp: App {
 
         // Track app launch for rating prompt
         AppStoreRatingManager.shared.incrementLaunchCount()
+
+        #if os(macOS)
+        // Initialize notification manager (sets UNUserNotificationCenter delegate) and
+        // request permission for code-session approval notifications
+        _ = NotificationManager.shared
+        NotificationManager.shared.requestAuthorization()
+        #endif
     }
 
     var body: some Scene {

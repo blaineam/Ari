@@ -404,6 +404,14 @@ class DispatchQueueProcessor: ObservableObject {
         working.startedAt = Date()
         updatePrompt(working)
 
+        // Handle code session control commands (from iOS remote control)
+        if let control = prompt.codeSessionControl {
+            await processCodeSessionControl(control, prompt: &working)
+            isProcessing = false
+            currentPrompt = nil
+            return
+        }
+
         // Process based on type
         switch prompt.executionType {
         case .single:
@@ -603,5 +611,64 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.progress = 1.0
         prompt.completedAt = Date()
         updatePrompt(prompt)
+    }
+
+    // MARK: - Code Session Remote Control
+
+    /// Process a remote code session control command sent from another device (e.g. iOS → macOS).
+    #if os(macOS)
+    private func processCodeSessionControl(_ control: QueuedPrompt.CodeSessionControl, prompt: inout QueuedPrompt) async {
+        let session = CodeSessionManager.shared
+        switch control.action {
+        case .setMode:
+            if let mode = control.stringValue {
+                if mode == "plan" {
+                    session.sessionMode = .plan
+                } else {
+                    session.sessionMode = .code
+                }
+            }
+        case .stop:
+            session.stopAgenticLoop()
+        case .setAutoApproveReads:
+            if let val = control.boolValue { session.autoApproveReads = val }
+        case .setAutoApproveEdits:
+            if let val = control.boolValue { session.autoApproveWorkspaceEdits = val }
+        case .setAutoApproveCommands:
+            if let val = control.boolValue { session.autoApproveReadCommands = val }
+        case .setAutoDiagnostics:
+            if let val = control.boolValue { session.autoDiagnostics = val }
+        case .setAutoFormat:
+            if let val = control.boolValue { session.autoFormat = val }
+        case .addToWhitelist:
+            if let cmd = control.stringValue { session.addToWhitelist(cmd) }
+        case .removeFromWhitelist:
+            if let cmd = control.stringValue { session.removeFromWhitelist(cmd) }
+        case .addToDangerous:
+            if let cmd = control.stringValue { session.addToDangerous(cmd) }
+        case .removeFromDangerous:
+            if let cmd = control.stringValue { session.removeDangerous(cmd) }
+        }
+        prompt.status = .completed
+        prompt.completedAt = Date()
+        prompt.result = "Code session control applied: \(control.action.rawValue)"
+        updatePrompt(prompt)
+        print("🎛️ Code session control applied: \(control.action.rawValue)")
+    }
+    #else
+    private func processCodeSessionControl(_ control: QueuedPrompt.CodeSessionControl, prompt: inout QueuedPrompt) async {
+        // No-op on iOS (controls are sent from iOS, processed on macOS)
+        prompt.status = .completed
+        prompt.completedAt = Date()
+        updatePrompt(prompt)
+    }
+    #endif
+
+    /// Send a code session control command to a remote macOS device via iCloud dispatch queue.
+    static func sendCodeSessionControl(_ control: QueuedPrompt.CodeSessionControl, targetDeviceID: String? = nil) {
+        var prompt = QueuedPrompt(prompt: "[Code Session Control: \(control.action.rawValue)]")
+        prompt.codeSessionControl = control
+        prompt.targetDeviceID = targetDeviceID
+        DispatchQueueProcessor.shared.enqueue(prompt)
     }
 }

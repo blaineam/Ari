@@ -36,6 +36,100 @@ class CodeSessionManager: ObservableObject {
     /// Currently active conversation ID for code session
     @Published var activeConversationID: UUID?
 
+    /// Agentic loop iteration counter (resets on new user message)
+    @Published var currentIterationCount: Int = 0
+    /// Maximum tool-call iterations before forcing a stop
+    static let maxAgenticIterations = 25
+
+    /// The running agentic loop task (non-nil while loop is executing — used for stop button and guarding streaming)
+    @Published var agenticLoopTask: Task<Void, Never>?
+
+    /// Name of the tool currently executing (for live UI indicator)
+    @Published var currentToolName: String?
+    /// Human-readable summary of current tool's key parameter
+    @Published var currentToolSummary: String?
+    /// When the current agentic loop started (for elapsed time)
+    @Published var agenticLoopStartTime: Date?
+
+    /// Number of unique files modified this session
+    var filesModifiedCount: Int { sessionFilesModified.values.reduce(0, +) }
+    /// Number of commands run this session
+    var commandsRunCount: Int { sessionCommandsRun.count }
+    /// Number of web searches/fetches this session
+    var webRequestCount: Int { sessionSearchQueries.count }
+
+    /// A user message injected mid-loop (set when user sends a message while agentic loop is running)
+    @Published var pendingInterruptMessage: String?
+
+    /// Set by plan_submit when user approves — ChatView picks this up and writes the plan into conv.messages
+    @Published var pendingPlanForHistory: String?
+
+    /// Cancel the running agentic loop and clear the task reference.
+    /// Also dismisses any pending question to unblock executeTool.
+    func stopAgenticLoop() {
+        agenticLoopTask?.cancel()
+        agenticLoopTask = nil
+        currentToolName = nil
+        currentToolSummary = nil
+        // Resume any pending question with a cancellation answer so executeTool unblocks
+        if let q = pendingQuestion {
+            pendingQuestion = nil
+            q.continuation.resume(returning: "{\"cancelled\": true, \"reason\": \"Session stopped by user\"}")
+        }
+    }
+
+    // MARK: - Session Mode (Code vs Plan)
+
+    enum SessionMode: String, CaseIterable {
+        case code = "Code Mode"
+        case plan = "Plan Mode"
+    }
+
+    /// Current session mode — plan mode blocks all write/edit/run operations except .ari/plan.md
+    @Published var sessionMode: SessionMode = .code
+
+    // MARK: - LSP Manager
+
+    #if os(macOS)
+    /// Real LSP integration — one manager per primary workspace
+    private var lspManager: LSPManager?
+    #endif
+
+    // MARK: - Agent Question (suspension until user answers)
+
+    /// A question posed by the agent that suspends execution until the user responds.
+    struct AgentQuestion: Identifiable {
+        let id = UUID()
+        /// Each question has display text and an optional list of choices.
+        let questions: [(text: String, options: [String])]
+        /// Free-text answers typed by the user (one per question).
+        var textAnswers: [String]
+        /// The continuation to resume once the user submits answers.
+        fileprivate let continuation: CheckedContinuation<String, Never>
+
+        init(questions: [(text: String, options: [String])], continuation: CheckedContinuation<String, Never>) {
+            self.questions = questions
+            self.textAnswers = Array(repeating: "", count: questions.count)
+            self.continuation = continuation
+        }
+    }
+
+    @Published var pendingQuestion: AgentQuestion?
+
+    /// Called by CodeSessionView when the user submits answers to a pending question.
+    @MainActor
+    func answerQuestion(_ answers: [String]) {
+        guard let q = pendingQuestion else { return }
+        pendingQuestion = nil
+        let answersDict = q.questions.enumerated().map { (i, qa) in
+            "\"\(qa.text.prefix(80))\": \"\(answers.indices.contains(i) ? answers[i] : "")\""
+        }.joined(separator: ", ")
+        q.continuation.resume(returning: "{\(answersDict)}")
+    }
+
+    /// Session token/cost metrics
+    @Published var sessionMetrics = SessionMetrics()
+
     /// Brief feedback message for workspace actions (auto-clears after display)
     struct WorkspaceFeedback: Equatable {
         let message: String
@@ -77,6 +171,36 @@ class CodeSessionManager: ObservableObject {
     /// Bookmarks per workspace URL, keyed by conversation+url
     private var workspaceBookmarks: [URL: Data] = [:]
 
+    /// Tracks which files have been read and when (relative path → read timestamp).
+    /// Used to enforce must-read-before-edit and detect external file modifications.
+    private var fileReadTimes: [String: Date] = [:]
+    /// Tracks the file modification date at the time of last read (relative path → modDate).
+    private var fileModDatesAtRead: [String: Date] = [:]
+
+    /// Recent tool call signatures for doom loop detection (circular buffer, last 10).
+    private var recentToolSignatures: [String] = []
+    /// Number of consecutive identical tool calls to trigger doom loop intervention.
+    let doomLoopThreshold = 3
+
+    /// File version history for undo support
+    private let fileVersionStore = FileVersionStore()
+
+    /// Agent-managed todo list (persists within the session, cleared on conversation switch)
+    struct TodoItem {
+        var text: String
+        var done: Bool
+    }
+    private var todoList: [TodoItem] = []
+
+    /// Session context tracking (metadata for system prompt enrichment)
+    private var sessionFilesRead: Set<String> = []
+    private var sessionFilesModified: [String: Int] = [:]
+    private var sessionCommandsRun: [String] = []
+    private var sessionSearchQueries: [String] = []
+
+    /// Tracks which AGENTS.md/CLAUDE.md files have been injected this session (avoids re-injection)
+    private var sessionInjectedRulePaths: Set<String> = []
+
     /// URLSession for web fetching
     private lazy var webSession: URLSession = {
         let config = URLSessionConfiguration.default
@@ -87,6 +211,16 @@ class CodeSessionManager: ObservableObject {
 
     private let autoApproveReadsKey = "CodeSession_AutoApproveReads"
     private let autoApproveWorkspaceEditsKey = "CodeSession_AutoApproveWorkspaceEdits"
+    private let autoApproveReadCommandsKey = "CodeSession_AutoApproveReadCommands"
+    private let autoDiagnosticsKey = "CodeSession_AutoDiagnostics"
+    private let autoFormatKey = "CodeSession_AutoFormat"
+    private let envProtectionKey = "CodeSession_EnvProtection"
+
+    /// Whether to protect credential files (.env, .pem, .key, etc.) from being read by the LLM
+    var envProtection: Bool {
+        get { UserDefaults.standard.object(forKey: envProtectionKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: envProtectionKey) }
+    }
 
     /// Whether to auto-approve read-only operations (global preference)
     var autoApproveReads: Bool {
@@ -101,6 +235,106 @@ class CodeSessionManager: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: autoApproveWorkspaceEditsKey) }
     }
 
+    /// Whether to auto-approve safe read-only shell commands (ls, git status, etc.)
+    var autoApproveReadCommands: Bool {
+        get { UserDefaults.standard.bool(forKey: autoApproveReadCommandsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: autoApproveReadCommandsKey) }
+    }
+
+    /// Whether to automatically run diagnostics (linter/type checker) after edits
+    var autoDiagnostics: Bool {
+        get { UserDefaults.standard.bool(forKey: autoDiagnosticsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: autoDiagnosticsKey) }
+    }
+
+    /// Whether to automatically run code formatters (gofmt, prettier, rustfmt, etc.) after edits
+    var autoFormat: Bool {
+        get { UserDefaults.standard.bool(forKey: autoFormatKey) }
+        set { UserDefaults.standard.set(newValue, forKey: autoFormatKey) }
+    }
+
+    /// Token/cost tracking for the current session
+    struct SessionMetrics {
+        var promptTokens: Int = 0
+        var completionTokens: Int = 0
+        var totalCost: Double = 0.0
+        var toolCallCount: Int = 0
+
+        var totalTokens: Int { promptTokens + completionTokens }
+
+        mutating func addUsage(prompt: Int, completion: Int, provider: String, model: String) {
+            promptTokens += prompt
+            completionTokens += completion
+            totalCost += Self.estimateCost(prompt: prompt, completion: completion, provider: provider, model: model)
+        }
+
+        // Pricing in $/1M tokens (input, output). Updated March 2026.
+        static func estimateCost(prompt: Int, completion: Int, provider: String, model: String) -> Double {
+            let m = model.lowercased()
+            let (inputRate, outputRate): (Double, Double) = {
+                switch provider {
+                case "Anthropic":
+                    // Claude 4 family
+                    if m.contains("opus-4")   { return (15.0, 75.0) }
+                    if m.contains("sonnet-4") { return (3.0, 15.0) }
+                    // Claude 3.x family
+                    if m.contains("opus")     { return (15.0, 75.0) }
+                    if m.contains("3-7") || m.contains("3.7") { return (3.0, 15.0) }
+                    if m.contains("3-5") || m.contains("3.5") {
+                        if m.contains("haiku") { return (0.80, 4.0) }
+                        return (3.0, 15.0) // 3-5 Sonnet
+                    }
+                    if m.contains("sonnet") { return (3.0, 15.0) }
+                    if m.contains("haiku")  { return (0.25, 1.25) }
+                    return (3.0, 15.0) // safe default
+
+                case "OpenAI":
+                    // GPT-5 family
+                    if m.contains("gpt-5.4") { return (2.5, 15.0) }
+                    if m.contains("gpt-5.2") { return (1.75, 10.0) }
+                    if m.contains("gpt-5-mini") || m.contains("gpt-5mini") { return (0.25, 1.0) }
+                    if m.contains("gpt-5")    { return (2.5, 10.0) }
+                    // GPT-4.x family
+                    if m.contains("gpt-4.1-mini") { return (0.40, 1.60) }
+                    if m.contains("gpt-4.1-nano") { return (0.10, 0.40) }
+                    if m.contains("gpt-4.1")  { return (2.0, 8.0) }
+                    if m.contains("gpt-4o-mini") { return (0.15, 0.60) }
+                    if m.contains("gpt-4o")   { return (2.5, 10.0) }
+                    // Reasoning models
+                    if m.contains("o3-mini")  { return (1.1, 4.4) }
+                    if m.contains("o3")       { return (10.0, 40.0) }
+                    if m.contains("o1-mini")  { return (3.0, 12.0) }
+                    if m.contains("o1")       { return (15.0, 60.0) }
+                    return (2.5, 10.0) // safe default (gpt-4o tier)
+
+                case "Grok":
+                    if m.contains("grok-3-mini") { return (0.30, 0.50) }
+                    if m.contains("grok-3")  { return (3.0, 15.0) }
+                    if m.contains("grok-2")  { return (2.0, 10.0) }
+                    return (2.0, 10.0)
+
+                case "Gemini":
+                    if m.contains("2.0-flash") || m.contains("2.0flash") { return (0.10, 0.40) }
+                    if m.contains("flash")    { return (0.075, 0.30) }
+                    if m.contains("1.5-pro")  { return (1.25, 5.0) }
+                    if m.contains("pro")      { return (1.25, 5.0) }
+                    return (0.10, 0.40) // safe default (flash tier)
+
+                default:
+                    return (0.0, 0.0) // local / Ollama — free
+                }
+            }()
+            return (Double(prompt) * inputRate / 1_000_000) + (Double(completion) * outputRate / 1_000_000)
+        }
+
+        mutating func reset() {
+            promptTokens = 0
+            completionTokens = 0
+            totalCost = 0.0
+            toolCallCount = 0
+        }
+    }
+
     private init() {
         if !UserDefaults.standard.contains(key: autoApproveReadsKey) {
             UserDefaults.standard.set(true, forKey: autoApproveReadsKey)
@@ -108,6 +342,104 @@ class CodeSessionManager: ObservableObject {
         if !UserDefaults.standard.contains(key: autoApproveWorkspaceEditsKey) {
             UserDefaults.standard.set(true, forKey: autoApproveWorkspaceEditsKey)
         }
+        if !UserDefaults.standard.contains(key: autoApproveReadCommandsKey) {
+            UserDefaults.standard.set(true, forKey: autoApproveReadCommandsKey)
+        }
+        if !UserDefaults.standard.contains(key: autoDiagnosticsKey) {
+            UserDefaults.standard.set(true, forKey: autoDiagnosticsKey)
+        }
+        if !UserDefaults.standard.contains(key: autoFormatKey) {
+            UserDefaults.standard.set(true, forKey: autoFormatKey)
+        }
+    }
+
+    // MARK: - State Save/Restore (for Remote Dispatch)
+
+    /// Snapshot of CodeSessionManager state for save/restore during remote dispatch
+    struct CodeSessionState {
+        let isActive: Bool
+        let workspaceURLs: [URL]
+        let activeConversationID: UUID?
+        let workspaceManagers: [URL: WorkspaceManager]
+        let shellExecutors: [URL: ShellExecutor]
+        let workspaceBookmarks: [URL: Data]
+        let pendingToolCalls: [ToolCall]
+        let executedResults: [ToolCallResult]
+    }
+
+    /// Save the current state so it can be restored after remote dispatch execution
+    func saveCurrentState() -> CodeSessionState {
+        CodeSessionState(
+            isActive: isActive,
+            workspaceURLs: workspaceURLs,
+            activeConversationID: activeConversationID,
+            workspaceManagers: workspaceManagers,
+            shellExecutors: shellExecutors,
+            workspaceBookmarks: workspaceBookmarks,
+            pendingToolCalls: pendingToolCalls,
+            executedResults: executedResults
+        )
+    }
+
+    /// Restore previously saved state (e.g., after remote dispatch execution completes)
+    func restoreState(_ state: CodeSessionState) {
+        // Stop accessing any workspaces that were set up for the remote dispatch
+        for manager in workspaceManagers.values {
+            manager.stopAccessing()
+        }
+
+        isActive = state.isActive
+        workspaceURLs = state.workspaceURLs
+        activeConversationID = state.activeConversationID
+        workspaceManagers = state.workspaceManagers
+        shellExecutors = state.shellExecutors
+        workspaceBookmarks = state.workspaceBookmarks
+        pendingToolCalls = state.pendingToolCalls
+        executedResults = state.executedResults
+
+        // Clear file tracking — restored state is a different context
+        clearFileTracking()
+        clearSessionTracking()
+
+        // Re-start accessing restored workspaces
+        for manager in state.workspaceManagers.values {
+            _ = manager.startAccessing()
+        }
+    }
+
+    /// Activate a temporary code session for specific workspace paths (used by remote dispatch).
+    /// Caller should use saveCurrentState() first to preserve existing state.
+    func activateForPaths(_ paths: [String]) {
+        // Clear current state
+        for manager in workspaceManagers.values {
+            manager.stopAccessing()
+        }
+        workspaceManagers.removeAll()
+        shellExecutors.removeAll()
+        pendingToolCalls.removeAll()
+        executedResults.removeAll()
+        clearFileTracking()
+        clearSessionTracking()
+
+        var urls: [URL] = []
+        for path in paths {
+            let url = URL(fileURLWithPath: path)
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                print("🛠️ [CodeSession] Remote workspace path does not exist locally: \(path)")
+                continue
+            }
+
+            let manager = WorkspaceManager(url: url)
+            _ = manager.startAccessing()
+            workspaceManagers[url] = manager
+            shellExecutors[url] = ShellExecutor(workingDirectory: url)
+            urls.append(url)
+        }
+
+        workspaceURLs = urls
+        isActive = !urls.isEmpty
+        isExecutingTool = false
+        print("🛠️ [CodeSession] Activated for \(urls.count) remote workspace path(s)")
     }
 
     // MARK: - Per-Conversation State Management
@@ -130,6 +462,14 @@ class CodeSessionManager: ObservableObject {
             manager.stopAccessing()
         }
 
+        // Shut down any running LSP servers
+        #if os(macOS)
+        if let lsp = lspManager {
+            Task { await lsp.shutdownAll() }
+            lspManager = nil
+        }
+        #endif
+
         // Clear transient state
         pendingToolCalls.removeAll()
         executedResults.removeAll()
@@ -137,6 +477,8 @@ class CodeSessionManager: ObservableObject {
         workspaceManagers.removeAll()
         shellExecutors.removeAll()
         workspaceBookmarks.removeAll()
+        clearFileTracking()
+        clearSessionTracking()
 
         guard let conv = conversation else {
             isActive = false
@@ -293,6 +635,12 @@ class CodeSessionManager: ObservableObject {
         for manager in workspaceManagers.values {
             manager.stopAccessing()
         }
+        #if os(macOS)
+        if let lsp = lspManager {
+            Task { await lsp.shutdownAll() }
+            lspManager = nil
+        }
+        #endif
         isActive = false
         pendingToolCalls.removeAll()
 
@@ -330,6 +678,18 @@ class CodeSessionManager: ObservableObject {
     }
 
     // MARK: - Workspace Lookup
+
+    /// Read the plan file (.ari/plan.md) from the workspace, if present. Returns nil if not found.
+    func readPlanFileContent() -> String? {
+        for url in workspaceURLs {
+            if let manager = workspaceManagers[url],
+               let content = try? manager.readFile(relativePath: ".ari/plan.md"),
+               !content.isEmpty {
+                return content
+            }
+        }
+        return nil
+    }
 
     /// Find the WorkspaceManager that contains a given relative path.
     /// Checks each workspace in order and returns the first one that can validate the path.
@@ -419,6 +779,62 @@ class CodeSessionManager: ObservableObject {
         objectWillChange.send()
     }
 
+    // MARK: - Project Rules Loading (AGENTS.md / CLAUDE.md)
+
+    /// Load project and global rules from AGENTS.md or CLAUDE.md files.
+    /// Checks (in order): workspace root, workspace parent, and user home directory.
+    /// Returns injected rules section or empty string if no files found.
+    private func loadProjectRules() -> String {
+        let fileNames = ["AGENTS.md", "CLAUDE.md", "agents.md", "claude.md", ".agents.md", ".claude.md"]
+        _ = FileManager.default
+
+        var rules: [(source: String, content: String)] = []
+
+        // Check home directory for global rules
+        let homeDir = FileManager.default.homeDirectoryForCurrentUser
+        for name in fileNames {
+            let path = homeDir.appendingPathComponent(name)
+            if let content = try? String(contentsOf: path, encoding: .utf8), !content.isEmpty {
+                rules.append((source: "Global (~/" + name + ")", content: content.trimmingCharacters(in: .whitespacesAndNewlines)))
+                break // Only load first matching global rules file
+            }
+        }
+
+        // Check each workspace root (and parent directory) for project rules
+        for wsURL in workspaceURLs {
+            var found = false
+            // Check workspace root
+            for name in fileNames {
+                let path = wsURL.appendingPathComponent(name)
+                if let content = try? String(contentsOf: path, encoding: .utf8), !content.isEmpty {
+                    rules.append((source: "Project (\(wsURL.lastPathComponent)/\(name))", content: content.trimmingCharacters(in: .whitespacesAndNewlines)))
+                    found = true
+                    break
+                }
+            }
+            // If not in root, check .claude/ subdirectory
+            if !found {
+                for name in fileNames {
+                    let path = wsURL.appendingPathComponent(".claude").appendingPathComponent(name)
+                    if let content = try? String(contentsOf: path, encoding: .utf8), !content.isEmpty {
+                        rules.append((source: "Project (.claude/\(name))", content: content.trimmingCharacters(in: .whitespacesAndNewlines)))
+                        break
+                    }
+                }
+            }
+        }
+
+        guard !rules.isEmpty else { return "" }
+
+        var section = "\n\n## Project Rules\n"
+        section += "The following rules were loaded from project/global configuration files. Follow them carefully:\n"
+        for rule in rules {
+            let truncated = rule.content.count > 8000 ? String(rule.content.prefix(8000)) + "\n[...truncated...]" : rule.content
+            section += "\n### \(rule.source)\n\(truncated)\n"
+        }
+        return section
+    }
+
     // MARK: - System Prompt
 
     func getSystemPromptAddition() -> String {
@@ -428,10 +844,12 @@ class CodeSessionManager: ObservableObject {
             "  \(i + 1). \(url.lastPathComponent)/ (\(url.path))"
         }.joined(separator: "\n")
 
+        let projectRules = loadProjectRules()
+
         return """
 
         You are an AI coding assistant with access to the user's workspace(s):
-        \(workspaceList)
+        \(workspaceList)\(projectRules)
 
         ## Tool Usage Format
 
@@ -492,6 +910,20 @@ class CodeSessionManager: ObservableObject {
         - `path2` (optional): path to the second file. If omitted, use `content` instead
         - `content` (optional): string content to diff against path1. Used when path2 is not provided
 
+        ### undo_edit
+        Revert a file to its state before the last edit or write operation.
+        {"tool": "undo_edit", "path": "relative/path/to/file"}
+        {"tool": "undo_edit"}
+        - `path` (optional): file to undo. If omitted, reverts the most recently modified file
+        - Only works for files modified during this session. Multiple undos are supported (stack-based)
+
+        ### patch
+        Apply multiple search-and-replace edits across one or more files atomically. All changes are validated first — if any fail, none are applied.
+        {"tool": "patch", "changes": [{"path": "src/a.swift", "search": "old code", "replace": "new code"}, {"path": "src/b.swift", "search": "old code", "replace": "new code"}]}
+        - `changes` (required): JSON array of objects, each with `path`, `search`, and `replace`
+        - All files must have been read first (must-read-before-edit applies)
+        - Each search string must match exactly once in its file
+
         ## Rules
         - Always explain what you're about to do before using a tool.
         - Use one tool at a time and wait for the result before proceeding.
@@ -500,7 +932,118 @@ class CodeSessionManager: ObservableObject {
         - File paths are relative to the workspace root. If multiple workspaces are available, paths are matched against each workspace in order.
         - Use web_search to find documentation, examples, or solutions. Use web_fetch to read a specific page.
         - Use search_files to find code patterns, function definitions, or usage across the codebase.
-        \(mcpToolsPromptSection())
+
+        ## Important Guidelines
+        - Use one tool at a time and wait for the result before proceeding. Do not emit multiple tool calls in a single response.
+        - **You MUST read a file with read_file before editing or writing to it.** The system enforces this — blind edits will be rejected.
+        - For edit_file: Copy the EXACT text from read_file output for the "search" field, including all whitespace and indentation. Do not guess or reformat.
+        - The edit_file "search" string must match EXACTLY ONE location in the file. If your search matches multiple places, include more surrounding context to make it unique.
+        - After 3 consecutive read_file calls without making changes, you should begin editing. Do not read indefinitely.
+        - If edit_file fails with "search string not found", re-read the specific lines around your target and copy the exact text.
+        - If a file was modified externally since you last read it, you will be asked to re-read it before editing. This prevents overwriting other changes.
+        - Prefer edit_file over write_file for existing files. write_file replaces the ENTIRE file contents — only use it for new files or complete rewrites.
+        - Always verify your changes after editing by reading the modified section.
+        - Use undo_edit to revert changes when needed. Each file maintains a version stack.
+        - Use patch for atomic multi-file changes that must all succeed or all fail.
+        - Use multiedit when you need to make multiple targeted edits to a single file atomically.
+        - Use glob to discover files matching a pattern (e.g., all Swift files, all test files).
+        - Use todoread/todowrite to maintain a task list for complex multi-step work.
+
+        ### multiedit
+        Apply multiple search-and-replace edits to a single file atomically. All edits are validated first — if any fail, none are applied. Edits are applied sequentially (each sees the result of the previous).
+        {"tool": "multiedit", "path": "src/file.swift", "edits": [{"search": "old code 1", "replace": "new code 1"}, {"search": "old code 2", "replace": "new code 2"}]}
+        - `path` (required): file to edit (must have been read first)
+        - `edits` (required): JSON array of {search, replace} objects applied in order
+
+        ### glob
+        Find files matching a glob pattern, sorted by modification date (newest first).
+        {"tool": "glob", "pattern": "**/*.swift"}
+        {"tool": "glob", "pattern": "src/**/*.ts", "path": "src/"}
+        - `pattern` (required): glob pattern (supports **, *, ?, {a,b} alternatives)
+        - `path` (optional): base directory to search in (defaults to all workspaces)
+
+        ### todoread
+        Read the current agent todo list for this session.
+        {"tool": "todoread"}
+
+        ### todowrite
+        Write or update the agent todo list. Use this to track tasks in complex multi-step work.
+        {"tool": "todowrite", "todos": [{"text": "Read the main file", "done": true}, {"text": "Fix the bug in parser", "done": false}]}
+        - `todos` (required): JSON array of {text, done} objects replacing the entire list
+
+        ### question
+        Pause execution and ask the user one or more questions. Execution resumes when the user answers.
+        {"tool": "question", "questions": [{"text": "Which approach do you prefer?", "options": ["Refactor in place", "New file"]}, {"text": "Should I add tests?", "options": ["Yes", "No"]}]}
+        - `questions` (required): JSON array of objects, each with `text` (string) and optional `options` (string array)
+        - Returns a JSON object with question texts as keys and user answers as values
+        - Use when you need user input to proceed (architecture choices, confirmation, clarification)
+
+        ### batch
+        Execute multiple read-only tool calls in parallel. Returns all results combined.
+        {"tool": "batch", "calls": [{"tool": "read_file", "path": "a.swift"}, {"tool": "read_file", "path": "b.swift"}, {"tool": "search_files", "pattern": "TODO"}]}
+        - `calls` (required): JSON array of tool call objects (each needs "tool" + its parameters)
+        - Only read-only tools are allowed: read_file, list_files, search_files, glob, web_search, web_fetch
+        - Results are returned in the same order as the input calls
+        - Use to gather information from multiple files/sources efficiently in one step
+
+        ### skill
+        List or load agent skills — reusable instruction sets for common tasks.
+        {"tool": "skill", "action": "list"}
+        {"tool": "skill", "action": "load", "id": "my-skill"}
+        - `action` (required): "list" to see available skills, "load" to read a skill's instructions
+        - `id` (required for load): the skill directory name
+
+        ### task
+        Spawn a focused read-only sub-agent to research or analyse something without cluttering your context.
+        {"tool": "task", "description": "Find all usages of deprecated API", "prompt": "Search for calls to oldAPI() and return every file and line number."}
+        - `description` (required): a short label for the task (shown in the UI)
+        - `prompt` (required): the complete instructions for the sub-agent — be specific
+        - The sub-agent can use: read_file, list_files, search_files, glob, web_search, web_fetch, batch
+        - Write operations (write_file, edit_file, run_command, etc.) are NOT available to the sub-agent
+        - Results are returned as a formatted string when the sub-agent finishes (max 10 iterations)
+        - Use for broad searches or analysis tasks so your own context stays focused on the implementation
+
+        ### lsp
+        Query a real Language Server Protocol (LSP) server for semantic code intelligence.
+        Servers start automatically for Swift, Go, Python, TypeScript/JavaScript, Rust, Ruby, C/C++, Lua, JSON, and YAML.
+        {"tool": "lsp", "operation": "hover", "path": "src/main.swift", "line": 42, "character": 15}
+        {"tool": "lsp", "operation": "diagnostics", "path": "src/main.swift"}
+        {"tool": "lsp", "operation": "definition", "path": "src/Parser.swift", "line": 88, "character": 20}
+        {"tool": "lsp", "operation": "references", "path": "src/Model.swift", "line": 12, "character": 8}
+        {"tool": "lsp", "operation": "implementations", "path": "Sources/Protocol.swift", "line": 5, "character": 12}
+        {"tool": "lsp", "operation": "symbols", "path": "src/ViewController.swift"}
+        {"tool": "lsp", "operation": "workspace_symbols", "query": "NetworkManager"}
+
+        Operations:
+        - `diagnostics` — all errors/warnings for a file (richer than running swift build)
+        - `hover` — type info and documentation at a specific cursor position (line/character are 0-based)
+        - `definition` — jump to where a symbol is defined
+        - `references` — find all usages of a symbol
+        - `implementations` — find concrete implementations of a protocol/interface
+        - `symbols` — list all functions, classes, properties in a file
+        - `workspace_symbols` — search for any symbol by name across the whole workspace
+        \(sessionMode == .plan ? planModePromptSection() : "")\(mcpToolsPromptSection())\(generateContextSummary())
+        """
+    }
+
+    /// Additional system prompt section injected when Plan Mode is active
+    private func planModePromptSection() -> String {
+        """
+
+        ## ⚠️ Plan Mode Active
+        You are currently in PLAN MODE. Write operations are blocked. Your task is to create a detailed implementation plan:
+        1. Read the relevant files using read_file, list_files, search_files
+        2. Write your complete plan to '.ari/plan.md' using write_file
+        3. Refine the plan as needed with edit_file on '.ari/plan.md'
+        4. When the plan is complete, call plan_submit to review it with the user
+
+        ### plan_submit
+        Submit the plan for user review and switch to Code Mode.
+        {"tool": "plan_submit"}
+        - No parameters needed
+        - Presents the plan content to the user for approval
+        - If approved: switches to Code Mode and returns the plan as implementation instructions
+        - If rejected: stays in Plan Mode for further refinement
         """
     }
 
@@ -533,22 +1076,82 @@ class CodeSessionManager: ObservableObject {
 
     // MARK: - Tool Call Processing
 
+    /// Whether the last parse truncated multiple tool calls to one
+    private var didTruncateToolCalls: Bool = false
+    /// Whether a doom loop was detected on the last parse
+    var didDetectDoomLoop: Bool = false
+
     /// Parse tool calls from LLM output and queue them.
+    /// Enforces single tool call per response to prevent cascade issues (Opus 75-call floods, Grok multi-call chaos).
     func parseAndQueueToolCalls(from output: String) -> [ToolCall] {
-        let calls = ToolCallParser.parse(from: output)
+        var calls = ToolCallParser.parse(from: output)
+
+        // Enforce single tool call per response
+        if calls.count > 1 {
+            print("🛠️ [CodeSession] Truncating \(calls.count) tool calls to 1 (single-call enforcement)")
+            didTruncateToolCalls = true
+            calls = [calls[0]]
+        } else {
+            didTruncateToolCalls = false
+        }
+
+        // Doom loop detection: if the last N calls are all identical, the model is stuck
+        if let first = calls.first {
+            let sig = doomLoopSignature(for: first)
+            recentToolSignatures.append(sig)
+            if recentToolSignatures.count > 10 { recentToolSignatures.removeFirst() }
+
+            let recentN = recentToolSignatures.suffix(doomLoopThreshold)
+            if recentN.count == doomLoopThreshold && Set(recentN).count == 1 {
+                print("🛠️ [CodeSession] ⚠️ DOOM LOOP detected — last \(doomLoopThreshold) calls identical: \(sig)")
+                didDetectDoomLoop = true
+                // Don't queue any tool calls — force a stop
+                return []
+            } else {
+                didDetectDoomLoop = false
+            }
+        }
+
         for call in calls {
             var queued = call
 
             if autoApproveReads && call.isReadOnly {
                 queued.status = .approved
-            } else if autoApproveWorkspaceEdits && (call.tool == "write_file" || call.tool == "edit_file") {
+            } else if autoApproveWorkspaceEdits && ["write_file", "edit_file", "multiedit", "undo_edit"].contains(call.tool) {
                 if let path = call.parameters["path"],
                    isPathStrictlyConfinedToAnyWorkspace(path) {
                     queued.status = .approved
                     print("🛠️ [CodeSession] Auto-approved \(call.tool) — path '\(path)' is strictly confined")
+                } else if call.tool == "undo_edit" && call.parameters["path"] == nil {
+                    // undo_edit with no path (undo most recent) is always safe within session
+                    queued.status = .approved
+                    print("🛠️ [CodeSession] Auto-approved undo_edit (no path — most recent file)")
                 } else {
                     print("🛠️ [CodeSession] Manual approval required for \(call.tool) — path not strictly confined")
                 }
+            } else if autoApproveWorkspaceEdits && call.tool == "patch" {
+                // patch: auto-approve if ALL changed paths are confined
+                if let changesJSON = call.parameters["changes"],
+                   let data = changesJSON.data(using: .utf8),
+                   let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                    let paths = changes.compactMap { $0["path"] as? String }
+                    if !paths.isEmpty && paths.allSatisfy({ isPathStrictlyConfinedToAnyWorkspace($0) }) {
+                        queued.status = .approved
+                        print("🛠️ [CodeSession] Auto-approved patch — all \(paths.count) paths confined")
+                    } else {
+                        print("🛠️ [CodeSession] Manual approval required for patch — some paths not confined")
+                    }
+                }
+            } else if call.tool == "todowrite" {
+                // todowrite only modifies an in-memory list — always auto-approve
+                queued.status = .approved
+                print("🛠️ [CodeSession] Auto-approved todowrite (in-memory only)")
+            } else if autoApproveReadCommands && call.tool == "run_command",
+                      let cmd = call.parameters["command"],
+                      let executor = findShellExecutor(),
+                      executor.isSafeReadOnlyCommand(cmd) {
+                queued.status = .approved
+                print("🛠️ [CodeSession] Auto-approved safe read-only command: \(cmd.prefix(80))")
             }
 
             pendingToolCalls.append(queued)
@@ -579,6 +1182,40 @@ class CodeSessionManager: ObservableObject {
         }
     }
 
+    /// Approve ALL pending tool calls at once (used by notification action buttons).
+    /// If `alwaysAllow` is true, also whitelists run_command binaries and enables all auto-approve
+    /// settings so future tool calls don't need approval.
+    func approveAllPendingCalls(alwaysAllow: Bool = false) {
+        for i in pendingToolCalls.indices {
+            guard pendingToolCalls[i].status == .pending else { continue }
+            pendingToolCalls[i].status = .approved
+            if alwaysAllow, pendingToolCalls[i].tool == "run_command",
+               let cmd = pendingToolCalls[i].parameters["command"] {
+                let binary = cmd.components(separatedBy: .whitespaces).first ?? cmd
+                for executor in shellExecutors.values {
+                    executor.whitelistCommand(binary)
+                }
+            }
+        }
+        if alwaysAllow {
+            autoApproveReads = true
+            autoApproveWorkspaceEdits = true
+            autoApproveReadCommands = true
+        }
+        NotificationCenter.default.post(name: Self.toolCallsApprovedNotification, object: nil)
+    }
+
+    /// Reject ALL pending tool calls and cancel the active agentic loop.
+    func rejectAllPendingCalls() {
+        for i in pendingToolCalls.indices {
+            if pendingToolCalls[i].status == .pending {
+                pendingToolCalls[i].status = .rejected
+            }
+        }
+        agenticLoopTask?.cancel()
+        agenticLoopTask = nil
+    }
+
     /// Execute approved tool calls and return results
     func executeApprovedToolCalls() async -> [ToolCallResult] {
         var results: [ToolCallResult] = []
@@ -591,17 +1228,25 @@ class CodeSessionManager: ObservableObject {
                 pendingToolCalls[index].status = .executing
             }
 
+            _ = Self.toolParamSummary(call)
+            currentToolName = call.tool
+            // Use the full human-readable description as the status text (e.g. "Read src/main.swift", "Run: swift build")
+            currentToolSummary = call.description
+
             let startTime = Date()
             var result: ToolCallResult
 
+            // Human-readable description used in both the live banner and history (e.g. "Read src/main.swift")
+            let humanDescription = call.description
             do {
-                let output = try await executeTool(call)
+                let output = try await executeWithRetry(call)
                 result = ToolCallResult(
                     toolCallID: call.id,
                     tool: call.tool,
                     success: true,
                     output: output,
-                    duration: Date().timeIntervalSince(startTime)
+                    duration: Date().timeIntervalSince(startTime),
+                    paramSummary: humanDescription
                 )
             } catch {
                 result = ToolCallResult(
@@ -610,12 +1255,29 @@ class CodeSessionManager: ObservableObject {
                     success: false,
                     output: "",
                     error: error.localizedDescription,
-                    duration: Date().timeIntervalSince(startTime)
+                    duration: Date().timeIntervalSince(startTime),
+                    paramSummary: humanDescription
                 )
             }
 
+            currentToolName = nil
+            currentToolSummary = nil
+
             if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
                 pendingToolCalls[index].status = result.success ? .completed : .failed
+            }
+
+            // Append truncation note if we discarded extra tool calls from this response
+            if didTruncateToolCalls && result.success {
+                result = ToolCallResult(
+                    toolCallID: result.toolCallID,
+                    tool: result.tool,
+                    success: result.success,
+                    output: result.output + "\n\n[Note: Additional tool calls were found in your response but only the first was executed. Please proceed one tool at a time and wait for each result.]",
+                    duration: result.duration,
+                    paramSummary: result.paramSummary
+                )
+                didTruncateToolCalls = false
             }
 
             executedResults.append(result)
@@ -627,7 +1289,63 @@ class CodeSessionManager: ObservableObject {
         return results
     }
 
+    /// Execute a tool call with automatic retry on transient thrown errors (network timeouts, connection resets).
+    /// Only web_fetch/web_search retry based on output content — run_command never does (build output
+    /// can legitimately mention "timeout" and we must not re-run commands silently).
+    private func executeWithRetry(_ call: ToolCall, maxRetries: Int = 2) async throws -> String {
+        // run_command is excluded from output-content retry — shell output is too noisy
+        // (build logs, package downloads, etc. can legitimately contain "timeout")
+        let outputRetryTools: Set<String> = ["web_fetch", "web_search"]
+        let errorRetryTools:  Set<String> = ["web_fetch", "web_search", "lsp"]
+
+        var lastError: Error?
+        for attempt in 0...maxRetries {
+            do {
+                let output = try await executeTool(call)
+                // For web tools only: retry on timeout result strings, but only check a small prefix
+                // to avoid scanning potentially large HTML/JSON responses
+                if outputRetryTools.contains(call.tool) && attempt < maxRetries {
+                    let prefix = String(output.prefix(200)).lowercased()
+                    if prefix.hasPrefix("error:") && (prefix.contains("timed out") || prefix.contains("connection reset")) {
+                        print("🔄 [\(call.tool)] Transient error in output, retrying (attempt \(attempt + 1)/\(maxRetries))…")
+                        let delay = UInt64(Double(attempt + 1) * 1_000_000_000)
+                        try? await Task.sleep(nanoseconds: delay)
+                        continue
+                    }
+                }
+                return output
+            } catch {
+                lastError = error
+                let desc = error.localizedDescription.lowercased()
+                let isRetryable = errorRetryTools.contains(call.tool) && (
+                    desc.contains("timeout") || desc.contains("timed out") ||
+                    desc.contains("network") || desc.contains("connection reset") ||
+                    desc.contains("connection lost") || desc.contains("could not connect")
+                )
+                if isRetryable && attempt < maxRetries {
+                    print("🔄 [\(call.tool)] Error: \(error.localizedDescription) — retrying (attempt \(attempt + 1)/\(maxRetries))…")
+                    let delay = UInt64(Double(attempt + 1) * 1_000_000_000)
+                    try? await Task.sleep(nanoseconds: delay)
+                } else {
+                    throw error
+                }
+            }
+        }
+        throw lastError ?? ToolError.general("Max retries exceeded for \(call.tool)")
+    }
+
     private func executeTool(_ call: ToolCall) async throws -> String {
+        // MARK: Plan Mode guard — block destructive tools (only .ari/plan.md writes allowed)
+        if sessionMode == .plan {
+            let blockedInPlan: Set<String> = ["write_file", "edit_file", "multiedit", "patch", "run_command"]
+            if blockedInPlan.contains(call.tool) {
+                let isPlanFile = call.parameters["path"] == ".ari/plan.md"
+                if !isPlanFile {
+                    return "⚠️ Plan Mode: '\(call.tool)' is blocked. Only read operations and writing to '.ari/plan.md' are permitted. Write your plan to '.ari/plan.md', then use 'plan_submit' when ready to implement."
+                }
+            }
+        }
+
         switch call.tool {
         case "read_file":
             guard let path = call.parameters["path"] else {
@@ -636,9 +1354,57 @@ class CodeSessionManager: ObservableObject {
             guard let (workspace, _) = findWorkspace(for: path) else {
                 throw ToolError.noWorkspace
             }
+
+            // .env / credential protection — block reading sensitive files if enabled
+            if envProtection {
+                let filename = (path as NSString).lastPathComponent
+                let sensitivePatterns = [".env", "*.pem", "*.key", "*.p12", "*.pfx", "*.crt", "*.cer"]
+                let isSensitive = sensitivePatterns.contains(where: { pattern in
+                    if pattern == filename { return true }
+                    if pattern.hasPrefix("*.") {
+                        let ext = String(pattern.dropFirst(2))
+                        return filename.hasSuffix(".\(ext)")
+                    }
+                    if pattern == ".env" && (filename == ".env" || filename.hasPrefix(".env.")) { return true }
+                    return false
+                })
+                if isSensitive {
+                    return "⚠️ Security: '\(path)' may contain credentials. Reading it would expose secrets to the LLM. Use 'run_command' with 'grep' to read only specific non-sensitive lines, or disable credential protection in Code Session settings."
+                }
+            }
+
             let startLine = call.parameters["start_line"].flatMap { Int($0) }
             let endLine = call.parameters["end_line"].flatMap { Int($0) }
-            return try workspace.readFile(relativePath: path, startLine: startLine, endLine: endLine)
+            var result = try workspace.readFile(relativePath: path, startLine: startLine, endLine: endLine)
+            // Track file read for must-read-before-edit and staleness detection
+            recordFileRead(path: path, workspace: workspace)
+            sessionFilesRead.insert(trackingKey(for: path))
+
+            // Per-directory AGENTS.md / CLAUDE.md injection — walk up from file's directory to workspace root
+            let fileDir = (path as NSString).deletingLastPathComponent
+            let searchDir = fileDir.isEmpty ? "." : fileDir
+            var dirStack: [String] = []
+            // Build list of dirs from workspace root down to file's parent
+            let components = searchDir.components(separatedBy: "/").filter { !$0.isEmpty && $0 != "." }
+            for i in 0...components.count {
+                let dir = i == 0 ? "." : components.prefix(i).joined(separator: "/")
+                dirStack.append(dir)
+            }
+            for dir in dirStack {
+                for rulesFile in ["AGENTS.md", "CLAUDE.md"] {
+                    let rulesPath = dir == "." ? rulesFile : "\(dir)/\(rulesFile)"
+                    let rulesKey = trackingKey(for: rulesPath)
+                    guard !sessionInjectedRulePaths.contains(rulesKey) else { continue }
+                    if let (rulesWorkspace, _) = findWorkspace(for: rulesPath),
+                       let rulesContent = try? rulesWorkspace.readFile(relativePath: rulesPath) {
+                        sessionInjectedRulePaths.insert(rulesKey)
+                        let dirName = dir == "." ? workspaceURLs.first?.lastPathComponent ?? "workspace" : dir
+                        result += "\n\n[Project Rules from \(dirName)/\(rulesFile)]\n\(rulesContent)\n[End Project Rules]"
+                    }
+                }
+            }
+
+            return result
 
         case "write_file":
             guard let path = call.parameters["path"],
@@ -648,8 +1414,82 @@ class CodeSessionManager: ObservableObject {
             guard let (workspace, _) = findWorkspace(for: path) else {
                 throw ToolError.noWorkspace
             }
+
+            // Must-read-before-edit: require reading existing files before overwriting
+            if !hasBeenRead(path, workspace: workspace) {
+                throw ToolError.mustReadBeforeEdit(path: path)
+            }
+
+            // Staleness detection: check if file changed since last read
+            if let stale = checkStaleness(path, workspace: workspace) {
+                let fmt = ISO8601DateFormatter()
+                throw ToolError.staleFileContent(
+                    path: path,
+                    readAt: fmt.string(from: stale.readAt),
+                    modifiedAt: fmt.string(from: stale.modifiedAt)
+                )
+            }
+
+            // No-op write detection: skip if content is identical
+            if workspace.fileExists(relativePath: path) {
+                if let existingContent = try? workspace.readFile(relativePath: path) {
+                    // readFile returns formatted "lineNum\tcontent" — extract raw content for comparison
+                    let rawExisting = existingContent.components(separatedBy: "\n")
+                        .compactMap { line -> String? in
+                            if let tabIdx = line.firstIndex(of: "\t") {
+                                return String(line[line.index(after: tabIdx)...])
+                            }
+                            return nil
+                        }
+                        .joined(separator: "\n")
+                    if rawExisting == content {
+                        throw ToolError.noOpWrite(path: path)
+                    }
+
+                    // Clobber protection: prevent accidental file destruction
+                    let existingLineCount = rawExisting.components(separatedBy: "\n").count
+                    let newLineCount = content.components(separatedBy: "\n").count
+                    if existingLineCount > 100 && newLineCount < existingLineCount / 2 {
+                        throw ToolError.clobberProtection(
+                            path: path,
+                            existingLines: existingLineCount,
+                            newLines: newLineCount
+                        )
+                    }
+                }
+            }
+
+            // Record version history before writing (for undo support)
+            if workspace.fileExists(relativePath: path) {
+                if let fullPath = try? workspace.validatePath(path).path,
+                   let oldContent = try? String(contentsOfFile: fullPath, encoding: .utf8) {
+                    fileVersionStore.recordBeforeState(
+                        path: trackingKey(for: path),
+                        content: oldContent,
+                        operation: "write_file",
+                        toolCallID: call.id
+                    )
+                }
+            }
+
             try workspace.writeFile(relativePath: path, content: content)
-            return "File written successfully: \(path)"
+            let writtenLines = content.components(separatedBy: "\n").count
+            // Update tracking: record as if we just read the file (we know its contents now)
+            recordFileRead(path: path, workspace: workspace)
+            let key = trackingKey(for: path)
+            sessionFilesModified[key, default: 0] += 1
+
+            var result = "File written successfully: \(path) (\(writtenLines) lines)"
+            // Notify LSP that file was saved
+            #if os(macOS)
+            lspManager?.notifyFileSaved(path: workspace.workspaceURL.appendingPathComponent(path).standardized.path)
+            #endif
+            // Run formatter then diagnostics
+            let formatted = await runFormatter(for: path, workspace: workspace)
+            result += formatted
+            let diagnostics = await runDiagnostics(for: path, workspace: workspace)
+            result += diagnostics
+            return result
 
         case "edit_file":
             guard let path = call.parameters["path"],
@@ -660,9 +1500,67 @@ class CodeSessionManager: ObservableObject {
             guard let (workspace, _) = findWorkspace(for: path) else {
                 throw ToolError.noWorkspace
             }
-            let (_, newContent) = try workspace.editFile(relativePath: path, search: search, replace: replace)
-            let lineCount = newContent.components(separatedBy: "\n").count
-            return "File edited successfully: \(path) (\(lineCount) lines)"
+
+            // Must-read-before-edit: require reading files before editing
+            if !hasBeenRead(path, workspace: workspace) {
+                throw ToolError.mustReadBeforeEdit(path: path)
+            }
+
+            // Staleness detection: check if file changed since last read
+            if let stale = checkStaleness(path, workspace: workspace) {
+                let fmt = ISO8601DateFormatter()
+                throw ToolError.staleFileContent(
+                    path: path,
+                    readAt: fmt.string(from: stale.readAt),
+                    modifiedAt: fmt.string(from: stale.modifiedAt)
+                )
+            }
+
+            // Record version history before editing (for undo support)
+            if let fullPath = try? workspace.validatePath(path).path,
+               let oldContent = try? String(contentsOfFile: fullPath, encoding: .utf8) {
+                fileVersionStore.recordBeforeState(
+                    path: trackingKey(for: path),
+                    content: oldContent,
+                    operation: "edit_file",
+                    toolCallID: call.id
+                )
+            }
+
+            do {
+                let (_, newContent) = try workspace.editFile(relativePath: path, search: search, replace: replace)
+                let lineCount = newContent.components(separatedBy: "\n").count
+                // Update tracking: the file was just modified, record new mod date
+                recordFileRead(path: path, workspace: workspace)
+                let key = trackingKey(for: path)
+                sessionFilesModified[key, default: 0] += 1
+
+                var result = "File edited successfully: \(path) (\(lineCount) lines)"
+                // Run formatter then diagnostics
+                let formatted = await runFormatter(for: path, workspace: workspace)
+                result += formatted
+                let diagnostics = await runDiagnostics(for: path, workspace: workspace)
+                result += diagnostics
+                return result
+            } catch let error as WorkspaceError {
+                switch error {
+                case .searchStringNotFound(_, _):
+                    let contextHint = findSimilarLines(in: workspace, path: path, search: search)
+                    throw ToolError.editSearchFailed(
+                        path: path,
+                        searchPreview: String(search.prefix(100)),
+                        hint: contextHint
+                    )
+                case .ambiguousEditMatch(let occurrences, _):
+                    throw ToolError.ambiguousEdit(
+                        path: path,
+                        occurrences: occurrences,
+                        searchPreview: String(search.prefix(100))
+                    )
+                default:
+                    throw error
+                }
+            }
 
         case "list_files":
             let path = call.parameters["path"] ?? "."
@@ -671,11 +1569,22 @@ class CodeSessionManager: ObservableObject {
                 throw ToolError.noWorkspace
             }
             let files = try workspace.listFiles(relativePath: path, recursive: recursive)
-            return files.map { info in
-                let prefix = info.isDirectory ? "📁 " : "   "
-                let size = info.isDirectory ? "" : " (\(ByteCountFormatter.string(fromByteCount: info.size, countStyle: .file)))"
-                return "\(prefix)\(info.relativePath)\(size)"
-            }.joined(separator: "\n")
+            if files.isEmpty { return "(empty directory)" }
+            // Render as a tree structure
+            let basePath = path == "." ? "" : path
+            var lines: [String] = []
+            // Collect all relative-to-path entries, sorted
+            let sorted = files.sorted { $0.relativePath < $1.relativePath }
+            // Build a simple depth-indented tree
+            for info in sorted {
+                let rel = basePath.isEmpty ? info.relativePath : String(info.relativePath.dropFirst(min(basePath.count + 1, info.relativePath.count)))
+                let depth = rel.components(separatedBy: "/").count - 1
+                let indent = String(repeating: "  ", count: depth)
+                let name = info.name + (info.isDirectory ? "/" : "")
+                let size = info.isDirectory ? "" : "  (\(ByteCountFormatter.string(fromByteCount: info.size, countStyle: .file)))"
+                lines.append("\(indent)\(name)\(size)")
+            }
+            return lines.joined(separator: "\n")
 
         case "run_command":
             guard let command = call.parameters["command"] else {
@@ -686,6 +1595,7 @@ class CodeSessionManager: ObservableObject {
             }
             let timeout = TimeInterval(call.parameters["timeout"] ?? "30") ?? 30
             let result = try await executor.execute(command: command, timeout: min(timeout, 300))
+            sessionCommandsRun.append(String(command.prefix(100)))
 
             var output = result.stdout
             if !result.stderr.isEmpty {
@@ -700,13 +1610,15 @@ class CodeSessionManager: ObservableObject {
             guard let query = call.parameters["query"] else {
                 throw ToolError.missingParameter("query")
             }
+            sessionSearchQueries.append(query)
             return try await executeWebSearch(query: query)
 
         case "web_fetch":
             guard let urlString = call.parameters["url"] else {
                 throw ToolError.missingParameter("url")
             }
-            return try await executeWebFetch(urlString: urlString)
+            let fetchFormat = call.parameters["format"] ?? "markdown"
+            return try await executeWebFetch(urlString: urlString, format: fetchFormat)
 
         case "search_files":
             guard let pattern = call.parameters["pattern"] else {
@@ -715,6 +1627,7 @@ class CodeSessionManager: ObservableObject {
             let searchPath = call.parameters["path"] ?? "."
             let filePattern = call.parameters["file_pattern"]
             let maxResults = Int(call.parameters["max_results"] ?? "50") ?? 50
+            sessionSearchQueries.append(pattern)
             return try executeSearchFiles(pattern: pattern, path: searchPath, filePattern: filePattern, maxResults: maxResults)
 
         case "diff_files":
@@ -725,14 +1638,1261 @@ class CodeSessionManager: ObservableObject {
             let content = call.parameters["content"]
             return try executeDiffFiles(path1: path1, path2: path2, content: content)
 
+        case "undo_edit":
+            let path = call.parameters["path"]
+            // If path specified, undo that file. Otherwise, undo the most recent edit across all files.
+            let targetPath: String
+            if let p = path {
+                targetPath = trackingKey(for: p)
+            } else {
+                // Find the most recently modified file in version store
+                guard let mostRecent = fileVersionStore.trackedPaths.compactMap({ p in
+                    fileVersionStore.lastVersion(for: p).map { (p, $0.timestamp) }
+                }).max(by: { $0.1 < $1.1 }) else {
+                    throw ToolError.noVersionHistory(path: "any file")
+                }
+                targetPath = mostRecent.0
+            }
+
+            guard let version = fileVersionStore.popLastVersion(for: targetPath) else {
+                throw ToolError.noVersionHistory(path: targetPath)
+            }
+
+            // Find workspace and write the old content back
+            guard let (workspace, _) = findWorkspace(for: targetPath) else {
+                throw ToolError.noWorkspace
+            }
+
+            try workspace.writeFile(relativePath: targetPath, content: version.content)
+            recordFileRead(path: targetPath, workspace: workspace)
+            let remaining = fileVersionStore.versionCount(for: targetPath)
+            return "Undo successful: reverted '\(targetPath)' to state before \(version.operation) (timestamp: \(version.timestamp)). \(remaining) more undo(s) available for this file."
+
+        case "patch":
+            // Multi-file patch: {"tool": "patch", "changes": [{"path": "...", "search": "...", "replace": "..."}, ...]}
+            guard let changesJSON = call.parameters["changes"] else {
+                throw ToolError.missingParameter("changes (array of {path, search, replace})")
+            }
+            return try await executePatch(changesJSON: changesJSON, toolCallID: call.id)
+
+        case "multiedit":
+            // Multiple sequential edits to a single file atomically.
+            // {"tool": "multiedit", "path": "src/file.swift", "edits": [{"search": "old1", "replace": "new1"}, {"search": "old2", "replace": "new2"}]}
+            guard let path = call.parameters["path"],
+                  let editsJSON = call.parameters["edits"] else {
+                throw ToolError.missingParameter("path and edits (array of {search, replace})")
+            }
+            guard let (workspace, _) = findWorkspace(for: path) else {
+                throw ToolError.noWorkspace
+            }
+
+            // Must-read-before-edit
+            if !hasBeenRead(path, workspace: workspace) {
+                throw ToolError.mustReadBeforeEdit(path: path)
+            }
+
+            // Staleness check
+            if let stale = checkStaleness(path, workspace: workspace) {
+                let fmt = ISO8601DateFormatter()
+                throw ToolError.staleFileContent(
+                    path: path,
+                    readAt: fmt.string(from: stale.readAt),
+                    modifiedAt: fmt.string(from: stale.modifiedAt)
+                )
+            }
+
+            // Parse edits array
+            guard let editsData = editsJSON.data(using: .utf8),
+                  let editsArray = try? JSONSerialization.jsonObject(with: editsData) as? [[String: String]] else {
+                throw ToolError.missingParameter("edits must be a valid JSON array of {search, replace} objects")
+            }
+
+            // Read current file content
+            guard let fullPath = try? workspace.validatePath(path).path,
+                  let originalContent = try? String(contentsOfFile: fullPath, encoding: .utf8) else {
+                throw ToolError.webError("Could not read file: \(path)")
+            }
+
+            // Phase 1: Validate all edits against current content sequentially
+            var content = originalContent
+            struct EditResult { let search: String; let replace: String }
+            var validEdits: [EditResult] = []
+
+            for (i, edit) in editsArray.enumerated() {
+                guard let search = edit["search"], let replace = edit["replace"] else {
+                    throw ToolError.missingParameter("Edit \(i + 1) missing 'search' or 'replace'")
+                }
+                let occurrences = content.components(separatedBy: search).count - 1
+                if occurrences == 0 {
+                    let contextHint = findSimilarLines(in: workspace, path: path, search: search)
+                    throw ToolError.editSearchFailed(
+                        path: path,
+                        searchPreview: "Edit \(i + 1): \(String(search.prefix(80)))",
+                        hint: contextHint
+                    )
+                }
+                if occurrences > 1 {
+                    throw ToolError.ambiguousEdit(
+                        path: path,
+                        occurrences: occurrences,
+                        searchPreview: "Edit \(i + 1): \(String(search.prefix(80)))"
+                    )
+                }
+                // Apply to running content for sequential validation
+                content = content.replacingOccurrences(of: search, with: replace)
+                validEdits.append(EditResult(search: search, replace: replace))
+            }
+
+            // Phase 2: All validated — record version and write final content
+            fileVersionStore.recordBeforeState(
+                path: trackingKey(for: path),
+                content: originalContent,
+                operation: "multiedit",
+                toolCallID: call.id
+            )
+
+            try workspace.writeFile(relativePath: path, content: content)
+            recordFileRead(path: path, workspace: workspace)
+            sessionFilesModified[trackingKey(for: path), default: 0] += 1
+
+            let lineCount = content.components(separatedBy: "\n").count
+            var result = "Multi-edit applied successfully: \(path) (\(validEdits.count) edits, \(lineCount) lines)"
+            let formatted = await runFormatter(for: path, workspace: workspace)
+            result += formatted
+            let diagnostics = await runDiagnostics(for: path, workspace: workspace)
+            result += diagnostics
+            return result
+
+        case "glob":
+            // Pattern-based file discovery sorted by modification time.
+            // {"tool": "glob", "pattern": "**/*.swift", "path": "src/"}
+            guard let pattern = call.parameters["pattern"] else {
+                throw ToolError.missingParameter("pattern (e.g., '**/*.swift', 'src/**/*.ts')")
+            }
+            return try await executeGlob(pattern: pattern, basePath: call.parameters["path"])
+
+        case "todoread":
+            // Read the session's agent todo list.
+            // {"tool": "todoread"}
+            return todoList.isEmpty
+                ? "No todos yet. Use todowrite to create a task list."
+                : "Current todos:\n" + todoList.enumerated().map { "  \($0.offset + 1). [\($0.element.done ? "x" : " ")] \($0.element.text)" }.joined(separator: "\n")
+
+        case "todowrite":
+            // Write/update the session's agent todo list.
+            // {"tool": "todowrite", "todos": "[{\"text\": \"task 1\", \"done\": false}, ...]"}
+            guard let todosJSON = call.parameters["todos"] else {
+                throw ToolError.missingParameter("todos (JSON array of {text, done} objects)")
+            }
+            guard let data = todosJSON.data(using: .utf8),
+                  let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                throw ToolError.missingParameter("todos must be a valid JSON array")
+            }
+            todoList = arr.compactMap { obj -> TodoItem? in
+                guard let text = obj["text"] as? String else { return nil }
+                let done = obj["done"] as? Bool ?? false
+                return TodoItem(text: text, done: done)
+            }
+            let summary = todoList.map { "  [\($0.done ? "x" : " ")] \($0.text)" }.joined(separator: "\n")
+            return "Todo list updated (\(todoList.count) items):\n\(summary)"
+
+        case "question":
+            // Suspend execution and ask the user one or more questions via the CodeSessionView UI.
+            // {"tool": "question", "questions": [{"text": "Which approach?", "options": ["Refactor", "New file"]}]}
+            guard let questionsJSON = call.parameters["questions"] else {
+                throw ToolError.missingParameter("questions (JSON array of {text, options?} objects)")
+            }
+            guard let data = questionsJSON.data(using: .utf8),
+                  let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                throw ToolError.missingParameter("questions must be a valid JSON array")
+            }
+            let parsedQs: [(text: String, options: [String])] = arr.compactMap { obj in
+                guard let text = obj["text"] as? String else { return nil }
+                let opts = obj["options"] as? [String] ?? []
+                return (text: text, options: opts)
+            }
+            guard !parsedQs.isEmpty else {
+                throw ToolError.missingParameter("questions array must have at least one question")
+            }
+            // Suspend until the user answers in CodeSessionView
+            let answersJSON = await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
+                let q = AgentQuestion(questions: parsedQs, continuation: continuation)
+                Task { @MainActor in
+                    self.pendingQuestion = q
+                }
+            }
+            return answersJSON
+
+        case "batch":
+            // Execute multiple read-only tool calls in parallel.
+            // {"tool": "batch", "calls": [{"tool": "read_file", "path": "a.swift"}, {"tool": "read_file", "path": "b.swift"}]}
+            guard let callsJSON = call.parameters["calls"] else {
+                throw ToolError.missingParameter("calls (array of tool call objects)")
+            }
+            guard let data = callsJSON.data(using: .utf8),
+                  let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+                throw ToolError.missingParameter("calls must be a valid JSON array")
+            }
+            let allowedBatchTools: Set<String> = ["read_file", "list_files", "search_files", "glob", "web_search", "web_fetch"]
+            var subCalls: [ToolCall] = []
+            for (i, callDict) in arr.enumerated() {
+                guard let toolName = callDict["tool"] as? String else {
+                    throw ToolError.missingParameter("Batch call \(i+1) missing 'tool' field")
+                }
+                guard allowedBatchTools.contains(toolName) else {
+                    throw ToolError.general("Batch only supports read-only tools. '\(toolName)' is not allowed. Permitted: \(allowedBatchTools.sorted().joined(separator: ", "))")
+                }
+                var params: [String: String] = [:]
+                for (k, v) in callDict where k != "tool" {
+                    params[k] = "\(v)"
+                }
+                subCalls.append(ToolCall(tool: toolName, parameters: params))
+            }
+            guard !subCalls.isEmpty else { return "batch: no calls provided." }
+            // Execute in parallel using structured concurrency
+            var indexedResults = [(Int, String)]()
+            try await withThrowingTaskGroup(of: (Int, String).self) { group in
+                for (i, subCall) in subCalls.enumerated() {
+                    group.addTask { [self] in
+                        let result = try await self.executeTool(subCall)
+                        return (i, result)
+                    }
+                }
+                for try await pair in group {
+                    indexedResults.append(pair)
+                }
+            }
+            indexedResults.sort { $0.0 < $1.0 }
+            return indexedResults.map { (idx, res) in
+                "[\(subCalls[idx].tool) \(subCalls[idx].parameters["path"] ?? subCalls[idx].parameters["pattern"] ?? "#\(idx+1)")]\n\(res)"
+            }.joined(separator: "\n---\n")
+
+        case "plan_submit":
+            // Submit the current plan and switch from Plan Mode to Code Mode.
+            // {"tool": "plan_submit"}
+            guard sessionMode == .plan else {
+                return "plan_submit is only available in Plan Mode. Switch to Plan Mode first."
+            }
+            // Read the plan file
+            let planContent: String
+            if let (workspace, _) = findWorkspace(for: ".ari/plan.md"),
+               let content = try? workspace.readFile(relativePath: ".ari/plan.md") {
+                planContent = content
+            } else {
+                return "No plan found at '.ari/plan.md'. Write your plan there first, then call plan_submit."
+            }
+            // Ask the user to confirm switching to Code Mode
+            let preview = String(planContent.prefix(800)) + (planContent.count > 800 ? "\n...(truncated)" : "")
+            let answer = await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
+                let q = AgentQuestion(
+                    questions: [(
+                        text: "Plan ready! Here's what will be implemented:\n\n\(preview)\n\nSwitch to Code Mode and start implementing?",
+                        options: ["Yes, implement it!", "No, keep refining"]
+                    )],
+                    continuation: continuation
+                )
+                Task { @MainActor in
+                    self.pendingQuestion = q
+                }
+            }
+            if answer.contains("Yes") || answer.contains("implement") {
+                await MainActor.run {
+                    self.sessionMode = .code
+                    // Signal ChatView to write the plan into conv.messages as a visible message
+                    self.pendingPlanForHistory = planContent
+                }
+                return "Plan accepted! Switched to Code Mode. Now implement the plan."
+            } else {
+                return "Keeping Plan Mode. Continue refining '.ari/plan.md' and call plan_submit again when ready."
+            }
+
+        case "task":
+            // Spawn a read-only sub-agent to research a specific question and return the findings.
+            // {"tool": "task", "description": "Find all usages of deprecated API", "prompt": "Search for..."}
+            guard let taskDesc = call.parameters["description"],
+                  let taskPrompt = call.parameters["prompt"] else {
+                throw ToolError.missingParameter("description and prompt")
+            }
+            return try await executeSubAgent(description: taskDesc, prompt: taskPrompt)
+
+        case "skill":
+            // List or load agent skills from ~/Library/Application Support/Ari/Skills/
+            // {"tool": "skill", "action": "list"}
+            // {"tool": "skill", "action": "load", "id": "my-skill"}
+            let action = call.parameters["action"] ?? "list"
+            let skillsDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("Ari/Skills")
+            guard let dir = skillsDir else { return "Skills directory unavailable." }
+
+            if action == "list" {
+                guard let entries = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey]) else {
+                    return "No skills found. Create skill directories in \(dir.path)"
+                }
+                let skills = entries.filter {
+                    (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                }.compactMap { skillDir -> String? in
+                    let skillMD = skillDir.appendingPathComponent("SKILL.md")
+                    guard let content = try? String(contentsOf: skillMD, encoding: .utf8) else { return nil }
+                    let firstLine = content.components(separatedBy: "\n").first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) ?? ""
+                    return "- **\(skillDir.lastPathComponent)**: \(firstLine.trimmingCharacters(in: .init(charactersIn: "#").union(.whitespaces)))"
+                }
+                if skills.isEmpty { return "No skills installed. Add skill directories with SKILL.md to \(dir.path)" }
+                return "## Available Skills\n" + skills.joined(separator: "\n")
+            } else if action == "load" {
+                guard let id = call.parameters["id"] else {
+                    throw ToolError.missingParameter("id (skill name)")
+                }
+                let skillDir = dir.appendingPathComponent(id)
+                let skillMD = skillDir.appendingPathComponent("SKILL.md")
+                guard let content = try? String(contentsOf: skillMD, encoding: .utf8) else {
+                    return "Skill '\(id)' not found or missing SKILL.md. Use skill list to see available skills."
+                }
+                // Also list associated files
+                let otherFiles = (try? FileManager.default.contentsOfDirectory(atPath: skillDir.path))?.filter { $0 != "SKILL.md" } ?? []
+                var result = "## Skill: \(id)\n\n\(content)"
+                if !otherFiles.isEmpty {
+                    result += "\n\n## Associated Files\n" + otherFiles.map { "- \($0)" }.joined(separator: "\n")
+                }
+                return result
+            } else {
+                return "skill: unknown action '\(action)'. Use 'list' or 'load'."
+            }
+
+        case "lsp":
+            #if os(macOS)
+            return try await executeLSP(call: call)
+            #else
+            return "lsp tool is only available on macOS."
+            #endif
+
         default:
             // Check if it's an MCP tool call (prefixed with "mcp:")
             if call.tool.hasPrefix("mcp:") {
                 let mcpToolName = String(call.tool.dropFirst(4))
                 return try await executeMCPTool(toolName: mcpToolName, parameters: call.parameters)
             }
-            throw ToolError.unknownTool(call.tool)
+            // Suggest the closest known tool name
+            let suggestion = Self.findClosestKnownTool(to: call.tool)
+            throw ToolError.unknownTool(call.tool, suggestion: suggestion)
         }
+    }
+
+    #if os(macOS)
+    /// Execute an LSP operation for the `lsp` tool, with a hard timeout so a
+    /// slow/hanging language server (e.g. sourcekit-lsp indexing a large project)
+    /// cannot freeze the entire agentic loop.
+    private func executeLSP(call: ToolCall) async throws -> String {
+        // Normalize tool aliases — LLMs sometimes call "lsp_diagnostics" instead of lsp+operation
+        var operation = call.parameters["operation"] ?? ""
+        let toolName = call.tool.lowercased()
+        if operation.isEmpty {
+            // Infer operation from tool name suffixes like "lsp_diagnostics", "lsp_hover", etc.
+            let aliases: [String: String] = [
+                "lsp_diagnostics": "diagnostics", "lsp_hover": "hover",
+                "lsp_definition": "definition",   "lsp_references": "references",
+                "lsp_symbols": "symbols",         "lsp_implementations": "implementations",
+                "lsp_workspace_symbols": "workspace_symbols"
+            ]
+            if let inferred = aliases[toolName] {
+                operation = inferred
+            } else {
+                throw ToolError.missingParameter("operation (e.g. diagnostics, hover, definition, references, symbols)")
+            }
+        }
+
+        guard let path = call.parameters["path"] ?? workspaceURLs.first.map({ _ in "" }) else {
+            throw ToolError.missingParameter("path (required for all operations except workspace_symbols)")
+        }
+
+        // Resolve the full absolute path
+        let absolutePath: String
+        if operation == "workspace_symbols" {
+            absolutePath = ""
+        } else {
+            guard !path.isEmpty else { throw ToolError.missingParameter("path") }
+            var resolved = path
+            for workspaceURL in workspaceURLs {
+                let candidate = workspaceURL.appendingPathComponent(path).path
+                if FileManager.default.fileExists(atPath: candidate) {
+                    resolved = candidate
+                    break
+                }
+            }
+            absolutePath = resolved
+        }
+
+        // Lazy-initialize LSP manager
+        if lspManager == nil, let primaryWorkspace = workspaceURLs.first {
+            lspManager = LSPManager(workspaceURL: primaryWorkspace)
+        }
+        guard let lsp = lspManager else { throw ToolError.noWorkspace }
+
+        // All LSP calls go through a hard 25-second timeout.
+        // sourcekit-lsp can take 10-20s on a cold start (project indexing);
+        // subsequent calls are fast. Without this, one slow startup hangs the loop forever.
+        return try await withLSPTimeout(25) {
+            switch operation {
+            case "diagnostics":
+                return try await lsp.diagnostics(path: absolutePath)
+
+            case "hover":
+                guard let lineStr = call.parameters["line"], let line = Int(lineStr) else {
+                    throw ToolError.missingParameter("line (0-based)")
+                }
+                let ch = Int(call.parameters["character"] ?? "0") ?? 0
+                return try await lsp.hover(path: absolutePath, line: line, character: ch)
+
+            case "definition":
+                guard let lineStr = call.parameters["line"], let line = Int(lineStr) else {
+                    throw ToolError.missingParameter("line")
+                }
+                let ch = Int(call.parameters["character"] ?? "0") ?? 0
+                return try await lsp.definition(path: absolutePath, line: line, character: ch)
+
+            case "references":
+                guard let lineStr = call.parameters["line"], let line = Int(lineStr) else {
+                    throw ToolError.missingParameter("line")
+                }
+                let ch = Int(call.parameters["character"] ?? "0") ?? 0
+                return try await lsp.references(path: absolutePath, line: line, character: ch)
+
+            case "implementations":
+                guard let lineStr = call.parameters["line"], let line = Int(lineStr) else {
+                    throw ToolError.missingParameter("line")
+                }
+                let ch = Int(call.parameters["character"] ?? "0") ?? 0
+                return try await lsp.implementations(path: absolutePath, line: line, character: ch)
+
+            case "symbols":
+                return try await lsp.documentSymbols(path: absolutePath)
+
+            case "workspace_symbols":
+                guard let query = call.parameters["query"] else {
+                    throw ToolError.missingParameter("query")
+                }
+                return try await lsp.workspaceSymbols(query: query)
+
+            default:
+                return "lsp: unknown operation '\(operation)'. Valid: diagnostics, hover, definition, references, implementations, symbols, workspace_symbols"
+            }
+        }
+    }
+
+    /// Run an async closure with a hard timeout. Cancels the operation if it exceeds `seconds`.
+    /// Returns the operation result, or throws an error if the timeout fires first.
+    private func withLSPTimeout<T: Sendable>(_ seconds: Double, _ body: @escaping () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await body() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                throw ToolError.general(
+                    "LSP timed out after \(Int(seconds))s — the language server may still be indexing. " +
+                    "Try again in a moment, or run diagnostics via 'run_command' instead (e.g. swift build)."
+                )
+            }
+            let result = try await group.next()!
+            group.cancelAll()
+            return result
+        }
+    }
+    #endif
+
+    // MARK: - Unknown Tool Suggestion
+
+    /// Known built-in tool names for similarity matching at the executor level
+    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
+
+    /// Find the closest known tool name to an unknown tool, using Levenshtein distance.
+    /// Returns the suggested tool name, or nil if nothing is close enough.
+    static func findClosestKnownTool(to name: String) -> String? {
+        let lower = name.lowercased()
+        var bestTool: String? = nil
+        var bestDist = Int.max
+
+        for tool in builtInTools {
+            let dist = levenshtein(lower, tool)
+            if dist < bestDist {
+                bestDist = dist
+                bestTool = tool
+            }
+        }
+
+        // Also check MCP tools
+        let mcpManager = MCPManager.shared
+        for discovered in mcpManager.allTools {
+            let mcpName = "mcp:\(discovered.tool.name)"
+            let dist = levenshtein(lower, mcpName.lowercased())
+            if dist < bestDist {
+                bestDist = dist
+                bestTool = mcpName
+            }
+        }
+
+        // Threshold: allow up to 40% of the longer string length
+        guard let tool = bestTool else { return nil }
+        let maxLen = max(name.count, tool.count)
+        let threshold = max(2, Int(Double(maxLen) * 0.4))
+        return bestDist <= threshold ? tool : nil
+    }
+
+    /// Levenshtein edit distance between two strings
+    private static func levenshtein(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        let m = a.count, n = b.count
+        if m == 0 { return n }
+        if n == 0 { return m }
+        var prev = Array(0...n)
+        var curr = [Int](repeating: 0, count: n + 1)
+        for i in 1...m {
+            curr[0] = i
+            for j in 1...n {
+                let cost = a[i - 1] == b[j - 1] ? 0 : 1
+                curr[j] = min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+            }
+            swap(&prev, &curr)
+        }
+        return prev[n]
+    }
+
+    // MARK: - Patch Tool (Multi-File Edit)
+
+    /// Execute a multi-file patch atomically. Two-phase: validate all, then apply all.
+    private func executePatch(changesJSON: String, toolCallID: UUID) async throws -> String {
+        // Parse the changes array from JSON
+        guard let data = changesJSON.data(using: .utf8),
+              let changesArray = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw ToolError.missingParameter("changes must be a JSON array of {path, search, replace} objects")
+        }
+
+        guard !changesArray.isEmpty else {
+            throw ToolError.missingParameter("changes array is empty")
+        }
+
+        enum PatchChangeKind {
+            case edit(search: String, replace: String)
+            case delete
+            case rename(newPath: String)
+        }
+
+        struct PatchChange {
+            let path: String
+            let kind: PatchChangeKind
+        }
+
+        // Parse changes (supporting edit, delete, rename)
+        var changes: [PatchChange] = []
+        for (i, change) in changesArray.enumerated() {
+            guard let path = change["path"] as? String else {
+                throw ToolError.missingParameter("changes[\(i)] must have a path field")
+            }
+            let type = change["type"] as? String ?? "edit"
+            switch type {
+            case "delete":
+                changes.append(PatchChange(path: path, kind: .delete))
+            case "rename", "move":
+                guard let newPath = change["new_path"] as? String else {
+                    throw ToolError.missingParameter("changes[\(i)] rename requires new_path field")
+                }
+                changes.append(PatchChange(path: path, kind: .rename(newPath: newPath)))
+            default: // "edit"
+                guard let search = change["search"] as? String,
+                      let replace = change["replace"] as? String else {
+                    throw ToolError.missingParameter("changes[\(i)] must have path, search, and replace fields")
+                }
+                changes.append(PatchChange(path: path, kind: .edit(search: search, replace: replace)))
+            }
+        }
+
+        // Phase 1: Validate all changes
+        enum ValidatedKind {
+            case edit(workspace: WorkspaceManager, oldContent: String, newContent: String)
+            case delete(workspace: WorkspaceManager, oldContent: String)
+            case rename(workspace: WorkspaceManager, newPath: String)
+        }
+        struct ValidatedChange {
+            let path: String
+            let kind: ValidatedKind
+        }
+        var validated: [ValidatedChange] = []
+
+        for change in changes {
+            guard let (workspace, _) = findWorkspace(for: change.path) else {
+                throw ToolError.noWorkspace
+            }
+
+            switch change.kind {
+            case .delete:
+                let fullPath = try workspace.validatePath(change.path).path
+                let oldContent = (try? String(contentsOfFile: fullPath, encoding: .utf8)) ?? ""
+                validated.append(ValidatedChange(path: change.path, kind: .delete(workspace: workspace, oldContent: oldContent)))
+
+            case .rename(let newPath):
+                // Validate new path is within workspace
+                _ = try workspace.validatePath(newPath)
+                validated.append(ValidatedChange(path: change.path, kind: .rename(workspace: workspace, newPath: newPath)))
+
+            case .edit(let search, let replace):
+                // Must-read-before-edit
+                if !hasBeenRead(change.path, workspace: workspace) {
+                    throw ToolError.mustReadBeforeEdit(path: change.path)
+                }
+
+                guard let fullPath = try? workspace.validatePath(change.path).path,
+                      let currentContent = try? String(contentsOfFile: fullPath, encoding: .utf8) else {
+                    throw ToolError.webError("Could not read file: \(change.path)")
+                }
+
+                // Verify search matches exactly once
+                let occurrences = currentContent.components(separatedBy: search).count - 1
+                if occurrences == 0 {
+                    let contextHint = findSimilarLines(in: workspace, path: change.path, search: search)
+                    throw ToolError.editSearchFailed(
+                        path: change.path,
+                        searchPreview: String(search.prefix(100)),
+                        hint: "In patch change for '\(change.path)': \(contextHint)"
+                    )
+                }
+                if occurrences > 1 {
+                    throw ToolError.ambiguousEdit(
+                        path: change.path,
+                        occurrences: occurrences,
+                        searchPreview: String(search.prefix(100))
+                    )
+                }
+
+                let newContent = currentContent.replacingOccurrences(of: search, with: replace)
+                validated.append(ValidatedChange(path: change.path, kind: .edit(workspace: workspace, oldContent: currentContent, newContent: newContent)))
+            }
+        }
+
+        // Phase 2: Apply all changes atomically
+        var results: [String] = []
+        for v in validated {
+            let key = trackingKey(for: v.path)
+            switch v.kind {
+            case .edit(let workspace, let oldContent, let newContent):
+                fileVersionStore.recordBeforeState(path: key, content: oldContent, operation: "patch", toolCallID: toolCallID)
+                try workspace.writeFile(relativePath: v.path, content: newContent)
+                recordFileRead(path: v.path, workspace: workspace)
+                sessionFilesModified[key, default: 0] += 1
+                let lineCount = newContent.components(separatedBy: "\n").count
+                let fmt = await runFormatter(for: v.path, workspace: workspace)
+                results.append("  ✓ edited \(v.path) (\(lineCount) lines)\(fmt)")
+
+            case .delete(let workspace, let oldContent):
+                fileVersionStore.recordBeforeState(path: key, content: oldContent, operation: "patch-delete", toolCallID: toolCallID)
+                let fileURL = try workspace.validatePath(v.path)
+                try FileManager.default.removeItem(at: fileURL)
+                sessionFilesModified[key, default: 0] += 1
+                results.append("  ✓ deleted \(v.path)")
+
+            case .rename(let workspace, let newPath):
+                let srcURL = try workspace.validatePath(v.path)
+                let dstURL = try workspace.validatePath(newPath)
+                // Record old content for undo
+                let oldContent = (try? String(contentsOf: srcURL, encoding: .utf8)) ?? ""
+                fileVersionStore.recordBeforeState(path: key, content: oldContent, operation: "patch-rename", toolCallID: toolCallID)
+                try FileManager.default.moveItem(at: srcURL, to: dstURL)
+                sessionFilesModified[key, default: 0] += 1
+                results.append("  ✓ renamed \(v.path) → \(newPath)")
+            }
+        }
+
+        return "Patch applied successfully (\(validated.count) operation(s)):\n" + results.joined(separator: "\n")
+    }
+
+    // MARK: - Glob Tool
+
+    /// Execute a glob pattern search across workspace(s), returning matching files sorted by modification date.
+    private func executeGlob(pattern: String, basePath: String?) async throws -> String {
+        // Determine which workspace to search
+        let searchWorkspaces: [(WorkspaceManager, URL)]
+        if let base = basePath, let (ws, _) = findWorkspace(for: base) {
+            searchWorkspaces = [(ws, ws.workspaceURL)]
+        } else {
+            searchWorkspaces = workspaceManagers.map { ($0.value, $0.key) }
+        }
+
+        guard !searchWorkspaces.isEmpty else {
+            throw ToolError.noWorkspace
+        }
+
+        var matches: [(path: String, modDate: Date)] = []
+
+        for (_, wsURL) in searchWorkspaces {
+            let fm = FileManager.default
+            guard let enumerator = fm.enumerator(
+                at: wsURL,
+                includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+
+            // Convert glob pattern to regex
+            // Support ** (any path), * (filename wildcard), ? (single char)
+            let regexPattern = globToRegex(pattern)
+            guard let regex = try? NSRegularExpression(pattern: regexPattern, options: .caseInsensitive) else {
+                throw ToolError.webError("Invalid glob pattern: \(pattern)")
+            }
+
+            while let fileURL = enumerator.nextObject() as? URL {
+                guard let isRegular = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile,
+                      isRegular == true else { continue }
+
+                // Get path relative to workspace
+                var relativePath = fileURL.path
+                if relativePath.hasPrefix(wsURL.path) {
+                    relativePath = String(relativePath.dropFirst(wsURL.path.count))
+                    if relativePath.hasPrefix("/") { relativePath = String(relativePath.dropFirst()) }
+                }
+
+                // Check if it matches the glob pattern
+                let range = NSRange(relativePath.startIndex..., in: relativePath)
+                if regex.firstMatch(in: relativePath, range: range) != nil {
+                    let modDate = (try? fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date.distantPast
+                    matches.append((path: relativePath, modDate: modDate))
+                }
+            }
+        }
+
+        // Sort by modification date, newest first
+        matches.sort { $0.modDate > $1.modDate }
+
+        if matches.isEmpty {
+            return "No files matching '\(pattern)' found."
+        }
+
+        let maxResults = 100
+        let displayed = matches.prefix(maxResults)
+        var output = "Files matching '\(pattern)' (\(matches.count) found, sorted by modification date):\n"
+        output += displayed.map { "  \($0.path)" }.joined(separator: "\n")
+        if matches.count > maxResults {
+            output += "\n  ... and \(matches.count - maxResults) more"
+        }
+        return output
+    }
+
+    /// Convert a glob pattern to a regex pattern.
+    /// Supports: ** (any path segments), * (any filename chars), ? (single char), {a,b} (alternatives)
+    private func globToRegex(_ glob: String) -> String {
+        var result = "^"
+        var i = glob.startIndex
+
+        while i < glob.endIndex {
+            let c = glob[i]
+            switch c {
+            case "*":
+                let next = glob.index(after: i)
+                if next < glob.endIndex && glob[next] == "*" {
+                    // ** matches any path including slashes
+                    result += ".*"
+                    i = glob.index(after: next)
+                    // Consume optional trailing slash
+                    if i < glob.endIndex && glob[i] == "/" {
+                        i = glob.index(after: i)
+                    }
+                    continue
+                } else {
+                    // * matches any non-slash chars
+                    result += "[^/]*"
+                }
+            case "?":
+                result += "[^/]"
+            case ".": result += "\\."
+            case "(": result += "\\("
+            case ")": result += "\\)"
+            case "[": result += "["
+            case "]": result += "]"
+            case "{":
+                // {a,b,c} → (a|b|c)
+                result += "("
+                i = glob.index(after: i)
+                while i < glob.endIndex && glob[i] != "}" {
+                    if glob[i] == "," {
+                        result += "|"
+                    } else {
+                        result += String(glob[i])
+                    }
+                    i = glob.index(after: i)
+                }
+                result += ")"
+            case "}": break // handled above
+            default:
+                result += NSRegularExpression.escapedPattern(for: String(c))
+            }
+            i = glob.index(after: i)
+        }
+
+        result += "$"
+        return result
+    }
+
+    // MARK: - Edit Error Helpers
+
+    /// Find lines in the file that are similar to the search string, to help the LLM correct its search.
+    private func findSimilarLines(in workspace: WorkspaceManager, path: String, search: String) -> String {
+        guard let content = try? workspace.readFile(relativePath: path) else {
+            return "Could not read file to provide context."
+        }
+
+        // readFile output has "lineNum\tcontent" format — extract just the content lines
+        let fileLines = content.components(separatedBy: "\n").compactMap { line -> (Int, String)? in
+            if let tabIdx = line.firstIndex(of: "\t"),
+               let lineNum = Int(line[line.startIndex..<tabIdx]) {
+                return (lineNum, String(line[line.index(after: tabIdx)...]))
+            }
+            return nil
+        }
+
+        let searchLines = search.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+
+        guard let firstSearchLine = searchLines.first, firstSearchLine.count >= 5 else {
+            return "Search string is too short to find similar lines. Use read_file to see the file contents."
+        }
+
+        // Find lines containing a substring of the first search line
+        let searchSubstring = String(firstSearchLine.prefix(40))
+        var matches: [(lineNum: Int, line: String)] = []
+
+        for (lineNum, line) in fileLines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.contains(searchSubstring) || (searchSubstring.count > 15 && trimmed.contains(String(searchSubstring.prefix(20)))) {
+                matches.append((lineNum, trimmed))
+            }
+        }
+
+        let top = matches.prefix(5)
+
+        if top.isEmpty {
+            return "No similar lines found. Try using read_file to see the current file contents."
+        }
+
+        return "Similar lines found in \(path):\n" +
+            top.map { "  Line \($0.lineNum): \($0.line.prefix(120))" }.joined(separator: "\n") +
+            "\nUse read_file with start_line/end_line to see the exact content around these lines."
+    }
+
+    // MARK: - File Tracking Helpers
+
+    /// Get the modification date of a file on disk.
+    private func fileModificationDate(for workspace: WorkspaceManager, relativePath: String) -> Date? {
+        guard let url = try? workspace.validatePath(relativePath),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let modDate = attrs[.modificationDate] as? Date else {
+            return nil
+        }
+        return modDate
+    }
+
+    /// Canonical key for file tracking: resolved to workspace-relative path.
+    /// Normalizes leading "./", backslashes, and absolute paths for consistent keying.
+    private func trackingKey(for path: String) -> String {
+        // Normalize backslashes to forward slashes (Windows paths)
+        var p = path.replacingOccurrences(of: "\\", with: "/")
+        // Strip leading "./"
+        while p.hasPrefix("./") { p = String(p.dropFirst(2)) }
+        if p.hasPrefix("/") {
+            // Absolute path — try to make it relative to a workspace
+            for url in workspaceURLs {
+                let wsPath = url.path
+                if p.hasPrefix(wsPath) {
+                    p = String(p.dropFirst(wsPath.count))
+                    while p.hasPrefix("/") { p = String(p.dropFirst()) }
+                    break
+                }
+            }
+        }
+        return p
+    }
+
+    /// Record that a file was successfully read, capturing the timestamp and on-disk mod date.
+    private func recordFileRead(path: String, workspace: WorkspaceManager) {
+        let key = trackingKey(for: path)
+        fileReadTimes[key] = Date()
+        if let modDate = fileModificationDate(for: workspace, relativePath: path) {
+            fileModDatesAtRead[key] = modDate
+        }
+    }
+
+    /// Check must-read-before-edit: returns true if the file has been read.
+    /// For new files (that don't exist yet), returns true — no need to read before creating.
+    private func hasBeenRead(_ path: String, workspace: WorkspaceManager) -> Bool {
+        let key = trackingKey(for: path)
+        if fileReadTimes[key] != nil { return true }
+        // New files don't need to be read first
+        return !workspace.fileExists(relativePath: path)
+    }
+
+    /// Check if a file has been modified externally since it was last read.
+    /// Returns the stale info if the file is stale, nil if it's fresh.
+    private func checkStaleness(_ path: String, workspace: WorkspaceManager) -> (readAt: Date, modifiedAt: Date)? {
+        let key = trackingKey(for: path)
+        guard let readTime = fileReadTimes[key],
+              let modDateAtRead = fileModDatesAtRead[key],
+              let currentModDate = fileModificationDate(for: workspace, relativePath: path) else {
+            return nil
+        }
+        // If the file's mod date has changed since we recorded it, it's stale
+        if currentModDate > modDateAtRead && currentModDate > readTime {
+            return (readAt: readTime, modifiedAt: currentModDate)
+        }
+        return nil
+    }
+
+    /// Clear all file tracking state (for conversation switches, state restore, etc.)
+    private func clearFileTracking() {
+        fileReadTimes.removeAll()
+        fileModDatesAtRead.removeAll()
+    }
+
+    // MARK: - Sub-Agent (task tool)
+
+    /// Run a lightweight read-only sub-agent to research a question and return findings.
+    /// The sub-agent uses the same cloud model as the parent but is restricted to read-only tools.
+    private func executeSubAgent(description: String, prompt: String) async throws -> String {
+        guard !workspaceURLs.isEmpty else {
+            throw ToolError.noWorkspace
+        }
+        let workspaceList = workspaceURLs.enumerated().map { (i, url) in
+            "  \(i + 1). \(url.lastPathComponent)/ (\(url.path))"
+        }.joined(separator: "\n")
+
+        // Restricted system prompt for the sub-agent
+        let systemPrompt = """
+        You are a research sub-agent. Your ONLY task is: \(description)
+
+        You have READ-ONLY access to the workspace(s):
+        \(workspaceList)
+
+        ## Available Tools (read-only)
+        {"tool": "read_file", "path": "relative/path/to/file"}
+        {"tool": "list_files", "path": ".", "recursive": "false"}
+        {"tool": "search_files", "pattern": "regex", "path": ".", "file_pattern": "*.swift"}
+        {"tool": "glob", "pattern": "**/*.swift"}
+        {"tool": "web_search", "query": "search query"}
+        {"tool": "web_fetch", "url": "https://example.com"}
+        {"tool": "batch", "calls": [{"tool": "read_file", "path": "..."}, ...]}
+
+        ## Rules
+        - You CANNOT write, edit, delete, or run commands. Read-only tools only.
+        - Respond with a final answer (no tool calls) once you have enough information.
+        - Be concise and focused. Maximum 10 iterations.
+        - Output your tool call as a JSON object on its own line.
+        """
+
+        let fullFirstPrompt = systemPrompt + "\n\n## Task\n" + prompt
+
+        // Create a fresh cloud Bot (no UI subscriptions — purely background)
+        let subBot = Bot(nil, false, nil, false, history: [], forceCloudModel: true)
+
+        let readOnlyTools: Set<String> = ["read_file", "list_files", "search_files", "glob", "web_search", "web_fetch", "batch"]
+        var currentInput = fullFirstPrompt
+        var iterations = 0
+        let maxIterations = 10
+
+        while iterations < maxIterations {
+            guard !Task.isCancelled else {
+                return "[Task '\(description)' was cancelled]"
+            }
+
+            await subBot.respond(to: currentInput, with: [NSImage](), conversationID: nil)
+
+            guard !Task.isCancelled else {
+                return "[Task '\(description)' was cancelled]"
+            }
+
+            let response: String = {
+                let out = subBot.selectedModelClient.output
+                return !out.isEmpty ? out : subBot.response
+            }()
+
+            let toolCalls = ToolCallParser.parse(from: response)
+            if toolCalls.isEmpty {
+                // Final answer — no more tool calls
+                return "[Task: \(description)]\n\(response)\n[End Task]"
+            }
+
+            // Execute read-only tool calls (first one only — sub-agents run serially)
+            var results: [String] = []
+            for toolCall in toolCalls.prefix(1) {
+                if !readOnlyTools.contains(toolCall.tool) {
+                    results.append("[\(toolCall.tool) blocked] Sub-agents may only use read-only tools.")
+                } else {
+                    do {
+                        let result = try await executeTool(toolCall)
+                        results.append("[\(toolCall.tool) result]\n\(result)")
+                    } catch {
+                        results.append("[\(toolCall.tool) error]\n\(error.localizedDescription)")
+                    }
+                }
+            }
+
+            currentInput = results.joined(separator: "\n---\n")
+            iterations += 1
+        }
+
+        // Hit iteration limit
+        let partial = {
+            let out = subBot.selectedModelClient.output
+            return !out.isEmpty ? out : subBot.response
+        }()
+        return "[Task: \(description)]\nSub-agent reached \(maxIterations) iterations. Partial findings:\n\(partial)\n[End Task]"
+    }
+
+    /// Clear all session context tracking (for conversation switches)
+    private func clearSessionTracking() {
+        sessionFilesRead.removeAll()
+        sessionFilesModified.removeAll()
+        sessionCommandsRun.removeAll()
+        sessionSearchQueries.removeAll()
+        sessionInjectedRulePaths.removeAll()
+        fileVersionStore.clear()
+        currentIterationCount = 0
+        currentToolName = nil
+        currentToolSummary = nil
+        agenticLoopStartTime = nil
+        sessionMetrics.reset()
+        recentToolSignatures.removeAll()
+        didDetectDoomLoop = false
+        todoList.removeAll()
+        agenticLoopTask?.cancel()
+        agenticLoopTask = nil
+        pendingInterruptMessage = nil
+        // Dismiss any pending question and cancel its continuation
+        if let q = pendingQuestion {
+            pendingQuestion = nil
+            q.continuation.resume(returning: "{\"cancelled\": true, \"reason\": \"Session ended\"}")
+        }
+        sessionMode = .code
+    }
+
+    /// Generate a compact signature for a tool call, used for doom loop detection.
+    /// Two calls with identical signatures are considered "the same call".
+    private func doomLoopSignature(for call: ToolCall) -> String {
+        let sortedParams = call.parameters
+            .filter { $0.key != "content" } // ignore content — write_file content differs
+            .sorted(by: { $0.key < $1.key })
+            .map { "\($0.key)=\($0.value.prefix(80))" }
+            .joined(separator: ",")
+        return "\(call.tool)|\(sortedParams)"
+    }
+
+    // MARK: - Iteration Tracking
+
+    /// Increment the agentic loop iteration count. Returns true if still within limits.
+    func incrementIteration() -> Bool {
+        currentIterationCount += 1
+        sessionMetrics.toolCallCount += 1
+        return currentIterationCount <= Self.maxAgenticIterations
+    }
+
+    /// Reset the iteration counter and doom loop detector (called when user sends a new message)
+    func resetIterationCount() {
+        currentIterationCount = 0
+        recentToolSignatures.removeAll()
+        didDetectDoomLoop = false
+    }
+
+    /// Whether the agentic loop has exceeded max iterations
+    var isAtIterationLimit: Bool {
+        currentIterationCount >= Self.maxAgenticIterations
+    }
+
+    // MARK: - Session Context
+
+    /// Generate a context summary of what has happened in the current session.
+    /// Injected into the system prompt when there's significant session history.
+    func generateContextSummary() -> String {
+        var parts: [String] = []
+
+        if !sessionFilesRead.isEmpty {
+            let sorted = sessionFilesRead.sorted()
+            let display = sorted.count > 10 ? sorted.prefix(10) + ["... and \(sorted.count - 10) more"] : sorted.map { $0 }
+            parts.append("Files read: \(display.joined(separator: ", "))")
+        }
+
+        if !sessionFilesModified.isEmpty {
+            let summary = sessionFilesModified.sorted(by: { $0.key < $1.key }).map { "\($0.key) (\($0.value)x)" }
+            parts.append("Files modified: \(summary.joined(separator: ", "))")
+        }
+
+        if !sessionCommandsRun.isEmpty {
+            let recent = sessionCommandsRun.suffix(5).map { String($0.prefix(60)) }
+            parts.append("Recent commands: \(recent.joined(separator: "; "))")
+        }
+
+        if !sessionSearchQueries.isEmpty {
+            let recent = sessionSearchQueries.suffix(3)
+            parts.append("Recent searches: \(recent.joined(separator: "; "))")
+        }
+
+        if fileVersionStore.totalVersionCount > 0 {
+            parts.append("Undo available: \(fileVersionStore.totalVersionCount) version(s) across \(fileVersionStore.trackedPaths.count) file(s)")
+        }
+
+        if parts.isEmpty { return "" }
+
+        return "\n\n## Session Context\n" + parts.joined(separator: "\n")
+    }
+
+    // MARK: - Tool Param Summary
+
+    /// Generate a concise human-readable summary of a tool call's key parameter (for live UI display).
+    static func toolParamSummary(_ call: ToolCall) -> String? {
+        switch call.tool {
+        case "read_file", "write_file", "edit_file", "list_files", "undo_edit", "diff_files":
+            return call.parameters["path"].map { URL(fileURLWithPath: $0).lastPathComponent }
+        case "run_command":
+            return call.parameters["command"].map { String($0.prefix(60)) }
+        case "web_search":
+            return call.parameters["query"].map { String($0.prefix(50)) }
+        case "web_fetch":
+            return call.parameters["url"].map { URL(string: $0)?.host ?? String($0.prefix(50)) }
+        case "search_files":
+            return call.parameters["pattern"].map { "pattern: \($0.prefix(40))" }
+        case "glob":
+            return call.parameters["pattern"]
+        case "patch", "multiedit":
+            if let changes = call.parameters["changes"] {
+                let count = changes.components(separatedBy: "\"path\"").count - 1
+                return "\(max(1, count)) file\(count == 1 ? "" : "s")"
+            }
+            return nil
+        case "task":
+            return call.parameters["description"].map { String($0.prefix(50)) }
+        case "lsp":
+            let op = call.parameters["operation"] ?? "?"
+            let path = call.parameters["path"].map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
+            return "\(op): \(path)".trimmingCharacters(in: .whitespaces)
+        default:
+            return call.parameters.values.first.map { String($0.prefix(50)) }
+        }
+    }
+
+    // MARK: - Diagnostics
+
+    /// Run language-specific diagnostics after an edit/write. Returns diagnostics output or empty string.
+    private func runDiagnostics(for path: String, workspace: WorkspaceManager) async -> String {
+        guard autoDiagnostics else { return "" }
+
+        #if os(macOS)
+        // Prefer LSP diagnostics when a server is already running for this file type.
+        // Use a short 10s timeout — auto-diagnostics are best-effort and must never block the loop.
+        if let lsp = lspManager, let absolutePath = try? workspace.validatePath(path).path,
+           lsp.hasRunningServer(for: absolutePath) {
+            let diagResult = try? await withLSPTimeout(10) { try await lsp.diagnostics(path: absolutePath) }
+            if let result = diagResult {
+                return "\n\n[Diagnostics]\n\(result)\n[End Diagnostics]"
+            }
+        }
+        #endif
+
+        let ext = (path as NSString).pathExtension.lowercased()
+        guard let executor = findShellExecutor() else { return "" }
+
+        let command: String
+        switch ext {
+        case "swift":
+            // Check if there's a Package.swift (SPM project)
+            let wsPath = workspace.workspaceURL.path
+            let hasPackageSwift = FileManager.default.fileExists(atPath: (wsPath as NSString).appendingPathComponent("Package.swift"))
+            if hasPackageSwift {
+                command = "cd \(wsPath) && swift build 2>&1 | tail -20"
+            } else {
+                // Try swiftc typecheck on the single file
+                guard let fullPath = try? workspace.validatePath(path).path else { return "" }
+                command = "swiftc -typecheck \(fullPath) 2>&1 | tail -20"
+            }
+        case "ts", "tsx":
+            command = "cd \(workspace.workspaceURL.path) && npx tsc --noEmit 2>&1 | head -20"
+        case "py":
+            guard let fullPath = try? workspace.validatePath(path).path else { return "" }
+            command = "python3 -m py_compile \(fullPath) 2>&1"
+        case "go":
+            command = "cd \(workspace.workspaceURL.path) && go vet ./... 2>&1 | head -20"
+        case "rs":
+            command = "cd \(workspace.workspaceURL.path) && cargo check 2>&1 | tail -20"
+        default:
+            return "" // No diagnostics for this file type
+        }
+
+        do {
+            let result = try await executor.execute(command: command, timeout: 15, skipApproval: true)
+            let output = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            if output.isEmpty && result.exitCode == 0 {
+                return "\n\n[Diagnostics: No issues found]"
+            } else if !output.isEmpty {
+                let truncated = String(output.prefix(2000))
+                return "\n\n[Diagnostics]\n\(truncated)\n[End Diagnostics]"
+            }
+        } catch {
+            // Silent failure — diagnostics are best-effort
+            print("🛠️ [CodeSession] Diagnostics failed for \(path): \(error.localizedDescription)")
+        }
+        return ""
+    }
+
+    // MARK: - Code Formatter
+
+    /// Run an in-place code formatter on a file after writing or editing.
+    /// Returns a brief status string to append to the tool result, or empty if disabled/unsupported.
+    private func runFormatter(for path: String, workspace: WorkspaceManager) async -> String {
+        guard autoFormat else { return "" }
+
+        let ext = (path as NSString).pathExtension.lowercased()
+        guard let executor = findShellExecutor(),
+              let fullPath = try? workspace.validatePath(path).path else { return "" }
+
+        let command: String
+        let formatterName: String
+
+        switch ext {
+        case "go":
+            command = "gofmt -w \(fullPath) 2>&1"
+            formatterName = "gofmt"
+        case "rs":
+            command = "rustfmt \(fullPath) 2>&1"
+            formatterName = "rustfmt"
+        case "py":
+            // Try ruff first (fast), fall back to black
+            command = "ruff format \(fullPath) 2>&1 || black \(fullPath) 2>&1"
+            formatterName = "ruff/black"
+        case "js", "jsx", "ts", "tsx", "css", "scss", "json", "yaml", "yml", "md":
+            let wsPath = workspace.workspaceURL.path
+            command = "cd \(wsPath) && npx prettier --write \(fullPath) 2>&1"
+            formatterName = "prettier"
+        case "swift":
+            command = "swiftformat \(fullPath) 2>&1"
+            formatterName = "swiftformat"
+        case "rb":
+            command = "rubocop --auto-correct \(fullPath) 2>&1 | tail -5"
+            formatterName = "rubocop"
+        case "sh", "bash":
+            command = "shfmt -w \(fullPath) 2>&1"
+            formatterName = "shfmt"
+        default:
+            return "" // No formatter for this type
+        }
+
+        do {
+            let result = try await executor.execute(command: command, timeout: 15, skipApproval: true)
+            if result.exitCode == 0 {
+                return "\n[Formatted with \(formatterName)]"
+            } else if result.exitCode == 127 {
+                // Command not found — formatter not installed, skip silently
+                return ""
+            } else {
+                let stderr = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !stderr.isEmpty {
+                    return "\n[Formatter (\(formatterName)) warnings: \(String(stderr.prefix(300)))]"
+                }
+            }
+        } catch {
+            // Silent failure — formatting is best-effort
+            print("🛠️ [CodeSession] Formatter failed for \(path): \(error.localizedDescription)")
+        }
+        return ""
     }
 
     // MARK: - MCP Tool Execution
@@ -856,8 +3016,8 @@ class CodeSessionManager: ObservableObject {
         return "Search Results:\n\n" + results.joined(separator: "\n\n")
     }
 
-    /// Fetch a web page and return its text content (HTML stripped)
-    private func executeWebFetch(urlString: String) async throws -> String {
+    /// Fetch a web page and return its content as markdown or plain text
+    private func executeWebFetch(urlString: String, format: String = "markdown") async throws -> String {
         // Ensure it has a scheme
         var finalURLString = urlString
         if !finalURLString.hasPrefix("http://") && !finalURLString.hasPrefix("https://") {
@@ -886,8 +3046,13 @@ class CodeSessionManager: ObservableObject {
             throw ToolError.webError("Could not decode response")
         }
 
-        // Strip HTML tags and decode entities to get plain text
-        let text = stripHTML(html)
+        let text: String
+        if format == "text" {
+            text = stripHTML(html)
+        } else {
+            // Default: convert HTML to Markdown
+            text = htmlToMarkdown(html)
+        }
 
         // Truncate to reasonable length for LLM context
         let maxLength = 12000
@@ -896,6 +3061,87 @@ class CodeSessionManager: ObservableObject {
         }
 
         return text
+    }
+
+    /// Convert HTML to Markdown preserving structure better than plain text stripping
+    private func htmlToMarkdown(_ html: String) -> String {
+        var text = html
+
+        // Remove script, style, nav, footer, header blocks
+        for tag in ["script", "style", "nav", "footer", "header", "aside", "noscript"] {
+            if let regex = try? NSRegularExpression(pattern: "<\(tag)[^>]*>[\\s\\S]*?</\(tag)>", options: .caseInsensitive) {
+                text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
+            }
+        }
+
+        // Convert headings
+        for (h, prefix) in [("h1", "#"), ("h2", "##"), ("h3", "###"), ("h4", "####"), ("h5", "#####"), ("h6", "######")] {
+            if let regex = try? NSRegularExpression(pattern: "<\(h)[^>]*>(.*?)</\(h)>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+                text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n\(prefix) $1\n")
+            }
+        }
+
+        // Convert bold / strong
+        for tag in ["strong", "b"] {
+            if let regex = try? NSRegularExpression(pattern: "<\(tag)[^>]*>(.*?)</\(tag)>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+                text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "**$1**")
+            }
+        }
+
+        // Convert italic / em
+        for tag in ["em", "i"] {
+            if let regex = try? NSRegularExpression(pattern: "<\(tag)[^>]*>(.*?)</\(tag)>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+                text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "*$1*")
+            }
+        }
+
+        // Convert links: <a href="url">text</a> → [text](url)
+        if let regex = try? NSRegularExpression(pattern: #"<a[^>]*href="([^"]*)"[^>]*>(.*?)</a>"#, options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[$2]($1)")
+        }
+
+        // Convert inline code
+        if let regex = try? NSRegularExpression(pattern: "<code>(.*?)</code>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "`$1`")
+        }
+
+        // Convert pre blocks to fenced code blocks
+        if let regex = try? NSRegularExpression(pattern: "<pre[^>]*>(.*?)</pre>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n```\n$1\n```\n")
+        }
+
+        // Convert list items
+        if let regex = try? NSRegularExpression(pattern: "<li[^>]*>(.*?)</li>", options: [.caseInsensitive, .dotMatchesLineSeparators]) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n- $1")
+        }
+
+        // Convert <p> and <br> to newlines
+        text = text.replacingOccurrences(of: "<br>", with: "\n", options: .caseInsensitive)
+        text = text.replacingOccurrences(of: "<br/>", with: "\n", options: .caseInsensitive)
+        text = text.replacingOccurrences(of: "<br />", with: "\n", options: .caseInsensitive)
+        if let regex = try? NSRegularExpression(pattern: "</p>|</div>|</li>|</h[1-6]>", options: .caseInsensitive) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n")
+        }
+
+        // Strip remaining HTML tags
+        text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+
+        // Decode HTML entities
+        text = text
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#x27;", with: "'")
+            .replacingOccurrences(of: "&apos;", with: "'")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+
+        // Collapse more than 2 consecutive blank lines
+        if let regex = try? NSRegularExpression(pattern: "\n{3,}", options: []) {
+            text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "\n\n")
+        }
+
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Strip HTML tags and decode common entities, returning plain text
@@ -1204,18 +3450,31 @@ class CodeSessionManager: ObservableObject {
 
 enum ToolError: LocalizedError {
     case missingParameter(String)
-    case unknownTool(String)
+    case unknownTool(String, suggestion: String? = nil)
     case noShellExecutor
     case noWorkspace
     case webError(String)
     case mcpToolError(String)
+    case clobberProtection(path: String, existingLines: Int, newLines: Int)
+    case editSearchFailed(path: String, searchPreview: String, hint: String)
+    case mustReadBeforeEdit(path: String)
+    case staleFileContent(path: String, readAt: String, modifiedAt: String)
+    case noOpWrite(path: String)
+    case ambiguousEdit(path: String, occurrences: Int, searchPreview: String)
+    case noVersionHistory(path: String)
+    case bannedCommand(command: String, reason: String)
+    case general(String)
 
     var errorDescription: String? {
         switch self {
         case .missingParameter(let params):
             return "Missing required parameter(s): \(params)"
-        case .unknownTool(let tool):
-            return "Unknown tool: \(tool)"
+        case .unknownTool(let tool, let suggestion):
+            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, undo_edit, patch, multiedit, glob, todoread, todowrite"
+            if let suggestion = suggestion {
+                return "Unknown tool '\(tool)'. Did you mean '\(suggestion)'? Available tools: \(availableTools)"
+            }
+            return "Unknown tool '\(tool)'. Available tools: \(availableTools)"
         case .noShellExecutor:
             return "Shell executor not available"
         case .noWorkspace:
@@ -1224,6 +3483,24 @@ enum ToolError: LocalizedError {
             return "Web error: \(msg)"
         case .mcpToolError(let msg):
             return "MCP tool error: \(msg)"
+        case .clobberProtection(let path, let existingLines, let newLines):
+            return "Refusing to write \(path): new content (\(newLines) lines) is significantly shorter than the existing file (\(existingLines) lines). This would likely destroy existing code. Use edit_file for targeted changes instead of rewriting the entire file."
+        case .editSearchFailed(let path, let searchPreview, let hint):
+            return "Search string not found in '\(path)'. Your search text '\(searchPreview)...' does not match the file content exactly (even after whitespace normalization).\n\(hint)"
+        case .mustReadBeforeEdit(let path):
+            return "You must read '\(path)' with read_file before editing or writing to it. This ensures you have the current file contents and can provide accurate search strings."
+        case .staleFileContent(let path, let readAt, let modifiedAt):
+            return "File '\(path)' has been modified externally since you last read it (read at: \(readAt), modified at: \(modifiedAt)). Please re-read the file with read_file to get the current contents before editing."
+        case .noOpWrite(let path):
+            return "Write to '\(path)' skipped: the new content is identical to the existing file contents. No changes were needed."
+        case .ambiguousEdit(let path, let occurrences, let searchPreview):
+            return "Edit rejected for '\(path)': the search string '\(searchPreview)...' matches \(occurrences) locations in the file. Provide a more specific (longer or more unique) search string that matches exactly one location, or include surrounding context lines to disambiguate."
+        case .noVersionHistory(let path):
+            return "No version history available for '\(path)'. Undo is only available for files that were previously edited or written during this session."
+        case .bannedCommand(let command, let reason):
+            return "Command blocked: '\(command)' — \(reason)"
+        case .general(let message):
+            return message
         }
     }
 }

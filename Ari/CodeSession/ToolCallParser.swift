@@ -39,9 +39,13 @@ struct ToolCall: Identifiable, Codable {
             }
             return "Read \(path)"
         case "write_file":
+            // Use utf8.count (O(1) cache hit on most String values) rather than .count (O(n) Unicode scalar walk)
             let path = parameters["path"] ?? "file"
-            let contentLen = parameters["content"]?.count ?? 0
-            return "Write to \(path) (\(contentLen) chars)"
+            if let bytes = parameters["content"]?.utf8.count, bytes > 0 {
+                let kb = bytes >= 1024 ? "\(bytes / 1024) KB" : "\(bytes) B"
+                return "Write to \(path) (\(kb))"
+            }
+            return "Write to \(path)"
         case "edit_file":
             return "Edit \(parameters["path"] ?? "file")"
         case "list_files":
@@ -61,6 +65,23 @@ struct ToolCall: Identifiable, Codable {
             let p1 = parameters["path1"] ?? "file1"
             let p2 = parameters["path2"] ?? "content"
             return "Diff: \(p1) vs \(p2)"
+        case "undo_edit":
+            let path = parameters["path"] ?? "last modified file"
+            return "Undo: \(path)"
+        case "patch":
+            return "Patch: multi-file edit"
+        case "multiedit":
+            let path = parameters["path"] ?? "file"
+            let count = parameters["edits"].flatMap {
+                (try? JSONSerialization.jsonObject(with: $0.data(using: .utf8) ?? Data())) as? [[String: Any]]
+            }?.count ?? 0
+            return "Multi-edit: \(path)\(count > 0 ? " (\(count) edits)" : "")"
+        case "glob":
+            return "Glob: \(parameters["pattern"] ?? "pattern")"
+        case "todoread":
+            return "Read todo list"
+        case "todowrite":
+            return "Update todo list"
         default:
             if tool.hasPrefix("mcp:") {
                 let mcpName = String(tool.dropFirst(4))
@@ -72,7 +93,7 @@ struct ToolCall: Identifiable, Codable {
 
     /// Whether this tool call is read-only (safe to auto-approve)
     var isReadOnly: Bool {
-        ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files"].contains(tool)
+        ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files", "glob", "todoread"].contains(tool)
     }
 
     /// Whether this tool call is an MCP tool
@@ -83,7 +104,7 @@ struct ToolCall: Identifiable, Codable {
     /// Whether this tool call is a file operation (read, write, or edit)
     /// that can potentially be auto-approved if the path is confined to the workspace.
     var isFileOperation: Bool {
-        ["read_file", "write_file", "edit_file", "list_files"].contains(tool)
+        ["read_file", "write_file", "edit_file", "list_files", "undo_edit", "patch", "multiedit", "glob"].contains(tool)
     }
 
     /// Whether this tool call is a web operation (search or fetch)
@@ -100,15 +121,239 @@ struct ToolCallResult: Identifiable, Codable {
     var output: String
     var error: String?
     var duration: TimeInterval?
+    var paramSummary: String? = nil
 }
 
 // MARK: - Known tool names
 
-private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files"]
+private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
 
 /// Check if a tool name is valid (known built-in or MCP-prefixed)
 private func isValidToolName(_ name: String) -> Bool {
     knownTools.contains(name) || name.hasPrefix("mcp:")
+}
+
+// MARK: - Tool Name Aliases
+
+/// Direct alias mapping for tool names commonly used by other LLMs / tool frameworks.
+/// Keys are lowercased alias names; values are canonical Ari tool names.
+/// These take precedence over fuzzy matching.
+private let toolNameAliases: [String: String] = [
+    // str_replace / editor variants (Claude.ai internal, many code agents)
+    "str_replace":        "edit_file",
+    "str_replace_editor": "edit_file",   // may be further routed by applyCommandRouting
+    "text_editor":        "edit_file",   // may be further routed by applyCommandRouting
+    "file_editor":        "edit_file",
+    "replace_in_file":    "edit_file",
+    "edit":               "edit_file",   // opencode shorthand
+
+    // Shell / command execution
+    "bash":               "run_command",
+    "shell":              "run_command",
+    "execute":            "run_command",
+    "execute_command":    "run_command",
+    "run_bash":           "run_command",
+    "terminal":           "run_command",
+
+    // File reading
+    "read":               "read_file",   // opencode shorthand
+    "view":               "read_file",
+    "cat":                "read_file",
+    "open_file":          "read_file",
+
+    // File writing / creation
+    "create":             "write_file",
+    "create_file":        "write_file",
+    "new_file":           "write_file",
+    "save_file":          "write_file",
+    "write":              "write_file",
+
+    // Search
+    "grep":               "search_files",
+    "ripgrep":            "search_files",
+    "find_in_files":      "search_files",
+
+    // Directory listing
+    "ls":                 "list_files",
+    "list":               "list_files",  // opencode shorthand
+    "dir":                "list_files",
+    "list_directory":     "list_files",
+
+    // Web
+    "fetch":              "web_fetch",
+    "webfetch":           "web_fetch",   // opencode exact name
+    "websearch":          "web_search",  // opencode exact name
+    "curl":               "web_fetch",
+    "browse":             "web_fetch",
+    "http_get":           "web_fetch",
+
+    // Todo
+    "todo_read":          "todoread",
+    "todo_write":         "todowrite",
+    "read_todo":          "todoread",
+    "write_todo":         "todowrite",
+]
+
+/// Parameter name aliases per canonical tool.
+/// Maps alternative parameter names → canonical parameter names used by Ari's executor.
+private let parameterAliases: [String: [String: String]] = [
+    "edit_file": [
+        "old_str":       "search",       // str_replace / str_replace_editor
+        "new_str":       "replace",      // str_replace / str_replace_editor
+        "search_string": "search",       // opencode `edit` tool
+        "replace_string":"replace",      // opencode `edit` tool
+        "old_text":      "search",
+        "new_text":      "replace",
+        "original":      "search",
+        "replacement":   "replace",
+        "find":          "search",
+        "file_text":     "content",
+    ],
+    "write_file": [
+        "text":          "content",
+        "body":          "content",
+        "contents":      "content",
+        "file_text":     "content",
+        "data":          "content",
+        "source":        "content",
+    ],
+    "run_command": [
+        "cmd":           "command",
+        "shell_command": "command",
+        "bash":          "command",
+        "script":        "command",
+        "exec":          "command",
+    ],
+    "read_file": [
+        "file":          "path",
+        "filename":      "path",
+        "file_path":     "path",
+        "filepath":      "path",
+        "from_line":     "start_line",
+        "to_line":       "end_line",
+    ],
+    "search_files": [
+        "query":         "pattern",
+        "search":        "pattern",
+        "text":          "pattern",
+        "regex":         "pattern",
+        "directory":     "path",
+    ],
+    "list_files": [
+        "directory":     "path",
+        "dir":           "path",
+        "folder":        "path",
+    ],
+    "web_fetch": [
+        "uri":           "url",
+        "link":          "url",
+        "href":          "url",
+    ],
+    "web_search": [
+        "q":             "query",
+        "search":        "query",
+    ],
+]
+
+/// Rename any aliased parameter keys in `params` to their canonical names for `tool`.
+/// Only renames if the canonical name isn't already present (avoids overwriting).
+private func normalizeParameters(_ params: [String: String], forTool tool: String) -> [String: String] {
+    guard let aliases = parameterAliases[tool] else { return params }
+    var result = params
+    for (alias, canonical) in aliases {
+        if let value = result[alias], result[canonical] == nil {
+            result[canonical] = value
+            result.removeValue(forKey: alias)
+        }
+    }
+    return result
+}
+
+/// Handle tools that use a `command` parameter to indicate the actual operation.
+/// For example, `str_replace_editor` with `command="view"` → `read_file`,
+/// `command="create"` → `write_file`, `command="str_replace"` → `edit_file`.
+/// Always normalizes parameters. Pass `rawName` as the original (unresolved) tool name.
+private func applyCommandRouting(resolvedTool: String, rawName: String, params: [String: String]) -> (tool: String, params: [String: String]) {
+    let lowerRaw = rawName.lowercased()
+    guard ["str_replace_editor", "text_editor"].contains(lowerRaw),
+          let command = params["command"]?.lowercased() else {
+        return (resolvedTool, normalizeParameters(params, forTool: resolvedTool))
+    }
+    var newParams = params
+    newParams.removeValue(forKey: "command")
+    switch command {
+    case "view", "read":
+        return ("read_file", normalizeParameters(newParams, forTool: "read_file"))
+    case "create", "write":
+        return ("write_file", normalizeParameters(newParams, forTool: "write_file"))
+    default:  // "str_replace", "replace", "edit", "insert", etc.
+        return ("edit_file", normalizeParameters(newParams, forTool: "edit_file"))
+    }
+}
+
+// MARK: - String Similarity (Levenshtein Distance)
+
+/// Compute Levenshtein edit distance between two strings (case-insensitive).
+/// Lower values = more similar. 0 = identical.
+private func levenshteinDistance(_ a: String, _ b: String) -> Int {
+    let a = Array(a.lowercased())
+    let b = Array(b.lowercased())
+    let m = a.count, n = b.count
+
+    if m == 0 { return n }
+    if n == 0 { return m }
+
+    // Single-row DP to save memory
+    var prev = Array(0...n)
+    var curr = [Int](repeating: 0, count: n + 1)
+
+    for i in 1...m {
+        curr[0] = i
+        for j in 1...n {
+            let cost = a[i - 1] == b[j - 1] ? 0 : 1
+            curr[j] = min(
+                prev[j] + 1,       // deletion
+                curr[j - 1] + 1,   // insertion
+                prev[j - 1] + cost // substitution
+            )
+        }
+        swap(&prev, &curr)
+    }
+    return prev[n]
+}
+
+/// Find the closest known tool name to the given (invalid) name.
+/// Returns the match and its distance, or nil if nothing is close enough.
+/// Threshold: distance must be ≤ 40% of the longer string's length (generous for short names).
+private func findClosestToolName(_ name: String) -> (tool: String, distance: Int)? {
+    let candidates = knownTools.map { ($0, levenshteinDistance(name, $0)) }
+    guard let best = candidates.min(by: { $0.1 < $1.1 }) else { return nil }
+
+    // Threshold: allow up to 40% of the longer string's length
+    let maxLen = max(name.count, best.0.count)
+    let threshold = max(2, Int(Double(maxLen) * 0.4))
+
+    return best.1 <= threshold ? best : nil
+}
+
+/// Check if a tool name is valid, or if it can be corrected to a known tool via alias lookup or
+/// fuzzy matching. Returns the corrected tool name if a close match is found, otherwise nil.
+private func resolveToolName(_ name: String) -> String? {
+    if knownTools.contains(name) { return name }
+    if name.hasPrefix("mcp:") { return name }
+
+    // Check explicit aliases before fuzzy matching (aliases are exact and intentional)
+    if let alias = toolNameAliases[name.lowercased()] {
+        print("🛠️ [Parser] Resolved alias '\(name)' → '\(alias)'")
+        return alias
+    }
+
+    // Try fuzzy match
+    if let (match, distance) = findClosestToolName(name) {
+        print("🛠️ [Parser] Corrected unknown tool '\(name)' → '\(match)' (edit distance: \(distance))")
+        return match
+    }
+    return nil
 }
 
 // MARK: - Parser
@@ -116,11 +361,21 @@ private func isValidToolName(_ name: String) -> Bool {
 class ToolCallParser {
     /// Parse tool calls from LLM output text.
     /// Tries multiple extraction strategies to handle different LLM output formats:
-    ///   1. ```tool\n{json}\n```  (fenced code blocks — preferred)
-    ///   2. `tool {json}`         (inline backtick blocks — some LLMs do this)
-    ///   3. Bare {"tool": "..."}  (no markers at all — catch-all)
+    ///   0a. <function_calls><invoke name="tool">  (Anthropic/Sonnet XML)
+    ///   0b. <tool_call>{"name":"tool","arguments":{...}}</tool_call>  (Hermes/Functionary JSON-in-XML)
+    ///   0c. <tool_name><param>value</param></tool_name>  (simple element XML)
+    ///   1.  ```tool\n{json}\n```  (fenced code blocks — preferred)
+    ///   2.  `tool {json}`         (inline backtick blocks — some LLMs do this)
+    ///   3.  Bare {"tool": "..."}  (no markers at all — catch-all)
     static func parse(from text: String) -> [ToolCall] {
         var calls: [ToolCall] = []
+
+        // Strategy 0: XML <function_calls><invoke> blocks (Sonnet/Claude format)
+        let xmlCalls = extractXMLToolCalls(from: text)
+        if !xmlCalls.isEmpty {
+            print("🛠️ [Parser] XML tool calls: \(xmlCalls.count)")
+            return xmlCalls
+        }
 
         // Strategy 1: Fenced ```tool...``` blocks
         var blocks = extractFencedToolBlocks(from: text)
@@ -148,6 +403,179 @@ class ToolCallParser {
             } else {
                 print("🛠️ [Parser]   ❌ Failed to parse block")
             }
+        }
+
+        return calls
+    }
+
+    // MARK: - Block Extraction Strategy 0: XML formats
+
+    /// Extract tool calls from all supported XML formats:
+    ///
+    /// 0a. Anthropic/Claude <function_calls><invoke name="tool"> format
+    ///     <function_calls><invoke name="read_file"><parameter name="path">foo.swift</parameter></invoke></function_calls>
+    ///
+    /// 0b. <tool_call>JSON</tool_call> (Hermes / Functionary style)
+    ///     <tool_call>{"name": "read_file", "arguments": {"path": "foo.swift"}}</tool_call>
+    ///     <tool_call>{"tool": "read_file", "path": "foo.swift"}</tool_call>
+    ///
+    /// 0c. Simple element XML — outer tag is the tool name, child tags are parameters
+    ///     <read_file><path>foo.swift</path></read_file>
+    private static func extractXMLToolCalls(from text: String) -> [ToolCall] {
+        var calls: [ToolCall] = []
+
+        // --- 0a: <invoke name="tool_name">...</invoke> (Anthropic/Claude format) ---
+        if text.contains("<invoke") {
+            let invokePattern = #"<invoke\s+name="([^"]+)">([\s\S]*?)</invoke>"#
+            if let invokeRegex = try? NSRegularExpression(pattern: invokePattern) {
+                let matches = invokeRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+                for match in matches {
+                    guard match.numberOfRanges >= 3,
+                          let nameRange = Range(match.range(at: 1), in: text),
+                          let bodyRange = Range(match.range(at: 2), in: text) else { continue }
+
+                    let rawToolName = String(text[nameRange])
+                    let body = String(text[bodyRange])
+                    guard let toolName = resolveToolName(rawToolName) else { continue }
+
+                    var params: [String: String] = [:]
+                    let paramPattern = #"<parameter\s+name="([^"]+)">([\s\S]*?)</parameter>"#
+                    if let paramRegex = try? NSRegularExpression(pattern: paramPattern) {
+                        let paramMatches = paramRegex.matches(in: body, range: NSRange(body.startIndex..., in: body))
+                        for pm in paramMatches {
+                            if pm.numberOfRanges >= 3,
+                               let keyRange = Range(pm.range(at: 1), in: body),
+                               let valRange = Range(pm.range(at: 2), in: body) {
+                                params[String(body[keyRange])] = String(body[valRange])
+                            }
+                        }
+                    }
+
+                    let normalizedParams = normalizeParameters(params, forTool: toolName)
+                    var call = ToolCall(tool: toolName, parameters: normalizedParams)
+                    if let fullRange = Range(match.range, in: text) {
+                        call.rawJSON = String(text[fullRange])
+                    }
+                    calls.append(call)
+                }
+            }
+        }
+
+        // --- 0b: <tool_call>JSON</tool_call> (Hermes / Functionary style) ---
+        if calls.isEmpty && text.contains("<tool_call>") {
+            let toolCallPattern = #"<tool_call>([\s\S]*?)</tool_call>"#
+            if let tcRegex = try? NSRegularExpression(pattern: toolCallPattern) {
+                let matches = tcRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+                for match in matches {
+                    guard match.numberOfRanges >= 2,
+                          let bodyRange = Range(match.range(at: 1), in: text) else { continue }
+                    let body = String(text[bodyRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    // Try to parse JSON from inside the tag — supports both
+                    //   {"name": "tool", "arguments": {...}}  and
+                    //   {"tool": "tool", "param": "value", ...}
+                    if let call = parseToolCallXMLJSON(body) {
+                        calls.append(call)
+                    }
+                }
+            }
+        }
+
+        // --- 0c: <TOOL_NAME><param>value</param></TOOL_NAME> (simple element XML) ---
+        // Only triggers when tool name directly matches a known tool — avoids false positives on
+        // arbitrary HTML or Markdown content that happens to contain XML-like tags.
+        if calls.isEmpty {
+            calls = extractSimpleElementXMLCalls(from: text)
+        }
+
+        return calls
+    }
+
+    /// Parse a JSON string found inside a <tool_call> XML element.
+    /// Handles both {"name": "tool", "arguments": {...}} and {"tool": "tool", ...} formats.
+    private static func parseToolCallXMLJSON(_ body: String) -> ToolCall? {
+        guard let data = body.data(using: .utf8),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+
+        // Format 1: {"name": "tool_name", "arguments": {key: value, ...}}
+        if let rawName = json["name"] as? String,
+           let toolName = resolveToolName(rawName) {
+            var params: [String: String] = [:]
+            if let args = json["arguments"] as? [String: Any] {
+                for (k, v) in args { params[k] = "\(v)" }
+            } else {
+                // No "arguments" key — flatten remaining keys as params
+                for (k, v) in json where k != "name" { params[k] = "\(v)" }
+            }
+            let (finalTool, finalParams) = applyCommandRouting(resolvedTool: toolName, rawName: rawName, params: params)
+            var call = ToolCall(tool: finalTool, parameters: finalParams)
+            call.rawJSON = body
+            return call
+        }
+
+        // Format 2: {"tool": "tool_name", param: value, ...} (Ari's native bare JSON wrapped in XML)
+        if let rawName = (json["tool"] as? String),
+           let toolName = resolveToolName(rawName) {
+            var params: [String: String] = [:]
+            for (k, v) in json where k != "tool" { params[k] = "\(v)" }
+            let (finalTool, finalParams) = applyCommandRouting(resolvedTool: toolName, rawName: rawName, params: params)
+            var call = ToolCall(tool: finalTool, parameters: finalParams)
+            call.rawJSON = body
+            return call
+        }
+
+        return nil
+    }
+
+    /// Extract tool calls where the outer XML tag name IS the tool name and child tags are parameters.
+    /// Example: <read_file><path>foo.swift</path><start_line>10</start_line></read_file>
+    private static func extractSimpleElementXMLCalls(from text: String) -> [ToolCall] {
+        var calls: [ToolCall] = []
+
+        // Build a pattern that matches known tool names AND their aliases as XML elements
+        // (so <str_replace>...</str_replace>, <bash>...</bash>, etc. are all handled)
+        let allNames = Set(knownTools).union(Set(toolNameAliases.keys))
+        let toolPattern = allNames.sorted().joined(separator: "|")
+        guard !toolPattern.isEmpty else { return [] }
+
+        let pattern = "<(\(toolPattern))>([\\s\\S]*?)</\\1>"
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+
+        let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        for match in matches {
+            guard match.numberOfRanges >= 3,
+                  let nameRange = Range(match.range(at: 1), in: text),
+                  let bodyRange = Range(match.range(at: 2), in: text) else { continue }
+
+            let toolName = String(text[nameRange])
+            let body = String(text[bodyRange])
+
+            // Extract child element tags as parameters: <param_name>value</param_name>
+            var params: [String: String] = [:]
+            let childPattern = #"<([a-zA-Z_][a-zA-Z0-9_]*)>([\s\S]*?)</\1>"#
+            if let childRegex = try? NSRegularExpression(pattern: childPattern) {
+                let childMatches = childRegex.matches(in: body, range: NSRange(body.startIndex..., in: body))
+                for cm in childMatches {
+                    if cm.numberOfRanges >= 3,
+                       let keyRange = Range(cm.range(at: 1), in: body),
+                       let valRange = Range(cm.range(at: 2), in: body) {
+                        let key = String(body[keyRange])
+                        let val = String(body[valRange])
+                        params[key] = val
+                    }
+                }
+            }
+
+            // Require at least one parameter; naked <tool_name></tool_name> is suspicious
+            guard !params.isEmpty else { continue }
+
+            // Resolve alias (e.g. "str_replace" → "edit_file") and normalize param names
+            let resolvedName = resolveToolName(toolName) ?? toolName
+            let normalizedParams = normalizeParameters(params, forTool: resolvedName)
+            var call = ToolCall(tool: resolvedName, parameters: normalizedParams)
+            if let fullRange = Range(match.range, in: text) {
+                call.rawJSON = String(text[fullRange])
+            }
+            calls.append(call)
         }
 
         return calls
@@ -337,21 +765,53 @@ class ToolCallParser {
     /// Strategy 1: Standard JSONSerialization
     private static func tryStandardJSON(_ block: String) -> ToolCall? {
         guard let data = block.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let tool = json["tool"] as? String,
-              isValidToolName(tool) else {
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
         }
 
+        // Support two formats:
+        //   A. {"tool": "name", ...params...}            (Ari native / str_replace-style)
+        //   B. {"name": "name", "arguments": {...}}      (OpenAI function-calling style)
+        let rawTool: String
         var params: [String: String] = [:]
-        for (key, value) in json where key != "tool" {
-            if let s = value as? String { params[key] = s }
-            else if let b = value as? Bool { params[key] = b ? "true" : "false" }
-            else if let i = value as? Int { params[key] = String(i) }
-            else if let d = value as? Double { params[key] = String(d) }
+
+        if let t = json["tool"] as? String {
+            rawTool = t
+            for (key, value) in json where key != "tool" {
+                if let s = value as? String { params[key] = s }
+                else if let b = value as? Bool { params[key] = b ? "true" : "false" }
+                else if let i = value as? Int { params[key] = String(i) }
+                else if let d = value as? Double { params[key] = String(d) }
+                else if let arr = value as? [[String: Any]], ["changes", "edits", "todos"].contains(key) {
+                    if let d2 = try? JSONSerialization.data(withJSONObject: arr),
+                       let str = String(data: d2, encoding: .utf8) { params[key] = str }
+                } else if let arr = value as? [Any], key == "todos" {
+                    if let d2 = try? JSONSerialization.data(withJSONObject: arr),
+                       let str = String(data: d2, encoding: .utf8) { params[key] = str }
+                }
+            }
+        } else if let n = json["name"] as? String, let args = json["arguments"] as? [String: Any] {
+            rawTool = n
+            for (k, v) in args {
+                if let s = v as? String { params[k] = s }
+                else if let b = v as? Bool { params[k] = b ? "true" : "false" }
+                else if let i = v as? Int { params[k] = String(i) }
+                else if let d = v as? Double { params[k] = String(d) }
+                else if let arr = v as? [Any],
+                        let d2 = try? JSONSerialization.data(withJSONObject: arr),
+                        let str = String(data: d2, encoding: .utf8) { params[k] = str }
+            }
+        } else {
+            return nil
         }
 
-        var call = ToolCall(tool: tool, parameters: params)
+        // Resolve tool name: exact match → alias → fuzzy correction
+        guard let resolvedTool = resolveToolName(rawTool) else { return nil }
+
+        // Apply command-routing (for str_replace_editor etc.) and normalize param names
+        let (finalTool, finalParams) = applyCommandRouting(resolvedTool: resolvedTool, rawName: rawTool, params: params)
+
+        var call = ToolCall(tool: finalTool, parameters: finalParams)
         call.rawJSON = block
         return call
     }
@@ -361,8 +821,8 @@ class ToolCallParser {
     /// This extracts fields by pattern matching rather than JSON parsing.
     private static func tryRegexExtraction(_ block: String) -> ToolCall? {
         // Extract "tool" field
-        guard let tool = extractStringField(named: "tool", from: block),
-              isValidToolName(tool) else {
+        guard let rawTool = extractStringField(named: "tool", from: block),
+              let tool = resolveToolName(rawTool) else {
             return nil
         }
 
@@ -392,11 +852,20 @@ class ToolCallParser {
             if let path = extractStringField(named: "path", from: block) {
                 params["path"] = path
             }
-            // For edit_file, search and replace can also contain code with quotes
+            // For edit_file, search and replace can also contain code with quotes.
+            // Try canonical names first, then all common aliases.
             if let search = extractFieldBetween(named: "search", andNext: "replace", from: block) {
+                params["search"] = search
+            } else if let search = extractFieldBetween(named: "old_str", andNext: "new_str", from: block) {
+                params["search"] = search
+            } else if let search = extractFieldBetween(named: "search_string", andNext: "replace_string", from: block) {
                 params["search"] = search
             }
             if let replace = extractLastStringField(named: "replace", from: block) {
+                params["replace"] = replace
+            } else if let replace = extractLastStringField(named: "new_str", from: block) {
+                params["replace"] = replace
+            } else if let replace = extractLastStringField(named: "replace_string", from: block) {
                 params["replace"] = replace
             }
 
@@ -429,6 +898,38 @@ class ToolCallParser {
                 params["selector"] = selector
             }
 
+        case "undo_edit":
+            if let path = extractStringField(named: "path", from: block) {
+                params["path"] = path
+            }
+            // path is optional for undo_edit
+
+        case "multiedit":
+            if let path = extractStringField(named: "path", from: block) {
+                params["path"] = path
+            }
+            // Extract "edits" array using bracket-matching (same as patch "changes")
+            params.merge(extractJSONArrayField(named: "edits", from: block)) { _, new in new }
+
+        case "glob":
+            if let pattern = extractStringField(named: "pattern", from: block) {
+                params["pattern"] = pattern
+            }
+            if let path = extractStringField(named: "path", from: block) {
+                params["path"] = path
+            }
+
+        case "todoread":
+            break // No parameters needed
+
+        case "todowrite":
+            // Extract "todos" array using bracket-matching
+            params.merge(extractJSONArrayField(named: "todos", from: block)) { _, new in new }
+
+        case "patch":
+            // The "changes" field is a JSON array — extract it raw for the executor to parse
+            params.merge(extractJSONArrayField(named: "changes", from: block)) { _, new in new }
+
         default:
             // Try to extract all simple string fields
             let fieldPattern = #""(\w+)"\s*:\s*"([^"]*?)""#
@@ -446,7 +947,7 @@ class ToolCallParser {
             }
         }
 
-        guard !params.isEmpty || ["list_files"].contains(tool) else { return nil }
+        guard !params.isEmpty || ["list_files", "todoread"].contains(tool) else { return nil }
 
         var call = ToolCall(tool: tool, parameters: params)
         call.rawJSON = block
@@ -454,6 +955,37 @@ class ToolCallParser {
     }
 
     // MARK: - Field Extraction Helpers
+
+    /// Extract a JSON array field by bracket-matching, returning it as a serialized string.
+    /// e.g., "edits": [{...}, {...}] → ["edits": "[{...},{...}]"]
+    private static func extractJSONArrayField(named name: String, from block: String) -> [String: String] {
+        guard let fieldRange = block.range(of: "\"\(name)\""),
+              let colonRange = block.range(of: ":", range: fieldRange.upperBound..<block.endIndex) else {
+            return [:]
+        }
+        var arrayStart = colonRange.upperBound
+        while arrayStart < block.endIndex && block[arrayStart].isWhitespace {
+            arrayStart = block.index(after: arrayStart)
+        }
+        guard arrayStart < block.endIndex && block[arrayStart] == "[" else { return [:] }
+
+        var depth = 0
+        var pos = arrayStart
+        var arrayEnd: String.Index?
+        while pos < block.endIndex {
+            if block[pos] == "[" { depth += 1 }
+            else if block[pos] == "]" {
+                depth -= 1
+                if depth == 0 {
+                    arrayEnd = block.index(after: pos)
+                    break
+                }
+            }
+            pos = block.index(after: pos)
+        }
+        guard let end = arrayEnd else { return [:] }
+        return [name: String(block[arrayStart..<end])]
+    }
 
     /// Extract a simple JSON string field: "name": "value" (value must not contain unescaped quotes)
     private static func extractStringField(named name: String, from text: String) -> String? {
@@ -632,27 +1164,42 @@ class ToolCallParser {
         results.map { formatResult($0) }.joined(separator: "\n\n")
     }
 
-    /// Remove tool call blocks from text (for display purposes)
+    /// Remove tool call blocks from text (for display purposes).
+    /// Strips all supported XML and non-XML tool call formats.
     static func stripToolCalls(from text: String) -> String {
         var result = text
 
-        // Remove ```tool...``` blocks
-        if let regex = try? NSRegularExpression(pattern: "```tool[\\s\\S]*?```") {
-            result = regex.stringByReplacingMatches(
-                in: result,
-                range: NSRange(result.startIndex..., in: result),
-                withTemplate: ""
-            )
+        let strip: (String) -> Void = { pattern in
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                result = regex.stringByReplacingMatches(
+                    in: result,
+                    range: NSRange(result.startIndex..., in: result),
+                    withTemplate: ""
+                )
+            }
         }
 
-        // Remove `tool {...}` inline blocks
-        if let regex = try? NSRegularExpression(pattern: "`tool\\s*\\{[^`]*\\}`") {
-            result = regex.stringByReplacingMatches(
-                in: result,
-                range: NSRange(result.startIndex..., in: result),
-                withTemplate: ""
-            )
+        // 0a: <function_calls>...</function_calls> (Anthropic/Claude)
+        strip("<function_calls>[\\s\\S]*?</function_calls>")
+
+        // 0a: Standalone <invoke>...</invoke> blocks (without wrapping function_calls)
+        strip("<invoke\\s+name=\"[^\"]+\">[\\s\\S]*?</invoke>")
+
+        // 0b: <tool_call>...</tool_call> (Hermes/Functionary JSON-in-XML)
+        strip("<tool_call>[\\s\\S]*?</tool_call>")
+
+        // 0c: Simple element XML where the outer tag is a known tool name or alias
+        let allToolNames = Set(knownTools).union(Set(toolNameAliases.keys))
+        let toolNames = allToolNames.sorted().joined(separator: "|")
+        if !toolNames.isEmpty {
+            strip("<(\(toolNames))>[\\s\\S]*?</\\1>")
         }
+
+        // 1: ```tool...``` fenced blocks
+        strip("```tool[\\s\\S]*?```")
+
+        // 2: `tool {...}` inline blocks
+        strip("`tool\\s*\\{[^`]*\\}`")
 
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -693,6 +1240,12 @@ class ToolCallParser {
         case "diff_files":
             icon = "📊"
             action = "Diffed files"
+        case "undo_edit":
+            icon = "↩️"
+            action = "Undid edit"
+        case "patch":
+            icon = "🔀"
+            action = "Applied patch"
         default:
             if result.tool.hasPrefix("mcp:") {
                 icon = "🧩"
@@ -739,6 +1292,45 @@ class ToolCallParser {
         content.hasPrefix("[Tool Result -") || content.hasPrefix("[Tool Error -")
     }
 
+    /// Prune old tool output content from conversation history to prevent context window overflow.
+    /// Walks from newest to oldest, keeping recent tool results at full length and truncating older
+    /// ones once the total tool output budget is exceeded. Non-tool messages are never truncated.
+    ///
+    /// - Parameters:
+    ///   - history: The full conversation history ([Chat] from LLM.swift)
+    ///   - maxToolOutputChars: Total character budget for tool output content (default 80K ≈ 20K tokens)
+    /// - Returns: A copy of history with older tool outputs truncated as needed
+    static func pruneToolOutputs(from history: [Chat], maxToolOutputChars: Int = 80_000) -> [Chat] {
+        var result = [Chat](history)
+        var budgetRemaining = maxToolOutputChars
+
+        // Walk newest → oldest, consuming budget from recent results first
+        for i in stride(from: history.count - 1, through: 0, by: -1) {
+            let chat = history[i]
+            guard chat.role == .user && isToolResultMessage(chat.content) else { continue }
+
+            let charCount = chat.content.count
+            if charCount <= budgetRemaining {
+                // Fits fully in budget — keep as-is
+                budgetRemaining -= charCount
+            } else if budgetRemaining > 600 {
+                // Partial keep: show as much as budget allows, append truncation note
+                let keepChars = budgetRemaining - 200
+                let truncationNote = "\n[...output truncated to fit context window — use read_file to re-read if needed...]\n[End Tool Result]"
+                let truncated = String(chat.content.prefix(keepChars)) + truncationNote
+                result[i] = Chat(role: chat.role, content: truncated)
+                budgetRemaining = 0
+            } else {
+                // Budget exhausted — replace with minimal header-only placeholder
+                let firstLine = chat.content.components(separatedBy: "\n").first ?? "[Tool Result]"
+                let placeholder = "\(firstLine)\n[...truncated — re-read file if needed...]\n[End Tool Result]"
+                result[i] = Chat(role: chat.role, content: placeholder)
+            }
+        }
+
+        return result
+    }
+
     /// Convert raw tool result message content into a human-readable form for display.
     /// Handles the [Tool Result - tool_name]\n...\n[End Tool Result] format.
     static func humanReadableFromRawResult(_ content: String) -> String {
@@ -769,6 +1361,12 @@ class ToolCallParser {
             case "run_command": icon = "⚡"
             case "web_search": icon = "🔍"
             case "web_fetch": icon = "🌐"
+            case "undo_edit": icon = "↩️"
+            case "patch": icon = "🔀"
+            case "multiedit": icon = "📝"
+            case "glob": icon = "🔎"
+            case "todoread": icon = "📋"
+            case "todowrite": icon = "✅"
             default: icon = "🔧"
             }
 

@@ -69,6 +69,33 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     // Draw Things generation settings (passthrough from sender)
     var drawThingsSettings: DrawThingsSettings?
 
+    // Code session state (for remote dispatch to macOS with code execution)
+    var codeSessionIsActive: Bool = false
+    var codeSessionWorkspacePaths: [String]? = nil
+
+    // Remote code session control (for controlling code session from iOS → macOS)
+    var codeSessionControl: CodeSessionControl? = nil
+
+    /// A remote control command for the macOS code session (sent from iOS, processed on macOS)
+    struct CodeSessionControl: Codable, Equatable {
+        enum Action: String, Codable {
+            case setMode           // stringValue = "code" or "plan"
+            case stop              // stop the agentic loop
+            case setAutoApproveReads
+            case setAutoApproveEdits
+            case setAutoApproveCommands
+            case setAutoDiagnostics
+            case setAutoFormat
+            case addToWhitelist    // stringValue = command to add
+            case removeFromWhitelist // stringValue = command to remove
+            case addToDangerous    // stringValue = command
+            case removeFromDangerous // stringValue = command
+        }
+        var action: Action
+        var boolValue: Bool?
+        var stringValue: String?
+    }
+
     struct VideoSettings: Codable, Equatable {
         // Sora 2 (OpenAI)
         var soraVideoSize: String?          // e.g. "1280x720", "1920x1080"

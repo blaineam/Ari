@@ -710,6 +710,17 @@ struct ChatView: View {
     @AppStorage("SoraVideoSize") private var soraVideoSize = "1280x720"
     @AppStorage("SoraVideoDuration") private var soraVideoDuration = 8
 
+    // DALL-E / OpenAI image generation settings
+    @AppStorage("ImageGeneration_Size") private var imageGenSize = "1024x1024"
+    @AppStorage("ImageGeneration_Quality") private var imageGenQuality = "auto"
+
+    // Draw Things image generation settings
+    @AppStorage("DrawThings_Steps") private var dtSteps = 20
+    @AppStorage("DrawThings_GuidanceScale") private var dtGuidanceScale = 7.0
+    @AppStorage("DrawThings_Width") private var dtWidth = 1024
+    @AppStorage("DrawThings_Height") private var dtHeight = 1024
+    @AppStorage("DrawThings_Seed") private var dtSeed = -1
+
     private var codeSessionPlaceholder: String {
         #if os(macOS)
         return codeSessionManager.isActive ? "Ask Ari about your code..." : "Ask Ari anything..."
@@ -1109,21 +1120,30 @@ struct ChatView: View {
             // User approved tool calls in CodeSessionView — execute them and continue the agentic loop
             let codeSession = codeSessionManager
             guard codeSession.isActive, codeSession.hasApprovedCalls else { return }
-            guard codeSession.activeConversationID != nil || chatModel.current?.id != nil else { return }
+            let convID = codeSession.activeConversationID ?? chatModel.current?.id
+            guard let conversationID = convID else { return }
+
+            // Dismiss the approval notification since the user has acted
+            NotificationManager.shared.dismissApprovalNotification()
 
             Task {
                 let results = await codeSession.executeApprovedToolCalls()
                 guard !results.isEmpty else { return }
 
-                // Format tool results for re-query — executeQuery handles adding to messages/history
                 let resultText = ToolCallParser.formatResults(results)
+                guard let conversationBot = await MainActor.run(body: { conversationBots[conversationID] }) else { return }
 
                 await MainActor.run {
-                    // Set tool results as pending message and re-query to continue the agentic loop
-                    pendingUserMessage = resultText
-                    executeQuery()
+                    // Launch ephemeral agentic loop — tool results never go to conv.messages
+                    codeSession.agenticLoopTask = Task {
+                        await self.runAgenticLoop(conversationID: conversationID, bot: conversationBot, initialResult: resultText)
+                    }
                 }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openCodeSessionViewForApproval)) { _ in
+            // User tapped the "Approval needed" notification — open CodeSessionView
+            showingCodeSessionSheet = true
         }
         #endif
         .onChange(of: useSelectedModel) { _, _ in
@@ -1899,8 +1919,87 @@ struct ChatView: View {
                 }
             }
 
+            // Draw Things image generation settings
+            if useSelectedModel && selectedCloudProvider == .drawThings && !selectedDrawThingsModel.isEmpty {
+                Menu {
+                    Picker("Steps", selection: $dtSteps) {
+                        Text("10").tag(10)
+                        Text("15").tag(15)
+                        Text("20").tag(20)
+                        Text("25").tag(25)
+                        Text("30").tag(30)
+                        Text("40").tag(40)
+                        Text("50").tag(50)
+                        Text("75").tag(75)
+                        Text("100").tag(100)
+                        Text("150").tag(150)
+                    }
+
+                    Menu {
+                        ForEach([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 7.5, 8.0, 9.0, 10.0, 12.0, 15.0, 20.0], id: \.self) { scale in
+                            Button(String(format: "%.1f", scale)) {
+                                dtGuidanceScale = scale
+                            }
+                        }
+                    } label: {
+                        Text("Guidance Scale: \(String(format: "%.1f", dtGuidanceScale))")
+                    }
+
+                    Picker("Width", selection: $dtWidth) {
+                        Text("256").tag(256)
+                        Text("384").tag(384)
+                        Text("512").tag(512)
+                        Text("640").tag(640)
+                        Text("768").tag(768)
+                        Text("1024").tag(1024)
+                    }
+
+                    Picker("Height", selection: $dtHeight) {
+                        Text("256").tag(256)
+                        Text("384").tag(384)
+                        Text("512").tag(512)
+                        Text("640").tag(640)
+                        Text("768").tag(768)
+                        Text("1024").tag(1024)
+                    }
+
+                    Menu {
+                        Button("Random (-1)") { dtSeed = -1 }
+                        Button("0") { dtSeed = 0 }
+                        Button("42") { dtSeed = 42 }
+                        Button("123") { dtSeed = 123 }
+                        Button("1000") { dtSeed = 1000 }
+                    } label: {
+                        Text("Seed: \(dtSeed == -1 ? "Random" : "\(dtSeed)")")
+                    }
+                } label: {
+                    Label("Draw Things Settings", systemImage: "paintbrush.pointed")
+                }
+            }
+
+            // OpenAI / DALL-E image generation settings
+            if useSelectedModel && selectedCloudProvider == .openai &&
+               !(KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) ?? "").isEmpty {
+                Menu {
+                    Picker("Size", selection: $imageGenSize) {
+                        Text("Square (1024×1024)").tag("1024x1024")
+                        Text("Landscape (1792×1024)").tag("1792x1024")
+                        Text("Portrait (1024×1792)").tag("1024x1792")
+                    }
+
+                    Picker("Quality", selection: $imageGenQuality) {
+                        Text("Auto").tag("auto")
+                        Text("Standard").tag("standard")
+                        Text("HD").tag("hd")
+                        Text("Low").tag("low")
+                    }
+                } label: {
+                    Label("Image Settings", systemImage: "photo.artframe")
+                }
+            }
+
             // Show image generation for OpenAI and Grok
-            if useSelectedModel && 
+            if useSelectedModel &&
                ((selectedCloudProvider == .openai && !(KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) ?? "").isEmpty) ||
                 (selectedCloudProvider == .grok && !(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) ?? "").isEmpty)) {
                 Button(action: {
@@ -2507,6 +2606,16 @@ struct ChatView: View {
                     inlineToolCallApprovalView
                     #endif
 
+                    // Live code session activity feed — shows last 5 tool actions while running
+                    #if os(macOS)
+                    if codeSessionManager.isActive && codeSessionManager.agenticLoopTask != nil {
+                        CodeSessionLiveActivityView(sessionManager: codeSessionManager)
+                            .id("live-session-\(codeSessionManager.executedResults.count)-\(codeSessionManager.currentToolName ?? "")")
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 4)
+                    }
+                    #endif
+
                     Color.clear
                         .frame(height: 1)
                         .id("bottom")
@@ -3017,24 +3126,101 @@ struct ChatView: View {
             // Code session active indicator (macOS only)
             #if os(macOS)
             if codeSessionManager.isActive {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(Color.green)
-                        .frame(width: 8, height: 8)
+                HStack(spacing: 6) {
+                    // Mode picker — switch between Code and Plan mode
+                    Picker("", selection: Binding(
+                        get: { codeSessionManager.sessionMode },
+                        set: { newMode in DispatchQueue.main.async { codeSessionManager.sessionMode = newMode } }
+                    )) {
+                        Text("Code").tag(CodeSessionManager.SessionMode.code)
+                        Text("Plan").tag(CodeSessionManager.SessionMode.plan)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 100)
+                    .help("Switch between Code and Plan mode")
+                    .onChange(of: codeSessionManager.sessionMode) { oldMode, newMode in
+                        // When user manually switches from Plan → Code, write the plan into conv.messages
+                        guard oldMode == .plan, newMode == .code,
+                              let convID = codeSessionManager.activeConversationID ?? chatModel.current?.id else { return }
+                        Task {
+                            await manualPlanModeWriteToHistory(conversationID: convID)
+                        }
+                    }
 
-                    Text("Code Mode")
-                        .font(.caption)
-                        .fontWeight(.medium)
-                        .foregroundColor(.primary)
-
+                    // Workspace name
                     let names = codeSessionManager.workspaceURLs.map(\.lastPathComponent)
-                    Text(names.joined(separator: ", "))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    if !names.isEmpty {
+                        Text(names.joined(separator: ", "))
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: 90)
+                    }
+
+                    // Current running tool status — shows human-readable description like "Read src/main.swift"
+                    if let description = codeSessionManager.currentToolSummary {
+                        HStack(spacing: 4) {
+                            ProgressView()
+                                .scaleEffect(0.5)
+                                .frame(width: 10, height: 10)
+                            Text(description)
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(maxWidth: 200)
+                        }
+                    } else if codeSessionManager.agenticLoopTask != nil {
+                        HStack(spacing: 4) {
+                            ProgressView()
+                                .scaleEffect(0.5)
+                                .frame(width: 10, height: 10)
+                            Text("Starting…")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
 
                     Spacer()
+
+                    // Token count & estimated cost
+                    if codeSessionManager.sessionMetrics.totalTokens > 0 {
+                        let t = codeSessionManager.sessionMetrics.totalTokens
+                        Text(t >= 1000 ? "\(t / 1000).\((t % 1000) / 100)k tok" : "\(t) tok")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        if codeSessionManager.sessionMetrics.totalCost > 0.0001 {
+                            Text(String(format: "$%.3f", codeSessionManager.sessionMetrics.totalCost))
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    // Tool-call step counter (each step = one LLM→tools→results round-trip)
+                    if codeSessionManager.currentIterationCount > 0 {
+                        Text("\(codeSessionManager.currentIterationCount) steps")
+                            .font(.caption2)
+                            .foregroundColor(codeSessionManager.isAtIterationLimit ? .red : .secondary)
+                            .help("Number of tool-call round-trips so far (max \(CodeSessionManager.maxAgenticIterations))")
+                    }
+
+                    // Stop button when agentic loop is running
+                    if codeSessionManager.agenticLoopTask != nil {
+                        Button {
+                            codeSessionManager.stopAgenticLoop()
+                        } label: {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                                .background(Color.red)
+                                .cornerRadius(4)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Stop code session")
+                    }
 
                     // Add workspace button
                     Button(action: {
@@ -3043,7 +3229,7 @@ struct ChatView: View {
                         }
                     }) {
                         Image(systemName: "plus.circle")
-                            .font(.system(size: 14))
+                            .font(.system(size: 13))
                     }
                     .buttonStyle(PlainButtonStyle())
                     .help("Add workspace folder")
@@ -3053,14 +3239,14 @@ struct ChatView: View {
                         codeSessionManager.deactivateWorkspace(chatModel: chatModel)
                     }) {
                         Image(systemName: "xmark.circle")
-                            .font(.system(size: 14))
+                            .font(.system(size: 13))
                     }
                     .buttonStyle(PlainButtonStyle())
                     .help("Deactivate code session")
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.green.opacity(0.1))
+                .padding(.vertical, 6)
+                .background(codeSessionManager.sessionMode == .plan ? Color.orange.opacity(0.12) : Color.green.opacity(0.1))
                 .cornerRadius(8)
                 .padding(.horizontal, 12)
             }
@@ -4515,11 +4701,11 @@ struct ChatView: View {
     // Handle bot response for a specific conversation (called after bot.respond() completes)
     private func handleBotResponseForConversation(conversationID: UUID, bot conversationBot: Bot) async {
         print("🤖 Handling bot response for conversation: \(conversationID)")
-        
+
         #if os(iOS)
         updateIdleTimerState()
         #endif
-        
+
         // Get model info from the bot that actually generated the response
         let (provider, model) = await MainActor.run { (conversationBot.lastUsedProvider, conversationBot.lastUsedModel) }
 
@@ -4529,10 +4715,8 @@ struct ChatView: View {
 
         let result = await MainActor.run { () -> (Conversation?, Bool) in
             if let current = chatModel.current, current.id == conversationID {
-                // Still on the same conversation
                 return (current, true)
             } else {
-                // User switched conversations - find the original conversation
                 if let original = chatModel.conversations.first(where: { $0.id == conversationID }) {
                     return (original, false)
                 } else if let original = chatModel.privateConversations.first(where: { $0.id == conversationID }) {
@@ -4552,17 +4736,58 @@ struct ChatView: View {
             return
         }
 
-        // Update the conversation with bot response
-        await MainActor.run {
-            // Get the response content from the correct source
-            let botResponseContent: String
+        // Extract bot response content (needed before any conv.messages mutation)
+        let botResponseContent: String = await MainActor.run {
             let cloudOutput = conversationBot.selectedModelClient.output
-            if !cloudOutput.isEmpty {
-                botResponseContent = cloudOutput
-            } else {
-                botResponseContent = conversationBot.response
-            }
+            return !cloudOutput.isEmpty ? cloudOutput : conversationBot.response
+        }
 
+        // MARK: Code Session Ephemeral Loop — intercept BEFORE updating conv.messages
+        // When code session is active and the response has tool calls, we suppress adding
+        // the intermediate response to chat history and instead run the agentic loop task.
+        #if os(macOS)
+        if codeSessionManager.isActive {
+            let parsedCalls = ToolCallParser.parse(from: botResponseContent)
+            if !parsedCalls.isEmpty {
+                // Remove the streaming placeholder that was added during streaming
+                await MainActor.run {
+                    if let lastBotIdx = conversation.messages.indices.reversed().first(where: {
+                        !conversation.messages[$0].isCurrentUser &&
+                        conversation.messages[$0].content != defaultMessage.content
+                    }) {
+                        // Replace with a compact "working" indicator to avoid empty chat
+                        conversation.messages[lastBotIdx].content = "🔧 Running code session..."
+                        chatModel.update(conversation)
+                        if isCurrentConversation {
+                            chatModel.current = conversation
+                            chatModel.objectWillChange.send()
+                        }
+                    }
+                }
+
+                // Execute tool calls via the new agentic loop task (ephemeral — no conv.messages pollution)
+                let didHandleToolCalls = await handleToolCallsIfNeeded(conversationID: conversationID, bot: conversationBot)
+                if didHandleToolCalls { return }
+            }
+        }
+        #endif
+
+        // Normal path: update conv.messages with bot response
+        // When code session is active, never write raw tool-call JSON to conv.messages.
+        // If the response contains tool calls, use a placeholder so the chat history stays clean.
+        // handleToolCallsIfNeeded (called below) will launch the agentic loop to process them.
+        #if os(macOS)
+        let normalPathContent: String
+        if codeSessionManager.isActive && !ToolCallParser.parse(from: botResponseContent).isEmpty {
+            normalPathContent = "🔧 Running code session..."
+        } else {
+            normalPathContent = botResponseContent
+        }
+        #else
+        let normalPathContent = botResponseContent
+        #endif
+
+        await MainActor.run {
             // Find the last AI message to update (for streaming responses)
             var lastAIMessageIndex: Int? = nil
             var hasUserMessageAfterLastAI = false
@@ -4571,8 +4796,6 @@ struct ChatView: View {
                 if !conversation.messages[i].isCurrentUser &&
                    conversation.messages[i].content != defaultMessage.content {
                     lastAIMessageIndex = i
-
-                    // Check if there are any user messages after this AI message
                     for j in (i+1)..<conversation.messages.count {
                         if conversation.messages[j].isCurrentUser {
                             hasUserMessageAfterLastAI = true
@@ -4584,30 +4807,21 @@ struct ChatView: View {
             }
 
             if let index = lastAIMessageIndex, !hasUserMessageAfterLastAI {
-                // Update existing AI message
-                conversation.messages[index].content = botResponseContent
+                // Update existing AI message (e.g. placeholder "🔧 Running code session..." → final)
+                conversation.messages[index].content = normalPathContent
                 conversation.messages[index].generatedByProvider = provider
                 conversation.messages[index].generatedByModel = model
-
-                // Save to the target conversation
                 chatModel.update(conversation)
-
-                // Only update current conversation UI if we're still viewing it
                 if isCurrentConversation {
                     chatModel.current = conversation
                     chatModel.objectWillChange.send()
                 }
             } else {
-                // Create a new AI message
-                var newAIMessage = Message(content: botResponseContent, isCurrentUser: false)
+                var newAIMessage = Message(content: normalPathContent, isCurrentUser: false)
                 newAIMessage.generatedByProvider = provider
                 newAIMessage.generatedByModel = model
                 conversation.messages.append(newAIMessage)
-
-                // Save to the target conversation
                 chatModel.update(conversation)
-
-                // Only update current conversation UI if we're still viewing it
                 if isCurrentConversation {
                     chatModel.current = conversation
                     chatModel.objectWillChange.send()
@@ -4616,21 +4830,150 @@ struct ChatView: View {
             }
         }
 
-        // MARK: Agentic Tool Call Detection
-        // CRITICAL: Must run BEFORE resetStateAfterBotFinishes, because reset destroys
-        // the bot instance and clears conversationsLoading — both needed for re-query.
+        // MARK: Agentic Tool Call Detection (fallback for approval-required tools)
         #if os(macOS)
         let didHandleToolCalls = await handleToolCallsIfNeeded(conversationID: conversationID, bot: conversationBot)
         if didHandleToolCalls {
-            // Tool calls found and auto-executed — the agentic loop re-queries the LLM,
-            // which will call handleBotResponseForConversation again when done.
-            // Skip reset so the bot instance stays alive for the next round.
+            // Tool calls were found by the fallback parser. Ensure the bot message in conv.messages
+            // shows the placeholder and never contains raw tool-call JSON.
+            await MainActor.run {
+                let candidates = [
+                    chatModel.current,
+                    chatModel.conversations.first(where: { $0.id == conversationID }),
+                    chatModel.privateConversations.first(where: { $0.id == conversationID })
+                ].compactMap { $0 }
+                if var c = candidates.first(where: { $0.id == conversationID }) ?? candidates.first {
+                    if let lastBotIdx = c.messages.indices.reversed().first(where: {
+                        !c.messages[$0].isCurrentUser && c.messages[$0].content != defaultMessage.content
+                    }) {
+                        // Only overwrite if the message currently contains tool-call-like JSON
+                        let current = c.messages[lastBotIdx].content
+                        if current.contains("{\"tool\":") || current.contains("<function_calls>") {
+                            c.messages[lastBotIdx].content = "🔧 Running code session..."
+                            chatModel.update(c)
+                            if chatModel.current?.id == c.id { chatModel.current = c }
+                        }
+                    }
+                }
+            }
             return
         }
         #endif
 
+        // Auto-generate AI title after first exchange (if still default "New Chat")
+        await generateAutoTitleIfNeeded(conversationID: conversationID, bot: conversationBot)
+
         // Clean up and reset state (only if no tool calls were processed)
         resetStateAfterBotFinishes(conversationID: conversationID)
+    }
+
+    /// Auto-generate a short descriptive title using the LLM after the first exchange.
+    private func generateAutoTitleIfNeeded(conversationID: UUID, bot conversationBot: Bot) async {
+        // Only generate if title is still default
+        let shouldGenerate = await MainActor.run { () -> (Bool, String, String, ModelProvider, String) in
+            let conv: Conversation?
+            if chatModel.current?.id == conversationID {
+                conv = chatModel.current
+            } else {
+                conv = chatModel.conversations.first(where: { $0.id == conversationID })
+                    ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
+            }
+            guard let c = conv else { return (false, "", "", .local, "") }
+            // Only auto-title after the first full exchange (≥ 2 real messages) and when title is still default
+            let realMessages = c.messages.filter { $0.content != defaultMessage.content && !ToolCallParser.isToolResultMessage($0.content) }
+            guard c.title == "New Chat" || c.title.hasSuffix("...") || realMessages.count == 2 else { return (false, "", "", .local, "") }
+            // Check if the title looks like a raw message truncation (starts with letter, has no special structure)
+            guard realMessages.count >= 2 else { return (false, "", "", .local, "") }
+            let firstUserMsg = realMessages.first(where: { $0.isCurrentUser })?.content ?? ""
+            let firstAIMsg = realMessages.first(where: { !$0.isCurrentUser })?.content.prefix(300) ?? ""
+            guard !firstUserMsg.isEmpty else { return (false, "", "", .local, "") }
+            return (true, firstUserMsg, String(firstAIMsg), conversationBot.lastUsedProvider, conversationBot.lastUsedModel)
+        }
+
+        guard shouldGenerate.0 else { return }
+        let (_, userMsg, aiMsg, provider, model) = shouldGenerate
+
+        // Skip if provider is local — no API key to make the title call
+        guard provider != .local else { return }
+
+        let titlePrompt = """
+        Generate a 3-6 word title for a conversation that starts with:
+        User: \(userMsg.prefix(200))
+        Assistant: \(aiMsg.prefix(200))
+
+        Requirements:
+        - 3 to 6 words maximum
+        - No quotes, colons, or punctuation at the end
+        - Descriptive and specific, not generic
+        - Just the title text, nothing else
+        """
+
+        do {
+            let titleResponse: String
+            switch provider {
+            case .anthropic:
+                guard let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty else { return }
+                // Use haiku for fast, cheap title generation
+                titleResponse = try await conversationBot.selectedModelClient.makeAnthropicRequest(
+                    prompt: titlePrompt,
+                    model: model.contains("haiku") ? model : "claude-haiku-4-5",
+                    apiKey: key,
+                    history: []
+                )
+            case .openai:
+                guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty else { return }
+                titleResponse = try await conversationBot.selectedModelClient.makeOpenAIRequest(
+                    prompt: titlePrompt,
+                    model: model.contains("mini") ? model : "gpt-4o-mini",
+                    apiKey: key,
+                    history: []
+                )
+            case .gemini:
+                guard let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !key.isEmpty else { return }
+                titleResponse = try await conversationBot.selectedModelClient.makeGeminiRequest(
+                    prompt: titlePrompt,
+                    model: "gemini-2.0-flash",
+                    apiKey: key,
+                    history: []
+                )
+            case .grok:
+                guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty else { return }
+                titleResponse = try await conversationBot.selectedModelClient.makeGrokRequest(
+                    prompt: titlePrompt,
+                    model: "grok-3-mini",
+                    apiKey: key,
+                    history: []
+                )
+            default:
+                return
+            }
+
+            let cleanTitle = titleResponse
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+                .components(separatedBy: "\n").first ?? ""
+            let finalTitle = cleanTitle.count > 60 ? String(cleanTitle.prefix(60)) : cleanTitle
+
+            guard !finalTitle.isEmpty else { return }
+
+            await MainActor.run {
+                if var conv = chatModel.conversations.first(where: { $0.id == conversationID })
+                    ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
+                    ?? chatModel.current {
+                    if conv.id == conversationID && (conv.title == "New Chat" || conv.title.hasSuffix("...")) {
+                        conv.title = finalTitle
+                        chatModel.update(conv)
+                        if chatModel.current?.id == conversationID {
+                            chatModel.current = conv
+                        }
+                        print("🏷️ Auto-title generated: '\(finalTitle)'")
+                    }
+                }
+            }
+        } catch {
+            // Silent failure — auto-title is best-effort
+            print("🏷️ Auto-title generation failed: \(error.localizedDescription)")
+        }
     }
 
     #if os(macOS)
@@ -4663,6 +5006,48 @@ struct ChatView: View {
             print("🛠️ [CodeSession]   → \(call.tool): \(call.description) [status: \(call.status.rawValue)]")
         }
 
+        // Record token usage for this agentic turn.
+        // Prefer real counts reported by the API; fall back to char/4 estimation when unavailable.
+        await MainActor.run {
+            let client     = conversationBot.selectedModelClient
+            let realInput  = client.lastInputTokens
+            let realOutput = client.lastOutputTokens
+            let inputToks  = realInput  > 0 ? realInput  : max(1, responseText.count / 4)
+            let outputToks = realOutput > 0 ? realOutput : max(1, responseText.count / 4)
+            let provider   = conversationBot.lastUsedProvider
+            let model      = conversationBot.lastUsedModel
+            codeSession.sessionMetrics.addUsage(
+                prompt: inputToks,
+                completion: outputToks,
+                provider: provider.rawValue,
+                model: model
+            )
+            _ = codeSession.incrementIteration()
+            if codeSession.isAtIterationLimit {
+                print("🛠️ [CodeSession] ⚠️ Reached max agentic iterations (\(CodeSessionManager.maxAgenticIterations))")
+            }
+        }
+
+        // Doom loop detection: if no tool calls were returned due to loop detection, inject break message
+        let doomLoopDetected = await MainActor.run { codeSession.didDetectDoomLoop }
+        if doomLoopDetected {
+            print("🛠️ [CodeSession] Doom loop — injecting break message")
+            await MainActor.run {
+                if var conv = chatModel.current ?? chatModel.conversations.first(where: { $0.id == conversationID }) {
+                    let breakMsg = Message(
+                        content: "⚠️ **Loop detected**: you've repeated the same tool call \(CodeSessionManager.shared.doomLoopThreshold) times in a row. Please try a different approach. What were you attempting? I can help you find an alternative strategy.",
+                        isCurrentUser: false
+                    )
+                    conv.messages.append(breakMsg)
+                    chatModel.update(conv)
+                    if chatModel.current?.id == conv.id { chatModel.current = conv }
+                    conversationsLoading.remove(conversationID)
+                    loading = false
+                }
+            }
+            return true
+        }
+
         // Check the QUEUED status (set by parseAndQueueToolCalls auto-approval logic)
         let hasAutoApproved = await MainActor.run {
             codeSession.pendingToolCalls.contains { $0.status == .approved }
@@ -4676,17 +5061,16 @@ struct ChatView: View {
             let results = await codeSession.executeApprovedToolCalls()
 
             if !results.isEmpty {
-                // Format tool results for re-query — executeQuery handles adding to messages/history
                 let resultText = ToolCallParser.formatResults(results)
 
                 await MainActor.run {
-                    // Remove conversation from loading set so executeQuery can re-add it
                     conversationsLoading.remove(conversationID)
                     loading = false
 
-                    // Set the tool results as the pending message and re-query
-                    pendingUserMessage = resultText
-                    executeQuery()
+                    // Launch ephemeral agentic loop — tool results never go to conv.messages
+                    codeSession.agenticLoopTask = Task {
+                        await self.runAgenticLoop(conversationID: conversationID, bot: conversationBot, initialResult: resultText)
+                    }
                 }
             }
         }
@@ -4704,10 +5088,389 @@ struct ChatView: View {
                 loading = false
                 // Store the conversation ID so the approval handler knows which conversation to resume
                 codeSession.activeConversationID = conversationID
+
+                // Fire a push notification so the user can approve even if Ari isn't in focus
+                let pendingCalls = codeSession.pendingToolCalls.filter { $0.status == .pending }
+                NotificationManager.shared.postToolApprovalNotification(toolCalls: pendingCalls)
             }
         }
 
         return true
+    }
+
+    // MARK: - Ephemeral Agentic Loop
+
+    /// Drives the code-session agentic loop after the initial tool calls are detected.
+    /// Tool results are fed directly into bot.history — they NEVER appear in conv.messages.
+    /// Only the final LLM response (the one with no tool calls) is written to conv.messages.
+    private func runAgenticLoop(conversationID: UUID, bot conversationBot: Bot, initialResult: String) async {
+        let codeSession = codeSessionManager
+        var result = initialResult
+        var finishedCleanly = false
+
+        await MainActor.run {
+            codeSession.resetIterationCount()
+            codeSession.agenticLoopStartTime = Date()
+        }
+
+        defer {
+            // Always clean up loading state and agenticLoopTask on the MainActor
+            let convID = conversationID
+            Task { @MainActor in
+                codeSession.agenticLoopTask = nil
+                codeSession.agenticLoopStartTime = nil
+                conversationsLoading.remove(convID)
+                loading = false
+            }
+        }
+
+        while !Task.isCancelled {
+            // Set loading indicator
+            await MainActor.run {
+                conversationsLoading.insert(conversationID)
+                loading = true
+            }
+
+            // Check if the user injected an interrupt message while we were running
+            let interrupt: String? = await MainActor.run {
+                let msg = codeSession.pendingInterruptMessage
+                codeSession.pendingInterruptMessage = nil
+                return msg
+            }
+            if let interrupt = interrupt {
+                // Add user interrupt to conv.messages so it appears in chat
+                await MainActor.run {
+                    let convArr = [
+                        chatModel.current,
+                        chatModel.conversations.first(where: { $0.id == conversationID }),
+                        chatModel.privateConversations.first(where: { $0.id == conversationID })
+                    ].compactMap { $0 }
+                    if var c = convArr.first(where: { $0.id == conversationID }) ?? convArr.first {
+                        c.messages.append(Message(content: interrupt, isCurrentUser: true))
+                        chatModel.update(c)
+                        if chatModel.current?.id == c.id { chatModel.current = c }
+                    }
+                }
+                // Prepend the interrupt to the next query
+                result = interrupt + "\n\n[Context — previous tool results]:\n" + result
+            }
+
+            // Auto-compact history if it's getting too long (prevents context window overflow)
+            await compactHistoryIfNeeded(bot: conversationBot)
+
+            // Call bot.respond() with tool results — internally appends to history
+            // handleBotResponse() streaming updates are suppressed by agenticLoopTask != nil guard
+            await conversationBot.respond(to: result, with: [NSImage](), conversationID: conversationID)
+
+            if Task.isCancelled { break }
+
+            // Read the completed response
+            let response: String = await MainActor.run {
+                let cloudOut = conversationBot.selectedModelClient.output
+                return !cloudOut.isEmpty ? cloudOut : conversationBot.response
+            }
+
+            // Track token usage for this agentic loop iteration.
+            // Use real API-reported counts when available, otherwise estimate from char count.
+            await MainActor.run {
+                let client     = conversationBot.selectedModelClient
+                let realInput  = client.lastInputTokens
+                let realOutput = client.lastOutputTokens
+                let inputToks  = realInput  > 0 ? realInput  : max(1, result.count / 4)
+                let outputToks = realOutput > 0 ? realOutput : max(1, response.count / 4)
+                let provider   = conversationBot.lastUsedProvider
+                let model      = conversationBot.lastUsedModel
+                codeSession.sessionMetrics.addUsage(
+                    prompt: inputToks,
+                    completion: outputToks,
+                    provider: provider.rawValue,
+                    model: model
+                )
+            }
+
+            // Parse tool calls from response
+            let toolCalls: [ToolCall] = await MainActor.run {
+                codeSession.parseAndQueueToolCalls(from: response)
+            }
+
+            // Doom loop detection
+            let doomLoop: Bool = await MainActor.run { codeSession.didDetectDoomLoop }
+            if doomLoop {
+                await agenticLoopWritePlaceholder(
+                    conversationID: conversationID,
+                    content: "⚠️ **Loop detected**: the same tool call was repeated \(codeSession.doomLoopThreshold) times. Stopping to prevent an infinite loop. Please try a different approach.",
+                    bot: conversationBot
+                )
+                finishedCleanly = true
+                break
+            }
+
+            if toolCalls.isEmpty {
+                // No tool calls in this response — it's the final answer; write it to chat
+                await agenticLoopWriteFinal(conversationID: conversationID, response: response, bot: conversationBot)
+                finishedCleanly = true
+                break
+            }
+
+            // Check for calls that need user approval
+            let needsApproval: Bool = await MainActor.run {
+                codeSession.pendingToolCalls.contains { $0.status == .pending }
+            }
+            if needsApproval {
+                await MainActor.run {
+                    conversationsLoading.remove(conversationID)
+                    loading = false
+                    codeSession.activeConversationID = conversationID
+                    // agenticLoopTask is cleared in defer — don't clear here; the approval handler
+                    // will create a new Task for the next iteration
+                    codeSession.agenticLoopTask = nil
+
+                    // Post a push notification so the user can approve even if Ari is in background
+                    let pendingCalls = codeSession.pendingToolCalls.filter { $0.status == .pending }
+                    NotificationManager.shared.postToolApprovalNotification(toolCalls: pendingCalls)
+                }
+                return  // Approval handler restarts the loop when user approves
+            }
+
+            // Track iteration count
+            let underLimit: Bool = await MainActor.run { codeSession.incrementIteration() }
+            if !underLimit {
+                await agenticLoopWritePlaceholder(
+                    conversationID: conversationID,
+                    content: "⚠️ **Agentic loop stopped**: reached the maximum of \(CodeSessionManager.maxAgenticIterations) tool-call iterations. Review the changes so far and send a new message to continue.",
+                    bot: conversationBot
+                )
+                finishedCleanly = true
+                break
+            }
+
+            // Execute approved tool calls
+            let results = await codeSession.executeApprovedToolCalls()
+            if results.isEmpty { break }
+            result = ToolCallParser.formatResults(results)
+
+            // If plan_submit was approved, write the plan into conv.messages now so the user can see it
+            if let planContent = await MainActor.run(resultType: Optional<String>.self, body: {
+                let p = codeSession.pendingPlanForHistory
+                codeSession.pendingPlanForHistory = nil
+                return p
+            }) {
+                await writePlanToConversationHistory(planContent, conversationID: conversationID, bot: conversationBot)
+            }
+        }
+
+        // If we exited due to cancellation, write an interrupted message
+        if Task.isCancelled || !finishedCleanly {
+            await agenticLoopWritePlaceholder(
+                conversationID: conversationID,
+                content: "⏹ Code session interrupted.",
+                bot: conversationBot
+            )
+        }
+
+        // Trigger auto-title generation after the session completes
+        if finishedCleanly {
+            await generateAutoTitleIfNeeded(conversationID: conversationID, bot: conversationBot)
+        }
+
+        resetStateAfterBotFinishes(conversationID: conversationID)
+    }
+
+    /// Called when user manually switches from Plan → Code mode via the Picker.
+    /// Reads the current plan.md and writes it to conv.messages if found.
+    private func manualPlanModeWriteToHistory(conversationID: UUID) async {
+        // First check if plan_submit already set pendingPlanForHistory
+        let pending: String? = await MainActor.run {
+            let p = codeSessionManager.pendingPlanForHistory
+            codeSessionManager.pendingPlanForHistory = nil
+            return p
+        }
+        // Fall back to reading the plan file directly
+        var planContent: String? = pending
+        if planContent == nil {
+            planContent = await MainActor.run { codeSessionManager.readPlanFileContent() }
+        }
+        guard let plan = planContent, !plan.isEmpty else { return }
+
+        await MainActor.run {
+            let candidates = [
+                chatModel.current,
+                chatModel.conversations.first(where: { $0.id == conversationID }),
+                chatModel.privateConversations.first(where: { $0.id == conversationID })
+            ].compactMap { $0 }
+            guard var c = candidates.first(where: { $0.id == conversationID }) ?? candidates.first else { return }
+
+            let msg = Message(
+                content: "## 📋 Plan (ready to implement)\n\n" + plan,
+                isCurrentUser: false
+            )
+            c.messages.append(msg)
+            chatModel.update(c)
+            if chatModel.current?.id == c.id {
+                chatModel.current = c
+                chatModel.objectWillChange.send()
+            }
+        }
+    }
+
+    /// Write the approved plan into conv.messages so it appears in chat history.
+    /// Called by runAgenticLoop after plan_submit is approved by the user.
+    private func writePlanToConversationHistory(_ planContent: String, conversationID: UUID, bot conversationBot: Bot) async {
+        await MainActor.run {
+            let candidates = [
+                chatModel.current,
+                chatModel.conversations.first(where: { $0.id == conversationID }),
+                chatModel.privateConversations.first(where: { $0.id == conversationID })
+            ].compactMap { $0 }
+            guard var c = candidates.first(where: { $0.id == conversationID }) ?? candidates.first else { return }
+
+            // Write the plan as a bot message with a clear header
+            var msg = Message(
+                content: "## 📋 Plan (ready to implement)\n\n" + planContent,
+                isCurrentUser: false
+            )
+            msg.generatedByProvider = conversationBot.lastUsedProvider
+            msg.generatedByModel = conversationBot.lastUsedModel
+            c.messages.append(msg)
+            chatModel.update(c)
+            if chatModel.current?.id == c.id {
+                chatModel.current = c
+                chatModel.objectWillChange.send()
+            }
+        }
+    }
+
+    /// Auto-compact bot.history when it exceeds the context threshold.
+    /// Summarizes older messages using an ephemeral bot, keeping the most recent turns intact.
+    /// This prevents context window overflow during long agentic code sessions.
+    private func compactHistoryIfNeeded(bot conversationBot: Bot) async {
+        let history = await MainActor.run { conversationBot.history }
+        let keepRecent = 20  // Keep last 20 chat entries (~10 turns)
+        guard history.count > keepRecent + 6 else { return }
+
+        let totalChars = history.reduce(0) { $0 + $1.content.count }
+        guard totalChars > 120_000 else { return }  // ~30K tokens — compact well before context limit
+
+        let oldMessages = Array(history.dropLast(keepRecent))
+        let recentMessages = Array(history.suffix(keepRecent))
+
+        // Show a live activity indicator during compaction
+        await MainActor.run { codeSessionManager.currentToolSummary = "Compacting context…" }
+        defer { Task { @MainActor in
+            if codeSessionManager.currentToolSummary == "Compacting context…" {
+                codeSessionManager.currentToolSummary = nil
+            }
+        }}
+
+        // Build history text for the summarizer — cap each message to avoid huge prompts
+        let historyText = oldMessages.map { msg in
+            let role = msg.role == .user ? "User/Tool" : "Assistant"
+            return "[\(role)]: \(msg.content.prefix(4000))"
+        }.joined(separator: "\n\n---\n\n")
+
+        let summaryPrompt = """
+        Summarize the following code session conversation history concisely. Include:
+        - What the user originally asked for
+        - Every file that was read, written, or edited (with exact paths)
+        - Commands run and their key outcomes
+        - Decisions made and approaches tried
+        - Current state of the codebase / what has been accomplished so far
+
+        Preserve all file paths, function names, and technical details exactly.
+        Be comprehensive but avoid repeating full file contents.
+
+        History to summarize:
+        \(historyText)
+        """
+
+        // Ephemeral bot — same pattern as executeSubAgent in CodeSessionManager.
+        // Uses the currently selected cloud model; history is discarded after.
+        let summaryBot = Bot(nil, false, nil, false, history: [], forceCloudModel: true)
+        await summaryBot.respond(to: summaryPrompt, with: [NSImage](), conversationID: nil)
+        let summary = await MainActor.run {
+            let out = summaryBot.selectedModelClient.output
+            return out.isEmpty ? summaryBot.response : out
+        }
+
+        guard !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            print("🗜️ [Compaction] Summary generation failed — skipping compaction")
+            return
+        }
+
+        // Replace history: one summary context message + the most recent turns kept in full
+        let compactedHistory: [Chat] = [
+            Chat(role: .user, content: "[Context Summary — Earlier Conversation]\n\(summary)\n[End Context Summary]")
+        ] + recentMessages
+
+        await MainActor.run {
+            conversationBot.history = compactedHistory
+            let newChars = compactedHistory.reduce(0) { $0 + $1.content.count }
+            print("🗜️ [Compaction] Compacted \(history.count) → \(compactedHistory.count) messages (\(totalChars) → \(newChars) chars)")
+        }
+    }
+
+    /// Write content to the "🔧 Running code session…" placeholder in conv.messages.
+    private func agenticLoopWritePlaceholder(conversationID: UUID, content: String, bot conversationBot: Bot) async {
+        await MainActor.run {
+            let candidates = [
+                chatModel.current,
+                chatModel.conversations.first(where: { $0.id == conversationID }),
+                chatModel.privateConversations.first(where: { $0.id == conversationID })
+            ].compactMap { $0 }
+            guard var c = candidates.first(where: { $0.id == conversationID }) ?? candidates.first else { return }
+
+            if let idx = c.messages.indices.reversed().first(where: {
+                !c.messages[$0].isCurrentUser && c.messages[$0].content.hasPrefix("🔧")
+            }) {
+                c.messages[idx].content = content
+                c.messages[idx].generatedByProvider = conversationBot.lastUsedProvider
+                c.messages[idx].generatedByModel = conversationBot.lastUsedModel
+            } else {
+                var msg = Message(content: content, isCurrentUser: false)
+                msg.generatedByProvider = conversationBot.lastUsedProvider
+                msg.generatedByModel = conversationBot.lastUsedModel
+                c.messages.append(msg)
+            }
+            chatModel.update(c)
+            if chatModel.current?.id == c.id {
+                chatModel.current = c
+                chatModel.objectWillChange.send()
+            }
+        }
+    }
+
+    /// Replace the running placeholder with the final LLM response and scroll into view.
+    private func agenticLoopWriteFinal(conversationID: UUID, response: String, bot conversationBot: Bot) async {
+        await MainActor.run {
+            let candidates = [
+                chatModel.current,
+                chatModel.conversations.first(where: { $0.id == conversationID }),
+                chatModel.privateConversations.first(where: { $0.id == conversationID })
+            ].compactMap { $0 }
+            guard var c = candidates.first(where: { $0.id == conversationID }) ?? candidates.first else { return }
+
+            let provider = conversationBot.lastUsedProvider
+            let model = conversationBot.lastUsedModel
+
+            if let idx = c.messages.indices.reversed().first(where: {
+                !c.messages[$0].isCurrentUser && c.messages[$0].content.hasPrefix("🔧")
+            }) {
+                c.messages[idx].content = response
+                c.messages[idx].generatedByProvider = provider
+                c.messages[idx].generatedByModel = model
+            } else {
+                var msg = Message(content: response, isCurrentUser: false)
+                msg.generatedByProvider = provider
+                msg.generatedByModel = model
+                c.messages.append(msg)
+            }
+            chatModel.update(c)
+            if chatModel.current?.id == c.id {
+                chatModel.current = c
+                chatModel.objectWillChange.send()
+                scrollID = UUID()
+            }
+        }
     }
     #endif
 
@@ -4851,13 +5614,39 @@ struct ChatView: View {
 
         // Apply image generation settings via UserDefaults (read by ModelClients)
         var origImageSize: String? = nil
+        var origImageQuality: String? = nil
         if let imgSettings = queuedPrompt.imageSettings {
             origImageSize = UserDefaults.standard.string(forKey: "ImageGeneration_Size")
+            origImageQuality = UserDefaults.standard.string(forKey: "ImageGeneration_Quality")
             if let size = imgSettings.size {
                 UserDefaults.standard.set(size, forKey: "ImageGeneration_Size")
                 print("📤 Remote dispatch: applied image size override → \(size)")
             }
+            if let quality = imgSettings.quality {
+                UserDefaults.standard.set(quality, forKey: "ImageGeneration_Quality")
+                print("📤 Remote dispatch: applied image quality override → \(quality)")
+            }
         }
+
+        // Activate code session if the sender had one active and this device can execute code
+        #if os(macOS)
+        var savedCodeSessionState: CodeSessionManager.CodeSessionState? = nil
+        if queuedPrompt.codeSessionIsActive,
+           let paths = queuedPrompt.codeSessionWorkspacePaths,
+           !paths.isEmpty {
+            await MainActor.run {
+                let existingPaths = paths.filter { FileManager.default.fileExists(atPath: $0) }
+                if !existingPaths.isEmpty {
+                    savedCodeSessionState = codeSessionManager.saveCurrentState()
+                    codeSessionManager.activateForPaths(existingPaths)
+                    codeSessionManager.activeConversationID = conversationID
+                    print("📤 Remote dispatch: activated code session with \(existingPaths.count) workspace(s)")
+                } else {
+                    print("📤 Remote dispatch: code session paths not found locally: \(paths)")
+                }
+            }
+        }
+        #endif
 
         // Execute in background — set target conversation ID and use message: parameter
         // This follows the same pattern as template/repeat background execution
@@ -4898,6 +5687,16 @@ struct ChatView: View {
             }
         }
 
+        // Restore code session state if we activated one for this dispatch
+        #if os(macOS)
+        if let savedState = savedCodeSessionState {
+            await MainActor.run {
+                codeSessionManager.restoreState(savedState)
+                print("📤 Remote dispatch: restored previous code session state")
+            }
+        }
+        #endif
+
         // Cleanup target ID and restore video settings
         await MainActor.run {
             if remoteDispatchTargetConversationID == conversationID {
@@ -4935,12 +5734,17 @@ struct ChatView: View {
                 else { UserDefaults.standard.removeObject(forKey: "DrawThings_Seed") }
             }
 
-            // Restore original image generation size
+            // Restore original image generation settings
             if queuedPrompt.imageSettings != nil {
                 if let orig = origImageSize {
                     UserDefaults.standard.set(orig, forKey: "ImageGeneration_Size")
                 } else {
                     UserDefaults.standard.removeObject(forKey: "ImageGeneration_Size")
+                }
+                if let orig = origImageQuality {
+                    UserDefaults.standard.set(orig, forKey: "ImageGeneration_Quality")
+                } else {
+                    UserDefaults.standard.removeObject(forKey: "ImageGeneration_Quality")
                 }
             }
         }
@@ -5145,11 +5949,19 @@ struct ChatView: View {
     private func handleBotResponse() {
         // SIMPLE RULE: Always find the last AI message and update it
         // If there's no AI message after the last user message, create one
-        
+
         #if os(iOS)
         updateIdleTimerState()
         #endif
-        
+
+        // During ephemeral agentic loop iterations, suppress streaming UI updates.
+        // runAgenticLoop writes the final response to conv.messages directly when done.
+        #if os(macOS)
+        if codeSessionManager.agenticLoopTask != nil && codeSessionManager.isActive {
+            return
+        }
+        #endif
+
         // Get current model info for tracking
         let (provider, model) = getCurrentModelInfo()
 
@@ -5196,6 +6008,20 @@ struct ChatView: View {
             print("🤖 ERROR: No bot found for conversation \(convID)")
             return
         }
+
+        // When code session is active and tool-call JSON has appeared in the stream, suppress
+        // further streaming updates to conv.messages. handleBotResponseForConversation (called
+        // after bot.respond() completes) will set the "🔧 Running code session..." placeholder
+        // and launch the agentic loop. This prevents raw tool-call JSON from being written to
+        // and persisted in the conversation history during the streaming phase.
+        #if os(macOS)
+        if codeSessionManager.isActive && codeSessionManager.agenticLoopTask == nil {
+            let r = conversationBot.response
+            if r.contains("{\"tool\":") || r.contains("<function_calls>") {
+                return
+            }
+        }
+        #endif
 
         // Find the last AI message to update (for streaming responses)
         // Exclude the default "How can I help?" message
@@ -6034,6 +6860,10 @@ struct ChatView: View {
         print("🛑 Stop called - cleaning up state")
         bot.stop()
         bot.working = false  // Immediately mark as not working for UI update
+        // Also stop any running code session agentic loop
+        #if os(macOS)
+        codeSessionManager.stopAgenticLoop()
+        #endif
 
         // Also stop the conversation-specific bot if one exists
         if let currentConv = chatModel.current {
@@ -7039,6 +7869,14 @@ struct ChatView: View {
             qp.imageSettings = imageSettings  // Attach image settings (size, quality)
             qp.drawThingsSettings = drawThingsSettings  // Attach Draw Things settings (steps, guidance, etc.)
 
+            // Attach code session state for remote macOS execution
+            if let conv = chatModel.current {
+                qp.codeSessionIsActive = conv.codeSessionIsActive
+                if conv.codeSessionIsActive && !conv.codeSessionWorkspacePaths.isEmpty {
+                    qp.codeSessionWorkspacePaths = conv.codeSessionWorkspacePaths
+                }
+            }
+
             dispatchProcessor.enqueue(qp)
         }
 
@@ -7286,6 +8124,42 @@ struct ChatView: View {
                 print("🔵 Using inputText/pendingUserMessage (user submission): \(messageToProcess.prefix(50))")
             }
 
+            // Reset agentic loop iteration counter on genuine user messages (not tool result re-queries)
+            #if os(macOS)
+            let isToolResultMessage = ToolCallParser.isToolResultMessage(messageToProcess)
+            if !isToolResultMessage && !isBackgroundExecution {
+                await MainActor.run {
+                    codeSessionManager.resetIterationCount()
+                }
+            }
+            // Check iteration limit before executing
+            if isToolResultMessage && codeSessionManager.isActive {
+                let atLimit = await MainActor.run { codeSessionManager.isAtIterationLimit }
+                if atLimit {
+                    await MainActor.run {
+                        conversationsLoading.remove(chatModel.current?.id ?? UUID())
+                        loading = false
+                    }
+                    print("🛠️ [CodeSession] Stopping: reached max iterations (\(CodeSessionManager.maxAgenticIterations))")
+                    // Inject a stop message to the conversation
+                    await MainActor.run {
+                        if var conv = chatModel.current {
+                            let stopMsg = Message(
+                                content: "⚠️ **Agentic loop stopped**: reached the maximum of \(CodeSessionManager.maxAgenticIterations) tool-call iterations. Please review the changes made so far and send a new message to continue.",
+                                isCurrentUser: false
+                            )
+                            conv.messages.append(stopMsg)
+                            chatModel.update(conv)
+                            chatModel.current = conv
+                            conversationsLoading.remove(conv.id)
+                            loading = false
+                        }
+                    }
+                    return
+                }
+            }
+            #endif
+
             // Capture current conversation reference early
             // If called from template/repeat execution (message parameter provided), use the target conversation
             // Otherwise, use the current conversation (this allows parallel execution in other conversations)
@@ -7461,6 +8335,20 @@ struct ChatView: View {
             // Check if this conversation is already loading
             print("🔵 Checking if conversation \(currentConversation.id) is already loading... conversationsLoading = \(conversationsLoading)")
             if conversationsLoading.contains(currentConversation.id) {
+                #if os(macOS)
+                // If an agentic loop is running, capture the message as an interrupt
+                // instead of silently dropping it — it will be injected into the loop
+                if codeSessionManager.agenticLoopTask != nil && !isBackgroundExecution {
+                    let capturedMsg = messageToProcess
+                    await MainActor.run {
+                        codeSessionManager.pendingInterruptMessage = capturedMsg
+                        inputText = ""
+                        pendingUserMessage = ""
+                    }
+                    print("🛠️ [AgenticLoop] Captured user interrupt: \(capturedMsg.prefix(60))")
+                    return
+                }
+                #endif
                 print("🔴 ⚠️ Conversation \(currentConversation.id) is already processing a request - REJECTING")
                 // Only clear inputText for direct user submissions, not background executions
                 if !isBackgroundExecution {
@@ -11696,5 +12584,121 @@ struct PrivacyBlurWrapper<Content: View>: View {
             }
     }
 }
+
+// MARK: - Code Session Live Activity View (macOS)
+#if os(macOS)
+/// Shows the last 5 tool actions inline at the bottom of the conversation while the agentic loop is running.
+struct CodeSessionLiveActivityView: View {
+    @ObservedObject var sessionManager: CodeSessionManager
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            // Terminal avatar
+            ZStack {
+                Circle()
+                    .fill(sessionManager.sessionMode == .plan ? Color.orange : Color.green)
+                    .frame(width: 26, height: 26)
+                Image(systemName: "terminal.fill")
+                    .font(.system(size: 11))
+                    .foregroundColor(.white)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                // Header row
+                HStack(spacing: 8) {
+                    Text(sessionManager.sessionMode == .plan ? "Plan Session" : "Code Session")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.secondary)
+
+                    if let startTime = sessionManager.agenticLoopStartTime {
+                        CodeSessionElapsedLabel(startTime: startTime)
+                    }
+
+                    Spacer()
+
+                    if sessionManager.currentIterationCount > 0 {
+                        Text("iter \(sessionManager.currentIterationCount)")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                // Last 5 completed tool results + currently running
+                let recent = Array(sessionManager.executedResults.suffix(5))
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(recent) { result in
+                        HStack(spacing: 5) {
+                            Image(systemName: result.success ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .font(.system(size: 9))
+                                .foregroundColor(result.success ? .green : .red)
+                            let label = result.paramSummary.map { "\(result.tool) \($0)" } ?? result.tool
+                            Text(label)
+                                .font(.caption)
+                                .foregroundColor(result.success ? .primary : .red)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    // Currently executing tool
+                    if let current = sessionManager.currentToolName {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .scaleEffect(0.55)
+                                .frame(width: 9, height: 9)
+                            let label = sessionManager.currentToolSummary.map { "\(current) \($0)" } ?? current
+                            Text(label)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    } else if recent.isEmpty {
+                        HStack(spacing: 5) {
+                            ProgressView()
+                                .scaleEffect(0.55)
+                                .frame(width: 9, height: 9)
+                            Text("Starting…")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            .background(Color(NSColor.controlBackgroundColor))
+            .cornerRadius(10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color(NSColor.separatorColor), lineWidth: 0.5)
+            )
+
+            Spacer()
+        }
+    }
+}
+
+/// Simple elapsed time label that updates every second.
+struct CodeSessionElapsedLabel: View {
+    let startTime: Date
+    @State private var elapsed: TimeInterval = 0
+    private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Text(formatElapsed(elapsed))
+            .font(.caption2)
+            .foregroundColor(.secondary)
+            .onReceive(timer) { _ in
+                elapsed = Date().timeIntervalSince(startTime)
+            }
+            .onAppear { elapsed = Date().timeIntervalSince(startTime) }
+    }
+
+    private func formatElapsed(_ t: TimeInterval) -> String {
+        let s = Int(t)
+        if s < 60 { return "\(s)s" }
+        return "\(s / 60)m \(s % 60)s"
+    }
+}
+#endif
 
 // MARK: - Extensions

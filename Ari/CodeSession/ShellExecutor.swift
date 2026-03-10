@@ -45,8 +45,64 @@ class ShellExecutor {
         "rm", "sudo", "chmod", "chown", "kill", "killall",
         "curl", "wget", "ssh", "scp", "rsync",
         "mv", "dd", "mkfs", "fdisk",
-        "open", "osascript", "launchctl"
+        "open", "osascript", "launchctl",
+        "nc", "telnet", "nmap", "netcat",
+        "shred", "truncate"
     ]
+
+    /// Patterns that are ALWAYS blocked regardless of approval — too dangerous to ever run.
+    static let hardBlockedPatterns: [String] = [
+        "rm -rf /",
+        "rm -rf /*",
+        "sudo rm -rf",
+        ":(){ :|:& };:",
+        "mkfs.",
+        "dd if=/dev/"
+    ]
+
+    /// Check if a command matches a hard-blocked pattern. Returns the reason or nil.
+    static func isHardBlocked(_ command: String) -> String? {
+        let trimmed = command.trimmingCharacters(in: .whitespaces)
+        for pattern in hardBlockedPatterns {
+            if trimmed.contains(pattern) {
+                return "Command contains hard-blocked pattern '\(pattern)' which could cause catastrophic damage"
+            }
+        }
+        return nil
+    }
+
+    /// Commands that are inherently read-only/safe and can be auto-approved
+    static let autoApproveReadOnlyCommands: Set<String> = [
+        "ls", "cat", "head", "tail", "wc", "file", "which", "pwd", "echo",
+        "find", "grep", "rg", "ag", "diff", "sort", "uniq", "tr", "cut",
+        "date", "env", "type", "less", "more"
+    ]
+
+    /// Git read-only commands (prefix match)
+    static let autoApproveGitReadPrefixes: [String] = [
+        "git status", "git log", "git diff", "git branch", "git show",
+        "git remote", "git tag", "git stash list"
+    ]
+
+    /// Version/info commands (prefix match)
+    static let autoApproveVersionPrefixes: [String] = [
+        "swift --version", "swift -version", "node --version", "node -v",
+        "python --version", "python3 --version", "cargo --version",
+        "go version", "npm --version", "npm -v", "npx --version",
+        "ruby --version", "java --version", "javac --version",
+        "rustc --version", "dotnet --version"
+    ]
+
+    /// Check if a command is inherently safe (read-only) and can be auto-approved
+    func isSafeReadOnlyCommand(_ command: String) -> Bool {
+        let trimmed = command.trimmingCharacters(in: .whitespaces)
+        let binary = trimmed.components(separatedBy: .whitespaces).first ?? ""
+
+        if Self.autoApproveReadOnlyCommands.contains(binary) { return true }
+        if Self.autoApproveGitReadPrefixes.contains(where: { trimmed.hasPrefix($0) }) { return true }
+        if Self.autoApproveVersionPrefixes.contains(where: { trimmed.hasPrefix($0) }) { return true }
+        return false
+    }
 
     /// Default safe commands
     static let defaultWhitelist: Set<String> = [
@@ -84,8 +140,12 @@ class ShellExecutor {
         }
     }
 
+    /// Tracked working directory — persists across sequential commands (starts at workspace root)
+    private(set) var currentWorkingDirectory: URL
+
     init(workingDirectory: URL) {
         self.workingDirectory = workingDirectory
+        self.currentWorkingDirectory = workingDirectory
 
         // Load persisted whitelist or use defaults
         if let saved = UserDefaults.standard.stringArray(forKey: Self.whitelistKey) {
@@ -102,6 +162,32 @@ class ShellExecutor {
         }
 
         self.approvedPatterns = UserDefaults.standard.stringArray(forKey: "CodeSession_ApprovedPatterns") ?? []
+    }
+
+    /// Reset working directory to workspace root (call on conversation switch)
+    func resetWorkingDirectory() {
+        currentWorkingDirectory = workingDirectory
+    }
+
+    // MARK: - Output Truncation
+
+    /// Truncate long output using head+tail strategy — shows beginning and end with middle summary.
+    static func truncateOutput(_ output: String, headTailThreshold: Int = 30000) -> String {
+        guard output.count > headTailThreshold else { return output }
+
+        let halfSize = 15000
+        let head = String(output.prefix(halfSize))
+        let tail = String(output.suffix(halfSize))
+
+        let totalChars = output.count
+        let totalLines = output.components(separatedBy: "\n").count
+        let headLines = head.components(separatedBy: "\n").count
+        let tailLines = tail.components(separatedBy: "\n").count
+        let omittedLines = max(0, totalLines - headLines - tailLines)
+
+        return head
+            + "\n\n... [Truncated: showing first and last \(halfSize) chars of \(totalChars) total. ~\(omittedLines) lines omitted.] ...\n\n"
+            + tail
     }
 
     // MARK: - Command Parsing
@@ -265,24 +351,60 @@ class ShellExecutor {
     /// Execute a shell command with timeout.
     /// Tries unsandboxed execution (NSUserUnixTask) first if the helper is installed,
     /// then falls back to sandboxed execution (Process) which works for basic commands.
-    func execute(command: String, timeout: TimeInterval = 30) async throws -> CommandResult {
-        // Security check
-        if needsApproval(command) {
+    func execute(command: String, timeout: TimeInterval = 30, skipApproval: Bool = false) async throws -> CommandResult {
+        // Hard-block check — never execute these regardless of approval
+        if let reason = Self.isHardBlocked(command) {
+            return CommandResult(command: command, exitCode: -1, stdout: "", stderr: "[BLOCKED] \(reason)", duration: 0)
+        }
+
+        // Security check (can be skipped for internal diagnostics calls)
+        if !skipApproval && needsApproval(command) {
             throw NeedsApprovalError(command: command, binaryName: extractBinaryName(command))
         }
+
+        let result: CommandResult
 
         // Try unsandboxed execution first (runs outside the App Sandbox)
         if Self.isHelperInstalled {
             do {
-                return try await executeUnsandboxed(command: command, timeout: timeout)
+                result = try await executeUnsandboxed(command: command, timeout: timeout)
             } catch {
                 // If NSUserUnixTask fails for a non-command reason, fall through to sandboxed
                 print("⚠️ [ShellExecutor] Unsandboxed execution failed: \(error.localizedDescription), trying sandboxed...")
+                result = try await executeSandboxed(command: command, timeout: timeout)
             }
+        } else {
+            // Fall back to sandboxed execution (works for basic commands like ls, cat, grep)
+            result = try await executeSandboxed(command: command, timeout: timeout)
         }
 
-        // Fall back to sandboxed execution (works for basic commands like ls, cat, grep)
-        return try await executeSandboxed(command: command, timeout: timeout)
+        // Track working directory changes after successful cd commands
+        if result.exitCode == 0 && command.contains("cd ") {
+            await updateWorkingDirectory()
+        }
+
+        return result
+    }
+
+    /// Run `pwd` to capture the current working directory after a `cd` command
+    private func updateWorkingDirectory() async {
+        do {
+            let pwdResult: CommandResult
+            if Self.isHelperInstalled {
+                pwdResult = try await executeUnsandboxed(command: "pwd", timeout: 5)
+            } else {
+                pwdResult = try await executeSandboxed(command: "pwd", timeout: 5)
+            }
+            if pwdResult.exitCode == 0 {
+                let newDir = pwdResult.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !newDir.isEmpty, FileManager.default.fileExists(atPath: newDir) {
+                    currentWorkingDirectory = URL(fileURLWithPath: newDir)
+                    print("🛠️ [ShellExecutor] Working directory updated → \(newDir)")
+                }
+            }
+        } catch {
+            // Silently ignore — pwd failure doesn't affect the main command
+        }
     }
 
     /// Execute a command outside the sandbox using NSUserUnixTask
@@ -300,7 +422,7 @@ class ShellExecutor {
         task.standardError = errPipe.fileHandleForWriting
 
         let startTime = Date()
-        let workDir = workingDirectory.path
+        let workDir = currentWorkingDirectory.path
 
         // Execute with timeout using TaskGroup
         let result: CommandResult = try await withThrowingTaskGroup(of: CommandResult.self) { group in
@@ -332,11 +454,8 @@ class ShellExecutor {
                             }
                         }
 
-                        // Truncate very long output
-                        let maxLength = 50000
-                        let truncatedStdout = stdout.count > maxLength
-                            ? String(stdout.prefix(maxLength)) + "\n... (output truncated)"
-                            : stdout
+                        // Truncate very long output (head+tail strategy)
+                        let truncatedStdout = Self.truncateOutput(stdout)
 
                         continuation.resume(returning: CommandResult(
                             command: command,
@@ -376,7 +495,7 @@ class ShellExecutor {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/zsh")
             process.arguments = ["-c", command]
-            process.currentDirectoryURL = workingDirectory
+            process.currentDirectoryURL = currentWorkingDirectory
 
             // Sanitize environment
             var env = ProcessInfo.processInfo.environment
@@ -423,11 +542,8 @@ class ShellExecutor {
                     }
                 }
 
-                // Truncate very long output
-                let maxLength = 50000
-                let truncatedStdout = stdout.count > maxLength
-                    ? String(stdout.prefix(maxLength)) + "\n... (output truncated)"
-                    : stdout
+                // Truncate very long output (head+tail strategy)
+                let truncatedStdout = Self.truncateOutput(stdout)
 
                 continuation.resume(returning: CommandResult(
                     command: command,
