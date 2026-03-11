@@ -72,8 +72,8 @@ extension CloudModelClient {
         imageData: Data? = nil,
         imageDataArray: [Data] = []
     ) async throws -> String {
-        // gpt-5.2-pro requires the Responses API endpoint
-        if model == "gpt-5.2-pro" {
+        // Pro reasoning models require the Responses API endpoint
+        if ["gpt-5.4-pro", "gpt-5.2-pro"].contains(model) {
             return try await makeOpenAIResponsesAPIRequest(
                 prompt: prompt,
                 model: model,
@@ -205,8 +205,8 @@ extension CloudModelClient {
         imageData: Data? = nil,
         imageDataArray: [Data] = []
     ) async throws -> String {
-        // gpt-5.2-pro requires the Responses API endpoint (streaming version)
-        if model == "gpt-5.2-pro" {
+        // Pro reasoning models require the Responses API endpoint (streaming version)
+        if ["gpt-5.4-pro", "gpt-5.2-pro"].contains(model) {
             return try await makeOpenAIResponsesAPIRequestStreaming(
                 prompt: prompt,
                 model: model,
