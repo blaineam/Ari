@@ -38,8 +38,11 @@ class CodeSessionManager: ObservableObject {
 
     /// Agentic loop iteration counter (resets on new user message)
     @Published var currentIterationCount: Int = 0
-    /// Maximum tool-call iterations before forcing a stop
-    static let maxAgenticIterations = 25
+    /// Maximum tool-call iterations before forcing a stop (user-configurable, default 50)
+    static var maxAgenticIterations: Int {
+        get { UserDefaults.standard.object(forKey: "CodeSession_MaxAgenticIterations") as? Int ?? 50 }
+        set { UserDefaults.standard.set(newValue, forKey: "CodeSession_MaxAgenticIterations") }
+    }
 
     /// The running agentic loop task (non-nil while loop is executing — used for stop button and guarding streaming)
     @Published var agenticLoopTask: Task<Void, Never>?
@@ -180,7 +183,9 @@ class CodeSessionManager: ObservableObject {
     /// Recent tool call signatures for doom loop detection (circular buffer, last 10).
     private var recentToolSignatures: [String] = []
     /// Number of consecutive identical tool calls to trigger doom loop intervention.
-    let doomLoopThreshold = 3
+    /// 5 gives room for legitimate repeated builds (fix → build → fix → build → fix → build)
+    /// without false-positives, while still catching true infinite loops.
+    let doomLoopThreshold = 5
 
     /// File version history for undo support
     private let fileVersionStore = FileVersionStore()
@@ -2156,16 +2161,176 @@ class CodeSessionManager: ObservableObject {
 
     // MARK: - Patch Tool (Multi-File Edit)
 
-    /// Execute a multi-file patch atomically. Two-phase: validate all, then apply all.
-    private func executePatch(changesJSON: String, toolCallID: UUID) async throws -> String {
-        // Parse the changes array from JSON
-        guard let data = changesJSON.data(using: .utf8),
-              let changesArray = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            throw ToolError.missingParameter("changes must be a JSON array of {path, search, replace} objects")
+    /// Parse the JSON array of changes for the `patch` tool.
+    ///
+    /// Two-pass strategy:
+    ///   1. `JSONSerialization` — works when the content is properly escaped.
+    ///   2. Brace-counting fallback — handles malformed JSON where search/replace strings
+    ///      contain literal unescaped `"` characters (common when LLMs embed code).
+    ///      Each extracted object is JSON-parsed individually; if that also fails we use
+    ///      regex field-extraction as a last resort.
+    ///
+    /// In both passes, `old_str`/`new_str`/`search_string`/`replace_string` are accepted
+    /// as aliases for the canonical `search`/`replace` keys.
+    private func parsePatchChanges(_ changesJSON: String) -> [[String: Any]]? {
+        // --- Pass 1: well-formed JSON ---
+        if let data = changesJSON.data(using: .utf8),
+           let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            return arr.map { normalizePatchChangeKeys($0) }
         }
 
-        guard !changesArray.isEmpty else {
-            throw ToolError.missingParameter("changes array is empty")
+        // --- Pass 2: brace-count each object, then JSON-parse or regex-extract it ---
+        guard let arrayStart = changesJSON.firstIndex(of: "[") else { return nil }
+        var results: [[String: Any]] = []
+        var pos = changesJSON.index(after: arrayStart)
+
+        while pos < changesJSON.endIndex {
+            // Skip whitespace and commas between objects
+            while pos < changesJSON.endIndex && (changesJSON[pos].isWhitespace || changesJSON[pos] == ",") {
+                pos = changesJSON.index(after: pos)
+            }
+            guard pos < changesJSON.endIndex else { break }
+            if changesJSON[pos] == "]" { break }
+            guard changesJSON[pos] == "{" else { pos = changesJSON.index(after: pos); continue }
+
+            // Walk to matching "}"
+            var depth = 0
+            var end = pos
+            while end < changesJSON.endIndex {
+                switch changesJSON[end] {
+                case "{": depth += 1
+                case "}":
+                    depth -= 1
+                    if depth == 0 { end = changesJSON.index(after: end) }
+                default: break
+                }
+                if depth == 0 { break }
+                end = changesJSON.index(after: end)
+            }
+
+            let objectStr = String(changesJSON[pos..<end])
+            pos = end
+
+            // Try standard JSON on the individual object first
+            if let data = objectStr.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                results.append(normalizePatchChangeKeys(obj))
+                continue
+            }
+
+            // Last resort: regex field extraction on the object string
+            var obj: [String: Any] = [:]
+            if let path = extractPatchField("path", from: objectStr) {
+                obj["path"] = path
+            }
+            if let type_ = extractPatchField("type", from: objectStr) {
+                obj["type"] = type_
+            }
+            if let newPath = extractPatchField("new_path", from: objectStr) {
+                obj["new_path"] = newPath
+            }
+            // Search: try each alias in order, using "between" extraction to capture multi-line content
+            let searchKeys  = ["search", "old_str", "search_string", "original"]
+            let replaceKeys = ["replace", "new_str", "replace_string", "replacement"]
+            outer: for sk in searchKeys {
+                for rk in replaceKeys {
+                    if let v = extractPatchFieldBetween(sk, andNext: rk, from: objectStr) {
+                        obj["search"] = v; break outer
+                    }
+                }
+            }
+            // Replace: last value in the object
+            for rk in replaceKeys {
+                if let v = extractPatchLastField(rk, from: objectStr) {
+                    obj["replace"] = v; break
+                }
+            }
+
+            if obj["path"] != nil { results.append(obj) }
+        }
+
+        return results.isEmpty ? nil : results
+    }
+
+    /// Rename old_str/new_str/search_string/replace_string keys to search/replace in a change dict.
+    private func normalizePatchChangeKeys(_ d: [String: Any]) -> [String: Any] {
+        var result = d
+        let searchAliases  = ["old_str", "search_string", "original"]
+        let replaceAliases = ["new_str", "replace_string", "replacement"]
+        for alias in searchAliases where result["search"] == nil {
+            if let v = result[alias] { result["search"] = v; result.removeValue(forKey: alias) }
+        }
+        for alias in replaceAliases where result["replace"] == nil {
+            if let v = result[alias] { result["replace"] = v; result.removeValue(forKey: alias) }
+        }
+        return result
+    }
+
+    /// Extract a simple quoted string field (safe for path/type — no multi-line values).
+    private func extractPatchField(_ name: String, from text: String) -> String? {
+        let pattern = #""\#(name)"\s*:\s*"((?:[^"\\]|\\.)*)""#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators),
+              let m = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let r = Range(m.range(at: 1), in: text) else { return nil }
+        return String(text[r])
+            .replacingOccurrences(of: "\\\"", with: "\"")
+            .replacingOccurrences(of: "\\n",  with: "\n")
+            .replacingOccurrences(of: "\\t",  with: "\t")
+            .replacingOccurrences(of: "\\\\", with: "\\")
+    }
+
+    /// Extract the value of `name` field assuming the next JSON key is `nextName`.
+    /// Captures multi-line/unescaped content by finding the boundary between the two keys.
+    private func extractPatchFieldBetween(_ name: String, andNext nextName: String, from text: String) -> String? {
+        let startPattern = #""\#(name)"\s*:\s*""#
+        let endPattern   = #""\s*,\s*"\#(nextName)"\s*:"#
+        guard let startRegex = try? NSRegularExpression(pattern: startPattern),
+              let endRegex   = try? NSRegularExpression(pattern: endPattern),
+              let startMatch = startRegex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let startRange = Range(startMatch.range, in: text) else { return nil }
+        let tail = String(text[startRange.upperBound...])
+        guard let endMatch = endRegex.firstMatch(in: tail, range: NSRange(tail.startIndex..., in: tail)),
+              let endRange  = Range(endMatch.range, in: tail) else { return nil }
+        var value = String(tail[tail.startIndex..<endRange.lowerBound])
+        if value.hasSuffix("\"") { value = String(value.dropLast()) }
+        return value
+            .replacingOccurrences(of: "\\\"", with: "\"")
+            .replacingOccurrences(of: "\\n",  with: "\n")
+            .replacingOccurrences(of: "\\t",  with: "\t")
+            .replacingOccurrences(of: "\\\\", with: "\\")
+    }
+
+    /// Extract the last quoted string field named `name` (used for the replace/new_str value
+    /// which appears last in a change object and has no following key as a boundary).
+    private func extractPatchLastField(_ name: String, from text: String) -> String? {
+        let pattern = #""\#(name)"\s*:\s*""#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).last,
+              let matchRange = Range(match.range, in: text) else { return nil }
+        let remaining = String(text[matchRange.upperBound...])
+        // Work backwards from closing "} to find the string boundary
+        if let lastBrace = remaining.lastIndex(of: "}") {
+            var end = lastBrace
+            while end > remaining.startIndex {
+                let prev = remaining.index(before: end)
+                if remaining[prev].isWhitespace || remaining[prev].isNewline { end = prev }
+                else if remaining[prev] == "\"" { end = prev; break }
+                else { break }
+            }
+            return String(remaining[remaining.startIndex..<end])
+                .replacingOccurrences(of: "\\\"", with: "\"")
+                .replacingOccurrences(of: "\\n",  with: "\n")
+                .replacingOccurrences(of: "\\t",  with: "\t")
+                .replacingOccurrences(of: "\\\\", with: "\\")
+        }
+        return nil
+    }
+
+    /// Execute a multi-file patch atomically. Two-phase: validate all, then apply all.
+    private func executePatch(changesJSON: String, toolCallID: UUID) async throws -> String {
+        // Parse the changes array — robust to malformed JSON and old_str/new_str aliases
+        guard let changesArray = parsePatchChanges(changesJSON), !changesArray.isEmpty else {
+            throw ToolError.missingParameter("changes must be a non-empty JSON array of {path, search, replace} objects")
         }
 
         enum PatchChangeKind {
@@ -2195,9 +2360,10 @@ class CodeSessionManager: ObservableObject {
                 }
                 changes.append(PatchChange(path: path, kind: .rename(newPath: newPath)))
             default: // "edit"
+                // search/replace already normalized from old_str/new_str by parsePatchChanges
                 guard let search = change["search"] as? String,
                       let replace = change["replace"] as? String else {
-                    throw ToolError.missingParameter("changes[\(i)] must have path, search, and replace fields")
+                    throw ToolError.missingParameter("changes[\(i)] must have search and replace fields (or old_str/new_str)")
                 }
                 changes.append(PatchChange(path: path, kind: .edit(search: search, replace: replace)))
             }

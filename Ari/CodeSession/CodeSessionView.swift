@@ -227,6 +227,30 @@ struct CodeSessionView: View {
 
                 Divider()
 
+                // Max agentic iterations
+                HStack {
+                    Text("Max tool-call iterations")
+                        .font(.subheadline)
+                    Spacer()
+                    Stepper(
+                        value: Binding(
+                            get: { CodeSessionManager.maxAgenticIterations },
+                            set: { CodeSessionManager.maxAgenticIterations = $0 }
+                        ),
+                        in: 10...500,
+                        step: 10
+                    ) {
+                        Text("\(CodeSessionManager.maxAgenticIterations)")
+                            .monospacedDigit()
+                            .frame(minWidth: 36, alignment: .trailing)
+                    }
+                }
+                Text("How many tool calls the agentic loop can make per message before pausing and asking you to continue. Increase for large refactors; lower to keep sessions shorter.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Divider()
+
                 // Whitelisted commands
                 HStack {
                     Text("Auto-Approved Commands")
