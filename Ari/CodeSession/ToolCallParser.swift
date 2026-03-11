@@ -141,6 +141,7 @@ private func isValidToolName(_ name: String) -> Bool {
 private let toolNameAliases: [String: String] = [
     // str_replace / editor variants (Claude.ai internal, many code agents)
     "str_replace":        "edit_file",
+    "str_replace_file":   "edit_file",
     "str_replace_editor": "edit_file",   // may be further routed by applyCommandRouting
     "text_editor":        "edit_file",   // may be further routed by applyCommandRouting
     "file_editor":        "edit_file",
@@ -148,16 +149,19 @@ private let toolNameAliases: [String: String] = [
     "edit":               "edit_file",   // opencode shorthand
 
     // Shell / command execution
-    "bash":               "run_command",
-    "shell":              "run_command",
-    "execute":            "run_command",
-    "execute_command":    "run_command",
-    "run_bash":           "run_command",
-    "terminal":           "run_command",
+    "bash":                  "run_command",
+    "shell":                 "run_command",
+    "execute":               "run_command",
+    "execute_command":       "run_command",
+    "run_bash":              "run_command",
+    "run_terminal_command":  "run_command",
+    "terminal":              "run_command",
 
     // File reading
     "read":               "read_file",   // opencode shorthand
     "view":               "read_file",
+    "view_file":          "read_file",
+    "view_file_summary":  "read_file",
     "cat":                "read_file",
     "open_file":          "read_file",
 
@@ -336,19 +340,67 @@ private func findClosestToolName(_ name: String) -> (tool: String, distance: Int
     return best.1 <= threshold ? best : nil
 }
 
-/// Check if a tool name is valid, or if it can be corrected to a known tool via alias lookup or
-/// fuzzy matching. Returns the corrected tool name if a close match is found, otherwise nil.
+/// Token-overlap matching: split both names on underscores and score by shared tokens.
+/// Handles the entire `lsp_*` family, `run_terminal_command`, etc. without needing
+/// individual alias entries for every variant.
+///
+/// Scoring: Jaccard index = |shared| / |union|. Requires score ≥ 0.5 AND at least one
+/// shared token to accept a match. Prefers higher-scoring candidates.
+///
+/// Examples:
+///   lsp_diagnostics  → lsp         (tokens {lsp,diagnostics} ∩ {lsp} / {lsp,diagnostics} = 0.5) ✓
+///   lsp_hover        → lsp         (same)                                                         ✓
+///   run_terminal_cmd → run_command ({run} ∩ {run,command} / {run,terminal,cmd,command} = 0.25)   ✗ (needs alias)
+///   web_fetch_page   → web_fetch   ({web,fetch} shared / {web,fetch,page,fetch} = 0.5)            ✓
+private func findByTokenOverlap(_ name: String) -> String? {
+    let candidateTokens = Set(name.lowercased().split(separator: "_").map(String.init))
+    guard candidateTokens.count >= 2 else { return nil }
+
+    var bestScore = 0.0
+    var bestTool: String? = nil
+
+    for tool in knownTools {
+        let toolTokens = Set(tool.lowercased().split(separator: "_").map(String.init))
+        let shared = candidateTokens.intersection(toolTokens)
+        guard !shared.isEmpty else { continue }
+        let union = candidateTokens.union(toolTokens)
+        let score = Double(shared.count) / Double(union.count)
+        if score > bestScore {
+            bestScore = score
+            bestTool = tool
+        }
+    }
+
+    guard bestScore >= 0.5, let tool = bestTool else { return nil }
+    return tool
+}
+
+/// Resolve a raw tool name from LLM output to a canonical Ari tool name.
+/// Tries four strategies in order (each is progressively more speculative):
+///   1. Exact match in knownTools
+///   2. MCP prefix passthrough
+///   3. Explicit alias table (toolNameAliases) — handles common LLM-specific names
+///   4. Token-overlap similarity — handles lsp_* family and other underscore-composed variants
+///   5. Levenshtein edit-distance fuzzy match — catches typos and minor variations
 private func resolveToolName(_ name: String) -> String? {
+    // 1. Exact match
     if knownTools.contains(name) { return name }
+    // 2. MCP passthrough
     if name.hasPrefix("mcp:") { return name }
 
-    // Check explicit aliases before fuzzy matching (aliases are exact and intentional)
+    // 3. Explicit alias lookup (fastest, most precise)
     if let alias = toolNameAliases[name.lowercased()] {
         print("🛠️ [Parser] Resolved alias '\(name)' → '\(alias)'")
         return alias
     }
 
-    // Try fuzzy match
+    // 4. Token-overlap similarity (handles lsp_diagnostics → lsp, web_fetch_url → web_fetch, etc.)
+    if let match = findByTokenOverlap(name) {
+        print("🛠️ [Parser] Resolved by token overlap '\(name)' → '\(match)'")
+        return match
+    }
+
+    // 5. Levenshtein edit-distance fuzzy match (catches typos)
     if let (match, distance) = findClosestToolName(name) {
         print("🛠️ [Parser] Corrected unknown tool '\(name)' → '\(match)' (edit distance: \(distance))")
         return match
