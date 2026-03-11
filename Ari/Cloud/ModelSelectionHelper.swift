@@ -10,6 +10,8 @@ import Foundation
 struct ModelSelectionHelper {
     // Available models by provider (restricted to latest versions)
     static let openAIModels = [
+        "gpt-5.4",
+        "gpt-5.4-pro",
         "gpt-5.2",
         "gpt-5.2-pro",
         "gpt-5.1",
@@ -244,6 +246,8 @@ struct ModelSelectionHelper {
         switch provider {
         case .openai:
             switch model {
+            case "gpt-5.4": return "GPT-5.4"
+            case "gpt-5.4-pro": return "GPT-5.4 Pro"
             case "gpt-5.2": return "GPT-5.2"
             case "gpt-5.2-pro": return "GPT-5.2 Pro"
             case "gpt-5.1": return "GPT-5.1"
