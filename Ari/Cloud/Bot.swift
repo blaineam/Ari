@@ -515,7 +515,11 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
+                    #if os(macOS)
                     let ollamaSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
+                    #else
+                    let ollamaSystemPrompt = ""
+                    #endif
                     response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
@@ -684,7 +688,11 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
+                    #if os(macOS)
                     let ollamaImageSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
+                    #else
+                    let ollamaImageSystemPrompt = ""
+                    #endif
                     response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
@@ -858,7 +866,11 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
+                    #if os(macOS)
                     let ollamaImageSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
+                    #else
+                    let ollamaImageSystemPrompt = ""
+                    #endif
                     response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
