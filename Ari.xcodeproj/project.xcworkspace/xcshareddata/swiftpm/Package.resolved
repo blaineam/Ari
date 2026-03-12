@@ -1,5 +1,5 @@
 {
-  "originHash" : "5760c504d7aff5e8fb5174fbd14b740d5f6bc710e7512a2b88f6546ad78d67aa",
+  "originHash" : "3644163956460cf02a3bb14dc02c532cea9df5c6d2213bedd774a0fe0985a919",
   "pins" : [
     {
       "identity" : "flatbuffers",
@@ -62,6 +62,15 @@
       "state" : {
         "revision" : "f7879c782c0845af9c576de7b8baedd946237286",
         "version" : "0.14.0"
+      }
+    },
+    {
+      "identity" : "mediastream",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/blaineam/MediaStream",
+      "state" : {
+        "branch" : "main",
+        "revision" : "667f9364a6d93d34c448bdd0f0679d44e168683f"
       }
     },
     {
