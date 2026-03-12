@@ -34,7 +34,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_DIR="/tmp/llama-build-$$"
 LLAMA_REPO="https://github.com/ggml-org/llama.cpp.git"
 FRAMEWORK_NAME="llama"
-OUTPUT_DIR="${SCRIPT_DIR}/Ari/Ari"
+# Allow CI (or any caller) to override the install destination via env var.
+# Default keeps existing local behaviour: two levels in from SCRIPT_DIR.
+OUTPUT_DIR="${OUTPUT_DIR:-${SCRIPT_DIR}/Ari/Ari}"
 
 # Optional: specify a tag/branch as first argument
 LLAMA_TAG="${1:-}"
