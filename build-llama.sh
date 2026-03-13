@@ -202,6 +202,7 @@ framework module llama {
         header "ggml.h"
         header "ggml-alloc.h"
         header "ggml-backend.h"
+        header "ggml-blas.h"
         header "ggml-metal.h"
         header "ggml-cpu.h"
         header "ggml-opt.h"
@@ -220,6 +221,16 @@ framework module llama {
 
     explicit module mtmd {
         header "mtmd.h"
+        header "mtmd-helper.h"
+        export *
+    }
+
+    // mtmd-audio.h is an internal C++ header; exclude it to prevent Swift import errors
+    exclude header "mtmd-audio.h"
+
+    explicit module llama_cpp {
+        requires cplusplus
+        header "llama-cpp.h"
         export *
     }
 
