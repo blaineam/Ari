@@ -31,6 +31,24 @@ struct AriVideoMediaItem: MediaItem, AriMediaItemWithFilename {
         self.modelName = modelName
     }
 
+    /// Cache key for MediaDownloadManager offline caching.
+    /// Prefixed with "priv_" for private videos so private and non-private with the same
+    /// filename get distinct cache entries.
+    var diskCacheKey: String? {
+        let prefix = isPrivate ? "priv_" : ""
+        return DiskThumbnailCache.shared.cacheKey(for: prefix + filename, modificationDate: nil)
+    }
+
+    /// Source URL for the download manager.
+    /// Non-private videos can be read directly from disk.
+    /// Private videos return nil so downloadAll() falls back to loadVideoURL(),
+    /// which decrypts the file to a temporary location before caching.
+    var sourceURL: URL? {
+        guard !isPrivate else { return nil }
+        let url = getVideoURL()
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     func loadImage() async -> PlatformImage? {
         // Return thumbnail if available
         let thumbnailFilename = filename.replacingOccurrences(of: ".mp4", with: "_thumb.jpg")
