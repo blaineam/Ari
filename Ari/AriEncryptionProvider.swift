@@ -214,14 +214,18 @@ extension AriEncryptionProvider {
     @MainActor
     private static func updateEncryptionState() {
         if PassphraseManager.shared.getCurrentPassphrase() != nil {
-            // Passphrase exists — enable encryption for thumbnails, metadata, and downloads
+            // Passphrase exists — enable encryption for thumbnails, metadata, and downloads.
+            // Disable background audio: encrypted files must be decrypted to temp before playback,
+            // so background audio and PiP (which need direct file access) are not supported.
             MediaStreamConfiguration.encryptionProvider = AriEncryptionProvider.shared
             MediaStreamConfiguration.encryptDownloads = true
+            MediaStreamConfiguration.backgroundAudioEnabled = false
             print("[AriEncryptionProvider] MediaStream encryption enabled (passphrase available)")
         } else {
-            // No passphrase — disable encryption
+            // No passphrase — disable encryption, restore background audio
             MediaStreamConfiguration.encryptionProvider = nil
             MediaStreamConfiguration.encryptDownloads = false
+            MediaStreamConfiguration.backgroundAudioEnabled = true
             print("[AriEncryptionProvider] MediaStream encryption disabled (no passphrase)")
         }
     }
