@@ -72,7 +72,7 @@ public final class AriEncryptionProvider: MediaStreamEncryptionProvider, @unchec
 
     // MARK: - Cache Re-encryption
 
-    /// Re-encrypt all MediaStream cache files from old passphrase to new passphrase
+    /// Re-encrypt all MediaStream cache files and downloaded media from old passphrase to new passphrase
     /// - Parameters:
     ///   - oldPassphrase: The old passphrase (SymmetricKey) to decrypt with
     ///   - newPassphrase: The new passphrase (SymmetricKey) to encrypt with
@@ -88,8 +88,10 @@ public final class AriEncryptionProvider: MediaStreamEncryptionProvider, @unchec
         let newCombined = newPassphraseData + Data(cacheSalt.utf8)
         let newKey = SymmetricKey(data: SHA256.hash(data: newCombined))
 
-        // Get MediaStream cache directories
-        let directories = DiskThumbnailCache.shared.cacheDirectories
+        // Get MediaStream cache directories + downloaded media directory
+        let cacheDirectories = DiskThumbnailCache.shared.cacheDirectories
+        let downloadDir = await MainActor.run { MediaDownloadManager.shared.downloadDirectory }
+        let directories = cacheDirectories + [downloadDir]
 
         var reencryptedCount = 0
         var failedCount = 0
@@ -168,7 +170,7 @@ extension AriEncryptionProvider {
     /// Call this during app initialization and when passphrase state changes
     public static func configureMediaStream() {
         // Only enable encryption if a passphrase exists
-        updateEncryptionState()
+        MainActor.assumeIsolated { updateEncryptionState() }
 
         // Listen for passphrase change notifications
         NotificationCenter.default.addObserver(
@@ -177,11 +179,11 @@ extension AriEncryptionProvider {
             queue: .main
         ) { _ in
             // Update encryption state when passphrase changes
-            updateEncryptionState()
+            MainActor.assumeIsolated { updateEncryptionState() }
 
-            // Clear old encrypted caches (will be regenerated with new passphrase)
+            // Clear old encrypted caches and downloads (caches regenerate; downloads re-download on demand)
             Task {
-                await clearEncryptedCaches()
+                await clearEncryptedCachesAndDownloads()
             }
         }
 
@@ -191,7 +193,7 @@ extension AriEncryptionProvider {
             object: nil,
             queue: .main
         ) { _ in
-            updateEncryptionState()
+            MainActor.assumeIsolated { updateEncryptionState() }
         }
 
         // Listen for passphrase removal (if user disables private conversations)
@@ -200,44 +202,44 @@ extension AriEncryptionProvider {
             object: nil,
             queue: .main
         ) { _ in
-            updateEncryptionState()
-            // Clear encrypted caches since we can no longer decrypt them
+            MainActor.assumeIsolated { updateEncryptionState() }
+            // Clear encrypted caches and downloads since we can no longer decrypt them
             Task {
-                await clearEncryptedCaches()
+                await clearEncryptedCachesAndDownloads()
             }
         }
     }
 
     /// Update MediaStream encryption state based on passphrase availability
+    @MainActor
     private static func updateEncryptionState() {
         if PassphraseManager.shared.getCurrentPassphrase() != nil {
-            // Passphrase exists, enable encryption
+            // Passphrase exists — enable encryption for thumbnails, metadata, and downloads
             MediaStreamConfiguration.encryptionProvider = AriEncryptionProvider.shared
+            MediaStreamConfiguration.encryptDownloads = true
             print("[AriEncryptionProvider] MediaStream encryption enabled (passphrase available)")
         } else {
-            // No passphrase, disable encryption (thumbnails will be cached unencrypted)
+            // No passphrase — disable encryption
             MediaStreamConfiguration.encryptionProvider = nil
+            MediaStreamConfiguration.encryptDownloads = false
             print("[AriEncryptionProvider] MediaStream encryption disabled (no passphrase)")
         }
     }
 
-    /// Clear all encrypted caches (called when passphrase changes)
-    /// Since thumbnails can be regenerated, this is simpler than re-encryption
-    private static func clearEncryptedCaches() async {
+    /// Clear all encrypted caches and downloaded media.
+    /// Thumbnails regenerate automatically; downloads will be re-fetched on demand.
+    private static func clearEncryptedCachesAndDownloads() async {
+        // Clear thumbnail and metadata caches (inline — same directories as before)
         let directories = DiskThumbnailCache.shared.cacheDirectories
         let fileManager = FileManager.default
-
         var clearedCount = 0
-
         for directory in directories {
             guard let enumerator = fileManager.enumerator(
                 at: directory,
                 includingPropertiesForKeys: nil,
                 options: [.skipsHiddenFiles]
             ) else { continue }
-
             while let fileURL = enumerator.nextObject() as? URL {
-                // Only remove encrypted files
                 if fileURL.pathExtension == "enc" {
                     try? fileManager.removeItem(at: fileURL)
                     clearedCount += 1
@@ -245,6 +247,9 @@ extension AriEncryptionProvider {
             }
         }
 
-        print("[AriEncryptionProvider] Cleared \(clearedCount) encrypted cache files due to passphrase change")
+        // Clear encrypted downloads via MediaDownloadManager
+        await MainActor.run { MediaDownloadManager.shared.clearEncryptedDownloads() }
+
+        print("[AriEncryptionProvider] Cleared \(clearedCount) encrypted cache files + downloads")
     }
 }
