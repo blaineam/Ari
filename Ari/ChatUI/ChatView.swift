@@ -244,6 +244,13 @@ struct AriMessageMediaItem: MediaItem {
         return DiskThumbnailCache.shared.cacheKey(for: filename, modificationDate: nil)
     }
 
+    /// Direct file URL for non-private images; nil for private (needs decryption via loadImageURL).
+    var sourceURL: URL? {
+        guard !isPrivate else { return nil }
+        let url = getImageURL()
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     init(id: UUID = UUID(), filename: String, isPrivate: Bool, isUserImage: Bool = false, isAnimated: Bool = false, userPrompt: String? = nil, modelName: String? = nil) {
         self.id = id
         self.filename = filename
@@ -510,6 +517,32 @@ struct AriMessageMediaItem: MediaItem {
 
     func hasAudioTrack() async -> Bool {
         false
+    }
+
+    /// Returns a file URL usable by MediaDownloadManager for caching.
+    /// Non-private images return the on-disk URL directly via sourceURL, so this
+    /// is only called for private items. Decrypts the encrypted file to a temporary
+    /// location so the download manager can re-encrypt it with AriEncryptionProvider.
+    func loadImageURL() async -> URL? {
+        let url = getImageURL()
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard isPrivate else { return url }
+
+        guard let data = try? Data(contentsOf: url),
+              let decryptedData = try? EncryptionManager.shared.decrypt(data) else {
+            print("⚠️ [loadImageURL] Failed to decrypt image: \(filename)")
+            return nil
+        }
+        let ext = url.pathExtension.isEmpty ? "jpg" : url.pathExtension
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("gallery_img_\(UUID().uuidString).\(ext)")
+        do {
+            try decryptedData.write(to: tempURL)
+            return tempURL
+        } catch {
+            print("⚠️ [loadImageURL] Failed to write temp file: \(error)")
+            return nil
+        }
     }
 
     private func getImageURL() -> URL {
@@ -2501,7 +2534,25 @@ struct ChatView: View {
     
     // MARK: - Messages Scroll View
     private var messagesScrollView: some View {
-        ScrollViewReader { proxy in
+        // Defense-in-depth: never render private message content before the user
+        // authenticates, even if the scene-level privacy blur is somehow removed early.
+        if chatModel.current?.isPrivate == true && !chatModel.isPrivateSectionUnlocked {
+            return AnyView(
+                VStack {
+                    Spacer()
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 40))
+                        .foregroundColor(.secondary)
+                    Text("Locked")
+                        .font(.title3)
+                        .foregroundColor(.secondary)
+                        .padding(.top, 8)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            )
+        }
+        return AnyView(ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack {
                     let messages = chatModel.current?.messages ?? []
@@ -2651,8 +2702,9 @@ struct ChatView: View {
                 .ignoresSafeArea(edges: [.top, .bottom])
         }
         .id(chatModel.current?.id) // Force recreation when conversation changes
+        ) // AnyView
     }
-    
+
     // MARK: - Inline Tool Call Approval View (macOS Code Session)
 
     #if os(macOS)

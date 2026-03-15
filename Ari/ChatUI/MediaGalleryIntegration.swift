@@ -514,6 +514,34 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
         false
     }
 
+    /// Returns a file URL usable by MediaDownloadManager for caching.
+    /// Non-private images use sourceURL (the plain file on disk).
+    /// Private images are decrypted to a temporary file first so the download
+    /// manager can re-encrypt with the AriEncryptionProvider cache key.
+    func loadImageURL() async -> URL? {
+        let url = getImageURL()
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+
+        if isPrivate {
+            guard let data = try? Data(contentsOf: url),
+                  let decryptedData = EncryptionManager.shared.decryptData(data) else {
+                return nil
+            }
+            let ext = url.pathExtension.isEmpty ? "jpg" : url.pathExtension
+            let tempURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("gallery_img_\(UUID().uuidString).\(ext)")
+            do {
+                try decryptedData.write(to: tempURL)
+                return tempURL
+            } catch {
+                return nil
+            }
+        } else {
+            // Plain file — return directly (default sourceURL behaviour)
+            return url
+        }
+    }
+
     private func getImageURL() -> URL {
         // Use .cloud to get iCloud directory (same as where images are saved)
         let documentsURL = Storage.getURL(for: .cloud)

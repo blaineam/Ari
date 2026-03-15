@@ -13,7 +13,13 @@ extension URL: @retroactive Identifiable {
     public var id: String { self.absoluteString }
 }
 
-// Helper view for loading images from local files (including iCloud)
+// Helper view for loading images from local files (including iCloud).
+//
+// Performance notes:
+//   • Uses ImageIO downsampling so only the pixels needed for display are decoded
+//     into memory, regardless of the source image resolution.
+//   • Shares an NSCache across all instances so LazyVStack cell recycling returns
+//     instantly from memory instead of re-hitting disk.
 struct LocalImageView: View {
     let url: URL
     let width: CGFloat
@@ -23,6 +29,30 @@ struct LocalImageView: View {
 
     @State private var loadedImage: Image?
     @State private var isLoading = true
+
+    // Shared in-memory cache — survives LazyVStack cell recycling within a session.
+    #if os(macOS)
+    private static let imageCache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 200
+        return c
+    }()
+    private static let screenScale: CGFloat = NSScreen.main?.backingScaleFactor ?? 2.0
+    #else
+    private static let imageCache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 200
+        return c
+    }()
+    private static let screenScale: CGFloat = UIScreen.main.scale
+    #endif
+
+    /// Cache key encodes path, display-pixel size, and encryption status so
+    /// the same file shown at different sizes is cached independently.
+    private var cacheKey: NSString {
+        let maxPx = Int(max(width, height) * Self.screenScale)
+        return "\(url.path)_\(maxPx)\(isPrivate ? "_enc" : "")" as NSString
+    }
 
     var body: some View {
         Group {
@@ -51,151 +81,145 @@ struct LocalImageView: View {
             }
         }
         .onAppear {
-            loadImage()
+            // Fast path: serve from cache with no loading flash.
+            if let cached = Self.imageCache.object(forKey: cacheKey) {
+                #if os(macOS)
+                self.loadedImage = Image(nsImage: cached)
+                #else
+                self.loadedImage = Image(uiImage: cached)
+                #endif
+                self.isLoading = false
+            } else {
+                loadImage()
+            }
         }
     }
 
     private func loadImage() {
-        Task {
-            await loadImageAsync()
+        let fileURL = url
+        let privateConversation = isPrivate
+        let maxPixels = max(width, height) * Self.screenScale
+        let key = cacheKey
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                // File may be an iCloud placeholder — try to trigger a download.
+                self.startICloudDownloadIfNeeded()
+                return
+            }
+
+            // Read raw bytes.
+            let rawData: Data
+            do {
+                rawData = try Data(contentsOf: fileURL)
+            } catch {
+                self.startICloudDownloadIfNeeded()
+                return
+            }
+
+            // Decrypt if needed.
+            let imageData: Data
+            if privateConversation {
+                do {
+                    imageData = try EncryptionManager.shared.decrypt(rawData)
+                } catch {
+                    print("LocalImageView: failed to decrypt image: \(error)")
+                    DispatchQueue.main.async { self.isLoading = false }
+                    return
+                }
+            } else {
+                imageData = rawData
+            }
+
+            // Downsample via ImageIO — decodes only the pixels needed for display,
+            // keeping memory and CPU usage proportional to the display frame size,
+            // not the source image resolution.
+            #if os(macOS)
+            guard let img = LocalImageView.downsampleNS(data: imageData, maxPixelSize: maxPixels) else {
+                DispatchQueue.main.async { self.isLoading = false }
+                return
+            }
+            LocalImageView.imageCache.setObject(img, forKey: key)
+            DispatchQueue.main.async {
+                self.loadedImage = Image(nsImage: img)
+                self.isLoading = false
+            }
+            #else
+            guard let img = LocalImageView.downsampleUI(data: imageData, maxPixelSize: maxPixels) else {
+                DispatchQueue.main.async { self.isLoading = false }
+                return
+            }
+            LocalImageView.imageCache.setObject(img, forKey: key)
+            DispatchQueue.main.async {
+                self.loadedImage = Image(uiImage: img)
+                self.isLoading = false
+            }
+            #endif
         }
     }
 
-    private func loadImageAsync() async {
-        // First check if file exists
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            print("Image file does not exist at path: \(url.path)")
-            DispatchQueue.main.async {
-                self.isLoading = false
-            }
+    /// Triggers an iCloud download for placeholder files and retries loading after a delay.
+    private func startICloudDownloadIfNeeded() {
+        var isUbiquitous = false
+        if let rv = try? url.resourceValues(forKeys: [.isUbiquitousItemKey]) {
+            isUbiquitous = rv.isUbiquitousItem ?? false
+        }
+        guard isUbiquitous else {
+            DispatchQueue.main.async { self.isLoading = false }
             return
         }
 
-        // Try to load the file with proper coordination
-        let coordinator = NSFileCoordinator(filePresenter: nil)
-        var coordinatorError: NSError?
-        var loadSucceeded = false
-
-        coordinator.coordinate(readingItemAt: url, options: [.withoutChanges, .immediatelyAvailableMetadataOnly], error: &coordinatorError) { (coordURL) in
-            do {
-                var data = try Data(contentsOf: coordURL)
-
-                // Decrypt if this is a private conversation image
-                if isPrivate {
-                    do {
-                        data = try EncryptionManager.shared.decrypt(data)
-                    } catch {
-                        print("Failed to decrypt image: \(error)")
-                        return
-                    }
-                }
-
-                #if os(macOS)
-                if let nsImage = NSImage(data: data) {
-                    DispatchQueue.main.async {
-                        self.loadedImage = Image(nsImage: nsImage)
-                        self.isLoading = false
-                        loadSucceeded = true
-                    }
-                }
-                #else
-                if let uiImage = UIImage(data: data) {
-                    DispatchQueue.main.async {
-                        self.loadedImage = Image(uiImage: uiImage)
-                        self.isLoading = false
-                        loadSucceeded = true
-                    }
-                }
-                #endif
-            } catch {
-                print("Failed to load image data: \(error)")
-            }
+        var isDownloaded = false
+        if let rv = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]) {
+            let status = rv.ubiquitousItemDownloadingStatus
+            isDownloaded = (status == .current || status == .downloaded)
         }
-        
-        // If coordinator failed or didn't load successfully, try alternative approaches
-        if !loadSucceeded {
-            // Check if file needs to be downloaded from iCloud
-            var isUbiquitous = false
-            if let resourceValues = try? url.resourceValues(forKeys: [.isUbiquitousItemKey]) {
-                isUbiquitous = resourceValues.isUbiquitousItem ?? false
-            }
-            
-            if isUbiquitous {
-                // Check if file is downloaded
-                var isDownloaded = false
-                if let resourceValues = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]) {
-                    let status = resourceValues.ubiquitousItemDownloadingStatus
-                    isDownloaded = (status == .current || status == .downloaded)
-                }
-                
-                if !isDownloaded {
-                    // Start download
-                    do {
-                        try FileManager.default.startDownloadingUbiquitousItem(at: url)
-                        print("Started downloading iCloud file: \(url.lastPathComponent)")
-                        // Retry after delay
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                            Task {
-                                await loadImageAsync()
-                            }
-                        }
-                        return
-                    } catch {
-                        print("Failed to start iCloud download: \(error)")
-                    }
-                }
-            }
-            
-            // Final fallback: try direct load
-            DispatchQueue.global().async {
-                do {
-                    var data = try Data(contentsOf: self.url)
 
-                    // Decrypt if this is a private conversation image
-                    if self.isPrivate {
-                        do {
-                            data = try EncryptionManager.shared.decrypt(data)
-                        } catch {
-                            print("Failed to decrypt image in fallback: \(error)")
-                            DispatchQueue.main.async {
-                                self.isLoading = false
-                            }
-                            return
-                        }
-                    }
-
-                    #if os(macOS)
-                    if let nsImage = NSImage(data: data) {
-                        DispatchQueue.main.async {
-                            self.loadedImage = Image(nsImage: nsImage)
-                            self.isLoading = false
-                        }
-                    } else {
-                        DispatchQueue.main.async {
-                            self.isLoading = false
-                        }
-                    }
-                    #else
-                    if let uiImage = UIImage(data: data) {
-                        DispatchQueue.main.async {
-                            self.loadedImage = Image(uiImage: uiImage)
-                            self.isLoading = false
-                        }
-                    } else {
-                        DispatchQueue.main.async {
-                            self.isLoading = false
-                        }
-                    }
-                    #endif
-                } catch {
-                    print("Final fallback load failed: \(error)")
-                    DispatchQueue.main.async {
-                        self.isLoading = false
-                    }
+        if !isDownloaded {
+            do {
+                try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                print("LocalImageView: started iCloud download for \(url.lastPathComponent)")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    self.loadImage()
                 }
+            } catch {
+                print("LocalImageView: failed to start iCloud download: \(error)")
+                DispatchQueue.main.async { self.isLoading = false }
             }
+        } else {
+            DispatchQueue.main.async { self.isLoading = false }
         }
     }
+
+    // MARK: - ImageIO downsampling
+
+    #if os(macOS)
+    private static func downsampleNS(data: Data, maxPixelSize: CGFloat) -> NSImage? {
+        let sourceOpts = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOpts) else { return nil }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+    #else
+    private static func downsampleUI(data: Data, maxPixelSize: CGFloat) -> UIImage? {
+        let sourceOpts = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOpts) else { return nil }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+    #endif
 }
 
 // Helper view for loading videos from local files (including encrypted)
@@ -293,7 +317,10 @@ struct LocalVideoView: View {
     }
 }
 
-// Video thumbnail view with play button overlay (for gallery tap)
+// Video thumbnail view with play button overlay (for gallery tap).
+//
+// Performance note: thumbnail generation via AVAssetImageGenerator is expensive.
+// A shared NSCache prevents regenerating the same thumbnail on LazyVStack recycles.
 struct VideoThumbnailView: View {
     let url: URL
     let isPrivate: Bool
@@ -301,6 +328,23 @@ struct VideoThumbnailView: View {
     @State private var thumbnail: Image?
     @State private var isLoading = true
     @State private var loadError = false
+
+    // Shared thumbnail cache — keyed on the source video path.
+    #if os(macOS)
+    private static let thumbCache: NSCache<NSString, NSImage> = {
+        let c = NSCache<NSString, NSImage>()
+        c.countLimit = 50
+        return c
+    }()
+    #else
+    private static let thumbCache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 50
+        return c
+    }()
+    #endif
+
+    private var cacheKey: NSString { url.path as NSString }
 
     var body: some View {
         ZStack {
@@ -338,7 +382,17 @@ struct VideoThumbnailView: View {
         }
         .clipped()
         .onAppear {
-            loadThumbnail()
+            // Serve from cache synchronously if available.
+            if let cached = Self.thumbCache.object(forKey: cacheKey) {
+                #if os(macOS)
+                self.thumbnail = Image(nsImage: cached)
+                #else
+                self.thumbnail = Image(uiImage: cached)
+                #endif
+                self.isLoading = false
+            } else {
+                loadThumbnail()
+            }
         }
     }
 
@@ -382,11 +436,16 @@ struct VideoThumbnailView: View {
 
         do {
             let cgImage = try await imageGenerator.image(at: .zero).image
+            let key = cacheKey
             await MainActor.run {
                 #if os(iOS)
-                self.thumbnail = Image(uiImage: UIImage(cgImage: cgImage))
+                let img = UIImage(cgImage: cgImage)
+                Self.thumbCache.setObject(img, forKey: key)
+                self.thumbnail = Image(uiImage: img)
                 #else
-                self.thumbnail = Image(nsImage: NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height)))
+                let img = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+                Self.thumbCache.setObject(img, forKey: key)
+                self.thumbnail = Image(nsImage: img)
                 #endif
                 self.isLoading = false
             }
