@@ -13,9 +13,41 @@ struct ContentView: View {
     @State private var bot: Bot? = nil
     @State private var previousLocalModel: String = ""
     @State private var isReloadingModel: Bool = false
-    @State private var showPrivacyBlur: Bool = false
+    /// Start blurred when the previous session was private so the very first
+    /// frame never exposes content before authentication completes.
+    @State private var showPrivacyBlur: Bool = UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate")
+    /// Prevents a second auth Task from spawning when macOS cycles .inactive→.active
+    /// while a Touch ID / password dialog is already on screen.
+    @State private var authInProgress: Bool = false
     @Environment(\.scenePhase) private var scenePhase
     
+    /// Trigger biometric / password authentication for private conversations.
+    /// Guards against re-entrant calls (e.g. macOS .inactive→.active cycles).
+    /// On success: drops blur and restores the saved private conversation.
+    /// On failure: blur stays, Unlock / Skip buttons remain visible.
+    private func triggerPrivateAuth() {
+        guard !authInProgress else { return }
+        Task {
+            await MainActor.run { authInProgress = true }
+            let success = await ChatModel.shared.unlockPrivateSection()
+            await MainActor.run {
+                authInProgress = false
+                if success {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showPrivacyBlur = false
+                    }
+                    if let idStr = UserDefaults.standard.string(forKey: "lastActiveConversationID"),
+                       let lastID = UUID(uuidString: idStr),
+                       let convo = ChatModel.shared.privateConversations.first(where: { $0.id == lastID }) {
+                        ChatModel.shared.select(convo)
+                        bot?.history = convo.history
+                    }
+                }
+                // Failure: blur stays, user sees Unlock / Skip buttons
+            }
+        }
+    }
+
     private func getModelPath(for modelName: String) -> String {
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
 
@@ -73,91 +105,86 @@ struct ContentView: View {
         }
         .blur(radius: showPrivacyBlur ? 50 : 0)
         .overlay {
-            // Privacy blur overlay for app switcher/multitasking view
             if showPrivacyBlur {
-                Rectangle()
-                    .fill(.black.opacity(0.5))
-                    .ignoresSafeArea()
-                    .blur(radius: 30)
-                    .transition(.opacity)
+                ZStack {
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .ignoresSafeArea()
+
+                    VStack(spacing: 16) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 40))
+                            .foregroundStyle(.secondary)
+
+                        Text("Private Conversations Locked")
+                            .font(.title3.weight(.medium))
+                            .foregroundStyle(.secondary)
+
+                        if !authInProgress {
+                            // Show Unlock + Cancel only when no auth prompt is active.
+                            // Auth is auto-triggered on launch; these are fallbacks if
+                            // the user cancels the system prompt and wants to retry or skip.
+                            Button {
+                                triggerPrivateAuth()
+                            } label: {
+                                Label("Unlock", systemImage: BiometricAuthManager.shared.biometricType().iconName)
+                                    .font(.headline)
+                                    .padding(.horizontal, 24)
+                                    .padding(.vertical, 10)
+                            }
+                            .buttonStyle(.borderedProminent)
+
+                            Button("Skip") {
+                                UserDefaults.standard.removeObject(forKey: "lastActiveConversationWasPrivate")
+                                if let regular = ChatModel.shared.conversations.first {
+                                    ChatModel.shared.select(regular)
+                                    bot?.history = regular.history
+                                }
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    showPrivacyBlur = false
+                                }
+                            }
+                            .foregroundStyle(.secondary)
+                        } else {
+                            ProgressView()
+                                .padding(.top, 8)
+                        }
+                    }
+                }
+                .transition(.opacity)
             }
         }
         .onAppear {
             if bot == nil {
                 if useSelectedModel {
-                    // Cloud model - create bot without local model
                     bot = Bot(nil, false, nil, false, forceCloudModel: true)
                 } else {
-                    // Local model - load the selected model
                     let modelPath = getModelPath(for: selectedLocalModel)
                     bot = Bot(modelPath, false, nil, false, forceCloudModel: false)
                     previousLocalModel = selectedLocalModel
                 }
             }
 
-            // On cold launch, start with a fresh conversation if the current one has messages
             let wasPrivate = UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate")
             if !wasPrivate {
                 let chatModel = ChatModel.shared
                 if let current = chatModel.current {
                     let hasUserMessages = current.messages.contains(where: { $0.isCurrentUser })
                     if hasUserMessages {
-                        // Current conversation has been used - create a fresh one
                         chatModel.add(Conversation())
                         bot?.history = []
                     }
-                    // If current conversation is empty, just reuse it
                 }
             }
 
-            // Check if last active conversation was private and attempt to restore it
-            Task {
-                // Debug logging
-                let lastConvoIDString = UserDefaults.standard.string(forKey: "lastActiveConversationID")
-                let wasPrivate = UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate")
-                print("🔐 DEBUG - App startup:")
-                print("  - lastActiveConversationID: \(lastConvoIDString ?? "nil")")
-                print("  - lastActiveConversationWasPrivate: \(wasPrivate)")
+            // Ensure blur is active before auth starts
+            if wasPrivate {
+                showPrivacyBlur = true
+            }
 
-                if let lastConvoIDString = lastConvoIDString,
-                   let lastConvoID = UUID(uuidString: lastConvoIDString),
-                   wasPrivate {
-                    print("🔐 App startup: Last conversation was private (\(lastConvoID)), attempting to authenticate")
-
-                    // Try to unlock private section
-                    let authenticated = await ChatModel.shared.unlockPrivateSection()
-
-                    await MainActor.run {
-                        if authenticated {
-                            print("✅ Authentication successful, restoring private conversation")
-                            // Try to find and select the private conversation
-                            if let privateConvo = ChatModel.shared.privateConversations.first(where: { $0.id == lastConvoID }) {
-                                ChatModel.shared.select(privateConvo)
-                                // Update bot history
-                                bot?.history = privateConvo.history
-                            } else {
-                                print("⚠️ Private conversation not found, falling back to most recent non-private")
-                                if let mostRecent = ChatModel.shared.conversations.first {
-                                    ChatModel.shared.select(mostRecent)
-                                    bot?.history = mostRecent.history
-                                }
-                            }
-                        } else {
-                            print("❌ Authentication failed, switching to most recent non-private conversation")
-
-                            // CRITICAL: Clear UserDefaults so we don't keep retrying
-                            UserDefaults.standard.removeObject(forKey: "lastActiveConversationWasPrivate")
-                            print("🗑️ Cleared lastActiveConversationWasPrivate from UserDefaults to prevent retry loop")
-
-                            // Switch to non-private conversation
-                            if let mostRecent = ChatModel.shared.conversations.first {
-                                ChatModel.shared.select(mostRecent)
-                                bot?.history = mostRecent.history
-                                print("✅ Switched to non-private conversation: \(mostRecent.id)")
-                            }
-                        }
-                    }
-                }
+            // Auto-trigger authentication on cold launch
+            if wasPrivate {
+                triggerPrivateAuth()
             }
         }
         .onChange(of: useSelectedModel) { oldValue, newValue in
@@ -316,71 +343,24 @@ struct ContentView: View {
                     // We'll recreate it when app becomes active again
                 }
             case .active:
-                // Hide privacy blur
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showPrivacyBlur = false
-                }
+                // Skip everything while a biometric/password dialog is on screen.
+                // macOS cycles .inactive → .active when system dialogs appear;
+                // acting on that cycle would clear the blur or start duplicate auth.
+                guard !authInProgress else { break }
 
-                // Check if we need to re-authenticate for a private conversation
-                Task {
-                    // Debug logging
-                    let lastConvoIDString = UserDefaults.standard.string(forKey: "lastActiveConversationID")
-                    let wasPrivate = UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate")
-                    let isUnlocked = ChatModel.shared.isPrivateSectionUnlocked
-                    print("🔐 ========================================")
-                    print("🔐 [ACTIVE] Returning from background")
-                    print("🔐 ========================================")
-                    print("🔐 lastActiveConversationID: \(lastConvoIDString ?? "nil")")
-                    print("🔐 lastActiveConversationWasPrivate: \(wasPrivate)")
-                    print("🔐 isPrivateSectionUnlocked: \(isUnlocked)")
-                    print("🔐 ========================================")
+                let wasPrivate = UserDefaults.standard.bool(forKey: "lastActiveConversationWasPrivate")
+                let isUnlocked = ChatModel.shared.isPrivateSectionUnlocked
+                let needsAuth = wasPrivate && !isUnlocked
 
-                    // Check if last active conversation was private (stored when going to background)
-                    if let lastConvoIDString = lastConvoIDString,
-                       let lastConvoID = UUID(uuidString: lastConvoIDString),
-                       wasPrivate,
-                       !isUnlocked {
-
-                        print("🔐 ✅ ALL CONDITIONS MET - Attempting biometric authentication for private conversation: \(lastConvoID)")
-
-                        // Try to unlock with biometrics
-                        let success = await ChatModel.shared.unlockPrivateSection()
-
-                        await MainActor.run {
-                            if success {
-                                print("✅ Re-authentication successful, restoring private conversation")
-                                // Try to find and select the private conversation
-                                if let privateConvo = ChatModel.shared.privateConversations.first(where: { $0.id == lastConvoID }) {
-                                    ChatModel.shared.select(privateConvo)
-                                    bot?.history = privateConvo.history
-                                } else {
-                                    print("⚠️ Private conversation not found, falling back to most recent non-private")
-                                    if let mostRecentRegular = ChatModel.shared.conversations.first {
-                                        ChatModel.shared.select(mostRecentRegular)
-                                        bot?.history = mostRecentRegular.history
-                                    }
-                                }
-                            } else {
-                                print("❌ Re-authentication failed, switching to most recent non-private conversation")
-
-                                // CRITICAL: Clear UserDefaults so we don't keep retrying
-                                UserDefaults.standard.removeObject(forKey: "lastActiveConversationWasPrivate")
-                                print("🗑️ Cleared lastActiveConversationWasPrivate from UserDefaults to prevent retry loop")
-
-                                // Switch to non-private conversation
-                                if let mostRecentRegular = ChatModel.shared.conversations.first {
-                                    ChatModel.shared.select(mostRecentRegular)
-                                    bot?.history = mostRecentRegular.history
-                                    print("✅ Switched to non-private conversation: \(mostRecentRegular.id)")
-                                }
-
-                                // Ensure blur is removed after fallback
-                                showPrivacyBlur = false
-                                print("✅ Cleared privacy blur after authentication failure")
-                            }
-                        }
-                    } else {
-                        print("🔐 Conditions NOT met for biometric auth - no action taken")
+                if needsAuth {
+                    // Returning from background with a locked private session.
+                    // Show blur and auto-trigger auth (same as cold launch).
+                    showPrivacyBlur = true
+                    triggerPrivateAuth()
+                } else if showPrivacyBlur && !needsAuth {
+                    // Was blurred for app-switcher but no private gate needed — clear
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showPrivacyBlur = false
                     }
                 }
 
@@ -390,21 +370,27 @@ struct ContentView: View {
                     bot = Bot(modelPath, false, nil, false, forceCloudModel: false)
                 }
             case .inactive:
-                // Show privacy blur immediately when becoming inactive
-                withAnimation(.easeInOut(duration: 0.1)) {
-                    showPrivacyBlur = true
-                }
+                // Don't re-blur while we are mid-auth — the system auth dialog
+                // itself causes .inactive and we need the overlay to stay as-is.
+                guard !authInProgress else { break }
 
-                // CRITICAL: Save private conversation state BEFORE any locking happens
-                // .inactive often happens before .background when user switches apps
+                // Save private conversation state BEFORE locking
                 if let current = ChatModel.shared.current, current.isPrivate {
                     UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
                     UserDefaults.standard.set(true, forKey: "lastActiveConversationWasPrivate")
+                    UserDefaults.standard.synchronize()
                     print("🔒 [INACTIVE] Saved private conversation \(current.id) to UserDefaults")
+
+                    // Lock private section immediately. On macOS .background often
+                    // never fires, so this is the only reliable lock point.
+                    ChatModel.shared.lockPrivateSection()
+
+                    // Now blur the UI
+                    withAnimation(.easeInOut(duration: 0.1)) {
+                        showPrivacyBlur = true
+                    }
                 }
 
-                // Save conversations when app is about to terminate
-                // This is critical for preserving the most recent messages
                 ChatModel.shared.save()
             @unknown default:
                 break

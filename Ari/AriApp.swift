@@ -71,7 +71,48 @@ class ActiveBotTracker {
 // MARK: - macOS App Delegate
 // Handles graceful termination to prevent crashes when quitting during LLM inference
 class AriAppDelegate: NSObject, NSApplicationDelegate {
+
+    /// Lock private conversations and persist the flag so the next launch starts locked.
+    @MainActor
+    private func lockPrivateConversationsIfNeeded() {
+        let chatModel = ChatModel.shared
+        if let current = chatModel.current, current.isPrivate {
+            UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
+            UserDefaults.standard.set(true, forKey: "lastActiveConversationWasPrivate")
+            UserDefaults.standard.synchronize()
+        }
+        if chatModel.isPrivateSectionUnlocked {
+            chatModel.lockPrivateSection()
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // When all visible windows close, lock private conversations immediately.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(windowDidClose(_:)),
+            name: NSWindow.willCloseNotification,
+            object: nil
+        )
+    }
+
+    @objc private func windowDidClose(_ notification: Notification) {
+        // Check if this was the last visible main window (ignore utility panels, etc.)
+        DispatchQueue.main.async { [self] in
+            let visibleMainWindows = NSApplication.shared.windows.filter {
+                $0.isVisible && $0.canBecomeMain
+            }
+            if visibleMainWindows.isEmpty {
+                print("🔒 All main windows closed — locking private conversations")
+                lockPrivateConversationsIfNeeded()
+            }
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Lock private conversations immediately so the next launch starts locked.
+        lockPrivateConversationsIfNeeded()
+
         let tracker = ActiveBotTracker.shared
 
         // Check if any local model was ever loaded during this session
