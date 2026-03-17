@@ -563,6 +563,7 @@ struct AriMessageMediaItem: MediaItem {
 struct ChatView: View {
     @ObservedObject var chatModel: ChatModel = ChatModel.shared
     @ObservedObject var bot: Bot
+    @ObservedObject var remoteCodeSessionMonitor = RemoteCodeSessionMonitor()
     @Environment(\.scenePhase) private var scenePhase
 
     init(_ bot: Bot) {
@@ -1087,17 +1088,24 @@ struct ChatView: View {
 
                         if syncedConversation.messages.count > localCount {
                             print("📥 Real-time sync: \(conversationID) updated via sync file (\(localCount) → \(syncedConversation.messages.count) messages)")
+                            // Preserve iOS-only sticky dispatch fields from local version
+                            var mergedSynced = syncedConversation
+                            if let local = localConversation, local.remoteDispatchIsSticky {
+                                mergedSynced.remoteDispatchIsSticky = local.remoteDispatchIsSticky
+                                mergedSynced.remoteDispatchTargetDeviceID = local.remoteDispatchTargetDeviceID
+                                mergedSynced.remoteDispatchWorkspacePath = local.remoteDispatchWorkspacePath
+                            }
                             if let existingIndex = chatModel?.conversations.firstIndex(where: { $0.id == conversationID }) {
-                                chatModel?.conversations[existingIndex] = syncedConversation
+                                chatModel?.conversations[existingIndex] = mergedSynced
                             } else if let existingIndex = chatModel?.privateConversations.firstIndex(where: { $0.id == conversationID }) {
-                                chatModel?.privateConversations[existingIndex] = syncedConversation
-                            } else if prompt.isPrivateConversation || syncedConversation.isPrivate {
-                                chatModel?.privateConversations.insert(syncedConversation, at: 0)
+                                chatModel?.privateConversations[existingIndex] = mergedSynced
+                            } else if prompt.isPrivateConversation || mergedSynced.isPrivate {
+                                chatModel?.privateConversations.insert(mergedSynced, at: 0)
                             } else {
-                                chatModel?.conversations.insert(syncedConversation, at: 0)
+                                chatModel?.conversations.insert(mergedSynced, at: 0)
                             }
                             if chatModel?.current?.id == conversationID {
-                                chatModel?.current = syncedConversation
+                                chatModel?.current = mergedSynced
                             }
                         }
                     }
@@ -1306,6 +1314,13 @@ struct ChatView: View {
                 #if os(macOS)
                 codeSessionManager.switchToConversation(current)
                 #endif
+
+                // Start/stop remote code session monitoring based on sticky dispatch state
+                if current.remoteDispatchIsSticky, current.remoteDispatchWorkspacePath != nil {
+                    remoteCodeSessionMonitor.startMonitoring(conversationID: current.id)
+                } else {
+                    remoteCodeSessionMonitor.stopMonitoring()
+                }
 
                 scrollID = UUID()
 
@@ -2219,10 +2234,33 @@ struct ChatView: View {
                 Divider()
                 Button(action: {
                     withAnimation {
+                        // Send stop command to Mac before disconnecting
+                        if let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+                            DispatchQueueProcessor.sendCodeSessionControl(
+                                .init(action: .stop),
+                                targetDeviceID: targetDeviceID
+                            )
+                        }
+                        // Cancel any active queued prompts
+                        if let conversationID = chatModel.current?.id {
+                            let activePrompts = dispatchProcessor.queueItems.filter {
+                                $0.conversationID == conversationID &&
+                                ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
+                            }
+                            for prompt in activePrompts {
+                                dispatchProcessor.cancelPrompt(prompt.id)
+                            }
+                        }
+                        // Clear sticky mode
                         chatModel.current?.remoteDispatchIsSticky = false
                         chatModel.current?.remoteDispatchTargetDeviceID = nil
                         chatModel.current?.remoteDispatchWorkspacePath = nil
+                        if let current = chatModel.current,
+                           let idx = chatModel.conversations.firstIndex(where: { $0.id == current.id }) {
+                            chatModel.conversations[idx] = current
+                        }
                         chatModel.save()
+                        remoteCodeSessionMonitor.stopMonitoring()
                     }
                 }) {
                     Label("Stop Remote Session", systemImage: "antenna.radiowaves.left.and.right.slash")
@@ -2964,11 +3002,313 @@ struct ChatView: View {
         .frame(height: 80)
     }
     
+    // MARK: - Remote Code Session Status Bar
+
+    @State private var remoteSessionMode: String = "code"
+    @State private var showRemoteWorkspacePicker = false
+
+    @ViewBuilder
+    private var remoteCodeSessionStatusBar: some View {
+        let monitor = remoteCodeSessionMonitor
+        let workspacePath = chatModel.current?.remoteDispatchWorkspacePath ?? ""
+        let workspaceName = URL(fileURLWithPath: workspacePath).lastPathComponent
+
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                // Code/Plan toggle
+                Picker("", selection: $remoteSessionMode) {
+                    Text("Code").tag("code")
+                    Text("Plan").tag("plan")
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 100)
+                .onChange(of: remoteSessionMode) { _, newMode in
+                    if let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+                        DispatchQueueProcessor.sendCodeSessionControl(
+                            .init(action: .setMode, stringValue: newMode),
+                            targetDeviceID: targetDeviceID
+                        )
+                    }
+                }
+
+                // Workspace name
+                Text(workspaceName)
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+
+                Spacer()
+
+                // Current tool activity
+                if monitor.isSessionActive {
+                    if let toolDisplay = monitor.activeSession?.currentToolSummary ?? monitor.activeSession?.currentToolName, !toolDisplay.isEmpty {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text(toolDisplay)
+                            .font(.caption2)
+                            .foregroundColor(.blue)
+                            .lineLimit(1)
+                    } else {
+                        Text("Waiting...")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+
+            HStack(spacing: 8) {
+                // Token count + cost
+                if !monitor.tokenDisplay.isEmpty {
+                    Text(monitor.tokenDisplay)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+                if !monitor.costDisplay.isEmpty {
+                    Text(monitor.costDisplay)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+
+                // Step counter
+                if !monitor.iterationDisplay.isEmpty {
+                    Text("\(monitor.iterationDisplay) steps")
+                        .font(.caption2)
+                        .foregroundColor(
+                            (monitor.activeSession?.currentIterationCount ?? 0) > (monitor.activeSession?.maxIterations ?? 50) - 5
+                            ? .orange : .secondary
+                        )
+                }
+
+                Spacer()
+
+                // Add workspace button
+                Button(action: { showRemoteWorkspacePicker = true }) {
+                    Image(systemName: "plus.circle")
+                        .font(.caption)
+                        .foregroundColor(.blue)
+                }
+                .buttonStyle(PlainButtonStyle())
+
+                // Stop button
+                Button(action: {
+                    // Send stop command to Mac
+                    if let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+                        DispatchQueueProcessor.sendCodeSessionControl(
+                            .init(action: .stop),
+                            targetDeviceID: targetDeviceID
+                        )
+                    }
+                    // Also cancel any active queued prompts for this conversation
+                    if let conversationID = chatModel.current?.id {
+                        let activePrompts = dispatchProcessor.queueItems.filter {
+                            $0.conversationID == conversationID &&
+                            ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
+                        }
+                        for prompt in activePrompts {
+                            dispatchProcessor.cancelPrompt(prompt.id)
+                        }
+                    }
+                }) {
+                    Image(systemName: "stop.fill")
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(
+            (monitor.activeSession?.sessionMode ?? "code") == "plan"
+            ? Color.orange.opacity(0.1)
+            : Color.blue.opacity(0.1)
+        )
+        .cornerRadius(8)
+        .padding(.horizontal, 12)
+        .transition(.move(edge: .top).combined(with: .opacity))
+        .onAppear {
+            // Sync mode from monitor
+            remoteSessionMode = monitor.sessionMode
+        }
+        .onChange(of: monitor.sessionMode) { _, newMode in
+            remoteSessionMode = newMode
+        }
+        .sheet(isPresented: $showRemoteWorkspacePicker) {
+            remoteWorkspacePickerSheet
+        }
+    }
+
+    // MARK: - Remote Workspace Picker Sheet
+
+    @ViewBuilder
+    private var remoteWorkspacePickerSheet: some View {
+        let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID
+        let device = AriHelpersRegistry.shared.registeredDevices.first(where: { $0.id == targetDeviceID })
+        let projectPaths = device?.capabilities.availableProjectPaths ?? []
+
+        NavigationView {
+            List {
+                if projectPaths.isEmpty {
+                    Text("No project directories available on the remote device.\n\nUse \"Grant Project Access\" on the Mac to add directories.")
+                        .foregroundColor(.secondary)
+                        .font(.callout)
+                } else {
+                    ForEach(projectPaths, id: \.self) { path in
+                        Button(action: {
+                            // Send addWorkspacePath command
+                            if let targetID = targetDeviceID {
+                                DispatchQueueProcessor.sendCodeSessionControl(
+                                    .init(action: .addWorkspacePath, stringValue: path),
+                                    targetDeviceID: targetID
+                                )
+                            }
+                            showRemoteWorkspacePicker = false
+                        }) {
+                            HStack {
+                                Image(systemName: "folder")
+                                    .foregroundColor(.blue)
+                                VStack(alignment: .leading) {
+                                    Text(URL(fileURLWithPath: path).lastPathComponent)
+                                        .font(.body)
+                                    Text(path)
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Add Workspace")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { showRemoteWorkspacePicker = false }
+                }
+            }
+        }
+    }
+
+    // MARK: - Remote Tool Approval Card
+
+    @ViewBuilder
+    private var remoteToolApprovalCard: some View {
+        let pendingRequests = RemoteApprovalManager.shared.pendingRequests.filter {
+            $0.sourceDeviceID == DeviceIdentification.deviceID
+        }
+
+        if !pendingRequests.isEmpty {
+            ForEach(pendingRequests, id: \.id) { request in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                            .font(.caption)
+                        Text("Approval Needed")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                        Spacer()
+                        Text("on \(request.executorDeviceName)")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+
+                    // Tool call descriptions
+                    ForEach(request.toolCalls, id: \.tool) { toolCall in
+                        HStack(spacing: 4) {
+                            Image(systemName: toolIconName(for: toolCall.tool))
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                            Text(toolCall.description)
+                                .font(.caption2)
+                                .lineLimit(2)
+                        }
+                    }
+
+                    // Action buttons
+                    HStack(spacing: 8) {
+                        Button(action: {
+                            RemoteApprovalManager.shared.respondToRequest(request.id, response: .approved)
+                        }) {
+                            Text("Approve")
+                                .font(.caption)
+                                .fontWeight(.medium)
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 4)
+                                .background(Color.green)
+                                .cornerRadius(6)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+
+                        Button(action: {
+                            RemoteApprovalManager.shared.respondToRequest(request.id, response: .approvedAlways)
+                        }) {
+                            Text("Always Approve")
+                                .font(.caption)
+                                .fontWeight(.medium)
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 4)
+                                .background(Color.blue)
+                                .cornerRadius(6)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+
+                        Spacer()
+
+                        Button(action: {
+                            RemoteApprovalManager.shared.respondToRequest(request.id, response: .rejected)
+                        }) {
+                            Text("Reject")
+                                .font(.caption)
+                                .fontWeight(.medium)
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 4)
+                                .background(Color.red)
+                                .cornerRadius(6)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                }
+                .padding(10)
+                .background(Color.orange.opacity(0.08))
+                .cornerRadius(8)
+                .padding(.horizontal, 12)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+    }
+
+    /// Get an SF Symbol name for a tool
+    private func toolIconName(for tool: String) -> String {
+        switch tool {
+        case "read_file": return "doc.text"
+        case "write_file": return "doc.badge.plus"
+        case "edit_file": return "pencil"
+        case "run_command": return "terminal"
+        case "web_search", "search": return "magnifyingglass"
+        case "git_diff": return "arrow.left.arrow.right"
+        case "list_files": return "folder"
+        default: return "wrench"
+        }
+    }
+
     // MARK: - Dispatch Queue Status Bar
+
+    /// Whether the blue remote code session bar is visible (hides purple bar when true)
+    private var isRemoteCodeSessionBarVisible: Bool {
+        chatModel.current?.remoteDispatchIsSticky == true &&
+        chatModel.current?.remoteDispatchWorkspacePath != nil
+    }
 
     @ViewBuilder
     private var dispatchQueueStatusBar: some View {
-        if let conversationID = chatModel.current?.id {
+        if let conversationID = chatModel.current?.id, !isRemoteCodeSessionBarVisible {
             let prompts = dispatchProcessor.queueItems.filter { $0.conversationID == conversationID }
             let active = prompts.filter { $0.status == .queued || $0.status == .assigned || $0.status == .processing }
             let completed = prompts.filter { $0.status == .completed }
@@ -3473,6 +3813,19 @@ struct ChatView: View {
                 .padding(.horizontal, 12)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
+
+            // Remote code session status bar (iOS: shows when sticky dispatch has workspace)
+            if chatModel.current?.remoteDispatchIsSticky == true,
+               chatModel.current?.remoteDispatchWorkspacePath != nil {
+                remoteCodeSessionStatusBar
+            }
+
+            // Remote tool approval card (iOS: shows when Mac needs tool approval)
+            #if os(iOS)
+            if chatModel.current?.remoteDispatchIsSticky == true {
+                remoteToolApprovalCard
+            }
+            #endif
 
             HStack(spacing: 8) {
                 TextField(codeSessionPlaceholder, text: $inputText, axis: .vertical)
@@ -5531,6 +5884,24 @@ struct ChatView: View {
             if results.isEmpty { break }
             result = ToolCallParser.formatResults(results)
 
+            // Update placeholder with enriched status for remote monitoring
+            let isRemote = await MainActor.run { codeSession.remoteDispatchSourceDeviceID != nil }
+            if isRemote {
+                let enrichedPlaceholder = await MainActor.run {
+                    let iter = codeSession.currentIterationCount
+                    let maxIter = CodeSessionManager.maxAgenticIterations
+                    let tokens = codeSession.sessionMetrics.totalTokens
+                    let cost = codeSession.sessionMetrics.totalCost
+                    let toolSummary = codeSession.currentToolSummary ?? codeSession.currentToolName ?? ""
+                    let tokenStr = tokens >= 1000 ? String(format: "~%.1fk tokens", Double(tokens) / 1000.0) : "\(tokens) tokens"
+                    let costStr = cost > 0.0001 ? String(format: " · $%.3f", cost) : ""
+                    return "🔧 Running code session...\nStep \(iter)/\(maxIter) · \(toolSummary) · \(tokenStr)\(costStr)"
+                }
+                await agenticLoopWritePlaceholder(conversationID: conversationID, content: enrichedPlaceholder, bot: conversationBot)
+                // Also write code session sync file for the status bar on iOS
+                await MainActor.run { writeCodeSessionSyncFile(conversationID: conversationID) }
+            }
+
             // If plan_submit was approved, write the plan into conv.messages now so the user can see it
             if let planContent = await MainActor.run(resultType: Optional<String>.self, body: {
                 let p = codeSession.pendingPlanForHistory
@@ -5995,14 +6366,26 @@ struct ChatView: View {
                         ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
                         writeConversationSyncFile(conv)
                     }
+                    #if os(macOS)
+                    writeCodeSessionSyncFile(conversationID: conversationID)
+                    #endif
                 }
             }
 
-            let stillLoading = await MainActor.run {
-                conversationsLoading.contains(conversationID)
+            let stillBusy = await MainActor.run {
+                let inLoadingSet = conversationsLoading.contains(conversationID)
+                #if os(macOS)
+                // Also check agentic loop and pending tool calls — the agentic loop
+                // briefly removes from conversationsLoading between iterations
+                let agenticLoopRunning = codeSessionManager.agenticLoopTask != nil
+                let hasPendingToolCalls = !codeSessionManager.pendingToolCalls.isEmpty
+                return inLoadingSet || agenticLoopRunning || hasPendingToolCalls
+                #else
+                return inLoadingSet
+                #endif
             }
 
-            if !stillLoading {
+            if !stillBusy {
                 break
             }
         }
@@ -6011,6 +6394,8 @@ struct ChatView: View {
         #if os(macOS)
         if let savedState = savedCodeSessionState {
             await MainActor.run {
+                // Write a final "inactive" sync file so iOS knows session ended
+                removeCodeSessionSyncFile(conversationID: conversationID)
                 codeSessionManager.restoreState(savedState)
                 print("📤 Remote dispatch: restored previous code session state")
             }
@@ -6160,6 +6545,55 @@ struct ChatView: View {
             print("❌ Failed to write conversation sync file: \(error)")
         }
     }
+
+    /// Write code session metadata sync file for remote monitoring (macOS → iOS).
+    /// Called alongside writeConversationSyncFile during remote dispatch execution.
+    #if os(macOS)
+    private func writeCodeSessionSyncFile(conversationID: UUID) {
+        let codeSession = codeSessionManager
+        guard codeSession.isActive, codeSession.remoteDispatchSourceDeviceID != nil else { return }
+
+        let payload = CodeSessionSyncPayload(
+            conversationID: conversationID,
+            executorDeviceID: DeviceIdentification.deviceID,
+            isActive: codeSession.isActive,
+            sessionMode: codeSession.sessionMode == .plan ? "plan" : "code",
+            currentIterationCount: codeSession.currentIterationCount,
+            maxIterations: CodeSessionManager.maxAgenticIterations,
+            currentToolName: codeSession.currentToolName,
+            currentToolSummary: codeSession.currentToolSummary,
+            totalTokens: codeSession.sessionMetrics.totalTokens,
+            totalCost: codeSession.sessionMetrics.totalCost,
+            promptTokens: codeSession.sessionMetrics.promptTokens,
+            completionTokens: codeSession.sessionMetrics.completionTokens,
+            toolCallCount: codeSession.sessionMetrics.toolCallCount,
+            filesModifiedCount: codeSession.filesModifiedCount,
+            commandsRunCount: codeSession.commandsRunCount,
+            workspacePaths: codeSession.workspaceURLs.map { $0.path },
+            updatedAt: Date()
+        )
+
+        let cloudURL = Storage.getCloudURL()
+        let syncDir = cloudURL.appendingPathComponent("ConversationSync")
+        if !FileManager.default.fileExists(atPath: syncDir.path) {
+            try? FileManager.default.createDirectory(at: syncDir, withIntermediateDirectories: true)
+        }
+        let fileURL = syncDir.appendingPathComponent("CodeSessionSync_\(conversationID.uuidString).json")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(payload) {
+            try? data.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    /// Remove the code session sync file when dispatch completes.
+    private func removeCodeSessionSyncFile(conversationID: UUID) {
+        let cloudURL = Storage.getCloudURL()
+        let syncDir = cloudURL.appendingPathComponent("ConversationSync")
+        let fileURL = syncDir.appendingPathComponent("CodeSessionSync_\(conversationID.uuidString).json")
+        try? FileManager.default.removeItem(at: fileURL)
+    }
+    #endif
 
     /// Read and merge a per-conversation sync file from iCloud
     /// Returns the synced conversation if found, nil otherwise
@@ -8230,6 +8664,11 @@ struct ChatView: View {
             chatModel.conversations[idx] = current
         }
         chatModel.save()
+
+        // Start remote code session monitoring if workspace path is set
+        if let convID = chatModel.current?.id, workspacePath != nil {
+            remoteCodeSessionMonitor.startMonitoring(conversationID: convID)
+        }
 
         // Clear input
         inputText = ""

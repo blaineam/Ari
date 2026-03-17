@@ -44,6 +44,7 @@
 		0D79B6AE2F57A4A80025051D /* DispatchQueueProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A82F57A4A80025051D /* DispatchQueueProcessor.swift */; };
 		0D79B6AF2F57A4A80025051D /* RemoteDispatchCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */; };
 		0DAA11202FA7100100000002 /* RemoteApprovalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */; };
+		0DAA11222FA7100100000003 /* RemoteCodeSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */; };
 		0D79B6B02F57A4A80025051D /* DeviceInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A52F57A4A80025051D /* DeviceInfo.swift */; };
 		0D79B6B12F57A4A80025051D /* WorkspaceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A12F57A4A80025051D /* WorkspaceManager.swift */; };
 		0D79B6B22F57A4A80025051D /* AriHelpersRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A32F57A4A80025051D /* AriHelpersRegistry.swift */; };
@@ -165,6 +166,7 @@
 		0D79B6A92F57A4A80025051D /* QueuedPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueuedPrompt.swift; sourceTree = "<group>"; };
 		0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteDispatchCommand.swift; sourceTree = "<group>"; };
 		0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteApprovalManager.swift; sourceTree = "<group>"; };
+		0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteCodeSessionState.swift; sourceTree = "<group>"; };
 		0D85A6722EA00C13004AD636 /* BiometricAuthManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricAuthManager.swift; sourceTree = "<group>"; };
 		0D85A6732EA00C13004AD636 /* EncryptionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncryptionManager.swift; sourceTree = "<group>"; };
 		0D85A6742EA00C13004AD636 /* ImageEncryptionHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageEncryptionHelper.swift; sourceTree = "<group>"; };
@@ -424,6 +426,7 @@
 				0D79B6A92F57A4A80025051D /* QueuedPrompt.swift */,
 				0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */,
 				0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */,
+				0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */,
 			);
 			path = RemoteDispatch;
 			sourceTree = "<group>";
@@ -622,6 +625,7 @@
 				0D79B6AE2F57A4A80025051D /* DispatchQueueProcessor.swift in Sources */,
 				0D79B6AF2F57A4A80025051D /* RemoteDispatchCommand.swift in Sources */,
 				0DAA11202FA7100100000002 /* RemoteApprovalManager.swift in Sources */,
+				0DAA11222FA7100100000003 /* RemoteCodeSessionState.swift in Sources */,
 				0D79B6B02F57A4A80025051D /* DeviceInfo.swift in Sources */,
 				0D79B6B12F57A4A80025051D /* WorkspaceManager.swift in Sources */,
 				0D79B6B22F57A4A80025051D /* AriHelpersRegistry.swift in Sources */,

@@ -90,6 +90,7 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
             case removeFromWhitelist // stringValue = command to remove
             case addToDangerous    // stringValue = command
             case removeFromDangerous // stringValue = command
+            case addWorkspacePath    // stringValue = path to add
         }
         var action: Action
         var boolValue: Bool?
