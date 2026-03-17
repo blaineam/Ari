@@ -9,6 +9,9 @@
 
 import Foundation
 import Combine
+#if os(macOS)
+import AppKit
+#endif
 
 @MainActor
 class AriHelpersRegistry: ObservableObject {
@@ -180,12 +183,19 @@ class AriHelpersRegistry: ObservableObject {
             }
         }
 
+        // Discover project paths on macOS from browsable root paths and code session bookmarks
+        var projectPaths: [String]? = nil
+        #if os(macOS)
+        projectPaths = await discoverProjectPaths()
+        #endif
+
         let currentDevice = DeviceIdentification.currentDeviceInfo(
             canExecuteCode: DeviceIdentification.platform == .macOS,
             availableLocalModels: localModels.isEmpty ? nil : localModels,
             availableCloudProviders: cloudProviders.isEmpty ? nil : cloudProviders,
             availableOllamaModels: ollamaModels,
-            availableDrawThingsModels: drawThingsModels
+            availableDrawThingsModels: drawThingsModels,
+            availableProjectPaths: projectPaths
         )
 
         // Write ONLY this device's info — no reading/modifying shared state
@@ -255,4 +265,154 @@ class AriHelpersRegistry: ObservableObject {
     var hasRemoteDevices: Bool {
         !onlineDevices.isEmpty
     }
+
+    // MARK: - Project Path Discovery (macOS)
+
+    #if os(macOS)
+    /// UserDefaults key for storing browsable root paths (security-scoped bookmark data)
+    private static let browsableRootsKey = "BrowsableRootPaths"
+
+    /// Cache of discovered project paths to avoid re-scanning every heartbeat
+    private var cachedProjectPaths: [String]?
+    private var lastProjectScan: Date?
+
+    /// Add a browsable root path (user grants folder access via NSOpenPanel)
+    func addBrowsableRoot(_ url: URL) {
+        var roots = loadBrowsableRoots()
+        // Avoid duplicates
+        guard !roots.contains(where: { $0.path == url.path }) else { return }
+
+        // Create security-scoped bookmark
+        do {
+            let bookmarkData = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+            var bookmarks = UserDefaults.standard.array(forKey: Self.browsableRootsKey) as? [Data] ?? []
+            bookmarks.append(bookmarkData)
+            UserDefaults.standard.set(bookmarks, forKey: Self.browsableRootsKey)
+            cachedProjectPaths = nil  // Force re-scan
+            print("📂 Added browsable root: \(url.path)")
+        } catch {
+            print("❌ Failed to bookmark browsable root: \(error)")
+        }
+    }
+
+    /// Remove a browsable root path
+    func removeBrowsableRoot(at path: String) {
+        let roots = loadBrowsableRoots()
+        var bookmarks = UserDefaults.standard.array(forKey: Self.browsableRootsKey) as? [Data] ?? []
+        bookmarks.removeAll { data in
+            var isStale = false
+            if let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, bookmarkDataIsStale: &isStale) {
+                return url.path == path
+            }
+            return false
+        }
+        UserDefaults.standard.set(bookmarks, forKey: Self.browsableRootsKey)
+        cachedProjectPaths = nil
+    }
+
+    /// Load all browsable root URLs from saved bookmarks
+    func loadBrowsableRoots() -> [URL] {
+        guard let bookmarks = UserDefaults.standard.array(forKey: Self.browsableRootsKey) as? [Data] else {
+            return []
+        }
+
+        var roots: [URL] = []
+        for data in bookmarks {
+            var isStale = false
+            if let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, bookmarkDataIsStale: &isStale) {
+                if !isStale {
+                    roots.append(url)
+                }
+            }
+        }
+        return roots
+    }
+
+    /// Discover project directories from browsable roots and code session bookmarks
+    func discoverProjectPaths() async -> [String]? {
+        // Use cache if scanned within last 30 seconds
+        if let cached = cachedProjectPaths, let lastScan = lastProjectScan,
+           Date().timeIntervalSince(lastScan) < 30 {
+            return cached.isEmpty ? nil : cached
+        }
+
+        var paths = Set<String>()
+
+        // 1. Collect paths from existing code session bookmarks (all conversations)
+        let bookmarkKeys = UserDefaults.standard.dictionaryRepresentation().keys.filter {
+            $0.hasPrefix("CodeSession_Bookmark_")
+        }
+        for key in bookmarkKeys {
+            if let data = UserDefaults.standard.data(forKey: key) {
+                var isStale = false
+                if let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, bookmarkDataIsStale: &isStale),
+                   !isStale {
+                    paths.insert(url.path)
+                }
+            }
+        }
+
+        // 2. Scan browsable roots for project directories (1-2 levels deep)
+        let roots = loadBrowsableRoots()
+        let projectMarkers: Set<String> = [".git", "Package.swift", "package.json", "Cargo.toml", "go.mod", "pyproject.toml", "Makefile", "CMakeLists.txt", ".xcodeproj"]
+
+        for root in roots {
+            _ = root.startAccessingSecurityScopedResource()
+            defer { root.stopAccessingSecurityScopedResource() }
+
+            // Scan 2 levels deep
+            await Task.detached {
+                let fm = FileManager.default
+                guard let enumerator = fm.enumerator(
+                    at: root,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles, .skipsPackageDescendants]
+                ) else { return }
+
+                for case let fileURL as URL in enumerator {
+                    // Limit depth to 2 levels from root
+                    let relPath = fileURL.path.dropFirst(root.path.count)
+                    let depth = relPath.components(separatedBy: "/").filter { !$0.isEmpty }.count
+                    if depth > 3 { enumerator.skipDescendants(); continue }
+
+                    let isDir = (try? fileURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+                    if isDir {
+                        // Check if this directory contains any project marker
+                        for marker in projectMarkers {
+                            let markerPath = fileURL.appendingPathComponent(marker).path
+                            if fm.fileExists(atPath: markerPath) {
+                                await MainActor.run { paths.insert(fileURL.path) }
+                                enumerator.skipDescendants()
+                                break
+                            }
+                        }
+                    }
+                }
+            }.value
+        }
+
+        let sorted = paths.sorted()
+        cachedProjectPaths = sorted
+        lastProjectScan = Date()
+        return sorted.isEmpty ? nil : sorted
+    }
+
+    /// Open folder picker to add a browsable root
+    func selectBrowsableRoot() {
+        let openPanel = NSOpenPanel()
+        openPanel.canChooseFiles = false
+        openPanel.canChooseDirectories = true
+        openPanel.allowsMultipleSelection = false
+        openPanel.title = "Grant Project Access"
+        openPanel.message = "Select a root folder (e.g., ~/Projects or ~/) to make its project directories browsable from your iPhone for remote dispatch"
+        openPanel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+
+        openPanel.begin { [weak self] response in
+            guard response == .OK, let url = openPanel.url else { return }
+            Task { @MainActor in
+                self?.addBrowsableRoot(url)
+            }
+        }
+    }
+    #endif
 }

@@ -16,8 +16,8 @@ struct DevicePickerSheet: View {
     let modelProvider: String
     let modelID: String
     let imageCount: Int
-    let onSend: (String?, QueuedPrompt.ExecutionType, Int, String, String, Bool, QueuedPrompt.VideoSettings?, QueuedPrompt.ImageSettings?, QueuedPrompt.DrawThingsSettings?) -> Void
-    // (deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate, videoSettings, imageSettings, drawThingsSettings)
+    let onSend: (String?, QueuedPrompt.ExecutionType, Int, String, String, Bool, QueuedPrompt.VideoSettings?, QueuedPrompt.ImageSettings?, QueuedPrompt.DrawThingsSettings?, String?) -> Void
+    // (deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate, videoSettings, imageSettings, drawThingsSettings, workspacePath)
 
     @State private var selectedDeviceID: String? = nil
     @State private var executionType: QueuedPrompt.ExecutionType = .single
@@ -26,7 +26,7 @@ struct DevicePickerSheet: View {
     @State private var overrideProvider: ModelProvider? = nil  // nil = use sender's provider
     @State private var expandTemplate: Bool
 
-    init(prompt: String, modelName: String, modelProvider: String, modelID: String, imageCount: Int, onSend: @escaping (String?, QueuedPrompt.ExecutionType, Int, String, String, Bool, QueuedPrompt.VideoSettings?, QueuedPrompt.ImageSettings?, QueuedPrompt.DrawThingsSettings?) -> Void) {
+    init(prompt: String, modelName: String, modelProvider: String, modelID: String, imageCount: Int, onSend: @escaping (String?, QueuedPrompt.ExecutionType, Int, String, String, Bool, QueuedPrompt.VideoSettings?, QueuedPrompt.ImageSettings?, QueuedPrompt.DrawThingsSettings?, String?) -> Void) {
         self.prompt = prompt
         self.modelName = modelName
         self.modelProvider = modelProvider
@@ -61,9 +61,21 @@ struct DevicePickerSheet: View {
     @State private var veoResolution = "720p"
     @State private var veoDuration = 8
 
-    // Image generation settings
+    // Image generation settings (OpenAI)
     @State private var imageSize = "1024x1024"
     @State private var imageQuality = "standard"
+
+    // Gemini image generation settings
+    @State private var geminiAspectRatio = "1:1"
+    @State private var geminiImageSize = "1K"
+    @State private var geminiPersonGeneration = "ALLOW_ADULT"
+
+    // Grok image generation settings
+    @State private var grokAspectRatio = "auto"
+    @State private var grokResolution = "1k"
+
+    // Working directory (remote workspace)
+    @State private var selectedWorkspacePath: String? = nil
 
     // Draw Things settings
     @State private var dtSteps: Double = 20
@@ -239,8 +251,44 @@ struct DevicePickerSheet: View {
                         }
                     }
                     .onChange(of: selectedDeviceID) { _, _ in
-                        // Reset model override when device changes
+                        // Reset model override and workspace when device changes
                         clearOverride()
+                        selectedWorkspacePath = nil
+                    }
+
+                    // Working directory (for code sessions on macOS targets)
+                    if let device = selectedDevice, device.platform == .macOS,
+                       let projectPaths = device.capabilities.availableProjectPaths, !projectPaths.isEmpty {
+                        GroupBox {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "folder.fill")
+                                        .font(.caption)
+                                        .foregroundColor(.orange)
+                                    Text("Working Directory")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Picker("Project", selection: $selectedWorkspacePath) {
+                                    Text("None (chat only)").tag(String?.none)
+                                    Divider()
+                                    ForEach(projectPaths, id: \.self) { path in
+                                        // Show last 2 path components for readability
+                                        let components = path.components(separatedBy: "/").suffix(2)
+                                        Text(components.joined(separator: "/"))
+                                            .tag(Optional(path))
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                if selectedWorkspacePath != nil {
+                                    Text("Code session will activate on the Mac with this workspace")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
                     }
 
                     // Model selection — nested Menu matching the ellipsis model picker pattern
@@ -479,19 +527,73 @@ struct DevicePickerSheet: View {
                                         .foregroundColor(.secondary)
                                 }
 
-                                Picker("Size", selection: $imageSize) {
-                                    Text("Square (1024x1024)").tag("1024x1024")
-                                    Text("Landscape (1792x1024)").tag("1792x1024")
-                                    Text("Portrait (1024x1792)").tag("1024x1792")
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-
-                                if ModelProvider(rawValue: effectiveProvider) == .openai && effectiveModelID == "dall-e-3" {
-                                    Picker("Quality", selection: $imageQuality) {
-                                        Text("Standard").tag("standard")
-                                        Text("HD").tag("hd")
+                                if ModelProvider(rawValue: effectiveProvider) == .gemini {
+                                    // Gemini image settings
+                                    Picker("Aspect Ratio", selection: $geminiAspectRatio) {
+                                        Text("1:1 (Square)").tag("1:1")
+                                        Text("3:2 (Landscape)").tag("3:2")
+                                        Text("2:3 (Portrait)").tag("2:3")
+                                        Text("4:3").tag("4:3")
+                                        Text("3:4").tag("3:4")
+                                        Text("16:9 (Wide)").tag("16:9")
+                                        Text("9:16 (Tall)").tag("9:16")
+                                        Text("4:5").tag("4:5")
+                                        Text("5:4").tag("5:4")
+                                        Text("21:9 (Ultra-wide)").tag("21:9")
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    Picker("Image Size", selection: $geminiImageSize) {
+                                        Text("512px").tag("512")
+                                        Text("1K").tag("1K")
+                                        Text("2K").tag("2K")
+                                        Text("4K").tag("4K")
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    Picker("Person Generation", selection: $geminiPersonGeneration) {
+                                        Text("Allow Adult").tag("ALLOW_ADULT")
+                                        Text("Allow All").tag("ALLOW_ALL")
+                                        Text("None").tag("ALLOW_NONE")
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                } else if ModelProvider(rawValue: effectiveProvider) == .grok {
+                                    // Grok image settings
+                                    Picker("Aspect Ratio", selection: $grokAspectRatio) {
+                                        Text("Auto").tag("auto")
+                                        Text("1:1 (Square)").tag("1:1")
+                                        Text("16:9 (Wide)").tag("16:9")
+                                        Text("9:16 (Tall)").tag("9:16")
+                                        Text("4:3").tag("4:3")
+                                        Text("3:4").tag("3:4")
+                                        Text("3:2").tag("3:2")
+                                        Text("2:3").tag("2:3")
+                                        Text("2:1").tag("2:1")
+                                        Text("1:2").tag("1:2")
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    Picker("Resolution", selection: $grokResolution) {
+                                        Text("1K").tag("1k")
+                                        Text("2K").tag("2k")
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                } else {
+                                    // OpenAI image settings
+                                    Picker("Size", selection: $imageSize) {
+                                        Text("Square (1024x1024)").tag("1024x1024")
+                                        Text("Landscape (1792x1024)").tag("1792x1024")
+                                        Text("Portrait (1024x1792)").tag("1024x1792")
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    if effectiveModelID == "dall-e-3" {
+                                        Picker("Quality", selection: $imageQuality) {
+                                            Text("Standard").tag("standard")
+                                            Text("HD").tag("hd")
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
                                 }
                             }
                         }
@@ -701,7 +803,8 @@ struct DevicePickerSheet: View {
                             !expandTemplate,  // disableTemplate = opposite of expandTemplate
                             videoSettings,
                             imageSettings,
-                            drawThingsSettings
+                            drawThingsSettings,
+                            selectedWorkspacePath
                         )
                         dismiss()
                     }
@@ -743,9 +846,19 @@ struct DevicePickerSheet: View {
     private func buildImageSettings() -> QueuedPrompt.ImageSettings? {
         guard isImageModel else { return nil }
         var settings = QueuedPrompt.ImageSettings()
-        settings.size = imageSize
-        if ModelProvider(rawValue: effectiveProvider) == .openai && effectiveModelID == "dall-e-3" {
-            settings.quality = imageQuality
+        let provider = ModelProvider(rawValue: effectiveProvider)
+        if provider == .gemini {
+            settings.geminiAspectRatio = geminiAspectRatio
+            settings.geminiImageSize = geminiImageSize
+            settings.geminiPersonGeneration = geminiPersonGeneration
+        } else if provider == .grok {
+            settings.grokAspectRatio = grokAspectRatio
+            settings.grokResolution = grokResolution
+        } else {
+            settings.size = imageSize
+            if provider == .openai && effectiveModelID == "dall-e-3" {
+                settings.quality = imageQuality
+            }
         }
         return settings
     }

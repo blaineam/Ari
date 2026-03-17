@@ -1,6 +1,22 @@
 Ari Changelog
 =============
 
+v4.1.0 (2026-03-16)
+--------------------
++ Gemini image generation settings: aspect ratio, image size, person generation
++ Grok image generation settings: aspect ratio, resolution
++ Visual git diff tool for code sessions with collapsible per-file diffs
++ Remote dispatch workspace browsing via iCloud heartbeat
++ Sticky remote dispatch sessions with auto-routing and visual indicator
++ Restored OpenCode CLI setup menu on macOS
+* Gemini and Grok image settings sync through remote dispatch
+* Send button shows antenna icon and blue tint during sticky remote sessions
+
+v4.0.2 (2026-03-10)
+--------------------
+* Enable download encryption for private conversations
+* Private mode improvements
+
 v4.0.0 (2026-03-05)
 --------------------
 + Qwen 3.5 on-device model support with thinking/non-thinking modes

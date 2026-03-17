@@ -2140,6 +2140,16 @@ extension CloudModelClient {
 
         if provider == .gemini {
             // Both Gemini image models use generateContent API format
+            let aspectRatio = UserDefaults.standard.string(forKey: "GeminiImage_AspectRatio") ?? "1:1"
+            let imageSize = UserDefaults.standard.string(forKey: "GeminiImage_Size") ?? "1K"
+            let personGeneration = UserDefaults.standard.string(forKey: "GeminiImage_PersonGeneration") ?? "ALLOW_ADULT"
+
+            var imageConfig: [String: Any] = [
+                "aspectRatio": aspectRatio,
+                "imageSize": imageSize,
+                "personGeneration": personGeneration
+            ]
+
             requestBody = [
                 "contents": [
                     [
@@ -2150,18 +2160,20 @@ extension CloudModelClient {
                 ],
                 "generationConfig": [
                     "responseModalities": ["TEXT", "IMAGE"],
-                    "imageConfig": [
-                        "aspectRatio": "1:1"
-                    ]
+                    "imageConfig": imageConfig
                 ]
             ]
         } else if provider == .grok {
             // Grok uses grok-imagine-image model for image generation
+            let aspectRatio = UserDefaults.standard.string(forKey: "GrokImage_AspectRatio") ?? "auto"
+            let resolution = UserDefaults.standard.string(forKey: "GrokImage_Resolution") ?? "1k"
+
             requestBody["prompt"] = prompt
             requestBody["n"] = 1
             requestBody["model"] = "grok-imagine-image"
             requestBody["response_format"] = "url"
-            // Note: quality, size, style are not supported by xAI API
+            requestBody["aspect_ratio"] = aspectRatio
+            requestBody["resolution"] = resolution
         } else {
             // OpenAI uses model and size
             requestBody["prompt"] = prompt

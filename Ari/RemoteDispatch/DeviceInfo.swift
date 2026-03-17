@@ -47,6 +47,7 @@ struct DeviceInfo: Codable, Identifiable, Equatable {
         var availableCloudProviders: [String]? = nil  // ModelProvider raw values where API keys exist
         var availableOllamaModels: [String]? = nil  // Model names from Ollama /api/tags
         var availableDrawThingsModels: [String]? = nil  // Model display names from Draw Things
+        var availableProjectPaths: [String]? = nil  // Discovered project directories on macOS (for remote dispatch workspace browsing)
     }
 }
 

@@ -65,6 +65,15 @@ struct ToolCall: Identifiable, Codable {
             let p1 = parameters["path1"] ?? "file1"
             let p2 = parameters["path2"] ?? "content"
             return "Diff: \(p1) vs \(p2)"
+        case "git_diff":
+            let ref = parameters["ref"]
+            let staged = parameters["staged"] == "true"
+            let path = parameters["path"]
+            var desc = "Git diff"
+            if let ref = ref { desc += " \(ref)" }
+            if staged { desc += " (staged)" }
+            if let path = path { desc += " — \(path)" }
+            return desc
         case "undo_edit":
             let path = parameters["path"] ?? "last modified file"
             return "Undo: \(path)"
@@ -93,7 +102,7 @@ struct ToolCall: Identifiable, Codable {
 
     /// Whether this tool call is read-only (safe to auto-approve)
     var isReadOnly: Bool {
-        ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files", "glob", "todoread"].contains(tool)
+        ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "glob", "todoread"].contains(tool)
     }
 
     /// Whether this tool call is an MCP tool
@@ -126,7 +135,7 @@ struct ToolCallResult: Identifiable, Codable {
 
 // MARK: - Known tool names
 
-private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
+private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
 
 /// Check if a tool name is valid (known built-in or MCP-prefixed)
 private func isValidToolName(_ name: String) -> Bool {
@@ -190,6 +199,10 @@ private let toolNameAliases: [String: String] = [
     "curl":               "web_fetch",
     "browse":             "web_fetch",
     "http_get":           "web_fetch",
+
+    // Git
+    "gitdiff":            "git_diff",
+    "git-diff":           "git_diff",
 
     // Todo
     "todo_read":          "todoread",
@@ -1416,6 +1429,7 @@ class ToolCallParser {
             case "undo_edit": icon = "↩️"
             case "patch": icon = "🔀"
             case "multiedit": icon = "📝"
+            case "git_diff": icon = "🔀"
             case "glob": icon = "🔎"
             case "todoread": icon = "📋"
             case "todowrite": icon = "✅"

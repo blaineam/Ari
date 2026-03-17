@@ -39,6 +39,7 @@
 		0D685C072E6113420073E9B5 /* LLM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685C062E6113420073E9B5 /* LLM.swift */; };
 		0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */ = {isa = PBXBuildFile; productRef = 0D72AB432E5F0A450009AC72 /* GRPCProtobuf */; };
 		0D79B6AC2F57A4A80025051D /* CodeSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B69E2F57A4A80025051D /* CodeSessionView.swift */; };
+		0DAA11112FA7000100000001 /* GitDiffView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11102FA7000100000001 /* GitDiffView.swift */; };
 		0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B69F2F57A4A80025051D /* ShellExecutor.swift */; };
 		0D79B6AE2F57A4A80025051D /* DispatchQueueProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A82F57A4A80025051D /* DispatchQueueProcessor.swift */; };
 		0D79B6AF2F57A4A80025051D /* RemoteDispatchCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */; };
@@ -150,6 +151,7 @@
 		0D685C062E6113420073E9B5 /* LLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLM.swift; sourceTree = "<group>"; };
 		0D79B69D2F57A4A80025051D /* CodeSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeSessionManager.swift; sourceTree = "<group>"; };
 		0D79B69E2F57A4A80025051D /* CodeSessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeSessionView.swift; sourceTree = "<group>"; };
+		0DAA11102FA7000100000001 /* GitDiffView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitDiffView.swift; sourceTree = "<group>"; };
 		0D79B69F2F57A4A80025051D /* ShellExecutor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellExecutor.swift; sourceTree = "<group>"; };
 		0D79B6A02F57A4A80025051D /* ToolCallParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolCallParser.swift; sourceTree = "<group>"; };
 		0D79B6A12F57A4A80025051D /* WorkspaceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceManager.swift; sourceTree = "<group>"; };
@@ -397,6 +399,7 @@
 			children = (
 				0D79B69D2F57A4A80025051D /* CodeSessionManager.swift */,
 				0D79B69E2F57A4A80025051D /* CodeSessionView.swift */,
+				0DAA11102FA7000100000001 /* GitDiffView.swift */,
 				0D79B69F2F57A4A80025051D /* ShellExecutor.swift */,
 				0DFFAA012F5CB00100000001 /* FileVersionStore.swift */,
 				0DFFAA042F5CB00100000004 /* NotificationManager.swift */,
@@ -608,6 +611,7 @@
 				0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */,
 				0D685C072E6113420073E9B5 /* LLM.swift in Sources */,
 				0D79B6AC2F57A4A80025051D /* CodeSessionView.swift in Sources */,
+				0DAA11112FA7000100000001 /* GitDiffView.swift in Sources */,
 				0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */,
 				0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */,
 				0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */,
@@ -825,7 +829,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 405;
+				CURRENT_PROJECT_VERSION = 406;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -872,7 +876,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 4.0.2;
+				MARKETING_VERSION = 4.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -901,7 +905,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 405;
+				CURRENT_PROJECT_VERSION = 406;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -948,7 +952,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 4.0.2;
+				MARKETING_VERSION = 4.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
