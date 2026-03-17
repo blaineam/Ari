@@ -2065,10 +2065,10 @@ struct ChatView: View {
                         Text("4K").tag("4K")
                     }
 
-                    Picker("Person Generation", selection: $geminiImagePersonGeneration) {
-                        Text("Allow Adult").tag("ALLOW_ADULT")
-                        Text("Allow All").tag("ALLOW_ALL")
-                        Text("None").tag("ALLOW_NONE")
+                    Picker("People in Images", selection: $geminiImagePersonGeneration) {
+                        Text("Adults Only").tag("ALLOW_ADULT")
+                        Text("Adults & Children").tag("ALLOW_ALL")
+                        Text("No People").tag("ALLOW_NONE")
                     }
                 } label: {
                     Label("Gemini Image Settings", systemImage: "photo.artframe")
