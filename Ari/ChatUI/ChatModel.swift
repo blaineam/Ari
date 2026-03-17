@@ -926,8 +926,20 @@ if let contents = contents {
                 if !hasMoreContent(diskConvo, memConvo) {
                     // In-memory has equal or more content — keep it (this device's latest state)
                     mergedConversations[memConvo.id] = memConvo
+                } else {
+                    // Disk has strictly more content (e.g., response from remote device) — keep disk
+                    // but preserve device-local UI state (sticky dispatch) from in-memory version
+                    var merged = diskConvo
+                    if memConvo.remoteDispatchIsSticky {
+                        merged.remoteDispatchIsSticky = memConvo.remoteDispatchIsSticky
+                        merged.remoteDispatchTargetDeviceID = memConvo.remoteDispatchTargetDeviceID
+                        merged.remoteDispatchWorkspacePath = memConvo.remoteDispatchWorkspacePath
+                    }
+                    if memConvo.lastSelectedDeviceID != nil && merged.lastSelectedDeviceID == nil {
+                        merged.lastSelectedDeviceID = memConvo.lastSelectedDeviceID
+                    }
+                    mergedConversations[memConvo.id] = merged
                 }
-                // else: disk has strictly more content (e.g., from another device) — keep disk
             } else {
                 // New conversation only in memory
                 mergedConversations[memConvo.id] = memConvo

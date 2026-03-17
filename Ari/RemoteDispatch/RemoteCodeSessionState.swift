@@ -1,0 +1,172 @@
+import Foundation
+import SwiftUI
+
+// MARK: - Code Session Sync Payload (written by macOS, read by iOS)
+
+/// Metadata about an active code session on the macOS executor device.
+/// Written to iCloud as `CodeSessionSync_<convID>.json` every 3 seconds during execution.
+struct CodeSessionSyncPayload: Codable {
+    var conversationID: UUID
+    var executorDeviceID: String
+    var isActive: Bool
+    var sessionMode: String // "code" or "plan"
+
+    // Iteration tracking
+    var currentIterationCount: Int
+    var maxIterations: Int
+
+    // Current tool activity
+    var currentToolName: String?
+    var currentToolSummary: String?
+
+    // Token metrics
+    var totalTokens: Int
+    var totalCost: Double
+    var promptTokens: Int
+    var completionTokens: Int
+    var toolCallCount: Int
+
+    // Session stats
+    var filesModifiedCount: Int
+    var commandsRunCount: Int
+
+    // Workspace info
+    var workspacePaths: [String]
+
+    // Staleness detection
+    var updatedAt: Date
+}
+
+// MARK: - Remote Code Session Monitor (iOS-side observer)
+
+/// Polls iCloud for code session sync files and exposes the state as published properties.
+/// Used on iOS to mirror the macOS executor's code session state for UI display.
+@MainActor
+class RemoteCodeSessionMonitor: ObservableObject {
+    @Published var activeSession: CodeSessionSyncPayload?
+
+    private var pollingTimer: Timer?
+    private var monitoredConversationID: UUID?
+
+    /// Start monitoring a specific conversation's code session state.
+    func startMonitoring(conversationID: UUID) {
+        // Don't restart if already monitoring this conversation
+        if monitoredConversationID == conversationID, pollingTimer != nil { return }
+
+        stopMonitoring()
+        monitoredConversationID = conversationID
+        print("📡 [RemoteCodeSession] Started monitoring conversation \(conversationID)")
+
+        // Poll immediately, then every 3 seconds
+        pollSyncFile()
+        pollingTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.pollSyncFile()
+            }
+        }
+    }
+
+    /// Stop monitoring and clear state.
+    func stopMonitoring() {
+        pollingTimer?.invalidate()
+        pollingTimer = nil
+        if monitoredConversationID != nil {
+            print("📡 [RemoteCodeSession] Stopped monitoring")
+        }
+        monitoredConversationID = nil
+        activeSession = nil
+    }
+
+    private func pollSyncFile() {
+        guard let conversationID = monitoredConversationID else { return }
+
+        let cloudURL = Storage.getCloudURL()
+        let syncDir = cloudURL.appendingPathComponent("ConversationSync")
+        let fileURL = syncDir.appendingPathComponent("CodeSessionSync_\(conversationID.uuidString).json")
+
+        // Trigger iCloud download if needed
+        do {
+            let rv = try fileURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+            if rv.isUbiquitousItem == true, rv.ubiquitousItemDownloadingStatus != .current {
+                try FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
+            }
+        } catch {
+            // Not an iCloud file or doesn't exist yet — fine
+        }
+
+        // Try to evict cached version to get latest from iCloud
+        try? FileManager.default.evictUbiquitousItem(at: fileURL)
+
+        // Read and decode
+        guard let data = try? Data(contentsOf: fileURL) else {
+            // No sync file — check if session ended
+            if activeSession != nil {
+                // Don't clear immediately — file might just not be synced yet
+                if let lastUpdate = activeSession?.updatedAt,
+                   Date().timeIntervalSince(lastUpdate) > 15 {
+                    print("📡 [RemoteCodeSession] Session appears ended (no sync file, stale)")
+                    activeSession = nil
+                }
+            }
+            return
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let payload = try? decoder.decode(CodeSessionSyncPayload.self, from: data) else {
+            print("📡 [RemoteCodeSession] Failed to decode sync payload")
+            return
+        }
+
+        // Check staleness — if the executor stopped writing, session is over
+        if Date().timeIntervalSince(payload.updatedAt) > 15 {
+            if activeSession?.isActive == true {
+                print("📡 [RemoteCodeSession] Session stale (last update \(Int(Date().timeIntervalSince(payload.updatedAt)))s ago)")
+            }
+            activeSession = payload.isActive ? nil : payload // Keep inactive state for final metrics display
+            return
+        }
+
+        activeSession = payload
+    }
+
+    // MARK: - Computed Display Helpers
+
+    var tokenDisplay: String {
+        guard let session = activeSession else { return "" }
+        let tokens = session.totalTokens
+        if tokens >= 1000 {
+            return String(format: "%.1fk tok", Double(tokens) / 1000.0)
+        }
+        return "\(tokens) tok"
+    }
+
+    var costDisplay: String {
+        guard let session = activeSession, session.totalCost > 0.0001 else { return "" }
+        return String(format: "$%.3f", session.totalCost)
+    }
+
+    var iterationDisplay: String {
+        guard let session = activeSession else { return "" }
+        return "\(session.currentIterationCount)/\(session.maxIterations)"
+    }
+
+    var currentToolDisplay: String {
+        guard let session = activeSession else { return "" }
+        if let summary = session.currentToolSummary, !summary.isEmpty {
+            return summary
+        }
+        if let name = session.currentToolName, !name.isEmpty {
+            return name
+        }
+        return ""
+    }
+
+    var isSessionActive: Bool {
+        activeSession?.isActive == true
+    }
+
+    var sessionMode: String {
+        activeSession?.sessionMode ?? "code"
+    }
+}

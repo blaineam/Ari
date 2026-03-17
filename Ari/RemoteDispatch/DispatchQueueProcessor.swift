@@ -648,6 +648,10 @@ class DispatchQueueProcessor: ObservableObject {
             if let cmd = control.stringValue { session.addToDangerous(cmd) }
         case .removeFromDangerous:
             if let cmd = control.stringValue { session.removeDangerous(cmd) }
+        case .addWorkspacePath:
+            if let path = control.stringValue {
+                session.addRemoteWorkspace(path: path)
+            }
         }
         prompt.status = .completed
         prompt.completedAt = Date()

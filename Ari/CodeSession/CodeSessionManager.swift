@@ -440,20 +440,26 @@ class CodeSessionManager: ObservableObject {
 
         // Load browsable roots to gain security-scoped access to workspace paths
         let browsableRoots = AriHelpersRegistry.shared.loadBrowsableRoots()
+        print("🛠️ [CodeSession] activateForPaths: \(paths)")
+        print("🛠️ [CodeSession] Browsable roots (\(browsableRoots.count)): \(browsableRoots.map { $0.path })")
 
         var urls: [URL] = []
         for path in paths {
             let url = URL(fileURLWithPath: path)
+            let normalizedPath = path.hasSuffix("/") ? path : path + "/"
 
             // Try to find a browsable root that covers this path and start its security scope
             var hasAccess = false
             for root in browsableRoots {
-                if path.hasPrefix(root.path) {
+                let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
+                if normalizedPath.hasPrefix(rootPath) || normalizedPath == rootPath {
                     if root.startAccessingSecurityScopedResource() {
                         activeBrowsableRoots.append(root)
                         hasAccess = true
                         print("🛠️ [CodeSession] Gained access via browsable root: \(root.path)")
                         break
+                    } else {
+                        print("🛠️ [CodeSession] startAccessingSecurityScopedResource() returned false for root: \(root.path)")
                     }
                 }
             }
@@ -467,7 +473,7 @@ class CodeSessionManager: ObservableObject {
                     if let data = UserDefaults.standard.data(forKey: key) {
                         var isStale = false
                         if let bookmarkURL = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale),
-                           !isStale, bookmarkURL.path == path {
+                           !isStale, bookmarkURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
                             let manager = WorkspaceManager(url: url, bookmark: data)
                             _ = manager.startAccessing()
                             workspaceManagers[url] = manager
@@ -503,6 +509,75 @@ class CodeSessionManager: ObservableObject {
         isActive = !urls.isEmpty
         isExecutingTool = false
         print("🛠️ [CodeSession] Activated for \(urls.count) remote workspace path(s)")
+    }
+
+    /// Add a single workspace path to the active remote dispatch code session.
+    /// Reuses browsable root / bookmark resolution logic from activateForPaths.
+    func addRemoteWorkspace(path: String) {
+        let url = URL(fileURLWithPath: path)
+
+        // Skip if already active
+        if workspaceURLs.contains(where: { $0.path == url.path }) {
+            print("🛠️ [CodeSession] Workspace already active: \(path)")
+            return
+        }
+
+        let normalizedPath = path.hasSuffix("/") ? path : path + "/"
+        var hasAccess = false
+
+        // Try browsable roots
+        let browsableRoots = AriHelpersRegistry.shared.loadBrowsableRoots()
+        for root in browsableRoots {
+            let rootPath = root.path.hasSuffix("/") ? root.path : root.path + "/"
+            if normalizedPath.hasPrefix(rootPath) || normalizedPath == rootPath {
+                if root.startAccessingSecurityScopedResource() {
+                    activeBrowsableRoots.append(root)
+                    hasAccess = true
+                    print("🛠️ [CodeSession] Gained access for new workspace via browsable root: \(root.path)")
+                    break
+                }
+            }
+        }
+
+        // Try existing bookmarks
+        if !hasAccess {
+            let allBookmarkKeys = UserDefaults.standard.dictionaryRepresentation().keys.filter {
+                $0.hasPrefix("CodeSession_Bookmark_")
+            }
+            for key in allBookmarkKeys {
+                if let data = UserDefaults.standard.data(forKey: key) {
+                    var isStale = false
+                    if let bookmarkURL = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale),
+                       !isStale, bookmarkURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
+                        let manager = WorkspaceManager(url: url, bookmark: data)
+                        _ = manager.startAccessing()
+                        workspaceManagers[url] = manager
+                        shellExecutors[url] = ShellExecutor(workingDirectory: url)
+                        workspaceURLs.append(url)
+                        hasAccess = true
+                        isActive = true
+                        print("🛠️ [CodeSession] Added workspace via bookmark: \(path)")
+                        return
+                    }
+                }
+            }
+        }
+
+        if hasAccess && workspaceManagers[url] == nil {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                print("🛠️ [CodeSession] Remote workspace path does not exist locally: \(path)")
+                return
+            }
+            let manager = WorkspaceManager(url: url)
+            _ = manager.startAccessing()
+            workspaceManagers[url] = manager
+            shellExecutors[url] = ShellExecutor(workingDirectory: url)
+            workspaceURLs.append(url)
+            isActive = true
+            print("🛠️ [CodeSession] Added workspace via browsable root: \(path)")
+        } else if !hasAccess {
+            print("🛠️ [CodeSession] No security-scoped access for workspace: \(path)")
+        }
     }
 
     /// Browsable roots currently being accessed for remote dispatch workspaces
