@@ -196,6 +196,14 @@ struct AriApp: App {
         _ = NotificationManager.shared
         NotificationManager.shared.requestAuthorization()
         #endif
+
+        // Set up remote approval monitoring on iOS (polls for Mac approval requests)
+        #if os(iOS)
+        RemoteApprovalManager.shared.registerNotificationCategories()
+        RemoteApprovalManager.shared.setupNotificationDelegate()
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        RemoteApprovalManager.shared.startMonitoring()
+        #endif
     }
 
     var body: some Scene {

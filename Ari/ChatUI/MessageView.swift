@@ -44,7 +44,7 @@ struct LocalImageView: View {
         c.countLimit = 200
         return c
     }()
-    private static let screenScale: CGFloat = UIScreen.main.scale
+    private static let screenScale: CGFloat = UITraitCollection.current.displayScale > 0 ? UITraitCollection.current.displayScale : 2.0
     #endif
 
     /// Cache key encodes path, display-pixel size, and encryption status so

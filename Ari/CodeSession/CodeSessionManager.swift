@@ -36,6 +36,12 @@ class CodeSessionManager: ObservableObject {
     /// Currently active conversation ID for code session
     @Published var activeConversationID: UUID?
 
+    /// Source device ID when this session was activated via remote dispatch (nil = local)
+    var remoteDispatchSourceDeviceID: String?
+
+    /// Active remote approval request ID (for polling response)
+    var pendingRemoteApprovalID: UUID?
+
     /// Agentic loop iteration counter (resets on new user message)
     @Published var currentIterationCount: Int = 0
     /// Maximum tool-call iterations before forcing a stop (user-configurable, default 50)
@@ -708,6 +714,8 @@ class CodeSessionManager: ObservableObject {
         #endif
         isActive = false
         pendingToolCalls.removeAll()
+        remoteDispatchSourceDeviceID = nil
+        pendingRemoteApprovalID = nil
 
         if let convID = activeConversationID {
             saveStateToConversation(convID, chatModel: chatModel)
