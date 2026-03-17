@@ -551,10 +551,10 @@ struct DevicePickerSheet: View {
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                                    Picker("Person Generation", selection: $geminiPersonGeneration) {
-                                        Text("Allow Adult").tag("ALLOW_ADULT")
-                                        Text("Allow All").tag("ALLOW_ALL")
-                                        Text("None").tag("ALLOW_NONE")
+                                    Picker("People in Images", selection: $geminiPersonGeneration) {
+                                        Text("Adults Only").tag("ALLOW_ADULT")
+                                        Text("Adults & Children").tag("ALLOW_ALL")
+                                        Text("No People").tag("ALLOW_NONE")
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 } else if ModelProvider(rawValue: effectiveProvider) == .grok {
