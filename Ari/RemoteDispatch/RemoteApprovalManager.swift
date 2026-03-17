@@ -1,0 +1,342 @@
+//
+//  RemoteApprovalManager.swift
+//  Ari
+//
+//  Syncs tool approval requests between Mac (executor) and iOS (dispatcher)
+//  via iCloud Documents. When a code session on Mac needs user approval during
+//  remote dispatch, it writes a request file. iOS monitors for these files,
+//  shows local notifications, and writes responses back.
+//
+
+import Foundation
+import UserNotifications
+
+/// Represents a tool approval request synced via iCloud
+struct RemoteApprovalRequest: Codable {
+    var id: UUID = UUID()
+    var conversationID: UUID
+    var sourceDeviceID: String       // Device that dispatched the prompt (iOS)
+    var executorDeviceID: String     // Device executing the prompt (Mac)
+    var executorDeviceName: String   // Human-readable name for notification
+    var createdAt: Date = Date()
+
+    /// Pending tool calls needing approval
+    var toolCalls: [RemoteToolCall]
+
+    /// Response from the dispatcher (nil = not yet responded)
+    var response: ApprovalResponse?
+
+    struct RemoteToolCall: Codable {
+        var tool: String
+        var description: String      // Human-readable summary (e.g. "write_file: main.swift")
+    }
+
+    enum ApprovalResponse: String, Codable {
+        case approved
+        case approvedAlways          // Approve + enable all auto-approve
+        case rejected
+    }
+}
+
+@MainActor
+class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+    static let shared = RemoteApprovalManager()
+
+    private static let filePrefix = "ApprovalRequest_"
+
+    @Published var pendingRequests: [RemoteApprovalRequest] = []
+
+    private var pollTimer: Timer?
+
+    private override init() {
+        super.init()
+    }
+
+    /// Set this instance as the UNUserNotificationCenter delegate (iOS only)
+    func setupNotificationDelegate() {
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    // MARK: - UNUserNotificationCenterDelegate
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound])
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        Task { @MainActor in
+            _ = self.handleNotificationResponse(response)
+        }
+        completionHandler()
+    }
+
+    // MARK: - File Paths
+
+    private func approvalFileURL(for requestID: UUID) -> URL {
+        Storage.getCloudURL().appendingPathComponent("\(Self.filePrefix)\(requestID.uuidString).json")
+    }
+
+    // MARK: - Mac Side: Post Approval Request
+
+    /// Called on Mac when tool calls need approval during remote dispatch execution.
+    /// Writes a request file to iCloud so the dispatcher device (iOS) can respond.
+    func postApprovalRequest(
+        conversationID: UUID,
+        sourceDeviceID: String,
+        toolCalls: [ToolCall]
+    ) {
+        let remoteToolCalls = toolCalls.map { call -> RemoteApprovalRequest.RemoteToolCall in
+            var desc = call.tool
+            if let path = call.parameters["path"] {
+                desc = "\(call.tool): \(URL(fileURLWithPath: path).lastPathComponent)"
+            } else if let cmd = call.parameters["command"] {
+                desc = "\(call.tool): \(String(cmd.prefix(80)))"
+            }
+            return RemoteApprovalRequest.RemoteToolCall(tool: call.tool, description: desc)
+        }
+
+        let request = RemoteApprovalRequest(
+            conversationID: conversationID,
+            sourceDeviceID: sourceDeviceID,
+            executorDeviceID: DeviceIdentification.deviceID,
+            executorDeviceName: DeviceIdentification.deviceName,
+            toolCalls: remoteToolCalls
+        )
+
+        let url = approvalFileURL(for: request.id)
+        do {
+            let data = try JSONEncoder().encode(request)
+            try data.write(to: url, options: .atomic)
+            print("🔔 [RemoteApproval] Posted approval request \(request.id) with \(toolCalls.count) tool call(s)")
+        } catch {
+            print("❌ [RemoteApproval] Failed to write approval request: \(error)")
+        }
+    }
+
+    /// Called on Mac to poll for a response to a previously posted request.
+    /// Returns the response if found, nil if still waiting.
+    func checkForResponse(requestID: UUID) -> RemoteApprovalRequest.ApprovalResponse? {
+        let url = approvalFileURL(for: requestID)
+
+        // Force iCloud to download latest version
+        evictCachedFile(url)
+
+        guard let data = try? Data(contentsOf: url),
+              let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data) else {
+            return nil
+        }
+
+        if let response = request.response {
+            // Clean up the file after reading the response
+            try? FileManager.default.removeItem(at: url)
+            print("🔔 [RemoteApproval] Got response for \(requestID): \(response.rawValue)")
+            return response
+        }
+
+        return nil
+    }
+
+    /// Remove a stale approval request (e.g. when the session ends)
+    func removeRequest(_ requestID: UUID) {
+        let url = approvalFileURL(for: requestID)
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    // MARK: - iOS Side: Monitor & Respond
+
+    /// Start polling for approval requests targeting this device
+    func startMonitoring() {
+        guard pollTimer == nil else { return }
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                await self?.checkForPendingRequests()
+            }
+        }
+        print("🔔 [RemoteApproval] Started monitoring for approval requests")
+    }
+
+    func stopMonitoring() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
+    private func checkForPendingRequests() async {
+        let cloudURL = Storage.getCloudURL()
+        let fm = FileManager.default
+
+        guard let contents = try? fm.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: nil) else { return }
+
+        let approvalFiles = contents.filter { $0.lastPathComponent.hasPrefix(Self.filePrefix) }
+
+        var newRequests: [RemoteApprovalRequest] = []
+        let myDeviceID = DeviceIdentification.deviceID
+
+        for fileURL in approvalFiles {
+            evictCachedFile(fileURL)
+
+            guard let data = try? Data(contentsOf: fileURL),
+                  let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data) else {
+                continue
+            }
+
+            // Only show requests targeting this device (we're the source/dispatcher)
+            guard request.sourceDeviceID == myDeviceID else { continue }
+
+            // Skip if already responded
+            guard request.response == nil else { continue }
+
+            // Skip if older than 5 minutes (stale)
+            guard Date().timeIntervalSince(request.createdAt) < 300 else {
+                try? fm.removeItem(at: fileURL)
+                continue
+            }
+
+            newRequests.append(request)
+        }
+
+        // Check for new requests we haven't notified about yet
+        let existingIDs = Set(pendingRequests.map { $0.id })
+        for request in newRequests where !existingIDs.contains(request.id) {
+            postLocalNotification(for: request)
+        }
+
+        pendingRequests = newRequests
+    }
+
+    /// Write approval response back to iCloud for the Mac to pick up
+    func respondToRequest(_ requestID: UUID, response: RemoteApprovalRequest.ApprovalResponse) {
+        let url = approvalFileURL(for: requestID)
+
+        guard var request = loadRequest(from: url) else {
+            print("❌ [RemoteApproval] Request file not found for \(requestID)")
+            return
+        }
+
+        request.response = response
+
+        do {
+            let data = try JSONEncoder().encode(request)
+            try data.write(to: url, options: .atomic)
+            print("🔔 [RemoteApproval] Responded to \(requestID): \(response.rawValue)")
+        } catch {
+            print("❌ [RemoteApproval] Failed to write response: \(error)")
+        }
+
+        // Remove from pending
+        pendingRequests.removeAll { $0.id == requestID }
+    }
+
+    private func loadRequest(from url: URL) -> RemoteApprovalRequest? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data)
+    }
+
+    // MARK: - Local Notifications (iOS)
+
+    private func postLocalNotification(for request: RemoteApprovalRequest) {
+        let content = UNMutableNotificationContent()
+        content.title = "Ari — Approval Needed"
+        content.sound = .default
+        content.categoryIdentifier = "REMOTE_TOOL_APPROVAL"
+        content.userInfo = ["requestID": request.id.uuidString]
+
+        if request.toolCalls.count == 1 {
+            content.body = "\(request.executorDeviceName): \(request.toolCalls[0].description)"
+        } else {
+            content.body = "\(request.executorDeviceName): \(request.toolCalls.count) tool calls waiting"
+        }
+
+        // Remove previous notification for same request
+        let notifID = "remote-approval-\(request.id.uuidString)"
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [notifID])
+
+        let notifRequest = UNNotificationRequest(
+            identifier: notifID,
+            content: content,
+            trigger: nil
+        )
+
+        UNUserNotificationCenter.current().add(notifRequest) { error in
+            if let error = error {
+                print("❌ [RemoteApproval] Notification error: \(error)")
+            } else {
+                print("🔔 [RemoteApproval] Posted notification for \(request.toolCalls.count) tool call(s)")
+            }
+        }
+    }
+
+    /// Register notification categories for remote approval (call once at app launch)
+    func registerNotificationCategories() {
+        let approveAction = UNNotificationAction(
+            identifier: "REMOTE_APPROVE",
+            title: "Approve",
+            options: []
+        )
+        let alwaysApproveAction = UNNotificationAction(
+            identifier: "REMOTE_ALWAYS_APPROVE",
+            title: "Always Approve",
+            options: []
+        )
+        let rejectAction = UNNotificationAction(
+            identifier: "REMOTE_REJECT",
+            title: "Reject",
+            options: [.destructive]
+        )
+
+        let category = UNNotificationCategory(
+            identifier: "REMOTE_TOOL_APPROVAL",
+            actions: [approveAction, alwaysApproveAction, rejectAction],
+            intentIdentifiers: [],
+            options: []
+        )
+
+        // Merge with existing categories
+        UNUserNotificationCenter.current().getNotificationCategories { existing in
+            var all = existing
+            all.insert(category)
+            UNUserNotificationCenter.current().setNotificationCategories(all)
+        }
+    }
+
+    /// Handle notification action response (called from app delegate / notification handler)
+    func handleNotificationResponse(_ response: UNNotificationResponse) -> Bool {
+        guard response.notification.request.content.categoryIdentifier == "REMOTE_TOOL_APPROVAL" else {
+            return false
+        }
+
+        guard let requestIDString = response.notification.request.content.userInfo["requestID"] as? String,
+              let requestID = UUID(uuidString: requestIDString) else {
+            return false
+        }
+
+        let approval: RemoteApprovalRequest.ApprovalResponse
+        switch response.actionIdentifier {
+        case "REMOTE_APPROVE":
+            approval = .approved
+        case "REMOTE_ALWAYS_APPROVE":
+            approval = .approvedAlways
+        case "REMOTE_REJECT":
+            approval = .rejected
+        default:
+            // Default tap — open app. User can approve from UI.
+            return true
+        }
+
+        respondToRequest(requestID, response: approval)
+        return true
+    }
+
+    // MARK: - iCloud Cache Eviction
+
+    private func evictCachedFile(_ url: URL) {
+        try? FileManager.default.evictUbiquitousItem(at: url)
+    }
+}

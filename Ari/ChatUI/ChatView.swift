@@ -5298,11 +5298,74 @@ struct ChatView: View {
 
                 // Fire a push notification so the user can approve even if Ari isn't in focus
                 let pendingCalls = codeSession.pendingToolCalls.filter { $0.status == .pending }
+                #if os(macOS)
                 NotificationManager.shared.postToolApprovalNotification(toolCalls: pendingCalls)
+                #endif
+
+                // If this is a remote dispatch execution, also notify the dispatcher device
+                if let sourceDeviceID = codeSession.remoteDispatchSourceDeviceID {
+                    RemoteApprovalManager.shared.postApprovalRequest(
+                        conversationID: conversationID,
+                        sourceDeviceID: sourceDeviceID,
+                        toolCalls: pendingCalls
+                    )
+                    // Start polling for remote response
+                    startRemoteApprovalPolling(codeSession: codeSession)
+                }
             }
         }
 
         return true
+    }
+
+    // MARK: - Remote Approval Polling
+
+    /// Poll iCloud for a remote approval response and act on it when received.
+    /// Called on Mac when tool calls need approval during a remote dispatch execution.
+    private func startRemoteApprovalPolling(codeSession: CodeSessionManager) {
+        Task {
+            // Poll every 3 seconds for up to 5 minutes
+            for _ in 0..<100 {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+
+                // Check all pending approval request files for responses
+                let cloudURL = Storage.getCloudURL()
+                let fm = FileManager.default
+                guard let contents = try? fm.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: nil) else { continue }
+
+                let approvalFiles = contents.filter { $0.lastPathComponent.hasPrefix("ApprovalRequest_") }
+                for fileURL in approvalFiles {
+                    try? fm.evictUbiquitousItem(at: fileURL)
+                    guard let data = try? Data(contentsOf: fileURL),
+                          let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data),
+                          request.executorDeviceID == DeviceIdentification.deviceID,
+                          let response = request.response else { continue }
+
+                    // Got a response — act on it
+                    await MainActor.run {
+                        switch response {
+                        case .approved:
+                            codeSession.approveAllPendingCalls(alwaysAllow: false)
+                        case .approvedAlways:
+                            codeSession.approveAllPendingCalls(alwaysAllow: true)
+                        case .rejected:
+                            codeSession.rejectAllPendingCalls()
+                        }
+                        print("🔔 [RemoteApproval] Applied remote response: \(response.rawValue)")
+                    }
+
+                    // Clean up the file
+                    try? fm.removeItem(at: fileURL)
+                    return // Done polling
+                }
+
+                // Check if approval was resolved locally (user approved on Mac directly)
+                let stillPending = await MainActor.run {
+                    codeSession.pendingToolCalls.contains { $0.status == .pending }
+                }
+                if !stillPending { return }
+            }
+        }
     }
 
     // MARK: - Ephemeral Agentic Loop
@@ -5434,7 +5497,19 @@ struct ChatView: View {
 
                     // Post a push notification so the user can approve even if Ari is in background
                     let pendingCalls = codeSession.pendingToolCalls.filter { $0.status == .pending }
+                    #if os(macOS)
                     NotificationManager.shared.postToolApprovalNotification(toolCalls: pendingCalls)
+                    #endif
+
+                    // If this is a remote dispatch execution, also notify the dispatcher device
+                    if let sourceDeviceID = codeSession.remoteDispatchSourceDeviceID {
+                        RemoteApprovalManager.shared.postApprovalRequest(
+                            conversationID: conversationID,
+                            sourceDeviceID: sourceDeviceID,
+                            toolCalls: pendingCalls
+                        )
+                        startRemoteApprovalPolling(codeSession: codeSession)
+                    }
                 }
                 return  // Approval handler restarts the loop when user approves
             }
@@ -5874,14 +5949,20 @@ struct ChatView: View {
            let paths = queuedPrompt.codeSessionWorkspacePaths,
            !paths.isEmpty {
             await MainActor.run {
-                let existingPaths = paths.filter { FileManager.default.fileExists(atPath: $0) }
-                if !existingPaths.isEmpty {
-                    savedCodeSessionState = codeSessionManager.saveCurrentState()
-                    codeSessionManager.activateForPaths(existingPaths)
-                    codeSessionManager.activeConversationID = conversationID
-                    print("📤 Remote dispatch: activated code session with \(existingPaths.count) workspace(s)")
+                // Don't pre-filter with fileExists — sandbox can't see paths until
+                // activateForPaths starts the security-scoped browsable root access
+                savedCodeSessionState = codeSessionManager.saveCurrentState()
+                codeSessionManager.activateForPaths(paths)
+                codeSessionManager.activeConversationID = conversationID
+                codeSessionManager.remoteDispatchSourceDeviceID = queuedPrompt.sourceDeviceID
+                if codeSessionManager.isActive {
+                    print("📤 Remote dispatch: activated code session with \(codeSessionManager.workspaceURLs.count) workspace(s)")
                 } else {
-                    print("📤 Remote dispatch: code session paths not found locally: \(paths)")
+                    print("📤 Remote dispatch: code session activation failed — no accessible paths from: \(paths)")
+                    // Restore previous state if activation failed
+                    if let saved = savedCodeSessionState {
+                        codeSessionManager.restoreState(saved)
+                    }
                 }
             }
         }
@@ -8143,6 +8224,11 @@ struct ChatView: View {
         chatModel.current?.remoteDispatchIsSticky = true
         chatModel.current?.remoteDispatchTargetDeviceID = deviceID
         chatModel.current?.remoteDispatchWorkspacePath = workspacePath
+        // Sync current back into conversations array so save() picks up sticky fields
+        if let current = chatModel.current,
+           let idx = chatModel.conversations.firstIndex(where: { $0.id == current.id }) {
+            chatModel.conversations[idx] = current
+        }
         chatModel.save()
 
         // Clear input
