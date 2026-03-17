@@ -617,7 +617,17 @@ public func load() {
             // Always prefer the version with more content (messages, text, images)
             if hasMoreContent(convo, existing) {
                 print("📝 MERGE: Replacing conversation \(convo.id) (had \(existing.messages.count) messages, now has \(convo.messages.count) messages)")
-                uniqueConversations[convo.id] = convo
+                var merged = convo
+                // Preserve device-local UI state from the version being replaced
+                if existing.remoteDispatchIsSticky {
+                    merged.remoteDispatchIsSticky = existing.remoteDispatchIsSticky
+                    merged.remoteDispatchTargetDeviceID = existing.remoteDispatchTargetDeviceID
+                    merged.remoteDispatchWorkspacePath = existing.remoteDispatchWorkspacePath
+                }
+                if existing.lastSelectedDeviceID != nil && merged.lastSelectedDeviceID == nil {
+                    merged.lastSelectedDeviceID = existing.lastSelectedDeviceID
+                }
+                uniqueConversations[convo.id] = merged
             } else {
                 print("📝 MERGE: Keeping existing conversation \(convo.id) with \(existing.messages.count) messages (incoming had \(convo.messages.count))")
             }

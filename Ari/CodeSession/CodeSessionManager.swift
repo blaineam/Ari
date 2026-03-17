@@ -426,20 +426,71 @@ class CodeSessionManager: ObservableObject {
         executedResults.removeAll()
         clearFileTracking()
         clearSessionTracking()
+        // Stop accessing any previously activated browsable roots
+        for root in activeBrowsableRoots {
+            root.stopAccessingSecurityScopedResource()
+        }
+        activeBrowsableRoots.removeAll()
+
+        // Load browsable roots to gain security-scoped access to workspace paths
+        let browsableRoots = AriHelpersRegistry.shared.loadBrowsableRoots()
 
         var urls: [URL] = []
         for path in paths {
             let url = URL(fileURLWithPath: path)
-            guard FileManager.default.fileExists(atPath: url.path) else {
-                print("🛠️ [CodeSession] Remote workspace path does not exist locally: \(path)")
-                continue
+
+            // Try to find a browsable root that covers this path and start its security scope
+            var hasAccess = false
+            for root in browsableRoots {
+                if path.hasPrefix(root.path) {
+                    if root.startAccessingSecurityScopedResource() {
+                        activeBrowsableRoots.append(root)
+                        hasAccess = true
+                        print("🛠️ [CodeSession] Gained access via browsable root: \(root.path)")
+                        break
+                    }
+                }
             }
 
-            let manager = WorkspaceManager(url: url)
-            _ = manager.startAccessing()
-            workspaceManagers[url] = manager
-            shellExecutors[url] = ShellExecutor(workingDirectory: url)
-            urls.append(url)
+            // Also try existing code session bookmarks for this path
+            if !hasAccess {
+                let allBookmarkKeys = UserDefaults.standard.dictionaryRepresentation().keys.filter {
+                    $0.hasPrefix("CodeSession_Bookmark_")
+                }
+                for key in allBookmarkKeys {
+                    if let data = UserDefaults.standard.data(forKey: key) {
+                        var isStale = false
+                        if let bookmarkURL = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale),
+                           !isStale, bookmarkURL.path == path {
+                            let manager = WorkspaceManager(url: url, bookmark: data)
+                            _ = manager.startAccessing()
+                            workspaceManagers[url] = manager
+                            shellExecutors[url] = ShellExecutor(workingDirectory: url)
+                            urls.append(url)
+                            hasAccess = true
+                            print("🛠️ [CodeSession] Gained access via existing bookmark for: \(path)")
+                            break
+                        }
+                    }
+                }
+            }
+
+            if hasAccess && workspaceManagers[url] == nil {
+                // We have root-level access, create manager without bookmark
+                guard FileManager.default.fileExists(atPath: url.path) else {
+                    print("🛠️ [CodeSession] Remote workspace path does not exist locally: \(path)")
+                    continue
+                }
+                let manager = WorkspaceManager(url: url)
+                _ = manager.startAccessing()
+                workspaceManagers[url] = manager
+                shellExecutors[url] = ShellExecutor(workingDirectory: url)
+                urls.append(url)
+            }
+
+            if !hasAccess {
+                print("🛠️ [CodeSession] No security-scoped access for remote path: \(path)")
+            }
         }
 
         workspaceURLs = urls
@@ -447,6 +498,9 @@ class CodeSessionManager: ObservableObject {
         isExecutingTool = false
         print("🛠️ [CodeSession] Activated for \(urls.count) remote workspace path(s)")
     }
+
+    /// Browsable roots currently being accessed for remote dispatch workspaces
+    private var activeBrowsableRoots: [URL] = []
 
     // MARK: - Per-Conversation State Management
 
@@ -641,6 +695,11 @@ class CodeSessionManager: ObservableObject {
         for manager in workspaceManagers.values {
             manager.stopAccessing()
         }
+        // Release any browsable root access gained for remote dispatch
+        for root in activeBrowsableRoots {
+            root.stopAccessingSecurityScopedResource()
+        }
+        activeBrowsableRoots.removeAll()
         #if os(macOS)
         if let lsp = lspManager {
             Task { await lsp.shutdownAll() }
