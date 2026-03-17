@@ -50,6 +50,9 @@ struct Conversation: Identifiable, Hashable, Codable {
 
     // Remote dispatch state
     var lastSelectedDeviceID: String? = nil
+    var remoteDispatchIsSticky: Bool = false  // When true, all messages auto-route to remote
+    var remoteDispatchTargetDeviceID: String? = nil  // Target device for sticky mode
+    var remoteDispatchWorkspacePath: String? = nil  // Workspace path for sticky mode
 
     // Code session state (macOS) — per-conversation workspace(s)
     var codeSessionWorkspacePaths: [String] = []

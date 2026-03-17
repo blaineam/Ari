@@ -754,6 +754,15 @@ struct ChatView: View {
     @AppStorage("DrawThings_Height") private var dtHeight = 1024
     @AppStorage("DrawThings_Seed") private var dtSeed = -1
 
+    // Gemini image generation settings
+    @AppStorage("GeminiImage_AspectRatio") private var geminiImageAspectRatio = "1:1"
+    @AppStorage("GeminiImage_Size") private var geminiImageSize = "1K"
+    @AppStorage("GeminiImage_PersonGeneration") private var geminiImagePersonGeneration = "ALLOW_ADULT"
+
+    // Grok image generation settings
+    @AppStorage("GrokImage_AspectRatio") private var grokImageAspectRatio = "auto"
+    @AppStorage("GrokImage_Resolution") private var grokImageResolution = "1k"
+
     private var codeSessionPlaceholder: String {
         #if os(macOS)
         return codeSessionManager.isActive ? "Ask Ari about your code..." : "Ask Ari anything..."
@@ -1486,7 +1495,7 @@ struct ChatView: View {
                     modelProvider: modelInfo.provider.rawValue,
                     modelID: modelInfo.model,
                     imageCount: selectedImages.count
-                ) { deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate, videoSettings, imageSettings, drawThingsSettings in
+                ) { deviceID, executionType, repeatCount, modelProvider, modelID, disableTemplate, videoSettings, imageSettings, drawThingsSettings, workspacePath in
                     queuePromptForRemoteDispatch(
                         deviceID: deviceID,
                         executionType: executionType,
@@ -1496,7 +1505,8 @@ struct ChatView: View {
                         disableTemplate: disableTemplate,
                         videoSettings: videoSettings,
                         imageSettings: imageSettings,
-                        drawThingsSettings: drawThingsSettings
+                        drawThingsSettings: drawThingsSettings,
+                        workspacePath: workspacePath
                     )
                 }
             }
@@ -2031,6 +2041,66 @@ struct ChatView: View {
                 }
             }
 
+            // Gemini image generation settings
+            if useSelectedModel && selectedCloudProvider == .gemini &&
+               !(KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) ?? "").isEmpty {
+                Menu {
+                    Picker("Aspect Ratio", selection: $geminiImageAspectRatio) {
+                        Text("1:1 (Square)").tag("1:1")
+                        Text("3:2 (Landscape)").tag("3:2")
+                        Text("2:3 (Portrait)").tag("2:3")
+                        Text("4:3").tag("4:3")
+                        Text("3:4").tag("3:4")
+                        Text("16:9 (Wide)").tag("16:9")
+                        Text("9:16 (Tall)").tag("9:16")
+                        Text("4:5").tag("4:5")
+                        Text("5:4").tag("5:4")
+                        Text("21:9 (Ultra-wide)").tag("21:9")
+                    }
+
+                    Picker("Image Size", selection: $geminiImageSize) {
+                        Text("512px").tag("512")
+                        Text("1K").tag("1K")
+                        Text("2K").tag("2K")
+                        Text("4K").tag("4K")
+                    }
+
+                    Picker("Person Generation", selection: $geminiImagePersonGeneration) {
+                        Text("Allow Adult").tag("ALLOW_ADULT")
+                        Text("Allow All").tag("ALLOW_ALL")
+                        Text("None").tag("ALLOW_NONE")
+                    }
+                } label: {
+                    Label("Gemini Image Settings", systemImage: "photo.artframe")
+                }
+            }
+
+            // Grok image generation settings
+            if useSelectedModel && selectedCloudProvider == .grok &&
+               !(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) ?? "").isEmpty {
+                Menu {
+                    Picker("Aspect Ratio", selection: $grokImageAspectRatio) {
+                        Text("Auto").tag("auto")
+                        Text("1:1 (Square)").tag("1:1")
+                        Text("16:9 (Wide)").tag("16:9")
+                        Text("9:16 (Tall)").tag("9:16")
+                        Text("4:3").tag("4:3")
+                        Text("3:4").tag("3:4")
+                        Text("3:2").tag("3:2")
+                        Text("2:3").tag("2:3")
+                        Text("2:1").tag("2:1")
+                        Text("1:2").tag("1:2")
+                    }
+
+                    Picker("Resolution", selection: $grokImageResolution) {
+                        Text("1K").tag("1k")
+                        Text("2K").tag("2k")
+                    }
+                } label: {
+                    Label("Grok Image Settings", systemImage: "photo.artframe")
+                }
+            }
+
             // Show image generation for OpenAI and Grok
             if useSelectedModel &&
                ((selectedCloudProvider == .openai && !(KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) ?? "").isEmpty) ||
@@ -2145,8 +2215,28 @@ struct ChatView: View {
                 }
             }
 
+            if chatModel.current?.remoteDispatchIsSticky == true {
+                Divider()
+                Button(action: {
+                    withAnimation {
+                        chatModel.current?.remoteDispatchIsSticky = false
+                        chatModel.current?.remoteDispatchTargetDeviceID = nil
+                        chatModel.current?.remoteDispatchWorkspacePath = nil
+                        chatModel.save()
+                    }
+                }) {
+                    Label("Stop Remote Session", systemImage: "antenna.radiowaves.left.and.right.slash")
+                }
+            }
+
             #if os(macOS)
             Divider()
+
+            Button(action: {
+                handleOpenCodeAction()
+            }) {
+                Label("Setup OpenCode CLI...", systemImage: "terminal")
+            }
 
             Button(action: {
                 showingCodeSessionSheet = true
@@ -2174,6 +2264,14 @@ struct ChatView: View {
                 )) {
                     Label("Code Mode", systemImage: "terminal")
                 }
+            }
+
+            Divider()
+
+            Button(action: {
+                AriHelpersRegistry.shared.selectBrowsableRoot()
+            }) {
+                Label("Grant Project Access...", systemImage: "folder.badge.plus")
             }
             #endif
         } label: {
@@ -3342,6 +3440,40 @@ struct ChatView: View {
             }
             #endif
 
+            // Remote dispatch sticky session banner
+            if chatModel.current?.remoteDispatchIsSticky == true,
+               let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+                let deviceName = AriHelpersRegistry.shared.registeredDevices.first(where: { $0.id == targetDeviceID })?.name ?? "Remote Device"
+                HStack(spacing: 6) {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .foregroundColor(.blue)
+                        .font(.caption)
+                    Text("Remote Session Active — \(deviceName)")
+                        .font(.caption)
+                        .foregroundColor(.primary)
+                    Spacer()
+                    Button(action: {
+                        withAnimation {
+                            chatModel.current?.remoteDispatchIsSticky = false
+                            chatModel.current?.remoteDispatchTargetDeviceID = nil
+                            chatModel.current?.remoteDispatchWorkspacePath = nil
+                            chatModel.save()
+                        }
+                    }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color.blue.opacity(0.1))
+                .cornerRadius(8)
+                .padding(.horizontal, 12)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             HStack(spacing: 8) {
                 TextField(codeSessionPlaceholder, text: $inputText, axis: .vertical)
                     .lineLimit(1...10)
@@ -3356,6 +3488,17 @@ struct ChatView: View {
                             isDrawerOpen = false
                             if loading {
                                 stop()
+                            } else if chatModel.current?.remoteDispatchIsSticky == true,
+                                      let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+                                let modelInfo = getCurrentModelInfo()
+                                queuePromptForRemoteDispatch(
+                                    deviceID: targetDeviceID,
+                                    executionType: .single,
+                                    repeatCount: 1,
+                                    modelProvider: modelInfo.provider.rawValue,
+                                    modelID: modelInfo.model,
+                                    workspacePath: chatModel.current?.remoteDispatchWorkspacePath
+                                )
                             } else {
                                 queryLLM()
                             }
@@ -3443,6 +3586,18 @@ struct ChatView: View {
 
                         if isCurrentConversationProcessing {
                             stop()
+                        } else if chatModel.current?.remoteDispatchIsSticky == true,
+                                  let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+                            // Sticky remote dispatch: auto-route to saved target device
+                            let modelInfo = getCurrentModelInfo()
+                            queuePromptForRemoteDispatch(
+                                deviceID: targetDeviceID,
+                                executionType: .single,
+                                repeatCount: 1,
+                                modelProvider: modelInfo.provider.rawValue,
+                                modelID: modelInfo.model,
+                                workspacePath: chatModel.current?.remoteDispatchWorkspacePath
+                            )
                         } else {
                             queryLLM()
                         }
@@ -3459,14 +3614,14 @@ struct ChatView: View {
                     let isSpeaking = isTTSSpeaking || speechManager.isSpeaking
                     let isCurrentConversationProcessing = isGloballyProcessing || isBotWorking || isSpeaking
 
-                    Image(systemName: isCurrentConversationProcessing ? "stop.fill" : "paperplane.fill")
+                    Image(systemName: isCurrentConversationProcessing ? "stop.fill" : (chatModel.current?.remoteDispatchIsSticky == true ? "antenna.radiowaves.left.and.right" : "paperplane.fill"))
                         .font(.system(size: 20))
                         .foregroundColor(.white)
                         .padding(10)
                         .contentTransition(.symbolEffect(.replace.magic(fallback: .downUp.byLayer), options: .nonRepeating))
                 }
                 .disabled(inputText.isEmpty && !((loading && responseTargetConversationID == chatModel.current?.id) || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false) || isTTSSpeaking || speechManager.isSpeaking))
-                .background(Color.accentColor)
+                .background(chatModel.current?.remoteDispatchIsSticky == true ? Color.blue : Color.accentColor)
                 .cornerRadius(30)
                 .glassEffect(.regular, in: .circle)
                 .buttonStyle(PlainButtonStyle())
@@ -5667,9 +5822,19 @@ struct ChatView: View {
         // Apply image generation settings via UserDefaults (read by ModelClients)
         var origImageSize: String? = nil
         var origImageQuality: String? = nil
+        var origGeminiAspectRatio: String? = nil
+        var origGeminiImageSize: String? = nil
+        var origGeminiPersonGeneration: String? = nil
+        var origGrokAspectRatio: String? = nil
+        var origGrokResolution: String? = nil
         if let imgSettings = queuedPrompt.imageSettings {
             origImageSize = UserDefaults.standard.string(forKey: "ImageGeneration_Size")
             origImageQuality = UserDefaults.standard.string(forKey: "ImageGeneration_Quality")
+            origGeminiAspectRatio = UserDefaults.standard.string(forKey: "GeminiImage_AspectRatio")
+            origGeminiImageSize = UserDefaults.standard.string(forKey: "GeminiImage_Size")
+            origGeminiPersonGeneration = UserDefaults.standard.string(forKey: "GeminiImage_PersonGeneration")
+            origGrokAspectRatio = UserDefaults.standard.string(forKey: "GrokImage_AspectRatio")
+            origGrokResolution = UserDefaults.standard.string(forKey: "GrokImage_Resolution")
             if let size = imgSettings.size {
                 UserDefaults.standard.set(size, forKey: "ImageGeneration_Size")
                 print("📤 Remote dispatch: applied image size override → \(size)")
@@ -5677,6 +5842,28 @@ struct ChatView: View {
             if let quality = imgSettings.quality {
                 UserDefaults.standard.set(quality, forKey: "ImageGeneration_Quality")
                 print("📤 Remote dispatch: applied image quality override → \(quality)")
+            }
+            // Gemini image settings
+            if let v = imgSettings.geminiAspectRatio {
+                UserDefaults.standard.set(v, forKey: "GeminiImage_AspectRatio")
+                print("📤 Remote dispatch: applied Gemini aspect ratio override → \(v)")
+            }
+            if let v = imgSettings.geminiImageSize {
+                UserDefaults.standard.set(v, forKey: "GeminiImage_Size")
+                print("📤 Remote dispatch: applied Gemini image size override → \(v)")
+            }
+            if let v = imgSettings.geminiPersonGeneration {
+                UserDefaults.standard.set(v, forKey: "GeminiImage_PersonGeneration")
+                print("📤 Remote dispatch: applied Gemini person generation override → \(v)")
+            }
+            // Grok image settings
+            if let v = imgSettings.grokAspectRatio {
+                UserDefaults.standard.set(v, forKey: "GrokImage_AspectRatio")
+                print("📤 Remote dispatch: applied Grok aspect ratio override → \(v)")
+            }
+            if let v = imgSettings.grokResolution {
+                UserDefaults.standard.set(v, forKey: "GrokImage_Resolution")
+                print("📤 Remote dispatch: applied Grok resolution override → \(v)")
             }
         }
 
@@ -5798,6 +5985,18 @@ struct ChatView: View {
                 } else {
                     UserDefaults.standard.removeObject(forKey: "ImageGeneration_Quality")
                 }
+                // Restore Gemini image settings
+                if let orig = origGeminiAspectRatio { UserDefaults.standard.set(orig, forKey: "GeminiImage_AspectRatio") }
+                else { UserDefaults.standard.removeObject(forKey: "GeminiImage_AspectRatio") }
+                if let orig = origGeminiImageSize { UserDefaults.standard.set(orig, forKey: "GeminiImage_Size") }
+                else { UserDefaults.standard.removeObject(forKey: "GeminiImage_Size") }
+                if let orig = origGeminiPersonGeneration { UserDefaults.standard.set(orig, forKey: "GeminiImage_PersonGeneration") }
+                else { UserDefaults.standard.removeObject(forKey: "GeminiImage_PersonGeneration") }
+                // Restore Grok image settings
+                if let orig = origGrokAspectRatio { UserDefaults.standard.set(orig, forKey: "GrokImage_AspectRatio") }
+                else { UserDefaults.standard.removeObject(forKey: "GrokImage_AspectRatio") }
+                if let orig = origGrokResolution { UserDefaults.standard.set(orig, forKey: "GrokImage_Resolution") }
+                else { UserDefaults.standard.removeObject(forKey: "GrokImage_Resolution") }
             }
         }
 
@@ -7838,7 +8037,8 @@ struct ChatView: View {
         disableTemplate: Bool = false,
         videoSettings: QueuedPrompt.VideoSettings? = nil,
         imageSettings: QueuedPrompt.ImageSettings? = nil,
-        drawThingsSettings: QueuedPrompt.DrawThingsSettings? = nil
+        drawThingsSettings: QueuedPrompt.DrawThingsSettings? = nil,
+        workspacePath: String? = nil
     ) {
         guard !inputText.isEmpty else { return }
         guard let conversationID = chatModel.current?.id else { return }
@@ -7923,17 +8123,26 @@ struct ChatView: View {
 
             // Attach code session state for remote macOS execution
             if let conv = chatModel.current {
-                qp.codeSessionIsActive = conv.codeSessionIsActive
-                if conv.codeSessionIsActive && !conv.codeSessionWorkspacePaths.isEmpty {
-                    qp.codeSessionWorkspacePaths = conv.codeSessionWorkspacePaths
+                // If a workspace path was selected from the remote device's project list, use it
+                if let wp = workspacePath {
+                    qp.codeSessionIsActive = true
+                    qp.codeSessionWorkspacePaths = [wp]
+                } else {
+                    qp.codeSessionIsActive = conv.codeSessionIsActive
+                    if conv.codeSessionIsActive && !conv.codeSessionWorkspacePaths.isEmpty {
+                        qp.codeSessionWorkspacePaths = conv.codeSessionWorkspacePaths
+                    }
                 }
             }
 
             dispatchProcessor.enqueue(qp)
         }
 
-        // Save device selection for this conversation
+        // Save device selection and enable sticky mode for this conversation
         chatModel.current?.lastSelectedDeviceID = deviceID
+        chatModel.current?.remoteDispatchIsSticky = true
+        chatModel.current?.remoteDispatchTargetDeviceID = deviceID
+        chatModel.current?.remoteDispatchWorkspacePath = workspacePath
         chatModel.save()
 
         // Clear input
@@ -10189,7 +10398,48 @@ struct ChatView: View {
         }
     }
 
-    // handleOpenCodeAction removed — replaced by Code Session integration
+    @MainActor
+    private func handleOpenCodeAction() {
+        // Gather API keys from Keychain
+        var apiKeys: [String: String] = [:]
+
+        if let openaiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) {
+            apiKeys["OpenAI_API_Key"] = openaiKey
+        }
+        if let anthropicKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey) {
+            apiKeys["Anthropic_API_Key"] = anthropicKey
+        }
+        if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) {
+            apiKeys["Grok_API_Key"] = grokKey
+        }
+        if let googleKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) {
+            apiKeys["Google_API_Key"] = googleKey
+        }
+
+        // Setup OpenCode - always show setup commands
+        OpenCodeManager.shared.setupOpenCode(apiKeys: apiKeys, ollamaModels: availableOllamaModels) { success, message in
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                alert.messageText = success ? "OpenCode Setup" : "Setup Error"
+                alert.informativeText = message
+                alert.alertStyle = success ? .informational : .warning
+
+                if success {
+                    alert.addButton(withTitle: "Open Terminal")
+                    alert.addButton(withTitle: "Close")
+
+                    let response = alert.runModal()
+                    if response == .alertFirstButtonReturn {
+                        // User clicked "Open Terminal"
+                        OpenCodeManager.shared.openTerminal()
+                    }
+                } else {
+                    alert.addButton(withTitle: "OK")
+                    alert.runModal()
+                }
+            }
+        }
+    }
 
     private func capturePhotoOnMacOS() {
         // Create camera capture window with proper lifecycle management

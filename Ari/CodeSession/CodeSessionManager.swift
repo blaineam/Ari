@@ -916,6 +916,16 @@ class CodeSessionManager: ObservableObject {
         - `path2` (optional): path to the second file. If omitted, use `content` instead
         - `content` (optional): string content to diff against path1. Used when path2 is not provided
 
+        ### git_diff
+        Show git diff output for the current workspace. Returns a unified diff with per-file changes, rendered as a visual diff in the UI.
+        {"tool": "git_diff"}
+        {"tool": "git_diff", "ref": "main"}
+        {"tool": "git_diff", "staged": "true"}
+        {"tool": "git_diff", "ref": "main..feature-branch", "path": "src/"}
+        - `ref` (optional): git ref to compare against — branch name, commit SHA, range (e.g. "main..HEAD", "HEAD~3"). Default: unstaged working tree changes
+        - `staged` (optional): "true" to show staged (index) changes instead of unstaged. Default: "false"
+        - `path` (optional): limit diff to a specific file or directory path
+
         ### undo_edit
         Revert a file to its state before the last edit or write operation.
         {"tool": "undo_edit", "path": "relative/path/to/file"}
@@ -1644,6 +1654,13 @@ class CodeSessionManager: ObservableObject {
             let content = call.parameters["content"]
             return try executeDiffFiles(path1: path1, path2: path2, content: content)
 
+        case "git_diff":
+            return try await executeGitDiff(
+                ref: call.parameters["ref"],
+                staged: call.parameters["staged"] == "true",
+                path: call.parameters["path"]
+            )
+
         case "undo_edit":
             let path = call.parameters["path"]
             // If path specified, undo that file. Otherwise, undo the most recent edit across all files.
@@ -2106,7 +2123,7 @@ class CodeSessionManager: ObservableObject {
     // MARK: - Unknown Tool Suggestion
 
     /// Known built-in tool names for similarity matching at the executor level
-    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
+    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
 
     /// Find the closest known tool name to an unknown tool, using Levenshtein distance.
     /// Returns the suggested tool name, or nil if nothing is close enough.
@@ -2908,7 +2925,7 @@ class CodeSessionManager: ObservableObject {
     /// Generate a concise human-readable summary of a tool call's key parameter (for live UI display).
     static func toolParamSummary(_ call: ToolCall) -> String? {
         switch call.tool {
-        case "read_file", "write_file", "edit_file", "list_files", "undo_edit", "diff_files":
+        case "read_file", "write_file", "edit_file", "list_files", "undo_edit", "diff_files", "git_diff":
             return call.parameters["path"].map { URL(fileURLWithPath: $0).lastPathComponent }
         case "run_command":
             return call.parameters["command"].map { String($0.prefix(60)) }
@@ -3483,6 +3500,49 @@ class CodeSessionManager: ObservableObject {
         return diff.isEmpty ? "Files are identical" : diff
     }
 
+    /// Execute git diff in the workspace directory
+    private func executeGitDiff(ref: String?, staged: Bool, path: String?) async throws -> String {
+        guard let executor = findShellExecutor() else {
+            throw ToolError.noShellExecutor
+        }
+
+        // Build git diff command for stat summary
+        var statCmd = "git diff"
+        if staged { statCmd += " --cached" }
+        if let ref = ref { statCmd += " \(ref)" }
+        statCmd += " --stat"
+        if let path = path { statCmd += " -- \(path)" }
+
+        let statResult = try await executor.execute(command: statCmd, timeout: 30, skipApproval: true)
+
+        // Build git diff command for full diff
+        var diffCmd = "git diff"
+        if staged { diffCmd += " --cached" }
+        if let ref = ref { diffCmd += " \(ref)" }
+        if let path = path { diffCmd += " -- \(path)" }
+
+        let diffResult = try await executor.execute(command: diffCmd, timeout: 30, skipApproval: true)
+
+        let statOutput = statResult.stdout
+        let diffOutput = diffResult.stdout
+
+        if diffOutput.isEmpty && statOutput.isEmpty {
+            return "No changes detected."
+        }
+
+        // Return as structured output with a marker for the UI to detect and render as visual diff
+        var output = ""
+        if !statOutput.isEmpty {
+            output += "## Summary\n\(statOutput)\n\n"
+        }
+        if !diffOutput.isEmpty {
+            output += "```diff\n\(diffOutput)\n```"
+        }
+
+        // Prefix with marker so the UI can detect this is a git diff result for visual rendering
+        return "<!-- GIT_DIFF_RESULT -->\n\(output)"
+    }
+
     /// Generate a unified diff output between two arrays of lines
     private func generateUnifiedDiff(oldLines: [String], newLines: [String], oldName: String, newName: String, contextLines: Int) -> String {
         // Compute LCS table
@@ -3637,7 +3697,7 @@ enum ToolError: LocalizedError {
         case .missingParameter(let params):
             return "Missing required parameter(s): \(params)"
         case .unknownTool(let tool, let suggestion):
-            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, undo_edit, patch, multiedit, glob, todoread, todowrite"
+            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, undo_edit, patch, multiedit, glob, todoread, todowrite"
             if let suggestion = suggestion {
                 return "Unknown tool '\(tool)'. Did you mean '\(suggestion)'? Available tools: \(availableTools)"
             }

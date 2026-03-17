@@ -506,12 +506,17 @@ struct MessageView: View {
                     Spacer()
                 }
                 VStack(alignment: currentMessage.isCurrentUser ? .trailing : .leading, spacing: 4) {
-                    MessageCell(contentMessage: displayContent,
-                                isCurrentUser: currentMessage.isCurrentUser,
-                                timestamp: currentMessage.timestamp,
-                                onRetry: currentMessage.isCurrentUser ? onRetry : nil,
-                                onDelete: onDelete,
-                                onRepeat: currentMessage.isCurrentUser ? onRepeat : nil)
+                    if !currentMessage.isCurrentUser && displayContent.isGitDiffResult {
+                        GitDiffView(result: displayContent)
+                            .frame(maxWidth: 700)
+                    } else {
+                        MessageCell(contentMessage: displayContent,
+                                    isCurrentUser: currentMessage.isCurrentUser,
+                                    timestamp: currentMessage.timestamp,
+                                    onRetry: currentMessage.isCurrentUser ? onRetry : nil,
+                                    onDelete: onDelete,
+                                    onRepeat: currentMessage.isCurrentUser ? onRepeat : nil)
+                    }
                 }
             }
             

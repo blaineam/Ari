@@ -63,7 +63,8 @@ struct DeviceIdentification {
         availableLocalModels: [String]? = nil,
         availableCloudProviders: [String]? = nil,
         availableOllamaModels: [String]? = nil,
-        availableDrawThingsModels: [String]? = nil
+        availableDrawThingsModels: [String]? = nil,
+        availableProjectPaths: [String]? = nil
     ) -> DeviceInfo {
         DeviceInfo(
             id: deviceID,
@@ -78,7 +79,8 @@ struct DeviceIdentification {
                 availableLocalModels: availableLocalModels,
                 availableCloudProviders: availableCloudProviders,
                 availableOllamaModels: availableOllamaModels,
-                availableDrawThingsModels: availableDrawThingsModels
+                availableDrawThingsModels: availableDrawThingsModels,
+                availableProjectPaths: availableProjectPaths
             )
         )
     }
