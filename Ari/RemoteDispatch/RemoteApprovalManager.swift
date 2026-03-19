@@ -127,9 +127,15 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
         let url = approvalFileURL(for: request.id)
         do {
-            let data = try JSONEncoder().encode(request)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .prettyPrinted  // Easier to debug iCloud sync issues
+            let data = try encoder.encode(request)
             try data.write(to: url, options: .atomic)
-            print("🔔 [RemoteApproval] Posted approval request \(request.id) with \(toolCalls.count) tool call(s)")
+            print("🔔 [RemoteApproval] Posted approval request \(request.id) with \(remoteToolCalls.count) tool call(s):")
+            for (i, tc) in remoteToolCalls.enumerated() {
+                print("  [\(i)] \(tc.tool): \(tc.description) | cmd=\(tc.command ?? "nil") path=\(tc.path ?? "nil")")
+            }
+            print("🔔 [RemoteApproval] File size: \(data.count) bytes at \(url.lastPathComponent)")
         } catch {
             print("❌ [RemoteApproval] Failed to write approval request: \(error)")
         }
@@ -196,8 +202,17 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         for fileURL in approvalFiles {
             evictCachedFile(fileURL)
 
-            guard let data = try? Data(contentsOf: fileURL),
-                  let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data) else {
+            guard let data = try? Data(contentsOf: fileURL) else {
+                print("🔔 [RemoteApproval] Could not read file: \(fileURL.lastPathComponent)")
+                continue
+            }
+
+            guard let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data) else {
+                print("🔔 [RemoteApproval] Decode failed for \(fileURL.lastPathComponent) (\(data.count) bytes)")
+                // Try to log what we got for debugging
+                if let raw = String(data: data, encoding: .utf8) {
+                    print("🔔 [RemoteApproval] Raw content preview: \(String(raw.prefix(300)))")
+                }
                 continue
             }
 
@@ -213,6 +228,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
                 continue
             }
 
+            print("🔔 [RemoteApproval] Loaded request \(request.id) with \(request.toolCalls.count) tool call(s)")
             newRequests.append(request)
         }
 

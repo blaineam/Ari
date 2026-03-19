@@ -3269,102 +3269,111 @@ struct ChatView: View {
                     }
 
                     // Tool call details — show full context so user knows what they're approving
+                    // Uses a VStack (not ScrollView) so it always has intrinsic height.
+                    // The entire card is inside a ScrollView below for scrollability.
                     if request.toolCalls.isEmpty {
                         Text("Tool calls pending approval (details unavailable)")
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .italic()
-                    } else {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ForEach(Array(request.toolCalls.enumerated()), id: \.offset) { _, toolCall in
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        // Tool label — for run_command, just show the icon + "Run command"
-                                        // (the full command is shown below, not duplicated in the header)
-                                        HStack(alignment: .top, spacing: 6) {
-                                            Image(systemName: toolIconName(for: toolCall.tool))
-                                                .font(.caption)
-                                                .foregroundColor(.orange)
-                                                .frame(width: 16)
-                                            if toolCall.tool == "run_command" {
-                                                Text("Run command")
-                                                    .font(.system(.caption, design: .monospaced))
-                                                    .fontWeight(.medium)
-                                            } else {
-                                                Text(toolCall.description)
-                                                    .font(.system(.caption, design: .monospaced))
-                                                    .fontWeight(.medium)
-                                                    .textSelection(.enabled)
-                                            }
-                                        }
+                            .padding(.vertical, 4)
+                    }
 
-                                        // Show full command for run_command — scrollable, no line limit
-                                        if let command = toolCall.command ?? (toolCall.tool == "run_command" ? toolCall.description.replacingOccurrences(of: "Run: ", with: "") : nil) {
-                                            Text("$ \(command)")
-                                                .font(.system(.caption2, design: .monospaced))
-                                                .foregroundColor(.secondary)
-                                                .textSelection(.enabled)
-                                        }
+                    ForEach(Array(request.toolCalls.enumerated()), id: \.offset) { _, toolCall in
+                        VStack(alignment: .leading, spacing: 4) {
+                            // Tool label — for run_command, just show "Run command"
+                            // (full command shown below, not duplicated)
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: toolIconName(for: toolCall.tool))
+                                    .font(.caption)
+                                    .foregroundColor(.orange)
+                                    .frame(width: 16)
+                                if toolCall.tool == "run_command" {
+                                    Text("Run command")
+                                        .font(.system(.caption, design: .monospaced))
+                                        .fontWeight(.medium)
+                                } else {
+                                    Text(toolCall.description)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .fontWeight(.medium)
+                                        .textSelection(.enabled)
+                                }
+                            }
 
-                                        // Show file path if present
-                                        if let path = toolCall.path {
-                                            Text(path)
-                                                .font(.system(.caption2, design: .monospaced))
-                                                .foregroundColor(.secondary)
-                                                .textSelection(.enabled)
-                                        }
+                            // Full command — extract from command field or from description
+                            if let command = toolCall.command ?? (toolCall.tool == "run_command" ? toolCall.description.replacingOccurrences(of: "Run: ", with: "") : nil) {
+                                ScrollView(.horizontal, showsIndicators: true) {
+                                    Text("$ \(command)")
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                        .textSelection(.enabled)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
 
-                                        // Show content preview for write_file
-                                        if let content = toolCall.content {
-                                            Text(content)
-                                                .font(.system(.caption2, design: .monospaced))
-                                                .foregroundColor(.secondary)
-                                                .textSelection(.enabled)
-                                                .lineLimit(12)
-                                        }
+                                // Also show wrapped version so user can read multiline
+                                if command.count > 60 {
+                                    Text("$ \(command)")
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                        .textSelection(.enabled)
+                                }
+                            }
 
-                                        // Show search/replace diff for edit_file
-                                        if let search = toolCall.search {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text("BEFORE:")
-                                                    .font(.system(.caption2, design: .monospaced))
-                                                    .foregroundColor(.red)
-                                                    .fontWeight(.semibold)
-                                                Text(search)
-                                                    .font(.system(.caption2, design: .monospaced))
-                                                    .foregroundColor(.red.opacity(0.85))
-                                                    .textSelection(.enabled)
-                                                    .padding(4)
-                                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                                    .background(Color.red.opacity(0.05))
-                                                    .cornerRadius(4)
-                                            }
-                                        }
-                                        if let replace = toolCall.replace {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text("AFTER:")
-                                                    .font(.system(.caption2, design: .monospaced))
-                                                    .foregroundColor(.green)
-                                                    .fontWeight(.semibold)
-                                                Text(replace)
-                                                    .font(.system(.caption2, design: .monospaced))
-                                                    .foregroundColor(.green.opacity(0.85))
-                                                    .textSelection(.enabled)
-                                                    .padding(4)
-                                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                                    .background(Color.green.opacity(0.05))
-                                                    .cornerRadius(4)
-                                            }
-                                        }
-                                    }
-                                    .padding(8)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(Color.black.opacity(0.05))
-                                    .cornerRadius(6)
+                            // File path
+                            if let path = toolCall.path {
+                                Text(path)
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                                    .textSelection(.enabled)
+                            }
+
+                            // Content preview for write_file
+                            if let content = toolCall.content {
+                                Text(content)
+                                    .font(.system(.caption2, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                                    .textSelection(.enabled)
+                                    .lineLimit(12)
+                            }
+
+                            // Search/replace diff for edit_file
+                            if let search = toolCall.search {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("BEFORE:")
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundColor(.red)
+                                        .fontWeight(.semibold)
+                                    Text(search)
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundColor(.red.opacity(0.85))
+                                        .textSelection(.enabled)
+                                        .padding(4)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color.red.opacity(0.05))
+                                        .cornerRadius(4)
+                                }
+                            }
+                            if let replace = toolCall.replace {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("AFTER:")
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundColor(.green)
+                                        .fontWeight(.semibold)
+                                    Text(replace)
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundColor(.green.opacity(0.85))
+                                        .textSelection(.enabled)
+                                        .padding(4)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color.green.opacity(0.05))
+                                        .cornerRadius(4)
                                 }
                             }
                         }
-                        .frame(maxHeight: 300)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.black.opacity(0.05))
+                        .cornerRadius(6)
                     }
 
                     // Action buttons — larger for iOS touch targets
@@ -3412,8 +3421,10 @@ struct ChatView: View {
                         .buttonStyle(PlainButtonStyle())
                     }
                 }
+                .frame(maxHeight: 350) // Allow enough space to review tool calls
                 .padding(12)
-                .background(Color.orange.opacity(0.08))
+                .background(.ultraThinMaterial)
+                .background(Color.orange.opacity(0.15))
                 .cornerRadius(10)
                 .padding(.horizontal, 12)
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -8863,7 +8874,7 @@ struct ChatView: View {
         // Append user message locally so it shows immediately in the conversation
         // (don't wait for the round-trip through the remote device)
         if prompts.count == 1, var conv = chatModel.current {
-            var userMessage = Message(content: prompts[0], isCurrentUser: true)
+            let userMessage = Message(content: prompts[0], isCurrentUser: true)
             // Save attached images locally if any
             #if os(iOS)
             if let images = compressedImages, !images.isEmpty {
@@ -8903,8 +8914,15 @@ struct ChatView: View {
             conversationsLoading.insert(convID)
         }
 
-        // Clear input
+        // Clear input and draft so it doesn't persist across app relaunch
         inputText = ""
+        chatModel.current?.draftPrompt = nil
+        if var conv = chatModel.current,
+           let idx = chatModel.conversations.firstIndex(where: { $0.id == conv.id }) {
+            conv.draftPrompt = nil
+            chatModel.conversations[idx] = conv
+        }
+        chatModel.save()
         print("📤 Queued \(prompts.count) prompt(s) for remote dispatch to device: \(deviceID ?? "any") using \(modelProvider)/\(modelID), images: \(compressedImages?.count ?? 0)")
     }
 
