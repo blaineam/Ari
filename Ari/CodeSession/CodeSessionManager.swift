@@ -138,6 +138,8 @@ class CodeSessionManager: ObservableObject {
 
     /// Session token/cost metrics
     @Published var sessionMetrics = SessionMetrics()
+    /// Retains last session metrics after session ends so UI can still display cost/tokens
+    @Published var lastSessionMetrics: SessionMetrics?
 
     /// Brief feedback message for workspace actions (auto-clears after display)
     struct WorkspaceFeedback: Equatable {
@@ -597,7 +599,15 @@ class CodeSessionManager: ObservableObject {
     }
 
     /// Switch to a new conversation — save old state, load new state.
+    /// Skips if a remote dispatch is actively using the code session to prevent
+    /// UI navigation from tearing down the remote dispatch's workspace access.
     func switchToConversation(_ conversation: Conversation?) {
+        // Don't tear down the code session if a remote dispatch is actively executing
+        if remoteDispatchSourceDeviceID != nil {
+            print("📂 switchToConversation skipped — remote dispatch is active for conversation \(activeConversationID?.uuidString ?? "nil")")
+            return
+        }
+
         // Stop accessing all old workspaces
         for manager in workspaceManagers.values {
             manager.stopAccessing()
@@ -629,11 +639,11 @@ class CodeSessionManager: ObservableObject {
         }
 
         activeConversationID = conv.id
-        isActive = conv.codeSessionIsActive
 
         // Restore workspaces from conversation paths
         let paths = conv.codeSessionWorkspacePaths
         var restoredURLs: [URL] = []
+        var hasValidBookmark = false
 
         for path in paths {
             let url = URL(fileURLWithPath: path)
@@ -644,6 +654,7 @@ class CodeSessionManager: ObservableObject {
             if let bookmark = bookmark {
                 if restoreWorkspace(from: bookmark, expectedURL: url) {
                     restoredURLs.append(url)
+                    hasValidBookmark = true
                 } else {
                     restoredURLs.append(url) // Show path even if access failed
                 }
@@ -653,6 +664,14 @@ class CodeSessionManager: ObservableObject {
         }
 
         workspaceURLs = restoredURLs
+
+        // Only mark active if the conversation flag is set AND this device actually
+        // has security-scoped bookmarks for the workspace(s). Bookmarks are device-
+        // local (not synced via iCloud), so their presence proves the session was
+        // started on THIS device. Without this check, a remotely-dispatched session's
+        // persisted codeSessionIsActive flag would cause every device to show the bar.
+        isActive = conv.codeSessionIsActive && hasValidBookmark
+
         print("📂 Code session switched to conversation \(conv.id): active=\(isActive), workspaces=\(workspaceURLs.map(\.lastPathComponent))")
     }
 
@@ -2978,6 +2997,10 @@ class CodeSessionManager: ObservableObject {
         currentToolName = nil
         currentToolSummary = nil
         agenticLoopStartTime = nil
+        // Preserve final metrics so UI can display cost/tokens after session ends
+        if sessionMetrics.totalTokens > 0 {
+            lastSessionMetrics = sessionMetrics
+        }
         sessionMetrics.reset()
         recentToolSignatures.removeAll()
         didDetectDoomLoop = false

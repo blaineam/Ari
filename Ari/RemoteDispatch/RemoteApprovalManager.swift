@@ -9,7 +9,7 @@
 //
 
 import Foundation
-import UserNotifications
+@preconcurrency import UserNotifications
 
 /// Represents a tool approval request synced via iCloud
 struct RemoteApprovalRequest: Codable {
@@ -28,7 +28,12 @@ struct RemoteApprovalRequest: Codable {
 
     struct RemoteToolCall: Codable {
         var tool: String
-        var description: String      // Human-readable summary (e.g. "write_file: main.swift")
+        var description: String      // Human-readable summary (e.g. "Edit src/main.swift")
+        var path: String?            // File path for file operations
+        var command: String?         // Shell command for run_command
+        var content: String?         // Truncated content preview for write_file
+        var search: String?          // Search text for edit_file
+        var replace: String?         // Replace text for edit_file
     }
 
     enum ApprovalResponse: String, Codable {
@@ -94,13 +99,22 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         toolCalls: [ToolCall]
     ) {
         let remoteToolCalls = toolCalls.map { call -> RemoteApprovalRequest.RemoteToolCall in
-            var desc = call.tool
-            if let path = call.parameters["path"] {
-                desc = "\(call.tool): \(URL(fileURLWithPath: path).lastPathComponent)"
-            } else if let cmd = call.parameters["command"] {
-                desc = "\(call.tool): \(String(cmd.prefix(80)))"
+            // Truncate content/search/replace to keep the iCloud sync file reasonable
+            let maxPreview = 600
+            let truncate: (String?) -> String? = { str in
+                guard let s = str else { return nil }
+                return s.count > maxPreview ? String(s.prefix(maxPreview)) + "..." : s
             }
-            return RemoteApprovalRequest.RemoteToolCall(tool: call.tool, description: desc)
+
+            return RemoteApprovalRequest.RemoteToolCall(
+                tool: call.tool,
+                description: call.description,
+                path: call.parameters["path"],
+                command: call.parameters["command"],
+                content: truncate(call.parameters["content"]),
+                search: truncate(call.parameters["search"]),
+                replace: truncate(call.parameters["replace"])
+            )
         }
 
         let request = RemoteApprovalRequest(
@@ -248,10 +262,14 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         content.categoryIdentifier = "REMOTE_TOOL_APPROVAL"
         content.userInfo = ["requestID": request.id.uuidString]
 
-        if request.toolCalls.count == 1 {
+        if request.toolCalls.isEmpty {
+            content.body = "\(request.executorDeviceName): tool calls pending approval"
+        } else if request.toolCalls.count == 1 {
             content.body = "\(request.executorDeviceName): \(request.toolCalls[0].description)"
         } else {
-            content.body = "\(request.executorDeviceName): \(request.toolCalls.count) tool calls waiting"
+            // List each tool call so the notification is useful without opening the app
+            let descriptions = request.toolCalls.map { $0.description }.joined(separator: "\n")
+            content.body = "\(request.executorDeviceName):\n\(descriptions)"
         }
 
         // Remove previous notification for same request

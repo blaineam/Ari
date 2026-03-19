@@ -151,6 +151,23 @@ class iCloudManager {
     }
 
     private func migrateConversations() async {
+        // Check if per-file storage exists locally — if so, copy the conversations directory
+        let localConversationsDir = getLocalDocumentsDirectory().appendingPathComponent("conversations")
+        if FileManager.default.fileExists(atPath: localConversationsDir.appendingPathComponent("index.json").path),
+           let iCloudDir = getICloudContainerURL()?.appendingPathComponent("conversations") {
+            // Per-file migration: copy entire conversations directory to iCloud
+            if !FileManager.default.fileExists(atPath: iCloudDir.path) {
+                do {
+                    try FileManager.default.copyItem(at: localConversationsDir, to: iCloudDir)
+                    print("✅ Migrated per-file conversations directory to iCloud")
+                } catch {
+                    print("❌ Error migrating per-file conversations to iCloud: \(error)")
+                }
+            }
+            return
+        }
+
+        // Legacy migration path
         let localURL = getLocalDocumentsDirectory().appendingPathComponent("conversations.json")
         guard let iCloudURL = getICloudContainerURL()?.appendingPathComponent("conversations.json") else {
             return
@@ -219,6 +236,14 @@ class iCloudManager {
     }
 
     private func migratePrivateConversations() async {
+        // If per-file storage is in use, private conversations are already in the conversations/ directory
+        let localConversationsDir = getLocalDocumentsDirectory().appendingPathComponent("conversations")
+        if FileManager.default.fileExists(atPath: localConversationsDir.appendingPathComponent("index.json").path) {
+            // Already handled by migrateConversations()
+            return
+        }
+
+        // Legacy migration path
         let localURL = getLocalDocumentsDirectory().appendingPathComponent("private_conversations.encrypted")
         guard let iCloudURL = getICloudContainerURL()?.appendingPathComponent("private_conversations.encrypted") else {
             return

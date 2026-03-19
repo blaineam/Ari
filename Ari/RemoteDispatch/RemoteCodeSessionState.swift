@@ -44,6 +44,8 @@ struct CodeSessionSyncPayload: Codable {
 @MainActor
 class RemoteCodeSessionMonitor: ObservableObject {
     @Published var activeSession: CodeSessionSyncPayload?
+    /// Retains last session metrics after session ends so UI can still display cost/tokens
+    @Published var lastCompletedSession: CodeSessionSyncPayload?
 
     private var pollingTimer: Timer?
     private var monitoredConversationID: UUID?
@@ -105,6 +107,7 @@ class RemoteCodeSessionMonitor: ObservableObject {
                 if let lastUpdate = activeSession?.updatedAt,
                    Date().timeIntervalSince(lastUpdate) > 15 {
                     print("📡 [RemoteCodeSession] Session appears ended (no sync file, stale)")
+                    lastCompletedSession = activeSession
                     activeSession = nil
                 }
             }
@@ -122,8 +125,9 @@ class RemoteCodeSessionMonitor: ObservableObject {
         if Date().timeIntervalSince(payload.updatedAt) > 15 {
             if activeSession?.isActive == true {
                 print("📡 [RemoteCodeSession] Session stale (last update \(Int(Date().timeIntervalSince(payload.updatedAt)))s ago)")
+                lastCompletedSession = activeSession ?? payload
             }
-            activeSession = payload.isActive ? nil : payload // Keep inactive state for final metrics display
+            activeSession = nil
             return
         }
 
@@ -132,8 +136,13 @@ class RemoteCodeSessionMonitor: ObservableObject {
 
     // MARK: - Computed Display Helpers
 
+    /// The session to use for display — active if running, otherwise last completed
+    private var displaySession: CodeSessionSyncPayload? {
+        activeSession ?? lastCompletedSession
+    }
+
     var tokenDisplay: String {
-        guard let session = activeSession else { return "" }
+        guard let session = displaySession else { return "" }
         let tokens = session.totalTokens
         if tokens >= 1000 {
             return String(format: "%.1fk tok", Double(tokens) / 1000.0)
@@ -142,12 +151,12 @@ class RemoteCodeSessionMonitor: ObservableObject {
     }
 
     var costDisplay: String {
-        guard let session = activeSession, session.totalCost > 0.0001 else { return "" }
+        guard let session = displaySession, session.totalCost > 0.0001 else { return "" }
         return String(format: "$%.3f", session.totalCost)
     }
 
     var iterationDisplay: String {
-        guard let session = activeSession else { return "" }
+        guard let session = displaySession else { return "" }
         return "\(session.currentIterationCount)/\(session.maxIterations)"
     }
 
