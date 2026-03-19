@@ -9,7 +9,7 @@ import AppKit
 
 public typealias Token = llama_token
 public typealias Model = OpaquePointer
-public struct Chat: Identifiable, Hashable, Codable {
+public struct Chat: Identifiable, Hashable, Codable, Sendable {
     public static func == (lhs: Chat, rhs: Chat) -> Bool {
         lhs.id == rhs.id
     }
@@ -2202,7 +2202,7 @@ extension Token {
     }
 }
 
-public enum Role: Codable {
+public enum Role: Codable, Sendable {
     case user
     case bot
 }

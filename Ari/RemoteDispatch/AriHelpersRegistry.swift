@@ -278,7 +278,7 @@ class AriHelpersRegistry: ObservableObject {
 
     /// Add a browsable root path (user grants folder access via NSOpenPanel)
     func addBrowsableRoot(_ url: URL) {
-        var roots = loadBrowsableRoots()
+        let roots = loadBrowsableRoots()
         // Avoid duplicates
         guard !roots.contains(where: { $0.path == url.path }) else { return }
 
@@ -297,7 +297,7 @@ class AriHelpersRegistry: ObservableObject {
 
     /// Remove a browsable root path
     func removeBrowsableRoot(at path: String) {
-        let roots = loadBrowsableRoots()
+        _ = loadBrowsableRoots()
         var bookmarks = UserDefaults.standard.array(forKey: Self.browsableRootsKey) as? [Data] ?? []
         bookmarks.removeAll { data in
             var isStale = false
@@ -369,7 +369,8 @@ class AriHelpersRegistry: ObservableObject {
                     options: [.skipsHiddenFiles, .skipsPackageDescendants]
                 ) else { return }
 
-                for case let fileURL as URL in enumerator {
+                var foundPaths: [String] = []
+                while let fileURL = enumerator.nextObject() as? URL {
                     // Limit depth to 2 levels from root
                     let relPath = fileURL.path.dropFirst(root.path.count)
                     let depth = relPath.components(separatedBy: "/").filter { !$0.isEmpty }.count
@@ -381,13 +382,15 @@ class AriHelpersRegistry: ObservableObject {
                         for marker in projectMarkers {
                             let markerPath = fileURL.appendingPathComponent(marker).path
                             if fm.fileExists(atPath: markerPath) {
-                                await MainActor.run { paths.insert(fileURL.path) }
+                                foundPaths.append(fileURL.path)
                                 enumerator.skipDescendants()
                                 break
                             }
                         }
                     }
                 }
+                let captured = foundPaths
+                await MainActor.run { paths.formUnion(captured) }
             }.value
         }
 

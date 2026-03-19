@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct Conversation: Identifiable, Hashable, Codable {
+struct Conversation: Identifiable, Hashable, Codable, Sendable {
     static func == (lhs: Conversation, rhs: Conversation) -> Bool {
         lhs.id == rhs.id
     }
