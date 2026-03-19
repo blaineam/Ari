@@ -2144,7 +2144,7 @@ extension CloudModelClient {
             let imageSize = UserDefaults.standard.string(forKey: "GeminiImage_Size") ?? "1K"
             let personGeneration = UserDefaults.standard.string(forKey: "GeminiImage_PersonGeneration") ?? "ALLOW_ADULT"
 
-            var imageConfig: [String: Any] = [
+            let imageConfig: [String: Any] = [
                 "aspectRatio": aspectRatio,
                 "imageSize": imageSize,
                 "personGeneration": personGeneration

@@ -302,16 +302,15 @@ struct ContentView: View {
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
             case .background:
-                // Show privacy blur for app switcher
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    showPrivacyBlur = true
-                }
-
                 // Save conversations before going to background
                 ChatModel.shared.save()
 
                 // Lock private section if currently viewing a private conversation
                 if let current = ChatModel.shared.current, current.isPrivate {
+                    // Show privacy blur for app switcher ONLY for private conversations
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showPrivacyBlur = true
+                    }
                     // CRITICAL: Save to UserDefaults BEFORE locking
                     // lockPrivateSection() will change current, which would overwrite UserDefaults
                     UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")

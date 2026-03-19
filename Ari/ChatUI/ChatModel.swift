@@ -48,15 +48,102 @@ struct Conversation: Identifiable, Hashable, Codable {
     // Media gallery state - remember last viewed slide
     var lastViewedMediaIndex: Int? = nil
 
-    // Remote dispatch state
+    // Remote dispatch state (persisted)
     var lastSelectedDeviceID: String? = nil
-    var remoteDispatchIsSticky: Bool = false  // When true, all messages auto-route to remote
-    var remoteDispatchTargetDeviceID: String? = nil  // Target device for sticky mode
-    var remoteDispatchWorkspacePath: String? = nil  // Workspace path for sticky mode
+
+    // Sticky remote dispatch state — persisted so any device can show the
+    // remote-control banner for this conversation. The banner is hidden on
+    // the TARGET device (the one actually executing prompts) via a runtime
+    // check against DeviceIdentification.deviceID.
+    var remoteDispatchIsSticky: Bool = false
+    var remoteDispatchTargetDeviceID: String? = nil
+    var remoteDispatchWorkspacePath: String? = nil
 
     // Code session state (macOS) — per-conversation workspace(s)
     var codeSessionWorkspacePaths: [String] = []
     var codeSessionIsActive: Bool = false
+
+    // Explicit memberwise initializer (needed because custom init(from:) suppresses the default one)
+    init(
+        id: UUID = UUID(),
+        title: String = "New Chat",
+        messages: [Message] = [defaultMessage],
+        history: [Chat] = [],
+        selectedProvider: ModelProvider = .local,
+        selectedModel: String = "gemma-3-4b-it-Q4_K_M.gguf",
+        lastUsedProvider: ModelProvider? = nil,
+        lastUsedModel: String? = nil,
+        isPrivate: Bool = false,
+        lastModified: Date = Date(),
+        lastAccessed: Date = Date(),
+        hasUnreadMessages: Bool = false,
+        draftPrompt: String? = nil,
+        lastViewedMediaIndex: Int? = nil,
+        lastSelectedDeviceID: String? = nil,
+        remoteDispatchIsSticky: Bool = false,
+        remoteDispatchTargetDeviceID: String? = nil,
+        remoteDispatchWorkspacePath: String? = nil,
+        codeSessionWorkspacePaths: [String] = [],
+        codeSessionIsActive: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.messages = messages
+        self.history = history
+        self.selectedProvider = selectedProvider
+        self.selectedModel = selectedModel
+        self.lastUsedProvider = lastUsedProvider
+        self.lastUsedModel = lastUsedModel
+        self.isPrivate = isPrivate
+        self.lastModified = lastModified
+        self.lastAccessed = lastAccessed
+        self.hasUnreadMessages = hasUnreadMessages
+        self.draftPrompt = draftPrompt
+        self.lastViewedMediaIndex = lastViewedMediaIndex
+        self.lastSelectedDeviceID = lastSelectedDeviceID
+        self.remoteDispatchIsSticky = remoteDispatchIsSticky
+        self.remoteDispatchTargetDeviceID = remoteDispatchTargetDeviceID
+        self.remoteDispatchWorkspacePath = remoteDispatchWorkspacePath
+        self.codeSessionWorkspacePaths = codeSessionWorkspacePaths
+        self.codeSessionIsActive = codeSessionIsActive
+    }
+
+    // MARK: - CodingKeys
+    enum CodingKeys: String, CodingKey {
+        case id, title, messages, history
+        case selectedProvider, selectedModel
+        case lastUsedProvider, lastUsedModel
+        case isPrivate, lastModified, lastAccessed
+        case hasUnreadMessages, draftPrompt, lastViewedMediaIndex
+        case lastSelectedDeviceID
+        case codeSessionWorkspacePaths, codeSessionIsActive
+        case remoteDispatchIsSticky, remoteDispatchTargetDeviceID, remoteDispatchWorkspacePath
+    }
+
+    // Custom decoder to handle missing keys from older conversation files
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try container.decodeIfPresent(String.self, forKey: .title) ?? "New Chat"
+        messages = try container.decodeIfPresent([Message].self, forKey: .messages) ?? [defaultMessage]
+        history = try container.decodeIfPresent([Chat].self, forKey: .history) ?? []
+        selectedProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .selectedProvider) ?? .local
+        selectedModel = try container.decodeIfPresent(String.self, forKey: .selectedModel) ?? "gemma-3-4b-it-Q4_K_M.gguf"
+        lastUsedProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .lastUsedProvider)
+        lastUsedModel = try container.decodeIfPresent(String.self, forKey: .lastUsedModel)
+        isPrivate = try container.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false
+        lastModified = try container.decodeIfPresent(Date.self, forKey: .lastModified) ?? Date()
+        lastAccessed = try container.decodeIfPresent(Date.self, forKey: .lastAccessed) ?? Date()
+        hasUnreadMessages = try container.decodeIfPresent(Bool.self, forKey: .hasUnreadMessages) ?? false
+        draftPrompt = try container.decodeIfPresent(String.self, forKey: .draftPrompt)
+        lastViewedMediaIndex = try container.decodeIfPresent(Int.self, forKey: .lastViewedMediaIndex)
+        lastSelectedDeviceID = try container.decodeIfPresent(String.self, forKey: .lastSelectedDeviceID)
+        codeSessionWorkspacePaths = try container.decodeIfPresent([String].self, forKey: .codeSessionWorkspacePaths) ?? []
+        codeSessionIsActive = try container.decodeIfPresent(Bool.self, forKey: .codeSessionIsActive) ?? false
+        remoteDispatchIsSticky = try container.decodeIfPresent(Bool.self, forKey: .remoteDispatchIsSticky) ?? false
+        remoteDispatchTargetDeviceID = try container.decodeIfPresent(String.self, forKey: .remoteDispatchTargetDeviceID)
+        remoteDispatchWorkspacePath = try container.decodeIfPresent(String.self, forKey: .remoteDispatchWorkspacePath)
+    }
 }
 
 // V1 format (before isPrivate field was added) - for migration
@@ -137,29 +224,17 @@ class ChatModel: ObservableObject {
     private var deletedPrivateConversationIDs: Set<UUID> = []
     @Published var current: Conversation? {
         didSet {
-            print("🐛 [ChatModel.current didSet] New lastViewedMediaIndex = \(current?.lastViewedMediaIndex?.description ?? "nil"), Old = \(oldValue?.lastViewedMediaIndex?.description ?? "nil")")
-            if let newID = current?.id, let oldID = oldValue?.id, newID != oldID {
+            // Only run the heavy path when conversation actually changes (not during streaming updates)
+            guard current?.id != oldValue?.id else { return }
+            if let newID = current?.id, let oldID = oldValue?.id {
                 print("🔄 CHATMODEL: Current conversation changed from \(oldID) to \(newID)")
-                print("🔄 CHATMODEL: New conversation has \(current?.messages.count ?? 0) messages")
-                // Save last active conversation ONLY if not currently locking
-                if let current = current, !isLockingPrivateSection {
-                    UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
-                    UserDefaults.standard.set(current.isPrivate, forKey: "lastActiveConversationWasPrivate")
-                    print("💾 [CHATMODEL] Saved conversation to UserDefaults: \(current.id), isPrivate: \(current.isPrivate)")
-                } else if isLockingPrivateSection {
-                    print("🚫 [CHATMODEL] NOT saving to UserDefaults (currently locking private section)")
-                }
-            } else if current?.id != oldValue?.id {
+            } else {
                 print("🔄 CHATMODEL: Current conversation set to \(current?.id.uuidString ?? "nil")")
-                print("🔄 CHATMODEL: Conversation has \(current?.messages.count ?? 0) messages")
-                // Save last active conversation ONLY if not currently locking
-                if let current = current, !isLockingPrivateSection {
-                    UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
-                    UserDefaults.standard.set(current.isPrivate, forKey: "lastActiveConversationWasPrivate")
-                    print("💾 [CHATMODEL] Saved conversation to UserDefaults: \(current.id), isPrivate: \(current.isPrivate)")
-                } else if isLockingPrivateSection {
-                    print("🚫 [CHATMODEL] NOT saving to UserDefaults (currently locking private section)")
-                }
+            }
+            // Save last active conversation ONLY if not currently locking
+            if let current = current, !isLockingPrivateSection {
+                UserDefaults.standard.set(current.id.uuidString, forKey: "lastActiveConversationID")
+                UserDefaults.standard.set(current.isPrivate, forKey: "lastActiveConversationWasPrivate")
             }
         }
     }
@@ -177,6 +252,14 @@ class ChatModel: ObservableObject {
     // Debounce timer to avoid saving during Combine observation chains
     private var saveDebounceTask: Task<Void, Never>?
     private var pendingSaveArgs: (removal: Bool, addition: Bool, update: Bool)?
+
+    // MARK: - Per-File Storage
+    // Track which conversations have been modified and need saving
+    private var dirtyConversationIDs: Set<UUID> = []
+    // Whether we've migrated to per-file storage
+    private var usingPerFileStorage: Bool = false
+    // Background queue for per-file I/O to avoid blocking main thread
+    private let fileIOQueue = DispatchQueue(label: "com.ari.perFileIO", qos: .utility)
 
     // MARK: - Prompt Queue Progress Tracking
     // These track progress for template and repeat prompt executions
@@ -211,17 +294,10 @@ class ChatModel: ObservableObject {
     nonisolated(unsafe) private var iCloudResolvedObserver: NSObjectProtocol?
 
     private init() {
-        // Try to load existing conversations with migration support
-        self.conversations = loadConversationsWithMigration()
-
-        // Load private conversations (will be decrypted on demand)
-        self.privateConversations = loadPrivateConversations()
-
-        if self.conversations.isEmpty && self.privateConversations.isEmpty {
-            add(Conversation())
-        } else {
-            current = self.conversations.first
-        }
+        // Start with an empty new conversation immediately so the UI is responsive
+        let placeholder = Conversation()
+        self.conversations = [placeholder]
+        self.current = placeholder
 
         // Listen for iCloud URL resolution - reload conversations if we loaded from local storage
         // before iCloud was ready (race condition fix)
@@ -234,30 +310,178 @@ class ChatModel: ObservableObject {
                 self?.reloadFromiCloudIfNeeded()
             }
         }
+
+        // Load conversations off the main thread to avoid blocking UI
+        Task { @MainActor in
+            await loadConversationsAsync()
+        }
+    }
+
+    /// Load conversations asynchronously, keeping the main thread free
+    private func loadConversationsAsync() async {
+        // Do all file I/O on background queue
+        let result: (regular: [Conversation], private_: [Conversation], isPerFile: Bool) = await withCheckedContinuation { continuation in
+            fileIOQueue.async { [self] in
+                // Check for per-file storage (index.json exists)
+                let cloudURL = iCloudManager.shared.getDocumentsDirectory()
+                let indexURL = cloudURL.appendingPathComponent("conversations", isDirectory: true)
+                    .appendingPathComponent("index.json")
+
+                if FileManager.default.fileExists(atPath: indexURL.path) {
+                    // Per-file storage — load index + all files on background thread
+                    let loaded = self.loadAllFromPerFileStorageSync(cloudURL: cloudURL)
+                    continuation.resume(returning: (loaded.regular, loaded.private_, true))
+                    return
+                }
+
+                // Check for legacy files
+                let legacyURL = cloudURL.appendingPathComponent("conversations.json")
+                let legacyPrivateURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
+                let hasLegacy = FileManager.default.fileExists(atPath: legacyURL.path)
+                let hasLegacyPrivate = FileManager.default.fileExists(atPath: legacyPrivateURL.path)
+
+                if hasLegacy || hasLegacyPrivate {
+                    // Need migration — do it on background thread
+                    let convosDir = cloudURL.appendingPathComponent("conversations", isDirectory: true)
+                    if !FileManager.default.fileExists(atPath: convosDir.path) {
+                        try? FileManager.default.createDirectory(at: convosDir, withIntermediateDirectories: true)
+                    }
+
+                    var allConversations: [Conversation] = []
+
+                    if hasLegacy {
+                        if let data = try? Data(contentsOf: legacyURL),
+                           let convos = try? JSONDecoder().decode([Conversation].self, from: data) {
+                            print("🔄 [PerFile] Migrating \(convos.count) regular conversations")
+                            for convo in convos {
+                                self.saveConversationFileSync(convo)
+                                allConversations.append(convo)
+                            }
+                        }
+                    }
+
+                    if hasLegacyPrivate {
+                        if let encryptedData = try? Data(contentsOf: legacyPrivateURL),
+                           let decryptedData = try? EncryptionManager.shared.decrypt(encryptedData),
+                           let convos = try? JSONDecoder().decode([Conversation].self, from: decryptedData) {
+                            print("🔄 [PerFile] Migrating \(convos.count) private conversations")
+                            for convo in convos {
+                                self.saveConversationFileSync(convo)
+                                allConversations.append(convo)
+                            }
+                        }
+                    }
+
+                    // Write index
+                    let entries = allConversations.map { ConversationIndexEntry(from: $0) }
+                    self.saveIndexSync(entries)
+
+                    // Rename legacy files
+                    if hasLegacy {
+                        let backupURL = cloudURL.appendingPathComponent("conversations.json.migrated")
+                        try? FileManager.default.moveItem(at: legacyURL, to: backupURL)
+                    }
+                    if hasLegacyPrivate {
+                        let backupURL = cloudURL.appendingPathComponent("private_conversations.encrypted.migrated")
+                        try? FileManager.default.moveItem(at: legacyPrivateURL, to: backupURL)
+                    }
+
+                    let backupURL = cloudURL.appendingPathComponent("conversations.json.backup")
+                    if FileManager.default.fileExists(atPath: backupURL.path) {
+                        try? FileManager.default.removeItem(at: backupURL)
+                    }
+
+                    let regular = allConversations.filter { !$0.isPrivate }.sorted { $0.lastAccessed > $1.lastAccessed }
+                    let priv = allConversations.filter { $0.isPrivate }.sorted { $0.lastAccessed > $1.lastAccessed }
+                    print("✅ [PerFile] Migration complete — \(allConversations.count) conversations")
+                    continuation.resume(returning: (regular, priv, true))
+                    return
+                }
+
+                // Fresh install — create directory and empty index
+                let convosDir = cloudURL.appendingPathComponent("conversations", isDirectory: true)
+                if !FileManager.default.fileExists(atPath: convosDir.path) {
+                    try? FileManager.default.createDirectory(at: convosDir, withIntermediateDirectories: true)
+                }
+                let entries: [ConversationIndexEntry] = []
+                self.saveIndexSync(entries)
+                continuation.resume(returning: ([], [], true))
+            }
+        }
+
+        // Apply results on main thread
+        usingPerFileStorage = result.isPerFile
+
+        if !result.regular.isEmpty || !result.private_.isEmpty {
+            self.conversations = result.regular
+            self.privateConversations = result.private_
+            // Select first conversation (or keep current if it's in the loaded list)
+            if let curr = current, result.regular.contains(where: { $0.id == curr.id }) {
+                // current is still valid
+            } else if let first = result.regular.first {
+                current = first
+            }
+            print("✅ Loaded \(result.regular.count) regular + \(result.private_.count) private conversations")
+        } else if conversations.count <= 1 && conversations.first?.messages.count == 1 {
+            // Still just the placeholder — that's our fresh install
+            print("✅ Fresh install — starting with new conversation")
+        }
+    }
+
+    /// Load all conversations from per-file storage (background-safe, does NOT touch @Published)
+    nonisolated private func loadAllFromPerFileStorageSync(cloudURL: URL) -> (regular: [Conversation], private_: [Conversation]) {
+        let indexURL = cloudURL.appendingPathComponent("conversations", isDirectory: true)
+            .appendingPathComponent("index.json")
+        guard FileManager.default.fileExists(atPath: indexURL.path),
+              let data = try? Data(contentsOf: indexURL) else { return ([], []) }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let index = try? decoder.decode([ConversationIndexEntry].self, from: data) else { return ([], []) }
+
+        var regular: [Conversation] = []
+        var private_: [Conversation] = []
+
+        for entry in index {
+            let fileURL = conversationFileURLSync(id: entry.id, isPrivate: entry.isPrivate)
+            guard FileManager.default.fileExists(atPath: fileURL.path),
+                  let fileData = try? Data(contentsOf: fileURL) else {
+                print("⚠️ [PerFile] Conversation \(entry.id) in index but file missing/corrupt")
+                continue
+            }
+
+            let fileDecoder = JSONDecoder()
+            fileDecoder.dateDecodingStrategy = .iso8601
+
+            do {
+                let convo: Conversation
+                if entry.isPrivate {
+                    let decrypted = try EncryptionManager.shared.decrypt(fileData)
+                    convo = try fileDecoder.decode(Conversation.self, from: decrypted)
+                } else {
+                    convo = try fileDecoder.decode(Conversation.self, from: fileData)
+                }
+                if entry.isPrivate {
+                    private_.append(convo)
+                } else {
+                    regular.append(convo)
+                }
+            } catch {
+                print("⚠️ [PerFile] Failed to decode conversation \(entry.id): \(error)")
+            }
+        }
+
+        return (regular.sorted { $0.lastAccessed > $1.lastAccessed },
+                private_.sorted { $0.lastAccessed > $1.lastAccessed })
     }
 
     /// Reloads conversations from iCloud after URL resolution (fixes race condition)
     private func reloadFromiCloudIfNeeded() {
         print("☁️ iCloud URL resolved - checking if reload needed...")
 
-        // Reload regular conversations
-        let reloadedConversations = loadConversationsWithMigration()
-        if reloadedConversations.count > self.conversations.count {
-            print("☁️ Found \(reloadedConversations.count) conversations in iCloud (had \(self.conversations.count))")
-            self.conversations = reloadedConversations
-            if current == nil || !conversations.contains(where: { $0.id == current?.id }) {
-                current = conversations.first
-            }
-        }
-
-        // Reload private conversations - this is critical as they may have been missed
-        let reloadedPrivate = loadPrivateConversations()
-        if reloadedPrivate.count > self.privateConversations.count {
-            print("🔒 Found \(reloadedPrivate.count) private conversations in iCloud (had \(self.privateConversations.count))")
-            self.privateConversations = reloadedPrivate
-        } else if self.privateConversations.isEmpty && !reloadedPrivate.isEmpty {
-            print("🔒 Recovered \(reloadedPrivate.count) private conversations from iCloud!")
-            self.privateConversations = reloadedPrivate
+        // Re-run full async load which will now pick up the iCloud directory
+        Task { @MainActor in
+            await loadConversationsAsync()
         }
     }
 
@@ -576,7 +800,362 @@ class ChatModel: ObservableObject {
         // This prevents stale iCloud versioned files from overwriting the main file's data
         return false
     }
-    
+
+    // MARK: - Per-File Conversation Storage
+
+    /// Directory URL for per-conversation files
+    private func conversationsDirectoryURL() -> URL {
+        Storage.getCloudURL().appendingPathComponent("conversations", isDirectory: true)
+    }
+
+    /// File URL for a single conversation
+    private func conversationFileURL(id: UUID, isPrivate: Bool) -> URL {
+        let dir = conversationsDirectoryURL()
+        return dir.appendingPathComponent("\(id.uuidString).\(isPrivate ? "encrypted" : "json")")
+    }
+
+    /// Index file URL
+    private func indexFileURL() -> URL {
+        conversationsDirectoryURL().appendingPathComponent("index.json")
+    }
+
+    /// Ensure conversations directory exists
+    private func ensureConversationsDirectory() {
+        let dir = conversationsDirectoryURL()
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+    }
+
+    /// Save a single conversation to its own file
+    private func saveConversationFile(_ conversation: Conversation) {
+        let url = conversationFileURL(id: conversation.id, isPrivate: conversation.isPrivate)
+
+        do {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(conversation)
+
+            if conversation.isPrivate {
+                // Encrypt before writing
+                let encrypted = try EncryptionManager.shared.encrypt(data)
+                try encrypted.write(to: url, options: .atomic)
+            } else {
+                try data.write(to: url, options: .atomic)
+            }
+        } catch {
+            print("❌ [PerFile] Failed to save conversation \(conversation.id): \(error)")
+        }
+    }
+
+    /// Load a single conversation from its file
+    private func loadConversationFile(id: UUID, isPrivate: Bool) -> Conversation? {
+        let url = conversationFileURL(id: id, isPrivate: isPrivate)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+
+        do {
+            let data = try Data(contentsOf: url)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+
+            if isPrivate {
+                let decrypted = try EncryptionManager.shared.decrypt(data)
+                return try decoder.decode(Conversation.self, from: decrypted)
+            } else {
+                return try decoder.decode(Conversation.self, from: data)
+            }
+        } catch {
+            print("⚠️ [PerFile] Failed to load conversation \(id): \(error)")
+            return nil
+        }
+    }
+
+    /// Delete a conversation's file
+    private func deleteConversationFile(id: UUID, isPrivate: Bool) {
+        let url = conversationFileURL(id: id, isPrivate: isPrivate)
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Lightweight index entry for sidebar listing
+    struct ConversationIndexEntry: Codable {
+        var id: UUID
+        var title: String
+        var lastAccessed: Date
+        var lastModified: Date
+        var isPrivate: Bool
+        var messageCount: Int
+        var hasUnreadMessages: Bool
+        var selectedProvider: ModelProvider
+        var selectedModel: String
+        var draftPrompt: String?
+        var codeSessionIsActive: Bool
+
+        init(from conversation: Conversation) {
+            self.id = conversation.id
+            self.title = conversation.title
+            self.lastAccessed = conversation.lastAccessed
+            self.lastModified = conversation.lastModified
+            self.isPrivate = conversation.isPrivate
+            self.messageCount = conversation.messages.count
+            self.hasUnreadMessages = conversation.hasUnreadMessages
+            self.selectedProvider = conversation.selectedProvider
+            self.selectedModel = conversation.selectedModel
+            self.draftPrompt = conversation.draftPrompt
+            self.codeSessionIsActive = conversation.codeSessionIsActive
+        }
+    }
+
+    /// Save the conversation index
+    private func saveIndex(from conversations: [Conversation]) {
+        let entries = conversations.map { ConversationIndexEntry(from: $0) }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(entries) {
+            try? data.write(to: indexFileURL(), options: .atomic)
+        }
+    }
+
+    /// Load the conversation index
+    private func loadIndex() -> [ConversationIndexEntry]? {
+        let url = indexFileURL()
+        guard FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url) else { return nil }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode([ConversationIndexEntry].self, from: data)
+    }
+
+    /// Load all conversations from per-file storage
+    private func loadAllFromPerFileStorage() -> (regular: [Conversation], private_: [Conversation]) {
+        guard let index = loadIndex() else { return ([], []) }
+
+        var regular: [Conversation] = []
+        var private_: [Conversation] = []
+
+        for entry in index {
+            if let convo = loadConversationFile(id: entry.id, isPrivate: entry.isPrivate) {
+                if entry.isPrivate {
+                    private_.append(convo)
+                } else {
+                    regular.append(convo)
+                }
+            } else {
+                print("⚠️ [PerFile] Conversation \(entry.id) in index but file missing/corrupt")
+            }
+        }
+
+        return (regular.sorted { $0.lastAccessed > $1.lastAccessed },
+                private_.sorted { $0.lastAccessed > $1.lastAccessed })
+    }
+
+    /// Migrate from legacy single-file storage to per-file storage
+    private func migrateToPerFileStorageIfNeeded() {
+        let indexURL = indexFileURL()
+
+        // Already migrated?
+        if FileManager.default.fileExists(atPath: indexURL.path) {
+            print("✅ [PerFile] Already using per-file storage")
+            usingPerFileStorage = true
+            return
+        }
+
+        let cloudURL = Storage.getCloudURL()
+        let legacyURL = cloudURL.appendingPathComponent("conversations.json")
+        let legacyPrivateURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
+
+        let hasLegacy = FileManager.default.fileExists(atPath: legacyURL.path)
+        let hasLegacyPrivate = FileManager.default.fileExists(atPath: legacyPrivateURL.path)
+
+        guard hasLegacy || hasLegacyPrivate else {
+            // Fresh install — just create directory and empty index
+            ensureConversationsDirectory()
+            saveIndex(from: [])
+            usingPerFileStorage = true
+            print("✅ [PerFile] Fresh install — initialized per-file storage")
+            return
+        }
+
+        print("🔄 [PerFile] Migrating from legacy single-file to per-file storage...")
+        ensureConversationsDirectory()
+
+        var allConversations: [Conversation] = []
+
+        // Migrate regular conversations
+        if hasLegacy {
+            if let data = try? Data(contentsOf: legacyURL),
+               let convos = try? JSONDecoder().decode([Conversation].self, from: data) {
+                print("🔄 [PerFile] Migrating \(convos.count) regular conversations")
+                for convo in convos {
+                    saveConversationFile(convo)
+                    allConversations.append(convo)
+                }
+            }
+        }
+
+        // Migrate private conversations
+        if hasLegacyPrivate {
+            do {
+                let encryptedData = try Data(contentsOf: legacyPrivateURL)
+                let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
+                if let convos = try? JSONDecoder().decode([Conversation].self, from: decryptedData) {
+                    print("🔄 [PerFile] Migrating \(convos.count) private conversations")
+                    for convo in convos {
+                        saveConversationFile(convo)
+                        allConversations.append(convo)
+                    }
+                }
+            } catch {
+                print("⚠️ [PerFile] Failed to decrypt legacy private conversations: \(error)")
+            }
+        }
+
+        // Write index
+        saveIndex(from: allConversations)
+
+        // Rename legacy files as backup (don't delete yet)
+        if hasLegacy {
+            let backupURL = cloudURL.appendingPathComponent("conversations.json.migrated")
+            try? FileManager.default.moveItem(at: legacyURL, to: backupURL)
+            print("📦 [PerFile] Renamed conversations.json → conversations.json.migrated")
+        }
+        if hasLegacyPrivate {
+            let backupURL = cloudURL.appendingPathComponent("private_conversations.encrypted.migrated")
+            try? FileManager.default.moveItem(at: legacyPrivateURL, to: backupURL)
+            print("📦 [PerFile] Renamed private_conversations.encrypted → .migrated")
+        }
+
+        // Also rename backup file
+        let backupURL = cloudURL.appendingPathComponent("conversations.json.backup")
+        if FileManager.default.fileExists(atPath: backupURL.path) {
+            try? FileManager.default.removeItem(at: backupURL)
+        }
+
+        usingPerFileStorage = true
+        print("✅ [PerFile] Migration complete — \(allConversations.count) conversations migrated to per-file storage")
+    }
+
+    /// Mark a conversation as needing to be saved
+    func markDirty(_ conversationID: UUID) {
+        dirtyConversationIDs.insert(conversationID)
+    }
+
+    /// Per-file save: only write conversations that actually changed.
+    /// Snapshots in-memory state on the main thread, dispatches I/O to background.
+    private func performPerFileSave() {
+        guard !isSaving else {
+            print("⚠️ [PerFile] Skipping re-entrant save")
+            return
+        }
+        isSaving = true
+
+        guard !dirtyConversationIDs.isEmpty || privateConversationsNeedSave else {
+            isSaving = false
+            return
+        }
+
+        let dirtyIDs = dirtyConversationIDs
+        dirtyConversationIDs.removeAll()
+
+        // Clear blanket flag — individual dirty IDs handle per-file saves
+        if privateConversationsNeedSave {
+            privateConversationsNeedSave = false
+        }
+
+        // --- Snapshot in-memory state on main thread ---
+        var conversationsToSave: [Conversation] = []
+        var deletionsToProcess: [(id: UUID, isPrivate: Bool)] = []
+        var indexNeedsUpdate = false
+
+        for dirtyID in dirtyIDs {
+            if let convo = conversations.first(where: { $0.id == dirtyID }) {
+                conversationsToSave.append(convo)
+                indexNeedsUpdate = true
+            } else if let convo = privateConversations.first(where: { $0.id == dirtyID }) {
+                conversationsToSave.append(convo)
+                indexNeedsUpdate = true
+            } else if deletedConversationIDs.contains(dirtyID) {
+                deletionsToProcess.append((id: dirtyID, isPrivate: false))
+                indexNeedsUpdate = true
+            } else if deletedPrivateConversationIDs.contains(dirtyID) {
+                deletionsToProcess.append((id: dirtyID, isPrivate: true))
+                indexNeedsUpdate = true
+            }
+        }
+
+        // Snapshot index data if needed
+        var indexEntries: [ConversationIndexEntry]?
+        if indexNeedsUpdate {
+            let allConversations = conversations + privateConversations.filter { convo in
+                !(convo.messages.count == 1 &&
+                  convo.messages.first?.content == defaultMessage.content &&
+                  convo.history.isEmpty)
+            }
+            indexEntries = allConversations.map { ConversationIndexEntry(from: $0) }
+        }
+
+        // --- Dispatch all I/O to background queue ---
+        fileIOQueue.async { [weak self] in
+            guard let self = self else { return }
+
+            for convo in conversationsToSave {
+                self.saveConversationFileSync(convo)
+            }
+
+            for deletion in deletionsToProcess {
+                let url = self.conversationFileURLSync(id: deletion.id, isPrivate: deletion.isPrivate)
+                try? FileManager.default.removeItem(at: url)
+            }
+
+            if let entries = indexEntries {
+                self.saveIndexSync(entries)
+            }
+
+            DispatchQueue.main.async {
+                self.isSaving = false
+            }
+        }
+    }
+
+    // MARK: - Background-safe I/O helpers (called from fileIOQueue, NOT main thread)
+
+    /// File URL for a conversation (safe to call from any thread)
+    nonisolated private func conversationFileURLSync(id: UUID, isPrivate: Bool) -> URL {
+        let cloudURL = iCloudManager.shared.getDocumentsDirectory()
+        let dir = cloudURL.appendingPathComponent("conversations", isDirectory: true)
+        return dir.appendingPathComponent("\(id.uuidString).\(isPrivate ? "encrypted" : "json")")
+    }
+
+    /// Save a conversation to disk (background-safe)
+    nonisolated private func saveConversationFileSync(_ conversation: Conversation) {
+        let url = conversationFileURLSync(id: conversation.id, isPrivate: conversation.isPrivate)
+        do {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(conversation)
+            if conversation.isPrivate {
+                let encrypted = try EncryptionManager.shared.encrypt(data)
+                try encrypted.write(to: url, options: .atomic)
+            } else {
+                try data.write(to: url, options: .atomic)
+            }
+        } catch {
+            print("❌ [PerFile] Failed to save conversation \(conversation.id): \(error)")
+        }
+    }
+
+    /// Save index entries to disk (background-safe)
+    nonisolated private func saveIndexSync(_ entries: [ConversationIndexEntry]) {
+        let cloudURL = iCloudManager.shared.getDocumentsDirectory()
+        let url = cloudURL.appendingPathComponent("conversations", isDirectory: true)
+            .appendingPathComponent("index.json")
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(entries) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
 public func load() {
     var allConversations: [Conversation] = []
 
@@ -766,9 +1345,10 @@ if let contents = contents {
         }
 
         // print("💾 CHATMODEL: After add - current conversation ID: \(current?.id.uuidString ?? "nil")")
+        dirtyConversationIDs.insert(conversation.id)
         save()
     }
-    
+
     public func remove(_ conversation: Conversation) {
         // Clean up any associated images before removing conversation
         cleanupConversationImages(conversation)
@@ -782,6 +1362,11 @@ if let contents = contents {
         // Track deleted ID to prevent resurrection during merge
         deletedConversationIDs.insert(conversation.id)
 
+        // Delete per-file immediately
+        if usingPerFileStorage {
+            deleteConversationFile(id: conversation.id, isPrivate: conversation.isPrivate)
+        }
+
         if let cid = current?.id, cid == conversation.id {
            if conversations.count > 1 {
                current = conversations.first(where: { $0.id != conversation.id })
@@ -791,6 +1376,7 @@ if let contents = contents {
            }
         }
         self.conversations.removeAll { $0.id == conversation.id }
+        dirtyConversationIDs.insert(conversation.id) // Triggers index update
         save()
     }
     
@@ -804,8 +1390,6 @@ if let contents = contents {
     public func update(_ conversation: Conversation?) {
         guard let inputConvo = conversation else { return }
 
-        print("🐛 [ChatModel.update] Called with lastViewedMediaIndex = \(inputConvo.lastViewedMediaIndex?.description ?? "nil")")
-
         // Use a mutable copy of the input conversation
         var convo = inputConvo
 
@@ -815,27 +1399,22 @@ if let contents = contents {
         // Update private conversation
         if convo.isPrivate {
             if let index = self.privateConversations.firstIndex(where: { $0.id == convo.id }) {
-                print("🐛 [ChatModel.update] Before update array: privateConversations[\(index)].lastViewedMediaIndex = \(self.privateConversations[index].lastViewedMediaIndex?.description ?? "nil")")
                 self.privateConversations[index] = convo
-                print("🐛 [ChatModel.update] After update array: privateConversations[\(index)].lastViewedMediaIndex = \(self.privateConversations[index].lastViewedMediaIndex?.description ?? "nil")")
                 privateConversationsNeedSave = true
                 if let currentId = current?.id, currentId == convo.id {
-                    print("🐛 [ChatModel.update] Setting current (private), lastViewedMediaIndex = \(convo.lastViewedMediaIndex?.description ?? "nil")")
                     current = convo
                 }
             }
         } else {
             // Update regular conversation
             if let index = self.conversations.firstIndex(where: { $0.id == convo.id}) {
-                print("🐛 [ChatModel.update] Before update array: conversations[\(index)].lastViewedMediaIndex = \(self.conversations[index].lastViewedMediaIndex?.description ?? "nil")")
                 self.conversations[index] = convo
-                print("🐛 [ChatModel.update] After update array: conversations[\(index)].lastViewedMediaIndex = \(self.conversations[index].lastViewedMediaIndex?.description ?? "nil")")
                 if let currentId = current?.id, currentId == convo.id {
-                    print("🐛 [ChatModel.update] Setting current (regular), lastViewedMediaIndex = \(convo.lastViewedMediaIndex?.description ?? "nil")")
                     current = convo
                 }
             }
         }
+        dirtyConversationIDs.insert(convo.id)
         save()
     }
 
@@ -849,6 +1428,7 @@ if let contents = contents {
                 self.conversations[index] = updatedConvo
                 self.current = updatedConvo
                 self.conversations.move(updatedConvo, to: 0)
+                dirtyConversationIDs.insert(conversation.id)
                 save()
             }
         }
@@ -864,11 +1444,15 @@ if let contents = contents {
 
         // Schedule the actual save to run after current run loop iteration completes
         saveDebounceTask = Task { @MainActor [weak self] in
-            // Small delay to ensure Combine callbacks complete
-            try? await Task.sleep(nanoseconds: 10_000_000) // 10ms
+            // Debounce: coalesce rapid updates (e.g. streaming tokens, draft typing)
+            try? await Task.sleep(nanoseconds: 150_000_000) // 150ms
 
             guard !Task.isCancelled else { return }
-            self?.performSave()
+            if self?.usingPerFileStorage == true {
+                self?.performPerFileSave()
+            } else {
+                self?.performSave()
+            }
         }
     }
 
@@ -1237,6 +1821,7 @@ if let contents = contents {
         privateConversations.insert(newConversation, at: 0)
         current = newConversation
         privateConversationsNeedSave = true
+        dirtyConversationIDs.insert(newConversation.id)
         save()
     }
 
@@ -1245,6 +1830,11 @@ if let contents = contents {
 
         // Track deleted ID to prevent resurrection during merge
         deletedPrivateConversationIDs.insert(conversation.id)
+
+        // Delete per-file immediately
+        if usingPerFileStorage {
+            deleteConversationFile(id: conversation.id, isPrivate: true)
+        }
 
         if let cid = current?.id, cid == conversation.id {
             if !privateConversations.isEmpty && privateConversations.count > 1 {
@@ -1259,6 +1849,7 @@ if let contents = contents {
 
         privateConversations.removeAll { $0.id == conversation.id }
         privateConversationsNeedSave = true
+        dirtyConversationIDs.insert(conversation.id) // Triggers index update
         save()
     }
 
@@ -1269,6 +1860,7 @@ if let contents = contents {
             self.privateConversations[index] = updatedConvo
             self.current = updatedConvo
             self.privateConversations.move(updatedConvo, to: 0)
+            dirtyConversationIDs.insert(conversation.id)
             privateConversationsNeedSave = true
             save()
         }

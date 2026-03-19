@@ -619,6 +619,7 @@ struct ChatView: View {
     @State private var shouldStopTemplate = false
     @State private var templateTargetConversationID: UUID? = nil  // Track which conversation template belongs to
     @State private var remoteDispatchTargetConversationID: UUID? = nil  // Track remote dispatch background execution target
+    @State private var draftSaveTask: Task<Void, Never>? = nil  // Debounce draft prompt saves
     @State private var pendingIsImageRequest = false
     @State private var pendingIsVideoRequest = false
     @State private var showImageGenerationConfirmDialog = false
@@ -766,7 +767,7 @@ struct ChatView: View {
 
     private var codeSessionPlaceholder: String {
         #if os(macOS)
-        return codeSessionManager.isActive ? "Ask Ari about your code..." : "Ask Ari anything..."
+        return (codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id) ? "Ask Ari about your code..." : "Ask Ari anything..."
         #else
         return "Ask Ari anything..."
         #endif
@@ -911,6 +912,7 @@ struct ChatView: View {
                         // Look for the user prompt in the last few messages to detect duplicates
                         let promptText = completedPrompt.prompt
                         var alreadySynced = false
+                        var userMessagePreAppended = false
                         let searchRange = messages.suffix(10)
                         for (i, msg) in searchRange.enumerated() {
                             if msg.isCurrentUser && msg.content == promptText {
@@ -949,10 +951,23 @@ struct ChatView: View {
                                         break
                                     }
                                 }
+                                // User message exists but no AI response yet (pre-appended locally)
+                                // Just append the AI response, don't duplicate the user message
+                                userMessagePreAppended = true
+                                break
                             }
                         }
 
                         if !alreadySynced {
+                            if userMessagePreAppended {
+                                // User message was pre-appended (e.g. by remote dispatch sender)
+                                // Only append the AI response
+                                if isPrivate {
+                                    chatModel?.privateConversations[idx].messages.append(aiMessage)
+                                } else {
+                                    chatModel?.conversations[idx].messages.append(aiMessage)
+                                }
+                            } else {
                             // Messages haven't been synced yet — append both user + AI
                             let userMessage = Message(content: promptText, isCurrentUser: true)
                             if isPrivate {
@@ -961,6 +976,7 @@ struct ChatView: View {
                             } else {
                                 chatModel?.conversations[idx].messages.append(userMessage)
                                 chatModel?.conversations[idx].messages.append(aiMessage)
+                            }
                             }
                         }
 
@@ -1170,8 +1186,9 @@ struct ChatView: View {
             // User approved tool calls in CodeSessionView — execute them and continue the agentic loop
             let codeSession = codeSessionManager
             guard codeSession.isActive, codeSession.hasApprovedCalls else { return }
-            let convID = codeSession.activeConversationID ?? chatModel.current?.id
-            guard let conversationID = convID else { return }
+            // Use activeConversationID only — never fall back to chatModel.current
+            // which would be the Mac's currently-viewed conversation, not the remote dispatch target
+            guard let conversationID = codeSession.activeConversationID else { return }
 
             // Dismiss the approval notification since the user has acted
             NotificationManager.shared.dismissApprovalNotification()
@@ -1313,10 +1330,26 @@ struct ChatView: View {
                 // Switch code session to the new conversation's workspace
                 #if os(macOS)
                 codeSessionManager.switchToConversation(current)
+
+                // If this conversation has a remote dispatch workspace targeting this device
+                // and the code session didn't activate from bookmarks, activate via browsable roots.
+                // This ensures opening a remote-dispatch conversation on the Mac shows an active code session.
+                if !codeSessionManager.isActive,
+                   current.remoteDispatchTargetDeviceID == DeviceIdentification.deviceID,
+                   let workspacePath = current.remoteDispatchWorkspacePath,
+                   !workspacePath.isEmpty {
+                    codeSessionManager.activateForPaths([workspacePath])
+                    codeSessionManager.activeConversationID = current.id
+                    if codeSessionManager.isActive {
+                        print("📂 Auto-activated code session for remote dispatch workspace: \(workspacePath)")
+                    }
+                }
                 #endif
 
-                // Start/stop remote code session monitoring based on sticky dispatch state
-                if current.remoteDispatchIsSticky, current.remoteDispatchWorkspacePath != nil {
+                // Start/stop remote code session monitoring — on all devices EXCEPT the target
+                if current.remoteDispatchIsSticky,
+                   current.remoteDispatchWorkspacePath != nil,
+                   current.remoteDispatchTargetDeviceID != DeviceIdentification.deviceID {
                     remoteCodeSessionMonitor.startMonitoring(conversationID: current.id)
                 } else {
                     remoteCodeSessionMonitor.stopMonitoring()
@@ -2280,14 +2313,14 @@ struct ChatView: View {
                 showingCodeSessionSheet = true
             }) {
                 Label(
-                    codeSessionManager.isActive ? "Code Session (Active)" : "Code Session...",
+                    (codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id) ? "Code Session (Active)" : "Code Session...",
                     systemImage: "chevron.left.forwardslash.chevron.right"
                 )
             }
 
             if codeSessionManager.workspaceURL != nil {
                 Toggle(isOn: Binding(
-                    get: { codeSessionManager.isActive },
+                    get: { codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id },
                     set: { newValue in
                         if newValue {
                             if codeSessionManager.workspaceURL != nil {
@@ -2795,7 +2828,7 @@ struct ChatView: View {
 
                     // Live code session activity feed — shows last 5 tool actions while running
                     #if os(macOS)
-                    if codeSessionManager.isActive && codeSessionManager.agenticLoopTask != nil {
+                    if codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id && codeSessionManager.agenticLoopTask != nil {
                         CodeSessionLiveActivityView(sessionManager: codeSessionManager)
                             .id("live-session-\(codeSessionManager.executedResults.count)-\(codeSessionManager.currentToolName ?? "")")
                             .padding(.horizontal, 16)
@@ -2834,8 +2867,12 @@ struct ChatView: View {
                     }
                 }
                 #endif
-            }.scrollClipDisabled(true)
-                .ignoresSafeArea(edges: [.top, .bottom])
+            }
+            #if os(iOS)
+            .scrollDismissesKeyboard(.interactively)
+            #endif
+            .scrollClipDisabled(true)
+            .ignoresSafeArea(edges: [.top, .bottom])
         }
         .id(chatModel.current?.id) // Force recreation when conversation changes
         ) // AnyView
@@ -2849,7 +2886,8 @@ struct ChatView: View {
         let codeSession = codeSessionManager
         let pending = codeSession.pendingToolCalls.filter { $0.status == .pending }
 
-        if codeSession.isActive && !pending.isEmpty {
+        // Only show approval UI when viewing the conversation that owns the pending tool calls
+        if codeSession.isActive && !pending.isEmpty && codeSession.activeConversationID == chatModel.current?.id {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.shield.fill")
@@ -2872,24 +2910,31 @@ struct ChatView: View {
                             Spacer()
                         }
 
-                        // Show relevant parameters
-                        if let path = call.parameters["path"] {
-                            Text("Path: \(path)")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                        // Scrollable parameter details for full command review
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let path = call.parameters["path"] {
+                                    Text("Path: \(path)")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                        .textSelection(.enabled)
+                                }
+                                if let command = call.parameters["command"] {
+                                    Text("$ \(command)")
+                                        .font(.system(.caption, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                        .textSelection(.enabled)
+                                }
+                                if let content = call.parameters["content"] {
+                                    Text(content.prefix(2000) + (content.count > 2000 ? "..." : ""))
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        if let command = call.parameters["command"] {
-                            Text("$ \(command)")
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(.secondary)
-                                .lineLimit(3)
-                        }
-                        if let content = call.parameters["content"] {
-                            Text(content.prefix(300) + (content.count > 300 ? "..." : ""))
-                                .font(.system(.caption2, design: .monospaced))
-                                .foregroundColor(.secondary)
-                                .lineLimit(8)
-                        }
+                        .frame(maxHeight: 200)
 
                         HStack(spacing: 8) {
                             Button(action: {
@@ -3083,45 +3128,52 @@ struct ChatView: View {
 
                 // Add workspace button
                 Button(action: { showRemoteWorkspacePicker = true }) {
-                    Image(systemName: "plus.circle")
-                        .font(.caption)
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 18))
                         .foregroundColor(.blue)
                 }
                 .buttonStyle(PlainButtonStyle())
+                .frame(minWidth: 36, minHeight: 36) // iOS touch target
 
-                // Stop button
-                Button(action: {
-                    // Send stop command to Mac
-                    if let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
-                        DispatchQueueProcessor.sendCodeSessionControl(
-                            .init(action: .stop),
-                            targetDeviceID: targetDeviceID
-                        )
-                    }
-                    // Also cancel any active queued prompts for this conversation
-                    if let conversationID = chatModel.current?.id {
-                        let activePrompts = dispatchProcessor.queueItems.filter {
-                            $0.conversationID == conversationID &&
-                            ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
+                // Stop button — matches local send button style (blue circle with stop icon)
+                if monitor.isSessionActive {
+                    Button(action: {
+                        // Send stop command to Mac
+                        if let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+                            DispatchQueueProcessor.sendCodeSessionControl(
+                                .init(action: .stop),
+                                targetDeviceID: targetDeviceID
+                            )
                         }
-                        for prompt in activePrompts {
-                            dispatchProcessor.cancelPrompt(prompt.id)
+                        // Also cancel any active queued prompts for this conversation
+                        if let conversationID = chatModel.current?.id {
+                            let activePrompts = dispatchProcessor.queueItems.filter {
+                                $0.conversationID == conversationID &&
+                                ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
+                            }
+                            for prompt in activePrompts {
+                                dispatchProcessor.cancelPrompt(prompt.id)
+                            }
                         }
+                    }) {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.white)
+                            .padding(8)
+                            .background(Color.blue)
+                            .clipShape(Circle())
                     }
-                }) {
-                    Image(systemName: "stop.fill")
-                        .font(.caption)
-                        .foregroundColor(.red)
+                    .buttonStyle(PlainButtonStyle())
                 }
-                .buttonStyle(PlainButtonStyle())
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+        .background(.ultraThinMaterial)
         .background(
             (monitor.activeSession?.sessionMode ?? "code") == "plan"
-            ? Color.orange.opacity(0.1)
-            : Color.blue.opacity(0.1)
+            ? Color.orange.opacity(0.25)
+            : Color.blue.opacity(0.25)
         )
         .cornerRadius(8)
         .padding(.horizontal, 12)
@@ -3202,82 +3254,167 @@ struct ChatView: View {
 
         if !pendingRequests.isEmpty {
             ForEach(pendingRequests, id: \.id) { request in
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundColor(.orange)
-                            .font(.caption)
+                            .font(.subheadline)
                         Text("Approval Needed")
-                            .font(.caption)
+                            .font(.subheadline)
                             .fontWeight(.semibold)
                         Spacer()
                         Text("on \(request.executorDeviceName)")
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundColor(.secondary)
                     }
 
-                    // Tool call descriptions
-                    ForEach(request.toolCalls, id: \.tool) { toolCall in
-                        HStack(spacing: 4) {
-                            Image(systemName: toolIconName(for: toolCall.tool))
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                            Text(toolCall.description)
-                                .font(.caption2)
-                                .lineLimit(2)
+                    // Tool call details — show full context so user knows what they're approving
+                    if request.toolCalls.isEmpty {
+                        Text("Tool calls pending approval (details unavailable)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .italic()
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 8) {
+                                ForEach(Array(request.toolCalls.enumerated()), id: \.offset) { _, toolCall in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        // Tool label — for run_command, just show the icon + "Run command"
+                                        // (the full command is shown below, not duplicated in the header)
+                                        HStack(alignment: .top, spacing: 6) {
+                                            Image(systemName: toolIconName(for: toolCall.tool))
+                                                .font(.caption)
+                                                .foregroundColor(.orange)
+                                                .frame(width: 16)
+                                            if toolCall.tool == "run_command" {
+                                                Text("Run command")
+                                                    .font(.system(.caption, design: .monospaced))
+                                                    .fontWeight(.medium)
+                                            } else {
+                                                Text(toolCall.description)
+                                                    .font(.system(.caption, design: .monospaced))
+                                                    .fontWeight(.medium)
+                                                    .textSelection(.enabled)
+                                            }
+                                        }
+
+                                        // Show full command for run_command — scrollable, no line limit
+                                        if let command = toolCall.command ?? (toolCall.tool == "run_command" ? toolCall.description.replacingOccurrences(of: "Run: ", with: "") : nil) {
+                                            Text("$ \(command)")
+                                                .font(.system(.caption2, design: .monospaced))
+                                                .foregroundColor(.secondary)
+                                                .textSelection(.enabled)
+                                        }
+
+                                        // Show file path if present
+                                        if let path = toolCall.path {
+                                            Text(path)
+                                                .font(.system(.caption2, design: .monospaced))
+                                                .foregroundColor(.secondary)
+                                                .textSelection(.enabled)
+                                        }
+
+                                        // Show content preview for write_file
+                                        if let content = toolCall.content {
+                                            Text(content)
+                                                .font(.system(.caption2, design: .monospaced))
+                                                .foregroundColor(.secondary)
+                                                .textSelection(.enabled)
+                                                .lineLimit(12)
+                                        }
+
+                                        // Show search/replace diff for edit_file
+                                        if let search = toolCall.search {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text("BEFORE:")
+                                                    .font(.system(.caption2, design: .monospaced))
+                                                    .foregroundColor(.red)
+                                                    .fontWeight(.semibold)
+                                                Text(search)
+                                                    .font(.system(.caption2, design: .monospaced))
+                                                    .foregroundColor(.red.opacity(0.85))
+                                                    .textSelection(.enabled)
+                                                    .padding(4)
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                                    .background(Color.red.opacity(0.05))
+                                                    .cornerRadius(4)
+                                            }
+                                        }
+                                        if let replace = toolCall.replace {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text("AFTER:")
+                                                    .font(.system(.caption2, design: .monospaced))
+                                                    .foregroundColor(.green)
+                                                    .fontWeight(.semibold)
+                                                Text(replace)
+                                                    .font(.system(.caption2, design: .monospaced))
+                                                    .foregroundColor(.green.opacity(0.85))
+                                                    .textSelection(.enabled)
+                                                    .padding(4)
+                                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                                    .background(Color.green.opacity(0.05))
+                                                    .cornerRadius(4)
+                                            }
+                                        }
+                                    }
+                                    .padding(8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color.black.opacity(0.05))
+                                    .cornerRadius(6)
+                                }
+                            }
                         }
+                        .frame(maxHeight: 300)
                     }
 
-                    // Action buttons
-                    HStack(spacing: 8) {
+                    // Action buttons — larger for iOS touch targets
+                    HStack(spacing: 10) {
                         Button(action: {
                             RemoteApprovalManager.shared.respondToRequest(request.id, response: .approved)
                         }) {
                             Text("Approve")
-                                .font(.caption)
+                                .font(.subheadline)
                                 .fontWeight(.medium)
                                 .foregroundColor(.white)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 4)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
                                 .background(Color.green)
-                                .cornerRadius(6)
+                                .cornerRadius(10)
                         }
                         .buttonStyle(PlainButtonStyle())
 
                         Button(action: {
                             RemoteApprovalManager.shared.respondToRequest(request.id, response: .approvedAlways)
                         }) {
-                            Text("Always Approve")
-                                .font(.caption)
+                            Text("Always")
+                                .font(.subheadline)
                                 .fontWeight(.medium)
                                 .foregroundColor(.white)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 4)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
                                 .background(Color.blue)
-                                .cornerRadius(6)
+                                .cornerRadius(10)
                         }
                         .buttonStyle(PlainButtonStyle())
-
-                        Spacer()
 
                         Button(action: {
                             RemoteApprovalManager.shared.respondToRequest(request.id, response: .rejected)
                         }) {
                             Text("Reject")
-                                .font(.caption)
+                                .font(.subheadline)
                                 .fontWeight(.medium)
                                 .foregroundColor(.white)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 4)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
                                 .background(Color.red)
-                                .cornerRadius(6)
+                                .cornerRadius(10)
                         }
                         .buttonStyle(PlainButtonStyle())
                     }
                 }
-                .padding(10)
+                .padding(12)
                 .background(Color.orange.opacity(0.08))
-                .cornerRadius(8)
+                .cornerRadius(10)
                 .padding(.horizontal, 12)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
@@ -3302,8 +3439,10 @@ struct ChatView: View {
 
     /// Whether the blue remote code session bar is visible (hides purple bar when true)
     private var isRemoteCodeSessionBarVisible: Bool {
+        // Show on any device that is NOT the target executor
         chatModel.current?.remoteDispatchIsSticky == true &&
-        chatModel.current?.remoteDispatchWorkspacePath != nil
+        chatModel.current?.remoteDispatchWorkspacePath != nil &&
+        chatModel.current?.remoteDispatchTargetDeviceID != DeviceIdentification.deviceID
     }
 
     @ViewBuilder
@@ -3613,9 +3752,9 @@ struct ChatView: View {
                 }
             }
 
-            // Code session active indicator (macOS only)
+            // Code session active indicator (macOS only) — only show for the conversation that owns the session
             #if os(macOS)
-            if codeSessionManager.isActive {
+            if codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id {
                 HStack(spacing: 6) {
                     // Mode picker — switch between Code and Plan mode
                     Picker("", selection: Binding(
@@ -3674,22 +3813,28 @@ struct ChatView: View {
 
                     Spacer()
 
-                    // Token count & estimated cost
-                    if codeSessionManager.sessionMetrics.totalTokens > 0 {
-                        let t = codeSessionManager.sessionMetrics.totalTokens
+                    // Token count & estimated cost (fall back to last session metrics)
+                    let displayMetrics = codeSessionManager.sessionMetrics.totalTokens > 0
+                        ? codeSessionManager.sessionMetrics
+                        : codeSessionManager.lastSessionMetrics ?? codeSessionManager.sessionMetrics
+                    if displayMetrics.totalTokens > 0 {
+                        let t = displayMetrics.totalTokens
                         Text(t >= 1000 ? "\(t / 1000).\((t % 1000) / 100)k tok" : "\(t) tok")
                             .font(.caption2)
                             .foregroundColor(.secondary)
-                        if codeSessionManager.sessionMetrics.totalCost > 0.0001 {
-                            Text(String(format: "$%.3f", codeSessionManager.sessionMetrics.totalCost))
+                        if displayMetrics.totalCost > 0.0001 {
+                            Text(String(format: "$%.3f", displayMetrics.totalCost))
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
                         }
                     }
 
                     // Tool-call step counter (each step = one LLM→tools→results round-trip)
-                    if codeSessionManager.currentIterationCount > 0 {
-                        Text("\(codeSessionManager.currentIterationCount) steps")
+                    let stepCount = codeSessionManager.currentIterationCount > 0
+                        ? codeSessionManager.currentIterationCount
+                        : (displayMetrics.toolCallCount > 0 ? displayMetrics.toolCallCount : 0)
+                    if stepCount > 0 {
+                        Text("\(stepCount) steps")
                             .font(.caption2)
                             .foregroundColor(codeSessionManager.isAtIterationLimit ? .red : .secondary)
                             .help("Number of tool-call round-trips so far (max \(CodeSessionManager.maxAgenticIterations))")
@@ -3780,9 +3925,10 @@ struct ChatView: View {
             }
             #endif
 
-            // Remote dispatch sticky session banner
+            // Remote dispatch sticky session banner — shown on all devices EXCEPT the target
             if chatModel.current?.remoteDispatchIsSticky == true,
-               let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+               let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID,
+               targetDeviceID != DeviceIdentification.deviceID {
                 let deviceName = AriHelpersRegistry.shared.registeredDevices.first(where: { $0.id == targetDeviceID })?.name ?? "Remote Device"
                 HStack(spacing: 6) {
                     Image(systemName: "antenna.radiowaves.left.and.right")
@@ -3808,15 +3954,17 @@ struct ChatView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color.blue.opacity(0.1))
+                .background(.ultraThinMaterial)
+                .background(Color.blue.opacity(0.25))
                 .cornerRadius(8)
                 .padding(.horizontal, 12)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
-            // Remote code session status bar (iOS: shows when sticky dispatch has workspace)
+            // Remote code session status bar — shown on all devices EXCEPT the target
             if chatModel.current?.remoteDispatchIsSticky == true,
-               chatModel.current?.remoteDispatchWorkspacePath != nil {
+               chatModel.current?.remoteDispatchWorkspacePath != nil,
+               chatModel.current?.remoteDispatchTargetDeviceID != DeviceIdentification.deviceID {
                 remoteCodeSessionStatusBar
             }
 
@@ -6728,9 +6876,6 @@ struct ChatView: View {
         }
         #endif
 
-        // Get current model info for tracking
-        let (provider, model) = getCurrentModelInfo()
-
         // Check if we're still on the same conversation that the response was requested from
         var targetConversation: Conversation?
         let isCurrentConversation: Bool
@@ -6775,6 +6920,17 @@ struct ChatView: View {
             return
         }
 
+        // Use the bot's actual used provider/model (accurate for remote dispatch overrides).
+        // Fall back to getCurrentModelInfo() only if bot hasn't reported yet (early streaming).
+        let provider: ModelProvider
+        let model: String
+        if !conversationBot.lastUsedModel.isEmpty {
+            provider = conversationBot.lastUsedProvider
+            model = conversationBot.lastUsedModel
+        } else {
+            (provider, model) = getCurrentModelInfo()
+        }
+
         // When code session is active and tool-call JSON has appeared in the stream, suppress
         // further streaming updates to conv.messages. handleBotResponseForConversation (called
         // after bot.respond() completes) will set the "🔧 Running code session..." placeholder
@@ -6816,18 +6972,6 @@ struct ChatView: View {
             conversation.messages[index].content = conversationBot.response
             conversation.messages[index].generatedByProvider = provider
             conversation.messages[index].generatedByModel = model
-
-            // Force UI update for streaming message update
-            DispatchQueue.main.async {
-                // Save to the target conversation
-                self.chatModel.update(conversation)
-
-                // Only update current conversation UI if we're still viewing it
-                if isCurrentConversation {
-                    self.chatModel.current = conversation
-                    self.chatModel.objectWillChange.send()
-                }
-            }
         } else {
             // No AI message found OR there are user messages after the last AI message, create a new one
             var newAIMessage = Message(content: conversationBot.response, isCurrentUser: false)
@@ -6836,16 +6980,22 @@ struct ChatView: View {
             conversation.messages.append(newAIMessage)
         }
 
-        // Force UI update for streaming
-        DispatchQueue.main.async {
-            // Save to the target conversation
-            self.chatModel.update(conversation)
-
-            // Only update current conversation UI if we're still viewing it
-            if isCurrentConversation {
-                self.chatModel.current = conversation
-                self.chatModel.objectWillChange.send()
-                self.scrollID = UUID()
+        // Update in-memory ONLY — no disk save during streaming.
+        // The final save happens when bot.working becomes false (handleBotResponseForConversation).
+        // This prevents per-file I/O from blocking the main thread on every token.
+        if isCurrentConversation {
+            // Update current directly — didSet is lightweight when ID doesn't change
+            self.chatModel.current = conversation
+            self.scrollID = UUID()
+        }
+        // Update the backing array (triggers @Published → SwiftUI refresh)
+        if conversation.isPrivate {
+            if let idx = self.chatModel.privateConversations.firstIndex(where: { $0.id == convID }) {
+                self.chatModel.privateConversations[idx] = conversation
+            }
+        } else {
+            if let idx = self.chatModel.conversations.firstIndex(where: { $0.id == convID }) {
+                self.chatModel.conversations[idx] = conversation
             }
         }
 
@@ -7378,11 +7528,21 @@ struct ChatView: View {
                 : newText
         }
 
-        // Always update draft prompt so it's saved when switching conversations
+        // Update draft in memory immediately (no disk I/O) for UI responsiveness
         currentConversation.draftPrompt = newText
+        chatModel.current = currentConversation
 
-        chatModel.update(currentConversation)
-        print("📝 Updated draft: \(newText.prefix(50)), title: \(currentConversation.title)")
+        // Debounce the full save to disk — no need to serialize all conversations on every keystroke
+        draftSaveTask?.cancel()
+        let convID = currentConversation.id
+        draftSaveTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000) // 1.5 seconds
+            guard !Task.isCancelled else { return }
+            // Use the latest in-memory version (not the captured snapshot)
+            if let latest = chatModel.current, latest.id == convID {
+                chatModel.update(latest)
+            }
+        }
     }
 
     private func checkForUnescapedTemplateCharacters(_ newValue: String, oldValue: String) {
@@ -7871,9 +8031,22 @@ struct ChatView: View {
             }
         }
         
-        // Execute the query with restored attachments
-        queryLLM()
-        
+        // Route through remote dispatch if sticky session is active
+        if chatModel.current?.remoteDispatchIsSticky == true,
+           let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+            let modelInfo = getCurrentModelInfo()
+            queuePromptForRemoteDispatch(
+                deviceID: targetDeviceID,
+                executionType: .single,
+                repeatCount: 1,
+                modelProvider: modelInfo.provider.rawValue,
+                modelID: modelInfo.model,
+                workspacePath: chatModel.current?.remoteDispatchWorkspacePath
+            )
+        } else {
+            queryLLM()
+        }
+
         #if os(iOS)
         updateIdleTimerState()
         #endif
@@ -7882,6 +8055,23 @@ struct ChatView: View {
     func repeatPrompt(count: Int) {
         guard let message = repeatPromptMessage else { return }
         guard let targetConvID = chatModel.current?.id else { return }
+
+        // Route through remote dispatch if sticky session is active
+        if chatModel.current?.remoteDispatchIsSticky == true,
+           let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+            inputText = message.content
+            let modelInfo = getCurrentModelInfo()
+            queuePromptForRemoteDispatch(
+                deviceID: targetDeviceID,
+                executionType: .repeat,
+                repeatCount: count,
+                modelProvider: modelInfo.provider.rawValue,
+                modelID: modelInfo.model,
+                workspacePath: chatModel.current?.remoteDispatchWorkspacePath
+            )
+            repeatPromptMessage = nil
+            return
+        }
 
         let task = Task {
             // Find the target conversation by ID (don't rely on chatModel.current which may have changed)
@@ -8668,6 +8858,49 @@ struct ChatView: View {
         // Start remote code session monitoring if workspace path is set
         if let convID = chatModel.current?.id, workspacePath != nil {
             remoteCodeSessionMonitor.startMonitoring(conversationID: convID)
+        }
+
+        // Append user message locally so it shows immediately in the conversation
+        // (don't wait for the round-trip through the remote device)
+        if prompts.count == 1, var conv = chatModel.current {
+            var userMessage = Message(content: prompts[0], isCurrentUser: true)
+            // Save attached images locally if any
+            #if os(iOS)
+            if let images = compressedImages, !images.isEmpty {
+                let uiImages = images.compactMap { UIImage(data: $0) }
+                if !uiImages.isEmpty {
+                    Task {
+                        let filenames = await saveUserImages(uiImages)
+                        if !filenames.isEmpty {
+                            // Update the message we already appended
+                            if let lastIdx = chatModel.current?.messages.indices.last,
+                               chatModel.current?.messages[lastIdx].isCurrentUser == true {
+                                chatModel.current?.messages[lastIdx].userImageFilenames = filenames
+                                chatModel.save()
+                            }
+                        }
+                    }
+                }
+            }
+            #endif
+            conv.messages.append(userMessage)
+            chatModel.update(conv)
+            chatModel.current = conv
+            chatModel.objectWillChange.send()
+            scrollID = UUID()
+        } else if prompts.count > 1, var conv = chatModel.current {
+            // For batch/template, show a summary message
+            let batchMsg = Message(content: prompts[0], isCurrentUser: true)
+            conv.messages.append(batchMsg)
+            chatModel.update(conv)
+            chatModel.current = conv
+            chatModel.objectWillChange.send()
+            scrollID = UUID()
+        }
+
+        // Mark conversation as loading so spinner shows
+        if let convID = chatModel.current?.id {
+            conversationsLoading.insert(convID)
         }
 
         // Clear input
