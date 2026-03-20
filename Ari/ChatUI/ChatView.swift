@@ -2836,6 +2836,18 @@ struct ChatView: View {
                     }
                     #endif
 
+                    // Remote tool approval cards (iOS) — shown inline at the bottom of conversation
+                    #if os(iOS)
+                    if chatModel.current?.remoteDispatchIsSticky == true {
+                        let pendingApprovals = RemoteApprovalManager.shared.pendingRequests.filter {
+                            $0.sourceDeviceID == DeviceIdentification.deviceID
+                        }
+                        ForEach(pendingApprovals, id: \.id) { request in
+                            remoteToolApprovalCardForRequest(request)
+                        }
+                    }
+                    #endif
+
                     Color.clear
                         .frame(height: 1)
                         .id("bottom")
@@ -3047,9 +3059,101 @@ struct ChatView: View {
         .frame(height: 80)
     }
     
+    // MARK: - Remote Session Bar (Collapsible)
+
+    @ViewBuilder
+    private func remoteSessionBar(targetDeviceID: String) -> some View {
+        let deviceName = AriHelpersRegistry.shared.registeredDevices.first(where: { $0.id == targetDeviceID })?.name ?? "Remote Device"
+        let hasWorkspace = chatModel.current?.remoteDispatchWorkspacePath != nil
+
+        VStack(spacing: 0) {
+            // Header row — always visible, tap to expand/collapse
+            remoteSessionBarHeader(deviceName: deviceName)
+
+            // Expanded controls — Code/Plan toggle, workspace, tokens, stop button
+            if remoteSessionBarExpanded && hasWorkspace {
+                Divider()
+                    .padding(.vertical, 4)
+                remoteCodeSessionStatusBar
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial)
+        .background(Color.blue.opacity(0.25))
+        .cornerRadius(10)
+        .padding(.horizontal, 12)
+        .transition(.move(edge: .top).combined(with: .opacity))
+    }
+
+    @ViewBuilder
+    private func remoteSessionBarHeader(deviceName: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "antenna.radiowaves.left.and.right")
+                .foregroundColor(.blue)
+                .font(.caption)
+            Text("Remote Session — \(deviceName)")
+                .font(.caption)
+                .fontWeight(.medium)
+                .foregroundColor(.primary)
+
+            Spacer()
+
+            Image(systemName: remoteSessionBarExpanded ? "chevron.up" : "chevron.down")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            // X button — stops remote bot and ends session immediately
+            Button(action: {
+                endRemoteSession()
+            }) {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 16))
+                    .foregroundColor(.secondary)
+            }
+            .buttonStyle(PlainButtonStyle())
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                remoteSessionBarExpanded.toggle()
+            }
+        }
+    }
+
+    private func endRemoteSession() {
+        withAnimation {
+            // Send stop command to Mac
+            if let tid = chatModel.current?.remoteDispatchTargetDeviceID {
+                DispatchQueueProcessor.sendCodeSessionControl(
+                    .init(action: .stop),
+                    targetDeviceID: tid
+                )
+            }
+            // Cancel any active queued prompts
+            if let conversationID = chatModel.current?.id {
+                let activePrompts = dispatchProcessor.queueItems.filter {
+                    $0.conversationID == conversationID &&
+                    ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
+                }
+                for prompt in activePrompts {
+                    dispatchProcessor.cancelPrompt(prompt.id)
+                }
+            }
+            // End sticky session
+            chatModel.current?.remoteDispatchIsSticky = false
+            chatModel.current?.remoteDispatchTargetDeviceID = nil
+            chatModel.current?.remoteDispatchWorkspacePath = nil
+            chatModel.save()
+            remoteCodeSessionMonitor.stopMonitoring()
+            remoteSessionBarExpanded = false
+        }
+    }
+
     // MARK: - Remote Code Session Status Bar
 
     @State private var remoteSessionMode: String = "code"
+    @State private var remoteSessionBarExpanded: Bool = false
     @State private var showRemoteWorkspacePicker = false
 
     @ViewBuilder
@@ -3169,15 +3273,6 @@ struct ChatView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(.ultraThinMaterial)
-        .background(
-            (monitor.activeSession?.sessionMode ?? "code") == "plan"
-            ? Color.orange.opacity(0.25)
-            : Color.blue.opacity(0.25)
-        )
-        .cornerRadius(8)
-        .padding(.horizontal, 12)
-        .transition(.move(edge: .top).combined(with: .opacity))
         .onAppear {
             // Sync mode from monitor
             remoteSessionMode = monitor.sessionMode
@@ -3246,189 +3341,178 @@ struct ChatView: View {
 
     // MARK: - Remote Tool Approval Card
 
+    /// Approval card shown inline in the conversation scroll view.
     @ViewBuilder
-    private var remoteToolApprovalCard: some View {
-        let pendingRequests = RemoteApprovalManager.shared.pendingRequests.filter {
-            $0.sourceDeviceID == DeviceIdentification.deviceID
+    private func remoteToolApprovalCardForRequest(_ request: RemoteApprovalRequest) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            remoteApprovalHeader(request: request)
+            remoteApprovalToolCallsList(request: request)
+            remoteApprovalButtons(request: request)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.08))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.orange.opacity(0.4), lineWidth: 1)
+        )
+        .cornerRadius(10)
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder
+    private func remoteApprovalHeader(request: RemoteApprovalRequest) -> some View {
+        HStack {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundColor(.orange)
+                .font(.subheadline)
+            Text("Approval Needed")
+                .font(.subheadline)
+                .fontWeight(.semibold)
+            Spacer()
+            Text("on \(request.executorDeviceName)")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func remoteApprovalToolCallsList(request: RemoteApprovalRequest) -> some View {
+        if request.toolCalls.isEmpty {
+            Text("Waiting for tool call details…")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .italic()
         }
 
-        if !pendingRequests.isEmpty {
-            ForEach(pendingRequests, id: \.id) { request in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.orange)
-                            .font(.subheadline)
-                        Text("Approval Needed")
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                        Spacer()
-                        Text("on \(request.executorDeviceName)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
+        ForEach(Array(request.toolCalls.enumerated()), id: \.offset) { _, toolCall in
+            remoteApprovalToolCallRow(toolCall: toolCall)
+        }
+    }
 
-                    // Tool call details — show full context so user knows what they're approving
-                    // Uses a VStack (not ScrollView) so it always has intrinsic height.
-                    // The entire card is inside a ScrollView below for scrollability.
-                    if request.toolCalls.isEmpty {
-                        Text("Tool calls pending approval (details unavailable)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .italic()
-                            .padding(.vertical, 4)
-                    }
-
-                    ForEach(Array(request.toolCalls.enumerated()), id: \.offset) { _, toolCall in
-                        VStack(alignment: .leading, spacing: 4) {
-                            // Tool label — for run_command, just show "Run command"
-                            // (full command shown below, not duplicated)
-                            HStack(alignment: .top, spacing: 6) {
-                                Image(systemName: toolIconName(for: toolCall.tool))
-                                    .font(.caption)
-                                    .foregroundColor(.orange)
-                                    .frame(width: 16)
-                                if toolCall.tool == "run_command" {
-                                    Text("Run command")
-                                        .font(.system(.caption, design: .monospaced))
-                                        .fontWeight(.medium)
-                                } else {
-                                    Text(toolCall.description)
-                                        .font(.system(.caption, design: .monospaced))
-                                        .fontWeight(.medium)
-                                        .textSelection(.enabled)
-                                }
-                            }
-
-                            // Full command — extract from command field or from description
-                            if let command = toolCall.command ?? (toolCall.tool == "run_command" ? toolCall.description.replacingOccurrences(of: "Run: ", with: "") : nil) {
-                                ScrollView(.horizontal, showsIndicators: true) {
-                                    Text("$ \(command)")
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundColor(.secondary)
-                                        .textSelection(.enabled)
-                                        .fixedSize(horizontal: true, vertical: false)
-                                }
-
-                                // Also show wrapped version so user can read multiline
-                                if command.count > 60 {
-                                    Text("$ \(command)")
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundColor(.secondary)
-                                        .textSelection(.enabled)
-                                }
-                            }
-
-                            // File path
-                            if let path = toolCall.path {
-                                Text(path)
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .foregroundColor(.secondary)
-                                    .textSelection(.enabled)
-                            }
-
-                            // Content preview for write_file
-                            if let content = toolCall.content {
-                                Text(content)
-                                    .font(.system(.caption2, design: .monospaced))
-                                    .foregroundColor(.secondary)
-                                    .textSelection(.enabled)
-                                    .lineLimit(12)
-                            }
-
-                            // Search/replace diff for edit_file
-                            if let search = toolCall.search {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("BEFORE:")
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundColor(.red)
-                                        .fontWeight(.semibold)
-                                    Text(search)
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundColor(.red.opacity(0.85))
-                                        .textSelection(.enabled)
-                                        .padding(4)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(Color.red.opacity(0.05))
-                                        .cornerRadius(4)
-                                }
-                            }
-                            if let replace = toolCall.replace {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("AFTER:")
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundColor(.green)
-                                        .fontWeight(.semibold)
-                                    Text(replace)
-                                        .font(.system(.caption2, design: .monospaced))
-                                        .foregroundColor(.green.opacity(0.85))
-                                        .textSelection(.enabled)
-                                        .padding(4)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(Color.green.opacity(0.05))
-                                        .cornerRadius(4)
-                                }
-                            }
-                        }
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.black.opacity(0.05))
-                        .cornerRadius(6)
-                    }
-
-                    // Action buttons — larger for iOS touch targets
-                    HStack(spacing: 10) {
-                        Button(action: {
-                            RemoteApprovalManager.shared.respondToRequest(request.id, response: .approved)
-                        }) {
-                            Text("Approve")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(Color.green)
-                                .cornerRadius(10)
-                        }
-                        .buttonStyle(PlainButtonStyle())
-
-                        Button(action: {
-                            RemoteApprovalManager.shared.respondToRequest(request.id, response: .approvedAlways)
-                        }) {
-                            Text("Always")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(Color.blue)
-                                .cornerRadius(10)
-                        }
-                        .buttonStyle(PlainButtonStyle())
-
-                        Button(action: {
-                            RemoteApprovalManager.shared.respondToRequest(request.id, response: .rejected)
-                        }) {
-                            Text("Reject")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(Color.red)
-                                .cornerRadius(10)
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                }
-                .frame(maxHeight: 350) // Allow enough space to review tool calls
-                .padding(12)
-                .background(.ultraThinMaterial)
-                .background(Color.orange.opacity(0.15))
-                .cornerRadius(10)
-                .padding(.horizontal, 12)
-                .transition(.move(edge: .top).combined(with: .opacity))
+    @ViewBuilder
+    private func remoteApprovalToolCallRow(toolCall: RemoteApprovalRequest.RemoteToolCall) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // Always show description — guaranteed non-empty
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: toolIconName(for: toolCall.tool))
+                    .font(.caption)
+                    .foregroundColor(.orange)
+                    .frame(width: 16)
+                Text(toolCall.description)
+                    .font(.system(.caption, design: .monospaced))
+                    .fontWeight(.medium)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+
+            // Full command for run_command
+            if let command = toolCall.command, toolCall.tool == "run_command" {
+                Text("$ \(command)")
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // File path
+            if let path = toolCall.path {
+                Text(path)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .textSelection(.enabled)
+            }
+
+            // Content preview for write_file
+            if let content = toolCall.content {
+                Text(content)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundColor(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(15)
+            }
+
+            remoteApprovalDiffView(search: toolCall.search, replace: toolCall.replace)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(iOS)
+        .background(Color(.systemGray6))
+        #else
+        .background(Color.black.opacity(0.05))
+        #endif
+        .cornerRadius(6)
+    }
+
+    @ViewBuilder
+    private func remoteApprovalDiffView(search: String?, replace: String?) -> some View {
+        if let search = search {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("FIND:")
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundColor(.red)
+                    .fontWeight(.semibold)
+                Text(search)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundColor(.red.opacity(0.85))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.08))
+                    .cornerRadius(4)
+            }
+        }
+        if let replace = replace {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("REPLACE:")
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundColor(.green)
+                    .fontWeight(.semibold)
+                Text(replace)
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundColor(.green.opacity(0.85))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.green.opacity(0.08))
+                    .cornerRadius(4)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func remoteApprovalButtons(request: RemoteApprovalRequest) -> some View {
+        HStack(spacing: 10) {
+            Button(action: {
+                RemoteApprovalManager.shared.respondToRequest(request.id, response: .approved)
+            }) {
+                Text("Approve")
+                    .font(.subheadline).fontWeight(.medium).foregroundColor(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    .background(Color.green).cornerRadius(10)
+            }
+            .buttonStyle(PlainButtonStyle())
+
+            Button(action: {
+                RemoteApprovalManager.shared.respondToRequest(request.id, response: .approvedAlways)
+            }) {
+                Text("Always")
+                    .font(.subheadline).fontWeight(.medium).foregroundColor(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    .background(Color.blue).cornerRadius(10)
+            }
+            .buttonStyle(PlainButtonStyle())
+
+            Button(action: {
+                RemoteApprovalManager.shared.respondToRequest(request.id, response: .rejected)
+            }) {
+                Text("Reject")
+                    .font(.subheadline).fontWeight(.medium).foregroundColor(.white)
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    .background(Color.red).cornerRadius(10)
+            }
+            .buttonStyle(PlainButtonStyle())
         }
     }
 
@@ -3936,55 +4020,14 @@ struct ChatView: View {
             }
             #endif
 
-            // Remote dispatch sticky session banner — shown on all devices EXCEPT the target
+            // Remote dispatch session bar — merged header + controls, collapsible
             if chatModel.current?.remoteDispatchIsSticky == true,
                let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID,
                targetDeviceID != DeviceIdentification.deviceID {
-                let deviceName = AriHelpersRegistry.shared.registeredDevices.first(where: { $0.id == targetDeviceID })?.name ?? "Remote Device"
-                HStack(spacing: 6) {
-                    Image(systemName: "antenna.radiowaves.left.and.right")
-                        .foregroundColor(.blue)
-                        .font(.caption)
-                    Text("Remote Session Active — \(deviceName)")
-                        .font(.caption)
-                        .foregroundColor(.primary)
-                    Spacer()
-                    Button(action: {
-                        withAnimation {
-                            chatModel.current?.remoteDispatchIsSticky = false
-                            chatModel.current?.remoteDispatchTargetDeviceID = nil
-                            chatModel.current?.remoteDispatchWorkspacePath = nil
-                            chatModel.save()
-                        }
-                    }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial)
-                .background(Color.blue.opacity(0.25))
-                .cornerRadius(8)
-                .padding(.horizontal, 12)
-                .transition(.move(edge: .top).combined(with: .opacity))
+                remoteSessionBar(targetDeviceID: targetDeviceID)
             }
 
-            // Remote code session status bar — shown on all devices EXCEPT the target
-            if chatModel.current?.remoteDispatchIsSticky == true,
-               chatModel.current?.remoteDispatchWorkspacePath != nil,
-               chatModel.current?.remoteDispatchTargetDeviceID != DeviceIdentification.deviceID {
-                remoteCodeSessionStatusBar
-            }
-
-            // Remote tool approval card (iOS: shows when Mac needs tool approval)
-            #if os(iOS)
-            if chatModel.current?.remoteDispatchIsSticky == true {
-                remoteToolApprovalCard
-            }
-            #endif
+            // Remote tool approval cards are now shown inline at the bottom of the conversation scroll view
 
             HStack(spacing: 8) {
                 TextField(codeSessionPlaceholder, text: $inputText, axis: .vertical)
