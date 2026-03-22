@@ -33,8 +33,19 @@ struct CodeSessionSyncPayload: Codable, Equatable {
     // Workspace info
     var workspacePaths: [String]
 
+    // Recent tool activity (last 5 completed + current running)
+    var recentToolResults: [ToolActivityItem]?
+
     // Staleness detection
     var updatedAt: Date
+
+    /// Lightweight representation of a tool result for cross-device sync
+    struct ToolActivityItem: Codable, Equatable {
+        var tool: String
+        var paramSummary: String?
+        var success: Bool
+        var isRunning: Bool  // true = currently executing, false = completed
+    }
 }
 
 // MARK: - Remote Code Session Monitor (iOS-side observer)
