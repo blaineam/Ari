@@ -47,6 +47,18 @@ class RemoteCodeSessionMonitor: ObservableObject {
     /// Retains last session metrics after session ends so UI can still display cost/tokens
     @Published var lastCompletedSession: CodeSessionSyncPayload?
 
+    /// Accumulated totals across all sessions in this conversation (additive, never resets)
+    @Published var accumulatedTokens: Int = 0
+    @Published var accumulatedCost: Double = 0.0
+    @Published var accumulatedToolCalls: Int = 0
+
+    /// Track the last known values to compute deltas
+    private var lastSeenTokens: Int = 0
+    private var lastSeenCost: Double = 0.0
+    private var lastSeenToolCalls: Int = 0
+    /// Track which session we last saw to detect session resets
+    private var lastSessionStartTokens: Int = 0
+
     private var pollingTimer: Timer?
     private var monitoredConversationID: UUID?
 
@@ -57,6 +69,14 @@ class RemoteCodeSessionMonitor: ObservableObject {
 
         stopMonitoring()
         monitoredConversationID = conversationID
+        // Reset accumulators for new conversation monitoring
+        accumulatedTokens = 0
+        accumulatedCost = 0.0
+        accumulatedToolCalls = 0
+        lastSeenTokens = 0
+        lastSeenCost = 0.0
+        lastSeenToolCalls = 0
+        lastSessionStartTokens = 0
         print("📡 [RemoteCodeSession] Started monitoring conversation \(conversationID)")
 
         // Poll immediately, then every 10 seconds as fallback (CloudKit push handles near-instant notification)
@@ -130,6 +150,30 @@ class RemoteCodeSessionMonitor: ObservableObject {
 
         // Only update @Published property when payload actually changed to avoid unnecessary SwiftUI redraws
         if activeSession != payload {
+            // Detect session reset (tokens dropped below what we last saw = new agentic loop)
+            if payload.totalTokens < lastSeenTokens {
+                // New session started — add the previous session's final values to accumulated
+                // (already handled by lastCompletedSession path, but just in case)
+                lastSessionStartTokens = 0
+                lastSeenTokens = 0
+                lastSeenCost = 0.0
+                lastSeenToolCalls = 0
+            }
+
+            // Update accumulated totals: track the delta from last known values
+            if payload.totalTokens > lastSeenTokens {
+                accumulatedTokens += (payload.totalTokens - lastSeenTokens)
+            }
+            if payload.totalCost > lastSeenCost {
+                accumulatedCost += (payload.totalCost - lastSeenCost)
+            }
+            if payload.toolCallCount > lastSeenToolCalls {
+                accumulatedToolCalls += (payload.toolCallCount - lastSeenToolCalls)
+            }
+            lastSeenTokens = payload.totalTokens
+            lastSeenCost = payload.totalCost
+            lastSeenToolCalls = payload.toolCallCount
+
             activeSession = payload
         }
     }
@@ -142,8 +186,8 @@ class RemoteCodeSessionMonitor: ObservableObject {
     }
 
     var tokenDisplay: String {
-        guard let session = displaySession else { return "" }
-        let tokens = session.totalTokens
+        let tokens = accumulatedTokens
+        guard tokens > 0 else { return "" }
         if tokens >= 1000 {
             return String(format: "%.1fk tok", Double(tokens) / 1000.0)
         }
@@ -151,8 +195,8 @@ class RemoteCodeSessionMonitor: ObservableObject {
     }
 
     var costDisplay: String {
-        guard let session = displaySession, session.totalCost > 0.0001 else { return "" }
-        return String(format: "$%.3f", session.totalCost)
+        guard accumulatedCost > 0.0001 else { return "" }
+        return String(format: "$%.3f", accumulatedCost)
     }
 
     var iterationDisplay: String {
