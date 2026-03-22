@@ -2848,6 +2848,21 @@ struct ChatView: View {
                     }
                     #endif
 
+                    // Remote code session live activity (iOS) — mirrors macOS live activity view
+                    #if os(iOS)
+                    if chatModel.current?.remoteDispatchIsSticky == true,
+                       let session = remoteCodeSessionMonitor.activeSession,
+                       session.isActive,
+                       let activity = session.recentToolResults, !activity.isEmpty {
+                        RemoteCodeSessionLiveActivityView(
+                            session: session,
+                            activity: activity
+                        )
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 4)
+                    }
+                    #endif
+
                     // Remote tool approval cards (iOS) — shown inline at the bottom of conversation
                     #if os(iOS)
                     if chatModel.current?.remoteDispatchIsSticky == true {
@@ -6798,6 +6813,19 @@ struct ChatView: View {
         let codeSession = codeSessionManager
         guard codeSession.isActive, codeSession.remoteDispatchSourceDeviceID != nil else { return }
 
+        // Build recent tool activity list (last 5 completed + currently running)
+        var recentActivity: [CodeSessionSyncPayload.ToolActivityItem] = codeSession.executedResults.suffix(5).map {
+            .init(tool: $0.tool, paramSummary: $0.paramSummary, success: $0.success, isRunning: false)
+        }
+        if let currentTool = codeSession.currentToolName {
+            recentActivity.append(.init(
+                tool: currentTool,
+                paramSummary: codeSession.currentToolSummary,
+                success: true,
+                isRunning: true
+            ))
+        }
+
         let payload = CodeSessionSyncPayload(
             conversationID: conversationID,
             executorDeviceID: DeviceIdentification.deviceID,
@@ -6815,6 +6843,7 @@ struct ChatView: View {
             filesModifiedCount: codeSession.filesModifiedCount,
             commandsRunCount: codeSession.commandsRunCount,
             workspacePaths: codeSession.workspaceURLs.map { $0.path },
+            recentToolResults: recentActivity.isEmpty ? nil : recentActivity,
             updatedAt: Date()
         )
 
@@ -13842,6 +13871,79 @@ struct CodeSessionLiveActivityView: View {
         }
     }
 }
+#endif
+
+/// iOS remote code session live activity — mirrors the macOS CodeSessionLiveActivityView
+/// using data synced via CodeSessionSyncPayload from the executor device.
+#if os(iOS)
+struct RemoteCodeSessionLiveActivityView: View {
+    let session: CodeSessionSyncPayload
+    let activity: [CodeSessionSyncPayload.ToolActivityItem]
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            // Terminal avatar
+            ZStack {
+                Circle()
+                    .fill(session.sessionMode == "plan" ? Color.orange : Color.green)
+                    .frame(width: 26, height: 26)
+                Image(systemName: "terminal.fill")
+                    .font(.system(size: 11))
+                    .foregroundColor(.white)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                // Header row
+                HStack(spacing: 8) {
+                    Text(session.sessionMode == "plan" ? "Plan Session" : "Code Session")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundColor(.secondary)
+
+                    Spacer()
+
+                    if session.currentIterationCount > 0 {
+                        Text("iter \(session.currentIterationCount)")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                // Tool activity list
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(activity.enumerated()), id: \.offset) { _, item in
+                        HStack(spacing: 5) {
+                            if item.isRunning {
+                                ProgressView()
+                                    .scaleEffect(0.55)
+                                    .frame(width: 9, height: 9)
+                            } else {
+                                Image(systemName: item.success ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                    .font(.system(size: 9))
+                                    .foregroundColor(item.success ? .green : .red)
+                            }
+                            let label = item.paramSummary.map { "\(item.tool) \($0)" } ?? item.tool
+                            Text(label)
+                                .font(.caption)
+                                .foregroundColor(item.isRunning ? .secondary : (item.success ? .primary : .red))
+                                .lineLimit(1)
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            .background(Color(UIColor.secondarySystemBackground))
+            .cornerRadius(10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color(UIColor.separator), lineWidth: 0.5)
+            )
+
+            Spacer()
+        }
+    }
+}
+#endif
 
 /// Simple elapsed time label that updates every second.
 struct CodeSessionElapsedLabel: View {
@@ -13865,6 +13967,5 @@ struct CodeSessionElapsedLabel: View {
         return "\(s / 60)m \(s % 60)s"
     }
 }
-#endif
 
 // MARK: - Extensions
