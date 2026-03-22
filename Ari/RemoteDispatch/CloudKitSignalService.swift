@@ -99,22 +99,20 @@ class CloudKitSignalService: ObservableObject {
                 print("☁️ [CloudKitSignal] iCloud account not available (status: \(status.rawValue)) — falling back to polling")
                 return
             }
+            print("☁️ [CloudKitSignal] iCloud account available")
         } catch {
             print("☁️ [CloudKitSignal] Failed to check account status: \(error.localizedDescription) — falling back to polling")
             return
         }
 
-        // Create custom zone (idempotent)
+        // Create custom zone (idempotent — any error is treated as "zone already exists")
         do {
             let zone = CKRecordZone(zoneID: zoneID)
             _ = try await privateDB.save(zone)
-            print("☁️ [CloudKitSignal] Zone created or already exists")
-        } catch let error as CKError where error.code == .serverRecordChanged || error.code == .zoneNotFound {
-            // Zone already exists or other benign error — fine
-            print("☁️ [CloudKitSignal] Zone setup note: \(error.localizedDescription)")
+            print("☁️ [CloudKitSignal] Zone created")
         } catch {
-            print("☁️ [CloudKitSignal] Zone creation failed: \(error.localizedDescription) — falling back to polling")
-            return
+            // Zone likely already exists — log but don't bail out
+            print("☁️ [CloudKitSignal] Zone creation note (likely exists): \(error.localizedDescription)")
         }
 
         // Create database subscription for all changes in private DB (idempotent)
@@ -125,12 +123,9 @@ class CloudKitSignalService: ObservableObject {
             subscription.notificationInfo = notificationInfo
             _ = try await privateDB.save(subscription)
             print("☁️ [CloudKitSignal] Database subscription created")
-        } catch let error as CKError where error.code == .serverRejectedRequest {
-            // Subscription already exists — fine
-            print("☁️ [CloudKitSignal] Subscription already exists")
         } catch {
-            print("☁️ [CloudKitSignal] Subscription creation failed: \(error.localizedDescription)")
-            // Non-fatal — polling fallback handles it
+            // Subscription likely already exists — log but don't bail out
+            print("☁️ [CloudKitSignal] Subscription note (likely exists): \(error.localizedDescription)")
         }
 
         // Register for remote notifications
@@ -142,6 +137,23 @@ class CloudKitSignalService: ObservableObject {
 
         isAvailable = true
         print("☁️ [CloudKitSignal] Setup complete — push notifications enabled")
+
+        // Verify we can actually save a record to the zone
+        Task.detached { [privateDB, zoneID, signalRecordType] in
+            let testID = CKRecord.ID(recordName: "setup-test-\(UUID().uuidString)", zoneID: zoneID)
+            let testRecord = CKRecord(recordType: signalRecordType, recordID: testID)
+            testRecord["signalType"] = "setup-test" as CKRecordValue
+            testRecord["sourceDeviceID"] = DeviceIdentification.deviceID as CKRecordValue
+            testRecord["timestamp"] = Date() as CKRecordValue
+            do {
+                _ = try await privateDB.save(testRecord)
+                print("☁️ [CloudKitSignal] ✅ Verification: test record saved successfully")
+                // Clean up test record
+                try? await privateDB.deleteRecord(withID: testID)
+            } catch {
+                print("☁️ [CloudKitSignal] ❌ Verification failed: \(error.localizedDescription)")
+            }
+        }
 
         // Schedule periodic cleanup of old signal records (every hour)
         cleanupTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
