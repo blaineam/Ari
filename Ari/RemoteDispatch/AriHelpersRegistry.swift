@@ -51,8 +51,8 @@ class AriHelpersRegistry: ObservableObject {
             }
         }
 
-        // Refresh registry every 5 seconds
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+        // Refresh registry every 10 seconds (device presence doesn't need sub-5s latency)
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.refreshRegistry()
             }

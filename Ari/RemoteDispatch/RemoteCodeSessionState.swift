@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Metadata about an active code session on the macOS executor device.
 /// Written to iCloud as `CodeSessionSync_<convID>.json` every 3 seconds during execution.
-struct CodeSessionSyncPayload: Codable {
+struct CodeSessionSyncPayload: Codable, Equatable {
     var conversationID: UUID
     var executorDeviceID: String
     var isActive: Bool
@@ -96,9 +96,6 @@ class RemoteCodeSessionMonitor: ObservableObject {
             // Not an iCloud file or doesn't exist yet — fine
         }
 
-        // Try to evict cached version to get latest from iCloud
-        try? FileManager.default.evictUbiquitousItem(at: fileURL)
-
         // Read and decode
         guard let data = try? Data(contentsOf: fileURL) else {
             // No sync file — check if session ended
@@ -127,11 +124,14 @@ class RemoteCodeSessionMonitor: ObservableObject {
                 print("📡 [RemoteCodeSession] Session stale (last update \(Int(Date().timeIntervalSince(payload.updatedAt)))s ago)")
                 lastCompletedSession = activeSession ?? payload
             }
-            activeSession = nil
+            if activeSession != nil { activeSession = nil }
             return
         }
 
-        activeSession = payload
+        // Only update @Published property when payload actually changed to avoid unnecessary SwiftUI redraws
+        if activeSession != payload {
+            activeSession = payload
+        }
     }
 
     // MARK: - Computed Display Helpers

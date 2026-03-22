@@ -1120,7 +1120,10 @@ struct ChatView: View {
                             } else {
                                 chatModel?.conversations.insert(mergedSynced, at: 0)
                             }
-                            if chatModel?.current?.id == conversationID {
+                            // Only reassign current if this is the viewed conversation AND messages changed
+                            // to avoid unnecessary full SwiftUI redraws
+                            if chatModel?.current?.id == conversationID,
+                               chatModel?.current?.messages.count != mergedSynced.messages.count {
                                 chatModel?.current = mergedSynced
                             }
                         }

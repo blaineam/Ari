@@ -200,7 +200,13 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         let myDeviceID = DeviceIdentification.deviceID
 
         for fileURL in approvalFiles {
-            evictCachedFile(fileURL)
+            // Request iCloud download if needed (don't evict — eviction forces expensive re-download)
+            do {
+                let rv = try fileURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+                if rv.isUbiquitousItem == true, rv.ubiquitousItemDownloadingStatus != .current {
+                    try FileManager.default.startDownloadingUbiquitousItem(at: fileURL)
+                }
+            } catch {}
 
             guard let data = try? Data(contentsOf: fileURL) else {
                 print("🔔 [RemoteApproval] Could not read file: \(fileURL.lastPathComponent)")
@@ -238,7 +244,12 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             postLocalNotification(for: request)
         }
 
-        pendingRequests = newRequests
+        // Only update @Published property when requests actually changed to avoid unnecessary SwiftUI redraws
+        let newIDs = Set(newRequests.map { $0.id })
+        let existingIDsSet = Set(pendingRequests.map { $0.id })
+        if newIDs != existingIDsSet {
+            pendingRequests = newRequests
+        }
     }
 
     /// Write approval response back to iCloud for the Mac to pick up
