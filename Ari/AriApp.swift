@@ -8,6 +8,7 @@
 import SwiftUI
 import StoreKit
 import UserNotifications
+import CloudKit
 #if os(macOS)
 import AppKit
 #endif
@@ -87,6 +88,9 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Register for silent push notifications (CloudKit signals)
+        NSApplication.shared.registerForRemoteNotifications()
+
         // When all visible windows close, lock private conversations immediately.
         NotificationCenter.default.addObserver(
             self,
@@ -94,6 +98,12 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
             name: NSWindow.willCloseNotification,
             object: nil
         )
+    }
+
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        Task { @MainActor in
+            await CloudKitSignalService.shared.handleNotification(userInfo: userInfo)
+        }
     }
 
     @objc private func windowDidClose(_ notification: Notification) {
@@ -169,10 +179,34 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
 }
 #endif
 
+#if os(iOS)
+// MARK: - iOS App Delegate
+// Handles silent push notifications from CloudKit for near-instant cross-device sync
+class AriIOSAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        application.registerForRemoteNotifications()
+        return true
+    }
+
+    func application(_ application: UIApplication,
+                     didReceiveRemoteNotification userInfo: [String: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        Task { @MainActor in
+            await CloudKitSignalService.shared.handleNotification(userInfo: userInfo)
+            completionHandler(.newData)
+        }
+    }
+}
+#endif
+
 @main
 struct AriApp: App {
     #if os(macOS)
     @NSApplicationDelegateAdaptor(AriAppDelegate.self) var appDelegate
+    #endif
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(AriIOSAppDelegate.self) var iosAppDelegate
     #endif
 
     init() {
@@ -204,6 +238,36 @@ struct AriApp: App {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         RemoteApprovalManager.shared.startMonitoring()
         #endif
+
+        // Initialize CloudKit signal service for near-instant cross-device sync
+        // This replaces aggressive polling with push-based notifications
+        Task { @MainActor in
+            let signalService = CloudKitSignalService.shared
+            await signalService.setup()
+
+            // Wire signal callbacks to existing processors
+            signalService.onQueueSignal = {
+                Task { @MainActor in
+                    await DispatchQueueProcessor.shared.checkForWork()
+                }
+            }
+            signalService.onApprovalSignal = {
+                Task { @MainActor in
+                    await RemoteApprovalManager.shared.checkForPendingRequests()
+                }
+            }
+            signalService.onCodeSessionSignal = { _ in
+                // Trigger immediate poll of code session sync file
+                // (RemoteCodeSessionMonitor is not a singleton — it's owned by ChatView,
+                // so we post a notification that ChatView can observe)
+                NotificationCenter.default.post(name: .cloudKitCodeSessionSignal, object: nil)
+            }
+            signalService.onHeartbeatSignal = {
+                Task { @MainActor in
+                    await AriHelpersRegistry.shared.refreshRegistry()
+                }
+            }
+        }
     }
 
     var body: some Scene {

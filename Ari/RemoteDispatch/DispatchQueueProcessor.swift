@@ -47,8 +47,8 @@ class DispatchQueueProcessor: ObservableObject {
         guard !isRunning else { return }
         isRunning = true
 
-        // Check for work every 3 seconds
-        checkTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+        // Check for work every 15 seconds (CloudKit push handles near-instant notification)
+        checkTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.checkForWork()
             }
@@ -182,6 +182,8 @@ class DispatchQueueProcessor: ObservableObject {
             let encryptedQueue = queue.map { encryptIfPrivate($0) }
             let data = try encoder.encode(encryptedQueue)
             try data.write(to: url, options: .atomic)
+            // Signal other devices via CloudKit push for near-instant sync
+            CloudKitSignalService.shared.sendSignal(type: "queue")
         } catch {
             print("❌ Failed to save dispatch queue: \(error)")
         }
@@ -301,7 +303,7 @@ class DispatchQueueProcessor: ObservableObject {
 
     // MARK: - Processing
 
-    private func checkForWork() async {
+    func checkForWork() async {
         // Use loadQueueSafe to avoid clearing state on iCloud sync failures
         guard let queue = loadQueueSafe() else {
             // File read failed (iCloud sync in progress) — keep last-known queueItems

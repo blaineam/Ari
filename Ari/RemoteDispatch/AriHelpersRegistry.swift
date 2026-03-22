@@ -44,15 +44,15 @@ class AriHelpersRegistry: ObservableObject {
         // Send initial heartbeat
         Task { await sendHeartbeat() }
 
-        // Heartbeat every 30 seconds
-        heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        // Heartbeat every 60 seconds (CloudKit push handles near-instant device discovery)
+        heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.sendHeartbeat()
             }
         }
 
-        // Refresh registry every 10 seconds (device presence doesn't need sub-5s latency)
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+        // Refresh registry every 30 seconds as fallback (CloudKit push handles near-instant notification)
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.refreshRegistry()
             }
@@ -202,6 +202,8 @@ class AriHelpersRegistry: ObservableObject {
         do {
             let data = try encoder.encode(currentDevice)
             try data.write(to: url, options: .atomic)
+            // Signal other devices via CloudKit push for near-instant device discovery
+            CloudKitSignalService.shared.sendSignal(type: "heartbeat")
         } catch {
             print("❌ Failed to save heartbeat: \(error)")
         }
@@ -209,7 +211,7 @@ class AriHelpersRegistry: ObservableObject {
 
     // MARK: - Refresh
 
-    private func refreshRegistry() async {
+    func refreshRegistry() async {
         let allDevices = loadAllDevices()
 
         // Filter: exclude current device, exclude stale devices (offline > 5 minutes)
