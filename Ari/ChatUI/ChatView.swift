@@ -3100,30 +3100,60 @@ struct ChatView: View {
 
     @ViewBuilder
     private func remoteSessionBarHeader(deviceName: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "antenna.radiowaves.left.and.right")
-                .foregroundColor(.blue)
-                .font(.caption)
-            Text("Remote Session — \(deviceName)")
-                .font(.caption)
-                .fontWeight(.medium)
-                .foregroundColor(.primary)
+        let monitor = remoteCodeSessionMonitor
+        VStack(spacing: 4) {
+            HStack(spacing: 6) {
+                // Spinner when session is active, static icon when idle
+                if monitor.isSessionActive {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .foregroundColor(.blue)
+                        .font(.caption)
+                }
+                Text("Remote Session — \(deviceName)")
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
 
-            Spacer()
+                Spacer()
 
-            Image(systemName: remoteSessionBarExpanded ? "chevron.up" : "chevron.down")
-                .font(.caption2)
-                .foregroundColor(.secondary)
+                // Accumulated cost (always visible when available)
+                if !monitor.costDisplay.isEmpty {
+                    Text(monitor.costDisplay)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
 
-            // X button — stops remote bot and ends session immediately
-            Button(action: {
-                endRemoteSession()
-            }) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 16))
+                Image(systemName: remoteSessionBarExpanded ? "chevron.up" : "chevron.down")
+                    .font(.caption2)
                     .foregroundColor(.secondary)
+
+                // X button — stops remote bot and ends session immediately
+                Button(action: {
+                    endRemoteSession()
+                }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(PlainButtonStyle())
             }
-            .buttonStyle(PlainButtonStyle())
+
+            // Current tool activity — shown in collapsed state when session is running
+            if !remoteSessionBarExpanded, monitor.isSessionActive {
+                if let toolDisplay = monitor.activeSession?.currentToolSummary ?? monitor.activeSession?.currentToolName, !toolDisplay.isEmpty {
+                    HStack(spacing: 4) {
+                        Text(toolDisplay)
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundColor(.blue)
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                }
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture {
@@ -4037,6 +4067,7 @@ struct ChatView: View {
                let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID,
                targetDeviceID != DeviceIdentification.deviceID {
                 remoteSessionBar(targetDeviceID: targetDeviceID)
+                    .padding(.bottom, 6)
             }
 
             // Remote tool approval cards are now shown inline at the bottom of the conversation scroll view
