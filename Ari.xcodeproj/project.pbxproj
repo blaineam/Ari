@@ -48,6 +48,7 @@
 		0D79B6B02F57A4A80025051D /* DeviceInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A52F57A4A80025051D /* DeviceInfo.swift */; };
 		0D79B6B12F57A4A80025051D /* WorkspaceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A12F57A4A80025051D /* WorkspaceManager.swift */; };
 		0D79B6B22F57A4A80025051D /* AriHelpersRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A32F57A4A80025051D /* AriHelpersRegistry.swift */; };
+		B9CB4D44816B9BB342103251 /* CloudKitSignalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */; };
 		0D79B6B32F57A4A80025051D /* DevicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A72F57A4A80025051D /* DevicePickerView.swift */; };
 		0D79B6B42F57A4A80025051D /* DevicePickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A62F57A4A80025051D /* DevicePickerSheet.swift */; };
 		0D79B6B52F57A4A80025051D /* CodeSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B69D2F57A4A80025051D /* CodeSessionManager.swift */; };
@@ -158,6 +159,7 @@
 		0D79B6A02F57A4A80025051D /* ToolCallParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolCallParser.swift; sourceTree = "<group>"; };
 		0D79B6A12F57A4A80025051D /* WorkspaceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceManager.swift; sourceTree = "<group>"; };
 		0D79B6A32F57A4A80025051D /* AriHelpersRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriHelpersRegistry.swift; sourceTree = "<group>"; };
+		6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudKitSignalService.swift; sourceTree = "<group>"; };
 		0D79B6A42F57A4A80025051D /* DeviceIdentification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceIdentification.swift; sourceTree = "<group>"; };
 		0D79B6A52F57A4A80025051D /* DeviceInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceInfo.swift; sourceTree = "<group>"; };
 		0D79B6A62F57A4A80025051D /* DevicePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicePickerSheet.swift; sourceTree = "<group>"; };
@@ -418,6 +420,7 @@
 			isa = PBXGroup;
 			children = (
 				0D79B6A32F57A4A80025051D /* AriHelpersRegistry.swift */,
+				6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */,
 				0D79B6A42F57A4A80025051D /* DeviceIdentification.swift */,
 				0D79B6A52F57A4A80025051D /* DeviceInfo.swift */,
 				0D79B6A62F57A4A80025051D /* DevicePickerSheet.swift */,
@@ -629,6 +632,7 @@
 				0D79B6B02F57A4A80025051D /* DeviceInfo.swift in Sources */,
 				0D79B6B12F57A4A80025051D /* WorkspaceManager.swift in Sources */,
 				0D79B6B22F57A4A80025051D /* AriHelpersRegistry.swift in Sources */,
+				B9CB4D44816B9BB342103251 /* CloudKitSignalService.swift in Sources */,
 				0D79B6B32F57A4A80025051D /* DevicePickerView.swift in Sources */,
 				0D79B6B42F57A4A80025051D /* DevicePickerSheet.swift in Sources */,
 				0D79B6B52F57A4A80025051D /* CodeSessionManager.swift in Sources */,

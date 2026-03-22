@@ -838,6 +838,15 @@ struct ChatView: View {
             dispatchRegistry.start()
             dispatchProcessor.startMonitoring()
 
+            // Observe CloudKit code session signals for near-instant sync file polling
+            NotificationCenter.default.addObserver(
+                forName: .cloudKitCodeSessionSignal,
+                object: nil,
+                queue: .main
+            ) { [weak remoteCodeSessionMonitor] _ in
+                remoteCodeSessionMonitor?.pollSyncFile()
+            }
+
             // Wire up the dispatch execution callback
             dispatchProcessor.onExecutePrompt = { queuedPrompt, conversationID in
                 return await self.executeRemotePrompt(queuedPrompt, conversationID: conversationID)
@@ -6788,6 +6797,8 @@ struct ChatView: View {
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(payload) {
             try? data.write(to: fileURL, options: .atomic)
+            // Signal dispatcher device via CloudKit push
+            CloudKitSignalService.shared.sendSignal(type: "codeSession", contextID: conversationID.uuidString)
         }
     }
 

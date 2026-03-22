@@ -136,6 +136,8 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
                 print("  [\(i)] \(tc.tool): \(tc.description) | cmd=\(tc.command ?? "nil") path=\(tc.path ?? "nil")")
             }
             print("🔔 [RemoteApproval] File size: \(data.count) bytes at \(url.lastPathComponent)")
+            // Signal dispatcher device via CloudKit push for near-instant approval display
+            CloudKitSignalService.shared.sendSignal(type: "approval", contextID: request.id.uuidString)
         } catch {
             print("❌ [RemoteApproval] Failed to write approval request: \(error)")
         }
@@ -175,7 +177,8 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
     /// Start polling for approval requests targeting this device
     func startMonitoring() {
         guard pollTimer == nil else { return }
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+        // Poll every 15 seconds as fallback (CloudKit push handles near-instant notification)
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.checkForPendingRequests()
             }
@@ -188,7 +191,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         pollTimer = nil
     }
 
-    private func checkForPendingRequests() async {
+    func checkForPendingRequests() async {
         let cloudURL = Storage.getCloudURL()
         let fm = FileManager.default
 
@@ -267,6 +270,8 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             let data = try JSONEncoder().encode(request)
             try data.write(to: url, options: .atomic)
             print("🔔 [RemoteApproval] Responded to \(requestID): \(response.rawValue)")
+            // Signal executor device via CloudKit push for near-instant response pickup
+            CloudKitSignalService.shared.sendSignal(type: "approval", contextID: requestID.uuidString)
         } catch {
             print("❌ [RemoteApproval] Failed to write response: \(error)")
         }
