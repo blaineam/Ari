@@ -6729,10 +6729,19 @@ struct ChatView: View {
         // Get the response and also update the QueuedPrompt with image/video URLs
         // so the sender device can display them without waiting for full conversation sync
         let response: String? = await MainActor.run {
-            if let conv = chatModel.conversations.first(where: { $0.id == conversationID })
-                ?? chatModel.privateConversations.first(where: { $0.id == conversationID }),
-               let lastAIMessage = conv.messages.last(where: { !$0.isCurrentUser }) {
-                // Write image/video info to the QueuedPrompt so the sender can reconstruct locally
+            guard let conv = chatModel.conversations.first(where: { $0.id == conversationID })
+                ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) else {
+                // Conversation not found — mark prompt as failed
+                var updatedPrompt = queuedPrompt
+                updatedPrompt.status = .failed
+                updatedPrompt.error = "Conversation not found on executor device"
+                updatedPrompt.completedAt = Date()
+                dispatchProcessor.updatePrompt(updatedPrompt)
+                return nil
+            }
+
+            // Find the last AI message (bot response, error message, etc.)
+            if let lastAIMessage = conv.messages.last(where: { !$0.isCurrentUser }) {
                 var updatedPrompt = queuedPrompt
                 // Always include imageFilename — this is what syncs via iCloud Documents
                 if let imgFilename = lastAIMessage.imageFilename {
@@ -6755,12 +6764,20 @@ struct ChatView: View {
                 dispatchProcessor.updatePrompt(updatedPrompt)
 
                 return lastAIMessage.content
+            } else {
+                // No AI message found — could be an API error that was handled differently
+                // Mark as failed so the sender knows something went wrong
+                var updatedPrompt = queuedPrompt
+                updatedPrompt.status = .failed
+                updatedPrompt.error = "No response received from model"
+                updatedPrompt.completedAt = Date()
+                dispatchProcessor.updatePrompt(updatedPrompt)
+                return nil
             }
-            return nil
         }
 
-        // Write per-conversation sync file so the sender device can pick up changes
-        // (iCloud syncs new files more reliably than updates to the shared conversations.json)
+        // ALWAYS write per-conversation sync file so the sender device can pick up changes
+        // (including error responses — the sender needs to see what happened)
         await MainActor.run {
             if let conv = chatModel.conversations.first(where: { $0.id == conversationID })
                 ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
