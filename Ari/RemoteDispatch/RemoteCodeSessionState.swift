@@ -57,6 +57,8 @@ class RemoteCodeSessionMonitor: ObservableObject {
     @Published var activeSession: CodeSessionSyncPayload?
     /// Retains last session metrics after session ends so UI can still display cost/tokens
     @Published var lastCompletedSession: CodeSessionSyncPayload?
+    /// Retains last known tool activity so it doesn't flicker when a poll returns nil/empty
+    @Published var lastKnownToolActivity: [CodeSessionSyncPayload.ToolActivityItem] = []
 
     /// Accumulated totals across all sessions in this conversation (additive, never resets)
     @Published var accumulatedTokens: Int = 0
@@ -108,6 +110,7 @@ class RemoteCodeSessionMonitor: ObservableObject {
         }
         monitoredConversationID = nil
         activeSession = nil
+        lastKnownToolActivity = []
     }
 
     func pollSyncFile() {
@@ -184,6 +187,12 @@ class RemoteCodeSessionMonitor: ObservableObject {
             lastSeenTokens = payload.totalTokens
             lastSeenCost = payload.totalCost
             lastSeenToolCalls = payload.toolCallCount
+
+            // Preserve tool activity — only update if new data is non-empty
+            // (prevents flickering when a partial iCloud read returns nil for recentToolResults)
+            if let activity = payload.recentToolResults, !activity.isEmpty {
+                lastKnownToolActivity = activity
+            }
 
             activeSession = payload
         }
