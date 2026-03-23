@@ -2853,10 +2853,10 @@ struct ChatView: View {
                     if chatModel.current?.remoteDispatchIsSticky == true,
                        let session = remoteCodeSessionMonitor.activeSession,
                        session.isActive,
-                       let activity = session.recentToolResults, !activity.isEmpty {
+                       !remoteCodeSessionMonitor.lastKnownToolActivity.isEmpty {
                         RemoteCodeSessionLiveActivityView(
                             session: session,
-                            activity: activity
+                            activity: remoteCodeSessionMonitor.lastKnownToolActivity
                         )
                         .padding(.horizontal, 16)
                         .padding(.vertical, 4)
