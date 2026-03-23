@@ -468,6 +468,9 @@ class DispatchQueueProcessor: ObservableObject {
 
         prompt.result = result
         prompt.status = result != nil ? .completed : .failed
+        if result == nil && prompt.error == nil {
+            prompt.error = "Execution completed without a response"
+        }
         prompt.progress = 1.0
         prompt.completedAt = Date()
         updatePrompt(prompt)
