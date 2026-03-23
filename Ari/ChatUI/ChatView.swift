@@ -2891,6 +2891,15 @@ struct ChatView: View {
                     // Now uses debounced scrollToBottom, no extra delay needed
                     scrollToBottom(with: proxy)
                 }
+                // Scroll when remote approval cards or code session activity appear/change (iOS)
+                #if os(iOS)
+                .onChange(of: RemoteApprovalManager.shared.pendingRequests.count) { _, _ in
+                    scrollToBottom(with: proxy)
+                }
+                .onChange(of: remoteCodeSessionMonitor.lastKnownToolActivity.count) { _, _ in
+                    scrollToBottom(with: proxy)
+                }
+                #endif
                 #if os(macOS)
                 .onChange(of: codeSessionManager.pendingToolCalls.count) { _, _ in
                     scrollToBottom(with: proxy)
