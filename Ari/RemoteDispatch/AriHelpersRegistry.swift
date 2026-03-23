@@ -44,15 +44,15 @@ class AriHelpersRegistry: ObservableObject {
         // Send initial heartbeat
         Task { await sendHeartbeat() }
 
-        // Heartbeat every 60 seconds (CloudKit push handles near-instant device discovery)
-        heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+        // Heartbeat every 30 seconds
+        heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.sendHeartbeat()
             }
         }
 
-        // Refresh registry every 30 seconds as fallback (CloudKit push handles near-instant notification)
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+        // Refresh registry every 10 seconds
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.refreshRegistry()
             }
