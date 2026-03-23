@@ -47,8 +47,8 @@ class DispatchQueueProcessor: ObservableObject {
         guard !isRunning else { return }
         isRunning = true
 
-        // Check for work every 15 seconds (CloudKit push handles near-instant notification)
-        checkTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+        // Check for work every 3 seconds (CloudKit push accelerates when available)
+        checkTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.checkForWork()
             }

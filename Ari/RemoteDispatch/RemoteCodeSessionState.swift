@@ -90,9 +90,9 @@ class RemoteCodeSessionMonitor: ObservableObject {
         lastSessionStartTokens = 0
         print("📡 [RemoteCodeSession] Started monitoring conversation \(conversationID)")
 
-        // Poll immediately, then every 10 seconds as fallback (CloudKit push handles near-instant notification)
+        // Poll immediately, then every 3 seconds (CloudKit push accelerates when available)
         pollSyncFile()
-        pollingTimer = Timer.scheduledTimer(withTimeInterval: 10.0, repeats: true) { [weak self] _ in
+        pollingTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.pollSyncFile()
             }
