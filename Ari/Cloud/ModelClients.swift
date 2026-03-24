@@ -70,7 +70,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         // Pro reasoning models require the Responses API endpoint
         if ["gpt-5.4-pro", "gpt-5.2-pro"].contains(model) {
@@ -80,7 +81,8 @@ extension CloudModelClient {
                 apiKey: apiKey,
                 history: history,
                 imageData: imageData,
-                imageDataArray: imageDataArray
+                imageDataArray: imageDataArray,
+                systemPrompt: systemPrompt
             )
         }
 
@@ -94,8 +96,9 @@ extension CloudModelClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 600  // 10 minutes timeout
 
+        let openAINonStreamSystem = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
         var messages: [[String: Any]] = [
-            ["role": "system", "content": "You are a helpful assistant named Ari."]
+            ["role": "system", "content": openAINonStreamSystem]
         ]
 
         for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
@@ -203,7 +206,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         // Pro reasoning models require the Responses API endpoint (streaming version)
         if ["gpt-5.4-pro", "gpt-5.2-pro"].contains(model) {
@@ -213,7 +217,8 @@ extension CloudModelClient {
                 apiKey: apiKey,
                 history: history,
                 imageData: imageData,
-                imageDataArray: imageDataArray
+                imageDataArray: imageDataArray,
+                systemPrompt: systemPrompt
             )
         }
 
@@ -227,8 +232,11 @@ extension CloudModelClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 600  // 10 minutes timeout
 
+        // System message: use provided systemPrompt (e.g. code session tools) or default
+        let systemContent = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
+
         var messages: [[String: Any]] = [
-            ["role": "system", "content": "You are a helpful assistant named Ari."]
+            ["role": "system", "content": systemContent]
         ]
 
         for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
@@ -364,7 +372,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         guard let url = URL(string: "https://api.openai.com/v1/responses") else {
             throw ModelError.invalidURL
@@ -379,10 +388,11 @@ extension CloudModelClient {
         // Build input array for Responses API
         var input: [[String: Any]] = []
 
-        // Add system message
+        // Add system message with optional tool definitions
+        let responsesSystemContent = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
         input.append([
             "role": "system",
-            "content": "You are a helpful assistant named Ari."
+            "content": responsesSystemContent
         ])
 
         // Add conversation history
@@ -461,7 +471,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         guard let url = URL(string: "https://api.openai.com/v1/responses") else {
             throw ModelError.invalidURL
@@ -476,10 +487,11 @@ extension CloudModelClient {
         // Build input array for Responses API
         var input: [[String: Any]] = []
 
-        // Add system message
+        // Add system message with optional tool definitions
+        let streamResponsesSystem = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
         input.append([
             "role": "system",
-            "content": "You are a helpful assistant named Ari."
+            "content": streamResponsesSystem
         ])
 
         // Add conversation history
@@ -622,7 +634,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else {
             throw ModelError.invalidURL
@@ -670,13 +683,17 @@ extension CloudModelClient {
             "max_tokens": 4096  // Add reasonable default for all models
         ]
 
+        // Anthropic uses a top-level "system" field for system prompts
+        let anthropicSystem = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
+        requestBody["system"] = anthropicSystem
+
         // Only add temperature for Sonnet 4.5 and other newer models
         // Sonnet 4.5 uses temperature, not top_p
         requestBody["temperature"] = 0.7
-        
+
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         let (data, response) = try await URLSession.shared.data(for: request)
-        
+
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             throw ModelError.httpError(httpResponse.statusCode)
         }
@@ -698,7 +715,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else {
             throw ModelError.invalidURL
@@ -739,8 +757,11 @@ extension CloudModelClient {
         }
 
         // Build request body with streaming enabled
+        // Anthropic uses a top-level "system" field for system prompts
+        let anthropicStreamSystem = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
         let requestBody: [String: Any] = [
             "model": model,
+            "system": anthropicStreamSystem,
             "messages": messages,
             "max_tokens": 4096,
             "temperature": 0.7,
@@ -853,7 +874,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         guard let url = URL(string: "https://api.x.ai/v1/chat/completions") else {
             throw ModelError.invalidURL
@@ -866,7 +888,7 @@ extension CloudModelClient {
         request.timeoutInterval = 600  // 10 minutes timeout
         
         var messages: [[String: Any]] = [
-            ["role": "system", "content": "You are Grok, a helpful AI assistant."]
+            ["role": "system", "content": systemPrompt.isEmpty ? "You are Grok, a helpful AI assistant." : "You are Grok, a helpful AI assistant.\n\n\(systemPrompt)"]
         ]
         
         for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
@@ -928,7 +950,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         guard let url = URL(string: "https://api.x.ai/v1/chat/completions") else {
             throw ModelError.invalidURL
@@ -941,7 +964,7 @@ extension CloudModelClient {
         request.timeoutInterval = 600  // 10 minutes timeout
 
         var messages: [[String: Any]] = [
-            ["role": "system", "content": "You are Grok, a helpful AI assistant."]
+            ["role": "system", "content": systemPrompt.isEmpty ? "You are Grok, a helpful AI assistant." : "You are Grok, a helpful AI assistant.\n\n\(systemPrompt)"]
         ]
 
         for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
@@ -1069,7 +1092,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         // Gemini API endpoint with API key as query parameter
         guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent?key=\(apiKey)") else {
@@ -1116,8 +1140,13 @@ extension CloudModelClient {
             "parts": userParts
         ])
 
-        let requestBody: [String: Any] = [
+        // Gemini uses a top-level "systemInstruction" field with parts format
+        let geminiSystem = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
+        var requestBody: [String: Any] = [
             "contents": contents,
+            "systemInstruction": [
+                "parts": [["text": geminiSystem]]
+            ],
             "generationConfig": [
                 "temperature": 0.7,
                 "topK": 40,
@@ -1170,7 +1199,8 @@ extension CloudModelClient {
         apiKey: String,
         history: [Chat] = [],
         imageData: Data? = nil,
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        systemPrompt: String = ""
     ) async throws -> String {
         // Gemini API endpoint with API key as query parameter
         let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):streamGenerateContent?key=\(apiKey)"
@@ -1221,8 +1251,13 @@ extension CloudModelClient {
             "parts": userParts
         ])
 
+        // Gemini uses a top-level "systemInstruction" field with parts format
+        let geminiStreamSystem = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
         let requestBody: [String: Any] = [
             "contents": contents,
+            "systemInstruction": [
+                "parts": [["text": geminiStreamSystem]]
+            ],
             "generationConfig": [
                 "temperature": 0.7,
                 "topK": 40,
