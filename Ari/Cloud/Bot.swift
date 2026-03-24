@@ -442,6 +442,13 @@ class Bot: LLM {
                 let apiKey: String
                 var response: String
 
+                // Get code session system prompt for all providers (tools, workspace info, etc.)
+                #if os(macOS)
+                let codeSessionSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
+                #else
+                let codeSessionSystemPrompt = ""
+                #endif
+
                 switch selectedCloudProvider {
                 case .openai:
                     guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty else {
@@ -457,9 +464,10 @@ class Bot: LLM {
                         prompt: input,
                         model: modelToUse,
                         apiKey: apiKey,
-                        history: history
+                        history: history,
+                        systemPrompt: codeSessionSystemPrompt
                     )
-                    
+
                 case .grok:
                     guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your Grok API key")
@@ -474,9 +482,10 @@ class Bot: LLM {
                         prompt: input,
                         model: modelToUse,
                         apiKey: apiKey,
-                        history: history
+                        history: history,
+                        systemPrompt: codeSessionSystemPrompt
                     )
-                    
+
                 case .anthropic:
                     guard let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty else {
                         await selectedModelClient.setOutput(to: "Please set your Anthropic API key")
@@ -491,7 +500,8 @@ class Bot: LLM {
                         prompt: input,
                         model: modelToUse,
                         apiKey: apiKey,
-                        history: history
+                        history: history,
+                        systemPrompt: codeSessionSystemPrompt
                     )
 
                 case .gemini:
@@ -508,24 +518,20 @@ class Bot: LLM {
                         prompt: input,
                         model: modelToUse,
                         apiKey: apiKey,
-                        history: history
+                        history: history,
+                        systemPrompt: codeSessionSystemPrompt
                     )
 
                 case .ollama:
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
-                    #if os(macOS)
-                    let ollamaSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
-                    #else
-                    let ollamaSystemPrompt = ""
-                    #endif
                     response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,
                         history: history,
-                        systemPrompt: ollamaSystemPrompt
+                        systemPrompt: codeSessionSystemPrompt
                     )
 
                 case .local:
@@ -610,6 +616,13 @@ class Bot: LLM {
                 let imageDataArray = images.compactMap { $0.compressedForAPI() }
                 print("🤖 BOT: Converted \(imageDataArray.count) images to data")
 
+                // Get code session system prompt for all providers (tools, workspace info, etc.)
+                #if os(macOS)
+                let imageCodeSessionPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
+                #else
+                let imageCodeSessionPrompt = ""
+                #endif
+
                 switch selectedCloudProvider {
                 case .openai:
                     guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty else {
@@ -625,7 +638,8 @@ class Bot: LLM {
                         model: selectedOpenAIModel,
                         apiKey: apiKey,
                         history: history,
-                        imageDataArray: imageDataArray
+                        imageDataArray: imageDataArray,
+                        systemPrompt: imageCodeSessionPrompt
                     )
 
                 case .grok:
@@ -645,7 +659,8 @@ class Bot: LLM {
                         model: selectedGrokModel,
                         apiKey: apiKey,
                         history: history,
-                        imageDataArray: imageDataArray
+                        imageDataArray: imageDataArray,
+                        systemPrompt: imageCodeSessionPrompt
                     )
                     print("🤖 BOT: Grok API response received - length: \(response.count)")
 
@@ -663,7 +678,8 @@ class Bot: LLM {
                         model: selectedAnthropicModel,
                         apiKey: apiKey,
                         history: history,
-                        imageDataArray: imageDataArray
+                        imageDataArray: imageDataArray,
+                        systemPrompt: imageCodeSessionPrompt
                     )
 
                 case .gemini:
@@ -680,7 +696,8 @@ class Bot: LLM {
                         model: selectedGeminiModel,
                         apiKey: apiKey,
                         history: history,
-                        imageDataArray: imageDataArray
+                        imageDataArray: imageDataArray,
+                        systemPrompt: imageCodeSessionPrompt
                     )
                     print("🤖 BOT: Gemini API response received - length: \(response.count)")
 
@@ -688,18 +705,13 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
-                    #if os(macOS)
-                    let ollamaImageSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
-                    #else
-                    let ollamaImageSystemPrompt = ""
-                    #endif
                     response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,
                         history: history,
                         imageDataArray: imageDataArray,
-                        systemPrompt: ollamaImageSystemPrompt
+                        systemPrompt: imageCodeSessionPrompt
                     )
 
                 case .local:
@@ -788,6 +800,13 @@ class Bot: LLM {
                 // Convert NSImages to compressed data array (max 2048x2048, quality 0.7)
                 let imageDataArray = images.compactMap { $0.compressedForAPI() }
 
+                // Get code session system prompt for all providers
+                #if os(macOS)
+                let macCodeSessionPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
+                #else
+                let macCodeSessionPrompt = ""
+                #endif
+
                 switch selectedCloudProvider {
                 case .openai:
                     guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty else {
@@ -804,7 +823,8 @@ class Bot: LLM {
                         model: selectedOpenAIModel,
                         apiKey: apiKey,
                         history: history,
-                        imageDataArray: imageDataArray
+                        imageDataArray: imageDataArray,
+                        systemPrompt: macCodeSessionPrompt
                     )
 
                 case .grok:
@@ -822,7 +842,8 @@ class Bot: LLM {
                         model: selectedGrokModel,
                         apiKey: apiKey,
                         history: history,
-                        imageDataArray: imageDataArray
+                        imageDataArray: imageDataArray,
+                        systemPrompt: macCodeSessionPrompt
                     )
 
                 case .anthropic:
@@ -840,7 +861,8 @@ class Bot: LLM {
                         model: selectedAnthropicModel,
                         apiKey: apiKey,
                         history: history,
-                        imageDataArray: imageDataArray
+                        imageDataArray: imageDataArray,
+                        systemPrompt: macCodeSessionPrompt
                     )
 
                 case .gemini:
@@ -858,7 +880,8 @@ class Bot: LLM {
                         model: selectedGeminiModel,
                         apiKey: apiKey,
                         history: history,
-                        imageDataArray: imageDataArray
+                        imageDataArray: imageDataArray,
+                        systemPrompt: macCodeSessionPrompt
                     )
                     print("🤖 BOT: Gemini API response received - length: \(response.count)")
 
@@ -866,18 +889,13 @@ class Bot: LLM {
                     let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
                     lastUsedProvider = .ollama
                     lastUsedModel = selectedOllamaModel
-                    #if os(macOS)
-                    let ollamaImageSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
-                    #else
-                    let ollamaImageSystemPrompt = ""
-                    #endif
                     response = try await selectedModelClient.makeOllamaRequestStreaming(
                         prompt: input,
                         model: selectedOllamaModel,
                         baseURL: baseURL,
                         history: history,
                         imageDataArray: imageDataArray,
-                        systemPrompt: ollamaImageSystemPrompt
+                        systemPrompt: macCodeSessionPrompt
                     )
 
                 case .local:
