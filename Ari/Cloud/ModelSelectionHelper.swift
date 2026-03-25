@@ -32,6 +32,9 @@ struct ModelSelectionHelper {
     static let grokModels = [
         "grok-imagine-image",
         "grok-imagine-video",
+        "grok-4.20-0309-reasoning",
+        "grok-4.20-0309-non-reasoning",
+        "grok-4.20-multi-agent-0309",
         "grok-4-1-fast-reasoning",
         "grok-4-1-fast-non-reasoning",
         "grok-4",
@@ -167,11 +170,19 @@ struct ModelSelectionHelper {
             }
             
         case .grok:
-            // Grok 4.1 Fast Reasoning for reasoning and math tasks
-            if analysis.isReasoning || analysis.isMath {
+            // Grok 4.20 Reasoning for complex reasoning and math tasks
+            if (analysis.isReasoning || analysis.isMath) && isComplex {
+                return "grok-4.20-0309-reasoning"
+            }
+            // Grok 4.1 Fast Reasoning for simpler reasoning
+            else if analysis.isReasoning || analysis.isMath {
                 return "grok-4-1-fast-reasoning"
             }
-            // Grok-code-fast for coding
+            // Grok 4.20 Multi-Agent for agentic coding tasks
+            else if analysis.isCoding && isComplex {
+                return "grok-4.20-multi-agent-0309"
+            }
+            // Grok-code-fast for simpler coding
             else if analysis.isCoding {
                 return "grok-code-fast"
             }
@@ -179,13 +190,13 @@ struct ModelSelectionHelper {
             else if analysis.isQuick {
                 return "grok-4-1-fast-non-reasoning"
             }
-            // Grok-4 for research and complex analysis
+            // Grok 4.20 for research and complex analysis
             else if analysis.isResearch && isComplex {
-                return "grok-4"
+                return "grok-4.20-0309-reasoning"
             }
-            // Grok-4 for general and creative tasks
+            // Grok 4.20 Non-Reasoning for general and creative tasks
             else if analysis.isCreative || analysis.isAnalysis {
-                return "grok-4"
+                return "grok-4.20-0309-non-reasoning"
             }
             // Default to Grok 4.1 Fast Non-Reasoning
             else {
@@ -270,6 +281,9 @@ struct ModelSelectionHelper {
             switch model {
             case "grok-imagine-image": return "Grok Imagine Image"
             case "grok-imagine-video": return "Grok Imagine Video"
+            case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
+            case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
+            case "grok-4.20-multi-agent-0309": return "Grok 4.20 Multi-Agent"
             case "grok-4-1-fast-reasoning": return "Grok 4.1 Fast (Reasoning)"
             case "grok-4-1-fast-non-reasoning": return "Grok 4.1 Fast (Non-Reasoning)"
             case "grok-4": return "Grok 4"
