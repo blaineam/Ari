@@ -322,10 +322,14 @@ class CodeSessionManager: ObservableObject {
                     return (2.5, 10.0) // safe default (gpt-4o tier)
 
                 case "Grok":
+                    if m.contains("grok-4.20") { return (2.0, 6.0) }
+                    if m.contains("grok-4-1-fast") { return (0.20, 0.50) }
+                    if m.contains("grok-4")  { return (2.0, 6.0) }
+                    if m.contains("grok-code-fast") { return (0.20, 0.50) }
                     if m.contains("grok-3-mini") { return (0.30, 0.50) }
                     if m.contains("grok-3")  { return (3.0, 15.0) }
                     if m.contains("grok-2")  { return (2.0, 10.0) }
-                    return (2.0, 10.0)
+                    return (2.0, 6.0)
 
                 case "Gemini":
                     if m.contains("2.0-flash") || m.contains("2.0flash") { return (0.10, 0.40) }
