@@ -182,8 +182,9 @@ class DispatchQueueProcessor: ObservableObject {
             let encryptedQueue = queue.map { encryptIfPrivate($0) }
             let data = try encoder.encode(encryptedQueue)
             try data.write(to: url, options: .atomic)
-            // Signal other devices via CloudKit push for near-instant sync
-            CloudKitSignalService.shared.sendSignal(type: "queue")
+            // Signal other devices via CloudKit push with embedded payload for instant delivery
+            // (skip payload for large queues with image data to stay under CKRecord limits)
+            CloudKitSignalService.shared.sendSignal(type: "queue", payloadJSON: data.count < 90_000 ? data : nil)
         } catch {
             print("❌ Failed to save dispatch queue: \(error)")
         }
@@ -303,22 +304,33 @@ class DispatchQueueProcessor: ObservableObject {
 
     // MARK: - Processing
 
-    func checkForWork() async {
-        // Use loadQueueSafe to avoid clearing state on iCloud sync failures
-        guard let queue = loadQueueSafe() else {
-            // File read failed (iCloud sync in progress) — keep last-known queueItems
+    // MARK: - CloudKit Signal Fast Path
+
+    /// Handle a queue signal with optional embedded payload.
+    /// Fast path: decode queue directly from CloudKit payload (no iCloud Drive read).
+    /// Fallback: read from iCloud Drive file via checkForWork().
+    func handleSignalWithPayload(_ payloadData: Data?) async {
+        if let data = payloadData,
+           let raw = try? decoder.decode([QueuedPrompt].self, from: data) {
+            // Fast path: use embedded payload directly
+            let queue = raw.map { decryptIfNeeded($0) }
+            if queue != queueItems {
+                queueItems = queue
+                print("📡 [Queue] Fast path: loaded \(queue.count) items from CloudKit payload")
+            }
+            // Still need to process work items from this queue
+            await processWorkFromQueue(queue)
             return
         }
-        // Only update @Published if values actually changed to avoid unnecessary SwiftUI re-renders
-        // (which would dismiss any open Menu/popover)
-        if queue != queueItems {
-            queueItems = queue
-        }
+        // Fallback: read from iCloud Drive file
+        await checkForWork()
+    }
 
+    /// Process work items from a given queue (shared by fast path and normal path)
+    private func processWorkFromQueue(_ queue: [QueuedPrompt]) async {
         let currentDeviceID = DeviceIdentification.deviceID
 
         // Check for prompts THIS device sent that completed on a remote device
-        // This triggers a conversation reload so the sender sees the response
         var hasActiveRemoteProcessing = false
         for prompt in queue {
             if prompt.sourceDeviceID == currentDeviceID,
@@ -336,14 +348,31 @@ class DispatchQueueProcessor: ObservableObject {
             }
         }
 
-        // While remote prompts are actively processing, trigger periodic conversation reload
-        // so the sender device can see AI responses as they stream in
         if hasActiveRemoteProcessing {
             onRemotePromptProcessing?()
         }
 
         guard !isProcessing else { return }
+        await pickAndProcessNext(from: queue, currentDeviceID: currentDeviceID)
+    }
 
+    func checkForWork() async {
+        // Use loadQueueSafe to avoid clearing state on iCloud sync failures
+        guard let queue = loadQueueSafe() else {
+            // File read failed (iCloud sync in progress) — keep last-known queueItems
+            return
+        }
+        // Only update @Published if values actually changed to avoid unnecessary SwiftUI re-renders
+        // (which would dismiss any open Menu/popover)
+        if queue != queueItems {
+            queueItems = queue
+        }
+
+        await processWorkFromQueue(queue)
+    }
+
+    /// Find and process the next eligible prompt from a queue
+    private func pickAndProcessNext(from queue: [QueuedPrompt], currentDeviceID: String) async {
         // Find next prompt for this device to execute
         // Respect pause/cancel signals and batch ordering (lower batchIndex first)
         guard let prompt = queue

@@ -136,8 +136,8 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
                 print("  [\(i)] \(tc.tool): \(tc.description) | cmd=\(tc.command ?? "nil") path=\(tc.path ?? "nil")")
             }
             print("🔔 [RemoteApproval] File size: \(data.count) bytes at \(url.lastPathComponent)")
-            // Signal dispatcher device via CloudKit push for near-instant approval display
-            CloudKitSignalService.shared.sendSignal(type: "approval", contextID: request.id.uuidString)
+            // Signal dispatcher device via CloudKit push with embedded payload for instant delivery
+            CloudKitSignalService.shared.sendSignal(type: "approval", contextID: request.id.uuidString, payloadJSON: data)
         } catch {
             print("❌ [RemoteApproval] Failed to write approval request: \(error)")
         }
@@ -189,6 +189,45 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
     func stopMonitoring() {
         pollTimer?.invalidate()
         pollTimer = nil
+    }
+
+    // MARK: - CloudKit Signal Fast Path
+
+    /// Handle an approval signal with optional embedded payload.
+    /// Fast path: decode approval request directly from CloudKit payload.
+    /// Fallback: scan iCloud Drive files via checkForPendingRequests().
+    func handleApprovalSignal(_ payloadData: Data?) async {
+        if let data = payloadData,
+           let request = try? JSONDecoder().decode(RemoteApprovalRequest.self, from: data) {
+            let myDeviceID = DeviceIdentification.deviceID
+
+            // Only process requests targeting this device (we're the source/dispatcher)
+            if request.sourceDeviceID == myDeviceID, request.response == nil {
+                // Skip if older than 5 minutes (stale)
+                guard Date().timeIntervalSince(request.createdAt) < 300 else { return }
+
+                if !pendingRequests.contains(where: { $0.id == request.id }) {
+                    print("🔔 [RemoteApproval] Fast path: received request \(request.id) from CloudKit payload")
+                    postLocalNotification(for: request)
+                    pendingRequests.append(request)
+                }
+                return
+            }
+
+            // Check if this is a response to one of our approval requests (Mac-side)
+            // The executor device gets the response payload directly
+            if request.executorDeviceID == myDeviceID, request.response != nil {
+                print("🔔 [RemoteApproval] Fast path: received response for \(request.id) from CloudKit payload")
+                // Write to local file so checkForResponse() picks it up on next poll
+                let url = approvalFileURL(for: request.id)
+                if let responseData = try? JSONEncoder().encode(request) {
+                    try? responseData.write(to: url, options: .atomic)
+                }
+                return
+            }
+        }
+        // Fallback: scan iCloud Drive files
+        await checkForPendingRequests()
     }
 
     func checkForPendingRequests() async {
@@ -270,8 +309,8 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             let data = try JSONEncoder().encode(request)
             try data.write(to: url, options: .atomic)
             print("🔔 [RemoteApproval] Responded to \(requestID): \(response.rawValue)")
-            // Signal executor device via CloudKit push for near-instant response pickup
-            CloudKitSignalService.shared.sendSignal(type: "approval", contextID: requestID.uuidString)
+            // Signal executor device via CloudKit push with embedded payload for instant delivery
+            CloudKitSignalService.shared.sendSignal(type: "approval", contextID: requestID.uuidString, payloadJSON: data)
         } catch {
             print("❌ [RemoteApproval] Failed to write response: \(error)")
         }
