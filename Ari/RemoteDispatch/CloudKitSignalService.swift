@@ -38,10 +38,10 @@ class CloudKitSignalService: ObservableObject {
 
     // MARK: - Callbacks (set by AriApp)
 
-    var onQueueSignal: (() -> Void)?
-    var onApprovalSignal: (() -> Void)?
-    var onCodeSessionSignal: ((String?) -> Void)?
-    var onHeartbeatSignal: (() -> Void)?
+    var onQueueSignal: ((Data?) -> Void)?
+    var onApprovalSignal: ((Data?) -> Void)?
+    var onCodeSessionSignal: ((String?, Data?) -> Void)?
+    var onHeartbeatSignal: ((Data?) -> Void)?
 
     // MARK: - Change Token Persistence
 
@@ -167,7 +167,10 @@ class CloudKitSignalService: ObservableObject {
 
     // MARK: - Send Signal (fire-and-forget after file write)
 
-    func sendSignal(type: String, contextID: String? = nil) {
+    /// Maximum payload size to embed in CloudKit records (90KB, leaving headroom under CKRecord limits)
+    private static let maxPayloadSize = 90_000
+
+    func sendSignal(type: String, contextID: String? = nil, payloadJSON: Data? = nil) {
         guard isAvailable else { return }
 
         let recordID = CKRecord.ID(recordName: UUID().uuidString, zoneID: zoneID)
@@ -178,12 +181,20 @@ class CloudKitSignalService: ObservableObject {
         if let contextID = contextID {
             record["contextID"] = contextID as CKRecordValue
         }
+        // Embed payload data directly in the signal record for instant delivery
+        // (receivers don't need to wait for iCloud Drive file sync)
+        if let payload = payloadJSON, payload.count < Self.maxPayloadSize,
+           let jsonString = String(data: payload, encoding: .utf8) {
+            record["payloadJSON"] = jsonString as CKRecordValue
+        }
 
         // Fire-and-forget — don't block the caller
+        let payloadSize = payloadJSON?.count ?? 0
         Task.detached { [privateDB] in
             do {
                 _ = try await privateDB.save(record)
-                print("☁️ [CloudKitSignal] Sent signal: \(type)\(contextID.map { " ctx=\($0.prefix(8))" } ?? "")")
+                let payloadNote = payloadSize > 0 ? " payload=\(payloadSize)B" : ""
+                print("☁️ [CloudKitSignal] Sent signal: \(type)\(contextID.map { " ctx=\($0.prefix(8))" } ?? "")\(payloadNote)")
             } catch {
                 print("☁️ [CloudKitSignal] Failed to send signal: \(error.localizedDescription)")
                 // Non-fatal — the file was already written, polling will pick it up
@@ -246,6 +257,7 @@ class CloudKitSignalService: ObservableObject {
 
             var signalTypes = Set<String>()
             var contextIDs: [String: String] = [:] // signalType -> contextID
+            var payloads: [String: Data] = [:]     // signalType -> embedded payload data
 
             for (_, result) in changes.modificationResultsByID {
                 guard case .success(let modification) = result else { continue }
@@ -258,6 +270,11 @@ class CloudKitSignalService: ObservableObject {
                         if let ctx = record["contextID"] as? String {
                             contextIDs[signalType] = ctx
                         }
+                        // Extract embedded payload data (fast path — avoids iCloud Drive file wait)
+                        if let jsonString = record["payloadJSON"] as? String,
+                           let data = jsonString.data(using: .utf8) {
+                            payloads[signalType] = data
+                        }
                     }
                 }
             }
@@ -265,18 +282,20 @@ class CloudKitSignalService: ObservableObject {
             // Persist the new zone token
             zoneChangeToken = changes.changeToken
 
-            // Route signals to callbacks
+            // Route signals to callbacks with embedded payload data
             for signalType in signalTypes {
-                print("☁️ [CloudKitSignal] Processing signal: \(signalType)")
+                let payload = payloads[signalType]
+                let payloadNote = payload.map { " payload=\($0.count)B" } ?? ""
+                print("☁️ [CloudKitSignal] Processing signal: \(signalType)\(payloadNote)")
                 switch signalType {
                 case "queue":
-                    onQueueSignal?()
+                    onQueueSignal?(payload)
                 case "approval":
-                    onApprovalSignal?()
+                    onApprovalSignal?(payload)
                 case "codeSession":
-                    onCodeSessionSignal?(contextIDs[signalType])
+                    onCodeSessionSignal?(contextIDs[signalType], payload)
                 case "heartbeat":
-                    onHeartbeatSignal?()
+                    onHeartbeatSignal?(payload)
                 default:
                     print("☁️ [CloudKitSignal] Unknown signal type: \(signalType)")
                 }

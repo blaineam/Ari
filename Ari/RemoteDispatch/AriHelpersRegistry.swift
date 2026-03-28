@@ -202,8 +202,9 @@ class AriHelpersRegistry: ObservableObject {
         do {
             let data = try encoder.encode(currentDevice)
             try data.write(to: url, options: .atomic)
-            // Signal other devices via CloudKit push for near-instant device discovery
-            CloudKitSignalService.shared.sendSignal(type: "heartbeat")
+            // Signal other devices via CloudKit push with embedded payload for instant discovery
+            // (receivers get device info directly from the signal without waiting for iCloud Drive file sync)
+            CloudKitSignalService.shared.sendSignal(type: "heartbeat", payloadJSON: data)
         } catch {
             print("❌ Failed to save heartbeat: \(error)")
         }
@@ -254,6 +255,30 @@ class AriHelpersRegistry: ObservableObject {
         // Try to delete the old shared file to avoid confusion
         try? FileManager.default.removeItem(at: oldURL)
         print("📡 Migrated: removed old shared AriHelpers.json")
+    }
+
+    // MARK: - CloudKit Signal Fast Path
+
+    /// Handle a heartbeat signal with optional embedded payload.
+    /// Fast path: decode DeviceInfo from payload and merge directly (no iCloud Drive read).
+    /// Fallback: full refresh from iCloud Drive files.
+    func handleHeartbeatSignal(_ payloadData: Data?) async {
+        if let data = payloadData,
+           let device = try? decoder.decode(DeviceInfo.self, from: data) {
+            // Fast path: merge single device into registeredDevices
+            let currentID = DeviceIdentification.deviceID
+            if device.id != currentID && device.isOnline {
+                var updated = registeredDevices.filter { $0.id != device.id }
+                updated.append(device)
+                if updated != registeredDevices {
+                    registeredDevices = updated
+                    print("📡 [Heartbeat] Fast path: merged \(device.name) directly from CloudKit payload")
+                }
+            }
+            return
+        }
+        // Fallback: full refresh from iCloud Drive files
+        await refreshRegistry()
     }
 
     // MARK: - Helpers

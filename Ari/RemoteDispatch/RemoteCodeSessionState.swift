@@ -113,6 +113,59 @@ class RemoteCodeSessionMonitor: ObservableObject {
         lastKnownToolActivity = []
     }
 
+    // MARK: - CloudKit Signal Fast Path
+
+    /// Handle a CloudKit code session signal with optional embedded payload.
+    /// Fast path: decode payload directly from signal (no iCloud Drive read).
+    /// Fallback: poll the sync file from iCloud Drive with retry-after-download.
+    func handleCodeSessionSignal(payloadData: Data?) {
+        guard monitoredConversationID != nil else { return }
+
+        if let data = payloadData {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            if let payload = try? decoder.decode(CodeSessionSyncPayload.self, from: data) {
+                print("📡 [RemoteCodeSession] Fast path: processing payload from CloudKit signal")
+                processPayload(payload)
+                return
+            }
+        }
+        // Fallback: read from iCloud Drive file with retry (async to allow download wait)
+        Task { @MainActor in
+            await pollSyncFileWithRetry()
+        }
+    }
+
+    /// Poll sync file with retry-after-download for CloudKit signal fallback path
+    private func pollSyncFileWithRetry() async {
+        guard let conversationID = monitoredConversationID else { return }
+
+        let cloudURL = Storage.getCloudURL()
+        let syncDir = cloudURL.appendingPathComponent("ConversationSync")
+        let fileURL = syncDir.appendingPathComponent("CodeSessionSync_\(conversationID.uuidString).json")
+
+        guard let data = await iCloudRetry.readWithRetry(url: fileURL) else {
+            // No sync file — check if session ended
+            if activeSession != nil {
+                if let lastUpdate = activeSession?.updatedAt,
+                   Date().timeIntervalSince(lastUpdate) > 15 {
+                    print("📡 [RemoteCodeSession] Session appears ended (no sync file after retry, stale)")
+                    lastCompletedSession = activeSession
+                    activeSession = nil
+                }
+            }
+            return
+        }
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let payload = try? decoder.decode(CodeSessionSyncPayload.self, from: data) else {
+            print("📡 [RemoteCodeSession] Failed to decode sync payload after retry")
+            return
+        }
+        processPayload(payload)
+    }
+
     func pollSyncFile() {
         guard let conversationID = monitoredConversationID else { return }
 
@@ -152,6 +205,11 @@ class RemoteCodeSessionMonitor: ObservableObject {
             return
         }
 
+        processPayload(payload)
+    }
+
+    /// Process a decoded code session payload (shared by fast path and file polling)
+    private func processPayload(_ payload: CodeSessionSyncPayload) {
         // Check staleness — if the executor stopped writing, session is over
         if Date().timeIntervalSince(payload.updatedAt) > 15 {
             if activeSession?.isActive == true {

@@ -246,25 +246,30 @@ struct AriApp: App {
             await signalService.setup()
 
             // Wire signal callbacks to existing processors
-            signalService.onQueueSignal = {
+            // Payloads are embedded directly in CloudKit records for instant delivery
+            // (fast path — avoids waiting for iCloud Drive file sync)
+            signalService.onQueueSignal = { payloadData in
                 Task { @MainActor in
-                    await DispatchQueueProcessor.shared.checkForWork()
+                    await DispatchQueueProcessor.shared.handleSignalWithPayload(payloadData)
                 }
             }
-            signalService.onApprovalSignal = {
+            signalService.onApprovalSignal = { payloadData in
                 Task { @MainActor in
-                    await RemoteApprovalManager.shared.checkForPendingRequests()
+                    await RemoteApprovalManager.shared.handleApprovalSignal(payloadData)
                 }
             }
-            signalService.onCodeSessionSignal = { _ in
+            signalService.onCodeSessionSignal = { contextID, payloadData in
                 // Trigger immediate poll of code session sync file
                 // (RemoteCodeSessionMonitor is not a singleton — it's owned by ChatView,
                 // so we post a notification that ChatView can observe)
-                NotificationCenter.default.post(name: .cloudKitCodeSessionSignal, object: nil)
+                var userInfo: [String: Any] = [:]
+                if let data = payloadData { userInfo["payloadData"] = data }
+                if let ctx = contextID { userInfo["contextID"] = ctx }
+                NotificationCenter.default.post(name: .cloudKitCodeSessionSignal, object: nil, userInfo: userInfo.isEmpty ? nil : userInfo)
             }
-            signalService.onHeartbeatSignal = {
+            signalService.onHeartbeatSignal = { payloadData in
                 Task { @MainActor in
-                    await AriHelpersRegistry.shared.refreshRegistry()
+                    await AriHelpersRegistry.shared.handleHeartbeatSignal(payloadData)
                 }
             }
         }
