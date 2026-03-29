@@ -1030,6 +1030,8 @@ class CodeSessionManager: ObservableObject {
 
         The JSON must be valid and self-contained on its own lines. Each tool call should have the "tool" field first, followed by the tool's parameters. Do NOT wrap tool calls in markdown backticks or code fences.
 
+        CRITICAL: You must ACTUALLY output the JSON tool call — do not just describe what you would do or say "I'll use read_file". You must emit the raw JSON object on its own line. After you emit a tool call, STOP and wait for the result before continuing. Do not output multiple tool calls at once.
+
         ## Available Tools
 
         ### read_file

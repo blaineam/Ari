@@ -207,7 +207,11 @@ class CloudKitSignalService: ObservableObject {
     func handleNotification(userInfo: [String: Any]) async {
         guard isAvailable else { return }
 
-        let notification = CKNotification(fromRemoteNotificationDictionary: userInfo as! [String : NSObject])
+        guard let nsUserInfo = userInfo as? [String: NSObject] else {
+            print("☁️ [CloudKitSignal] Invalid notification userInfo format — skipping")
+            return
+        }
+        let notification = CKNotification(fromRemoteNotificationDictionary: nsUserInfo)
         guard notification?.subscriptionID == subscriptionID || notification?.notificationType == .database else {
             // Not our subscription — could be from another CloudKit feature
             return

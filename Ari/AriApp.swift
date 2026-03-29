@@ -243,9 +243,8 @@ struct AriApp: App {
         // This replaces aggressive polling with push-based notifications
         Task { @MainActor in
             let signalService = CloudKitSignalService.shared
-            await signalService.setup()
 
-            // Wire signal callbacks to existing processors
+            // Wire signal callbacks BEFORE setup so no signals are missed
             // Payloads are embedded directly in CloudKit records for instant delivery
             // (fast path — avoids waiting for iCloud Drive file sync)
             signalService.onQueueSignal = { payloadData in
@@ -272,6 +271,9 @@ struct AriApp: App {
                     await AriHelpersRegistry.shared.handleHeartbeatSignal(payloadData)
                 }
             }
+
+            // Setup after callbacks are wired so no signals are missed
+            await signalService.setup()
         }
     }
 
