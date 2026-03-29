@@ -900,7 +900,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(model) {
+           ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -976,7 +976,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(model) {
+           ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {

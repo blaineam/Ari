@@ -563,7 +563,7 @@ struct AriMessageMediaItem: MediaItem {
 struct ChatView: View {
     @ObservedObject var chatModel: ChatModel = ChatModel.shared
     @ObservedObject var bot: Bot
-    @ObservedObject var remoteCodeSessionMonitor = RemoteCodeSessionMonitor()
+    @StateObject var remoteCodeSessionMonitor = RemoteCodeSessionMonitor()
     @Environment(\.scenePhase) private var scenePhase
 
     init(_ bot: Bot) {
@@ -6907,7 +6907,7 @@ struct ChatView: View {
         let encryptedURL = syncDir.appendingPathComponent("sync_\(conversationID.uuidString).encrypted")
         let plaintextURL = syncDir.appendingPathComponent("sync_\(conversationID.uuidString).json")
 
-        // Trigger iCloud download for both possible files
+        // Trigger iCloud download for all possible files
         for url in [encryptedURL, plaintextURL, syncDir] {
             do {
                 let resourceValues = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
