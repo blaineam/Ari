@@ -197,7 +197,11 @@ struct TemplateCustomizationView: View {
                 }
                 .buttonStyle(.borderedProminent)
             }
-            
+            .padding(.horizontal, 15)
+            .padding(.top, 15)
+            .padding(.bottom, 8)
+
+            ScrollView {
             Form {
                 if !selectedModel.isEmpty {
                     Section("Model") {
@@ -273,6 +277,8 @@ struct TemplateCustomizationView: View {
                     .foregroundColor(.orange)
                 }
             }
+            .padding(.horizontal, 15)
+            } // ScrollView
             .sheet(isPresented: $showingTemplatePreview) {
                 TemplatePreviewView(
                     prefix: prefix,
@@ -286,7 +292,6 @@ struct TemplateCustomizationView: View {
                 )
             }
         }
-        .padding(15)
         .frame(minWidth: 600, idealWidth: 650, minHeight: 600, idealHeight: 700)
         .onAppear {
             loadExistingTemplate()

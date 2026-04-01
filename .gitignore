@@ -91,3 +91,7 @@ fastlane/test_output
 # https://github.com/johnno1962/injectionforxcode
 
 iOSInjectionProject/
+
+# Bundled MLX model weights (too large for git)
+Ari/Local/gemma-3-4b-it-4bit/
+*.safetensors

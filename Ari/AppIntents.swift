@@ -10,42 +10,22 @@ import AppIntents
 
 // MARK: - Helper Functions
 
-/// Get the model path, handling iOS mmap issue by using Documents directory for bundled model
+/// Get the model path for an MLX model directory
 private func getLocalModelPath(for modelName: String) -> String {
-    let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-
-    if modelName == "gemma-3-4b-it-Q4_K_M.gguf" {
-        let documentsModelPath = documentsPath.appendingPathComponent(modelName).path
-
-        #if os(iOS)
-        // On iOS, mmap from app bundle fails for large files
-        // Use model from Documents directory (copied on first app launch by ContentView)
-        if FileManager.default.fileExists(atPath: documentsModelPath) {
-            return documentsModelPath
-        }
-
-        // Try to copy from bundle if not already in Documents
-        if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") {
-            do {
-                try FileManager.default.copyItem(atPath: bundlePath, toPath: documentsModelPath)
-                return documentsModelPath
-            } catch {
-                print("❌ iOS AppIntents: Failed to copy model: \(error)")
-            }
-        }
-        #endif
-
-        return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
+    if modelName == "gemma-3-4b-it-4bit" {
+        // Bundled model: look in app bundle for the MLX model directory
+        return Bundle.main.path(forResource: "gemma-3-4b-it-4bit", ofType: nil) ?? ""
     }
 
-    // For non-bundled models, check Documents directory
-    let modelPath = documentsPath.appendingPathComponent(modelName).path
+    // For non-bundled models, look in the MLX models directory
+    let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+    let modelPath = documentsPath.appendingPathComponent("mlx-models").appendingPathComponent(modelName).path
     if FileManager.default.fileExists(atPath: modelPath) {
         return modelPath
     }
 
-    // Fallback to bundled model (with iOS handling)
-    return getLocalModelPath(for: "gemma-3-4b-it-Q4_K_M.gguf")
+    // Fallback to bundled model
+    return getLocalModelPath(for: "gemma-3-4b-it-4bit")
 }
 
 // MARK: - App Enum Definitions
@@ -309,16 +289,16 @@ struct AskAri: AppIntent {
                     
                 case .drawThings:
                     // Draw Things is image generation only, fallback to App Intents model
-                    let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-Q4_K_M.gguf"
+                    let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-4bit"
 
                     // Get model path using helper that handles iOS mmap issue
                     let modelPath = getLocalModelPath(for: appIntentsModel)
 
-                    if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
+                    if appIntentsModel == "gemma-3-4b-it-4bit" {
                         modelDisplayName = "Gemma 3 4B (Fallback from Draw Things)"
                     } else {
                         let cleanName = appIntentsModel
-                            .replacingOccurrences(of: ".gguf", with: "")
+                            .replacingOccurrences(of: "-4bit", with: "")
                             .replacingOccurrences(of: "-", with: " ")
                             .replacingOccurrences(of: "_", with: " ")
                         modelDisplayName = "\(cleanName) (Fallback from Draw Things)"
@@ -338,16 +318,16 @@ struct AskAri: AppIntent {
             }
         } else {
             // Local model - always use the App Intents model for Siri/Shortcuts
-            let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-Q4_K_M.gguf"
+            let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-4bit"
 
             // Get model path using helper that handles iOS mmap issue
             let modelPath = getLocalModelPath(for: appIntentsModel)
 
-            if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
+            if appIntentsModel == "gemma-3-4b-it-4bit" {
                 modelDisplayName = "Gemma 3 4B"
             } else {
                 modelDisplayName = appIntentsModel
-                    .replacingOccurrences(of: ".gguf", with: "")
+                    .replacingOccurrences(of: "-4bit", with: "")
                     .replacingOccurrences(of: "-", with: " ")
                     .replacingOccurrences(of: "_", with: " ")
             }

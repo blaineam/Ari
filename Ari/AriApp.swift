@@ -210,6 +210,18 @@ struct AriApp: App {
     #endif
 
     init() {
+        // Migrate old model name references in UserDefaults
+        let oldModelName = "gemma-3-4b-it-qat-4bit"
+        let newModelName = "gemma-3-4b-it-4bit"
+        for key in ["SelectedLocalModel", "AppIntentsModel"] {
+            if UserDefaults.standard.string(forKey: key) == oldModelName {
+                UserDefaults.standard.set(newModelName, forKey: key)
+            }
+        }
+
+        // Patch downloaded models that are missing chat templates
+        MLXModelDownloader.patchExistingModels()
+
         // Clean up old temp files from previous sessions
         TempFileManager.shared.cleanupOldTempFiles()
 

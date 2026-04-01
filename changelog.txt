@@ -1,6 +1,21 @@
 Ari Changelog
 =============
 
+v5.0.0 (2026-03-31)
+--------------------
++ MAJOR: Migrated local model inference from llama.cpp to Apple MLX Swift
+  - Native Apple Silicon optimization via Metal (faster inference on Mac/iPhone/iPad)
+  - Models now use safetensors format from mlx-community on HuggingFace
+  - Vision Language Models (VLM) bundle their own vision encoder - no separate mmproj needed!
+  - Backward compatible: existing GGUF models (Q4_0, Q4_1, Q8_0) still load via MLX auto-cast
++ Added VLM models to download list: Qwen2.5-VL-3B, SmolVLM-500M
++ MLX model download via HuggingFace Hub (snapshot download with progress)
++ Simplified vision support - VLM models auto-detect, no mmproj management needed
+* Bundled model changed from gemma-3-4b-it-Q4_K_M.gguf to gemma-3-4b-it-qat-4bit (MLX)
+* Updated Package.swift from llama.xcframework to mlx-swift + mlx-swift-examples SPM
+* Model Management UI updated for MLX model format and VLM indicators
+* Version bump: 4.1.0 -> 5.0.0 (major: new inference backend)
+
 v4.1.0 (2026-03-16)
 --------------------
 + Gemini image generation settings: aspect ratio, image size, person generation
