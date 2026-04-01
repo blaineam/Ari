@@ -11,7 +11,7 @@ struct ModelManagementView: View {
     @Environment(\.dismiss) var dismiss
     @Binding var selectedLocalModel: String
     @State private var downloadedModels: [(name: String, size: String)] = []
-    @State private var activeDownloads: [String: Float] = [:] // Track multiple downloads
+    @ObservedObject private var downloader = MLXModelDownloader.shared // Progress tracked here
     @State private var showingDownloadAlert = false
     @State private var modelToDownload = ""
     @State private var showingCustomURLSheet = false
@@ -23,20 +23,35 @@ struct ModelManagementView: View {
     @State private var paramTuningModelName = ""
     @State private var showingMmprojPicker = false
     @State private var modelForMmprojAssociation = ""
-    @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-Q4_K_M.gguf"
+    @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-4bit"
     @ObservedObject private var mmprojManager = LlamaMultimodalManager.shared
-    // Popular models list
-    let availableModels = [
-        ("phi-4-mini", "https://huggingface.co/unsloth/Phi-4-mini-reasoning-GGUF/resolve/main/Phi-4-mini-reasoning-Q5_K_M.gguf?download=true"),
-        //("gemma-3-4b", "https://huggingface.co/unsloth/gemma-3-4b-it-GGUF/resolve/main/gemma-3-4b-it-Q4_K_M.gguf?download=true"),
-        ("qwen3.5-4b", "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf?download=true"),
-        ("qwen3.5-9b", "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf?download=true"),
-        ("qwen-3-4b", "https://huggingface.co/mradermacher/Huihui-Qwen3-4B-Thinking-2507-abliterated-GGUF/resolve/main/Huihui-Qwen3-4B-Thinking-2507-abliterated.Q5_K_S.gguf?download=true"),
-        ("deepseek-r1-1.5b", "https://huggingface.co/mradermacher/DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Fully-Uncensored.Q5_K_S.gguf?download=true"),
-        ("rocket-3b", "https://huggingface.co/TheBloke/rocket-3B-GGUF/resolve/main/rocket-3b.Q5_K_S.gguf?download=true")
-        // SmolVLM vision model - uncomment when iOS vision is working
-        // ("smolvlm-500m-vision", "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/main/SmolVLM-500M-Instruct-Q8_0.gguf?download=true")
-    ]
+    // MLX models from mlx-community on HuggingFace (all repo IDs verified)
+    let availableModels: [(String, String)] = {
+        var models: [(String, String)] = [
+            // Bundled VLM model (already included in app)
+            ("gemma-3-4b-it-4bit", "mlx-community/gemma-3-4b-it-4bit"),
+            // Text models - small (iOS + macOS)
+            ("Qwen3-4B-4bit", "mlx-community/Qwen3-4B-4bit"),
+            ("Qwen3.5-4B-4bit", "mlx-community/Qwen3.5-4B-4bit"),
+            ("DeepSeek-R1-Distill-Qwen-1.5B-4bit", "mlx-community/DeepSeek-R1-Distill-Qwen-1.5B-4bit"),
+            ("Phi-4-mini-reasoning-4bit", "mlx-community/Phi-4-mini-reasoning-4bit"),
+            // Text models - medium
+            ("Qwen3-8B-4bit", "mlx-community/Qwen3-8B-4bit"),
+            ("Qwen3.5-9B-4bit", "mlx-community/Qwen3.5-9B-4bit"),
+            ("Qwen2.5-7B-Instruct-4bit", "mlx-community/Qwen2.5-7B-Instruct-4bit"),
+            // Vision Language Models (VLM)
+            ("Qwen2.5-VL-3B-Instruct-4bit", "mlx-community/Qwen2.5-VL-3B-Instruct-4bit"),
+            ("SmolVLM-500M-Instruct-bf16", "mlx-community/SmolVLM-500M-Instruct-bf16"),
+        ]
+        #if os(macOS)
+        // Large models (macOS only - need 16GB+ RAM)
+        models.append(("gemma-3-12b-it-4bit", "mlx-community/gemma-3-12b-it-4bit"))
+        models.append(("Qwen3.5-27B-4bit", "mlx-community/Qwen3.5-27B-4bit"))
+        models.append(("Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit", "mlx-community/Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit"))
+        models.append(("gemma-3-27b-it-4bit", "mlx-community/gemma-3-27b-it-4bit"))
+        #endif
+        return models
+    }()
     
     var body: some View {
         #if os(macOS)
@@ -115,22 +130,22 @@ struct ModelManagementView: View {
                             HStack {
                                 Text("Gemma 3 4B")
                                     .font(.headline)
-                                if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
+                                if appIntentsModel == "gemma-3-4b-it-4bit" {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundColor(.purple)
                                         .font(.caption)
                                 }
-                                if isLocalVisionEnabled && mmprojManager.modelHasVisionSupport("gemma-3-4b-it-Q4_K_M.gguf") {
+                                if isLocalVisionEnabled && mmprojManager.modelHasVisionSupport("gemma-3-4b-it-4bit") {
                                     Image(systemName: "eye.circle.fill")
                                         .foregroundColor(.blue)
                                         .font(.caption)
                                 }
                             }
                             HStack {
-                                Text("~2.5 GB • Bundled")
+                                Text("~2.5 GB • Bundled (MLX)")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
-                                if isLocalVisionEnabled, let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
+                                if isLocalVisionEnabled, let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") {
                                     Text("• \(mmprojName)")
                                         .font(.caption)
                                         .foregroundColor(.blue)
@@ -153,9 +168,9 @@ struct ModelManagementView: View {
                                 Menu {
                                     ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
                                         Button {
-                                            mmprojManager.setMmproj(mmprojName, forModel: "gemma-3-4b-it-Q4_K_M.gguf")
+                                            mmprojManager.setMmproj(mmprojName, forModel: "gemma-3-4b-it-4bit")
                                         } label: {
-                                            if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") == mmprojName {
+                                            if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") == mmprojName {
                                                 Label(mmprojName, systemImage: "checkmark")
                                             } else {
                                                 Text(mmprojName)
@@ -163,16 +178,16 @@ struct ModelManagementView: View {
                                         }
                                     }
 
-                                    if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") != nil {
+                                    if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") != nil {
                                         Divider()
                                         Button(role: .destructive) {
-                                            mmprojManager.removeMmprojAssociation(forModel: "gemma-3-4b-it-Q4_K_M.gguf")
+                                            mmprojManager.removeMmprojAssociation(forModel: "gemma-3-4b-it-4bit")
                                         } label: {
                                             Label("Remove Vision", systemImage: "eye.slash")
                                         }
                                     }
                                 } label: {
-                                    if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
+                                    if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") {
                                         Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
                                     } else {
                                         Label("Set Vision Model", systemImage: "eye.circle")
@@ -183,10 +198,10 @@ struct ModelManagementView: View {
                             Divider()
                         }
                         Button {
-                            appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
-                            UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
+                            appIntentsModel = "gemma-3-4b-it-4bit"
+                            UserDefaults.standard.set("gemma-3-4b-it-4bit", forKey: "AppIntentsModel")
                         } label: {
-                            if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
+                            if appIntentsModel == "gemma-3-4b-it-4bit" {
                                 Label("Using for Siri & Shortcuts", systemImage: "checkmark")
                             } else {
                                 Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
@@ -321,7 +336,7 @@ struct ModelManagementView: View {
                         HStack {
                             Text(model.0)
                             Spacer()
-                            if let progress = activeDownloads["\(model.0).gguf"] {
+                            if let progress = downloader.activeDownloads[model.0] {
                                 // Show download progress for this specific model
                                 HStack(spacing: 4) {
                                     ProgressView(value: progress)
@@ -332,7 +347,7 @@ struct ModelManagementView: View {
                                         .foregroundColor(.secondary)
                                         .frame(width: 35)
                                 }
-                            } else if downloadedModels.contains(where: { $0.name == "\(model.0).gguf" }) {
+                            } else if downloadedModels.contains(where: { $0.name == model.0 }) {
                                 Text("Downloaded")
                                     .font(.caption)
                                     .foregroundColor(.green)
@@ -396,17 +411,42 @@ struct ModelManagementView: View {
                                 #endif
                                 .disableAutocorrection(true)
                             
-                            TextField("Download URL", text: $customModelURL)
+                            TextField("HuggingFace Repo ID or URL", text: $customModelURL)
                                 #if os(iOS)
                                 .autocapitalization(.none)
                                 #endif
                                 .disableAutocorrection(true)
+                                .onChange(of: customModelURL) { newValue in
+                                    // Auto-extract repo ID from HuggingFace URLs
+                                    // e.g., https://huggingface.co/mlx-community/model-name → mlx-community/model-name
+                                    let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if trimmed.contains("huggingface.co/") {
+                                        let parts = trimmed.components(separatedBy: "huggingface.co/")
+                                        if let pathPart = parts.last {
+                                            // Remove trailing slashes, query params, tree/main paths
+                                            var repoPath = pathPart
+                                                .components(separatedBy: "?").first ?? pathPart
+                                            repoPath = repoPath.components(separatedBy: "/tree/").first ?? repoPath
+                                            repoPath = repoPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                                            // Should be "org/model-name" format (exactly 2 path components)
+                                            let pathComponents = repoPath.split(separator: "/").map(String.init)
+                                            if pathComponents.count >= 2 {
+                                                let repoID = "\(pathComponents[0])/\(pathComponents[1])"
+                                                customModelURL = repoID
+                                                // Auto-fill model name if empty
+                                                if customModelName.isEmpty {
+                                                    customModelName = pathComponents[1]
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                         }
                         
                         // Show download progress for custom URL downloads
-                        if let customDownloadName = activeDownloads.keys.first(where: { key in
-                            !availableModels.contains { "\($0.0).gguf" == key }
-                        }), let progress = activeDownloads[customDownloadName] {
+                        if let customDownloadName = downloader.activeDownloads.keys.first(where: { key in
+                            !availableModels.contains { $0.0 == key }
+                        }), let progress = downloader.activeDownloads[customDownloadName] {
                             Section("Download Progress") {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text("Downloading \(customDownloadName.replacingOccurrences(of: ".gguf", with: ""))...")
@@ -420,7 +460,7 @@ struct ModelManagementView: View {
                         }
                         
                         Section {
-                            Text("Enter a direct download URL to a GGUF model or mmproj file. Files with 'mmproj' in the name will be saved as vision projections.")
+                            Text("Enter a HuggingFace repo ID (e.g., mlx-community/model-name) or a direct download URL. MLX models from mlx-community are recommended for best performance on Apple Silicon.")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -443,7 +483,7 @@ struct ModelManagementView: View {
                                 }
                             }
                         }
-                        .disabled(customModelURL.isEmpty || customModelName.isEmpty || !activeDownloads.isEmpty)
+                        .disabled(customModelURL.isEmpty || customModelName.isEmpty || !downloader.activeDownloads.isEmpty)
                     )
                     #else
                     .toolbar {
@@ -465,7 +505,7 @@ struct ModelManagementView: View {
                                     }
                                 }
                             }
-                            .disabled(customModelURL.isEmpty || customModelName.isEmpty || !activeDownloads.isEmpty)
+                            .disabled(customModelURL.isEmpty || customModelName.isEmpty || !downloader.activeDownloads.isEmpty)
                         }
                     }
                     #endif
@@ -502,22 +542,22 @@ struct ModelManagementView: View {
                         Text("Gemma 3 4B")
                             .font(.system(.body, design: .default))
                             .fontWeight(.medium)
-                        if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
+                        if appIntentsModel == "gemma-3-4b-it-4bit" {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.purple)
                                 .font(.caption)
                         }
-                        if mmprojManager.modelHasVisionSupport("gemma-3-4b-it-Q4_K_M.gguf") {
+                        if mmprojManager.modelHasVisionSupport("gemma-3-4b-it-4bit") {
                             Image(systemName: "eye.circle.fill")
                                 .foregroundColor(.blue)
                                 .font(.caption)
                         }
                     }
                     HStack {
-                        Text("~2.5 GB • Bundled")
+                        Text("~2.5 GB • Bundled (MLX)")
                             .font(.caption)
                             .foregroundColor(.secondary)
-                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
+                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") {
                             Text("• \(mmprojName)")
                                 .font(.caption)
                                 .foregroundColor(.blue)
@@ -541,25 +581,25 @@ struct ModelManagementView: View {
                     Menu {
                         ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
                             Button {
-                                mmprojManager.setMmproj(mmprojName, forModel: "gemma-3-4b-it-Q4_K_M.gguf")
+                                mmprojManager.setMmproj(mmprojName, forModel: "gemma-3-4b-it-4bit")
                             } label: {
-                                if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") == mmprojName {
+                                if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") == mmprojName {
                                     Label(mmprojName, systemImage: "checkmark")
                                 } else {
                                     Text(mmprojName)
                                 }
                             }
                         }
-                        if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") != nil {
+                        if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") != nil {
                             Divider()
                             Button(role: .destructive) {
-                                mmprojManager.removeMmprojAssociation(forModel: "gemma-3-4b-it-Q4_K_M.gguf")
+                                mmprojManager.removeMmprojAssociation(forModel: "gemma-3-4b-it-4bit")
                             } label: {
                                 Label("Remove Vision", systemImage: "eye.slash")
                             }
                         }
                     } label: {
-                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-Q4_K_M.gguf") {
+                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") {
                             Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
                         } else {
                             Label("Set Vision Model", systemImage: "eye.circle")
@@ -568,10 +608,10 @@ struct ModelManagementView: View {
                 }
                 Divider()
                 Button {
-                    appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
-                    UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
+                    appIntentsModel = "gemma-3-4b-it-4bit"
+                    UserDefaults.standard.set("gemma-3-4b-it-4bit", forKey: "AppIntentsModel")
                 } label: {
-                    if appIntentsModel == "gemma-3-4b-it-Q4_K_M.gguf" {
+                    if appIntentsModel == "gemma-3-4b-it-4bit" {
                         Label("Using for Siri & Shortcuts", systemImage: "checkmark")
                     } else {
                         Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
@@ -694,7 +734,7 @@ struct ModelManagementView: View {
                     Text(model.0)
                         .font(.system(.body, design: .monospaced))
                     Spacer()
-                    if let progress = activeDownloads["\(model.0).gguf"] {
+                    if let progress = downloader.activeDownloads[model.0] {
                         // Show download progress for this specific model
                         HStack(spacing: 8) {
                             ProgressView(value: progress)
@@ -705,7 +745,7 @@ struct ModelManagementView: View {
                                 .foregroundColor(.secondary)
                                 .frame(width: 40)
                         }
-                    } else if downloadedModels.contains(where: { $0.name == "\(model.0).gguf" }) {
+                    } else if downloadedModels.contains(where: { $0.name == model.0 }) {
                         Label("Downloaded", systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundColor(.green)
@@ -758,14 +798,23 @@ struct ModelManagementView: View {
     private var mmprojSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Vision Support (mmproj)")
+                Text("Vision Support")
                     .font(.headline)
-                Image(systemName: "eye.circle")
+                Image(systemName: "eye.circle.fill")
                     .foregroundColor(.blue)
             }
             .padding(.horizontal)
 
-            MmprojListView()
+            VStack(alignment: .leading, spacing: 8) {
+                Text("MLX VLM (Vision Language Model) models have built-in vision support — no separate mmproj file is needed!")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Text("Models with 'VL' or 'VLM' in the name support image understanding natively.")
+                    .font(.caption)
+                    .foregroundColor(.blue)
+            }
+            .padding(.horizontal)
         }
     }
 
@@ -798,7 +847,7 @@ struct ModelManagementView: View {
                         }
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(customModelURL.isEmpty || customModelName.isEmpty || !activeDownloads.isEmpty)
+                    .disabled(customModelURL.isEmpty || customModelName.isEmpty || !downloader.activeDownloads.isEmpty)
                 }
             }
             .padding()
@@ -813,15 +862,36 @@ struct ModelManagementView: View {
                         .textFieldStyle(.roundedBorder)
                         .disableAutocorrection(true)
                     
-                    TextField("Download URL", text: $customModelURL)
+                    TextField("HuggingFace Repo ID or URL", text: $customModelURL)
                         .textFieldStyle(.roundedBorder)
                         .disableAutocorrection(true)
+                        .onChange(of: customModelURL) { newValue in
+                            // Auto-extract repo ID from HuggingFace URLs
+                            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if trimmed.contains("huggingface.co/") {
+                                let parts = trimmed.components(separatedBy: "huggingface.co/")
+                                if let pathPart = parts.last {
+                                    var repoPath = pathPart
+                                        .components(separatedBy: "?").first ?? pathPart
+                                    repoPath = repoPath.components(separatedBy: "/tree/").first ?? repoPath
+                                    repoPath = repoPath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                                    let pathComponents = repoPath.split(separator: "/").map(String.init)
+                                    if pathComponents.count >= 2 {
+                                        let repoID = "\(pathComponents[0])/\(pathComponents[1])"
+                                        customModelURL = repoID
+                                        if customModelName.isEmpty {
+                                            customModelName = pathComponents[1]
+                                        }
+                                    }
+                                }
+                            }
+                        }
                 }
-                
+
                 // Show download progress for custom URL downloads
-                if let customDownloadName = activeDownloads.keys.first(where: { key in
-                    !availableModels.contains { "\($0.0).gguf" == key }
-                }), let progress = activeDownloads[customDownloadName] {
+                if let customDownloadName = downloader.activeDownloads.keys.first(where: { key in
+                    !availableModels.contains { $0.0 == key }
+                }), let progress = downloader.activeDownloads[customDownloadName] {
                     Section("Download Progress") {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Downloading \(customDownloadName.replacingOccurrences(of: ".gguf", with: ""))...")
@@ -836,7 +906,7 @@ struct ModelManagementView: View {
                 }
                 
                 Section {
-                    Text("Enter a direct download URL to a GGUF model or mmproj file. Files with 'mmproj' in the name will be saved as vision projections.")
+                    Text("Enter a HuggingFace repo ID (e.g., mlx-community/model-name) or a direct download URL. MLX models from mlx-community are recommended for best performance on Apple Silicon.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -849,196 +919,137 @@ struct ModelManagementView: View {
     #endif
     
     private func loadDownloadedModels() {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        var models: [(name: String, size: String)] = []
 
-        do {
-            let contents = try FileManager.default.contentsOfDirectory(at: documentsPath, includingPropertiesForKeys: [.fileSizeKey])
+        // 1. MLX models stored in ~/Documents/mlx-models/ as directories (or symlinks to directories)
+        let modelsDir = MLXModelDownloader.modelsDirectory
+        if let contents = try? FileManager.default.contentsOfDirectory(
+            at: modelsDir,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) {
+            for url in contents {
+                // Resolve symlinks so we can find config.json and calculate size
+                let resolved = url.resolvingSymlinksInPath()
+                let configPath = resolved.appendingPathComponent("config.json")
+                guard FileManager.default.fileExists(atPath: configPath.path) else { continue }
+                guard url.lastPathComponent != MLXModelRegistry.bundledModelName else { continue }
 
-            downloadedModels = contents.compactMap { url in
-                guard url.pathExtension == "gguf" else { return nil }
+                let totalSize = directorySize(resolved)
+                let sizeString = ByteCountFormatter.string(fromByteCount: Int64(totalSize), countStyle: .file)
+                models.append((name: url.lastPathComponent, size: sizeString))
+            }
+        }
 
-                // Exclude bundled model (may be copied to Documents on iOS for mmap compatibility)
-                // It's already shown separately as "Gemma 3 4B (Bundled)"
-                guard url.lastPathComponent != "gemma-3-4b-it-Q4_K_M.gguf" else { return nil }
-
+        // 2. Legacy GGUF files in ~/Documents/
+        if let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+           let contents = try? FileManager.default.contentsOfDirectory(at: docsURL, includingPropertiesForKeys: [.fileSizeKey]) {
+            for url in contents {
+                guard url.pathExtension == "gguf" else { continue }
                 let resourceValues = try? url.resourceValues(forKeys: [.fileSizeKey])
                 let fileSize = resourceValues?.fileSize ?? 0
-                let formatter = ByteCountFormatter()
-                formatter.countStyle = .binary
-                let sizeString = formatter.string(fromByteCount: Int64(fileSize))
-
-                return (name: url.lastPathComponent, size: sizeString)
+                let sizeString = ByteCountFormatter.string(fromByteCount: Int64(fileSize), countStyle: .file)
+                models.append((name: url.lastPathComponent, size: "\(sizeString) • GGUF (legacy)"))
             }
-        } catch {
-            print("Error loading models: \(error)")
         }
+
+        downloadedModels = models
+    }
+
+    private func directorySize(_ url: URL) -> UInt64 {
+        // Resolve symlinks to get the real directory path
+        let resolved = url.resolvingSymlinksInPath()
+        guard let enumerator = FileManager.default.enumerator(
+            at: resolved,
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+
+        var totalSize: UInt64 = 0
+        for case let fileURL as URL in enumerator {
+            let fileResolved = fileURL.resolvingSymlinksInPath()
+            guard let resourceValues = try? fileResolved.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                  resourceValues.isRegularFile == true,
+                  let fileSize = resourceValues.fileSize else { continue }
+            totalSize += UInt64(fileSize)
+        }
+        return totalSize
     }
     
     private func deleteModel(_ name: String) {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let modelPath = documentsPath.appendingPathComponent(name)
-        
-        do {
-            try FileManager.default.removeItem(at: modelPath)
+        var deleted = false
+
+        // Try MLX models directory first (~/Documents/mlx-models/)
+        let modelDir = MLXModelDownloader.modelsDirectory.appendingPathComponent(name)
+        if FileManager.default.fileExists(atPath: modelDir.path) {
+            do {
+                try FileManager.default.removeItem(at: modelDir)
+                deleted = true
+            } catch {
+                print("Error deleting MLX model: \(error)")
+            }
+        }
+
+        // Try legacy GGUF files in ~/Documents/
+        if !deleted, name.hasSuffix(".gguf"),
+           let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            let ggufPath = docsURL.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: ggufPath.path) {
+                do {
+                    try FileManager.default.removeItem(at: ggufPath)
+                    deleted = true
+                } catch {
+                    print("Error deleting GGUF model: \(error)")
+                }
+            }
+        }
+
+        if deleted {
             loadDownloadedModels()
-            
+
             // If deleted model was selected, switch to default
             if name == selectedLocalModel {
-                selectedLocalModel = "gemma-3-4b-it-Q4_K_M.gguf"
-                UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "SelectedLocalModel")
+                selectedLocalModel = MLXModelRegistry.bundledModelName
+                UserDefaults.standard.set(MLXModelRegistry.bundledModelName, forKey: "SelectedLocalModel")
             }
-            
+
             // If deleted model was the App Intents model, reset to bundled model
             if name == appIntentsModel {
-                appIntentsModel = "gemma-3-4b-it-Q4_K_M.gguf"
-                UserDefaults.standard.set("gemma-3-4b-it-Q4_K_M.gguf", forKey: "AppIntentsModel")
+                appIntentsModel = MLXModelRegistry.bundledModelName
+                UserDefaults.standard.set(MLXModelRegistry.bundledModelName, forKey: "AppIntentsModel")
             }
-        } catch {
-            print("Error deleting model: \(error)")
         }
     }
     
     private func downloadModel(name: String, url: String) async {
-        guard let downloadURL = URL(string: url) else { return }
+        // For MLX models, 'url' is actually a HuggingFace repo ID (e.g., "mlx-community/gemma-3-4b-it-4bit")
+        let modelName = name
 
-        // Detect if this is an mmproj file based on name or URL
-        let isMmproj = name.lowercased().contains("mmproj") || url.lowercased().contains("mmproj")
-
-        // Determine filename - use .gguf extension (mmproj files are also .gguf format)
-        let fileName = name.hasSuffix(".gguf") ? name : "\(name).gguf"
-
-        // Check if already downloading this model
-        if activeDownloads[fileName] != nil {
-            print("Already downloading \(fileName)")
+        // Check if already downloading
+        if downloader.activeDownloads[modelName] != nil {
+            print("Already downloading \(modelName)")
             return
         }
 
-        // Add to active downloads
-        await MainActor.run {
-            activeDownloads[fileName] = 0
-        }
-
-        // Determine destination directory based on file type
-        let destinationURL: URL
-
-        if isMmproj {
-            // Save to mmproj directory
-            let mmprojDir = LlamaMultimodalManager.shared.mmprojDirectory()
-            try? FileManager.default.createDirectory(at: mmprojDir, withIntermediateDirectories: true)
-            destinationURL = mmprojDir.appendingPathComponent(fileName)
-            print("Downloading mmproj to: \(destinationURL.path)")
-        } else {
-            // Save to documents directory for regular models
-            let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-            destinationURL = documentsPath.appendingPathComponent(fileName)
-        }
-        
-        // Check if file already exists
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            await MainActor.run {
-                self.activeDownloads.removeValue(forKey: fileName)
-                if isMmproj {
-                    LlamaMultimodalManager.shared.refreshMmprojList()
-                } else {
-                    self.loadDownloadedModels()
-                }
-            }
+        // Check if already downloaded
+        if downloader.isModelDownloaded(modelName) {
+            print("Model \(modelName) already downloaded")
+            await MainActor.run { self.loadDownloadedModels() }
             return
         }
-        
-        // Create a unique session for each download to prevent conflicts
-        // Each session with its own delegate is independent
-        
-        // Create a completion handler for the download
-        final class DownloadState: @unchecked Sendable {
-            private var _completed = false
-            private let queue = DispatchQueue(label: "download.state.\(UUID().uuidString)")
-            
-            var isCompleted: Bool {
-                queue.sync { _completed }
-            }
-            
-            func setCompleted() {
-                queue.sync { _completed = true }
-            }
-        }
-        
-        let downloadState = DownloadState()
-        
-        // Use URLSessionDownloadTask for proper progress tracking
-        let delegate = DownloadDelegate(
-            progressHandler: { progress in
-                Task { @MainActor in
-                    self.activeDownloads[fileName] = progress
-                }
-            },
-            destinationURL: destinationURL
-        )
-        
-        // Add completion handler to delegate
-        delegate.completionHandler = {
-            downloadState.setCompleted()
-        }
-        
-        // Create a unique session configuration for this download
-        let configuration = URLSessionConfiguration.default
-        // Note: identifier is read-only, but we don't need it for uniqueness
-        // Each session with its own delegate is already independent
-        
-        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        
-        // Start download task
-        let downloadTask = session.downloadTask(with: downloadURL)
-        downloadTask.resume()
-        
-        // Poll for completion with timeout
-        var timeoutCounter = 0
-        while timeoutCounter < 600 { // 10 minute timeout (600 * 1 second)
-            do {
-                try await Task.sleep(nanoseconds: 1_000_000_000) // Sleep for 1 second
-            } catch {
-                break
-            }
-            
-            if downloadState.isCompleted {
-                break
-            }
-            
-            timeoutCounter += 1
-        }
-        
-        if timeoutCounter >= 600 {
-            print("Download timed out for \(fileName)")
-            downloadTask.cancel()
-        }
-        
-        // Check if file was successfully saved by the delegate
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            print("Model \(fileName) downloaded and verified at: \(destinationURL.path)")
-            
-            // Verify file size
-            if let attributes = try? FileManager.default.attributesOfItem(atPath: destinationURL.path),
-               let fileSize = attributes[.size] as? Int64 {
-                let formatter = ByteCountFormatter()
-                formatter.countStyle = .binary
-                print("Downloaded file size for \(fileName): \(formatter.string(fromByteCount: fileSize))")
-            }
-        } else {
-            print("Model download failed for \(fileName) - file not found at destination")
-        }
-        
-        await MainActor.run {
-            self.activeDownloads.removeValue(forKey: fileName)
-            if isMmproj {
-                LlamaMultimodalManager.shared.refreshMmprojList()
-            } else {
-                self.loadDownloadedModels()
-                // Auto-assign template for models that need special formatting
-                TemplateAutoAssignment.assignTemplateIfNeeded(forModel: fileName)
-            }
+
+        do {
+            // Downloads and tracks progress via downloader.activeDownloads
+            let _ = try await downloader.downloadModel(repoID: url, modelName: modelName)
+            print("✅ Model \(modelName) downloaded successfully")
+        } catch {
+            print("❌ Model download failed for \(modelName): \(error)")
         }
 
-        session.invalidateAndCancel()
+        await MainActor.run {
+            self.loadDownloadedModels()
+            TemplateAutoAssignment.assignTemplateIfNeeded(forModel: modelName)
+        }
     }
 }
 
@@ -1132,7 +1143,7 @@ struct ModelParamTuningView: View {
     @ViewBuilder
     private var parameterControls: some View {
         Section {
-            Text(modelName.replacingOccurrences(of: ".gguf", with: ""))
+            Text(modelName)
                 .font(.headline)
                 .foregroundColor(.secondary)
         }

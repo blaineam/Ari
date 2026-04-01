@@ -20,8 +20,12 @@
 		0D0ED0C72BB290DF009D69C2 /* MessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */; };
 		0D0ED0C92BB290FB009D69C2 /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C82BB290FB009D69C2 /* MessageView.swift */; };
 		0D123ABC2ECDAB120073E9B5 /* LlamaMultimodal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */; };
-		0D15940B2F3D0C8700B38D52 /* llama.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0D1594072F3D08DA00B38D52 /* llama.xcframework */; };
-		0D15940C2F3D0C8700B38D52 /* llama.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 0D1594072F3D08DA00B38D52 /* llama.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		0DMLX00010000000000000001 /* MLXInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMLX00010000000000000002 /* MLXInference.swift */; };
+		0DMLX00040000000000000001 /* MLX in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000001 /* MLX */; };
+		0DMLX00040000000000000002 /* MLXRandom in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000002 /* MLXRandom */; };
+		0DMLX00040000000000000003 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000003 /* MLXLLM */; };
+		0DMLX00040000000000000004 /* MLXVLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000004 /* MLXVLM */; };
+		0DMLX00040000000000000005 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000005 /* MLXLMCommon */; };
 		0D2095DE2BB2A38E00DE8ED4 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */; };
 		0D26740D2EA29F40005A432E /* PassphraseManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26740C2EA29F40005A432E /* PassphraseManager.swift */; };
 		0D26740E2EA29F40005A432E /* PassphraseManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26740B2EA29F40005A432E /* PassphraseManagementView.swift */; };
@@ -85,7 +89,7 @@
 		0DA924252E78C5B000912461 /* Ari.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0DA924242E78C5B000912461 /* Ari.icon */; };
 		0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0DC330FA2F6382D80049BCD3 /* MediaStream */; };
 		0DE8359D2ECFC1D10007EDE8 /* OpenCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */; };
-		0DF7B0E02EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf in Resources */ = {isa = PBXBuildFile; fileRef = 0DF7B0DF2EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf */; };
+		0DMLX00010000000000000003 /* gemma-3-4b-it-4bit in Resources */ = {isa = PBXBuildFile; fileRef = 0DMLX00010000000000000004 /* gemma-3-4b-it-4bit */; };
 		0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA012F5CB00100000001 /* FileVersionStore.swift */; };
 		0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA042F5CB00100000004 /* NotificationManager.swift */; };
 		0DFFAA052F5CB00100000005 /* LSPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA062F5CB00100000006 /* LSPManager.swift */; };
@@ -121,8 +125,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				0D15940C2F3D0C8700B38D52 /* llama.xcframework in Embed Frameworks */,
-			);
+				);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -143,7 +146,7 @@
 		0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageCell.swift; sourceTree = "<group>"; };
 		0D0ED0C82BB290FB009D69C2 /* MessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageView.swift; sourceTree = "<group>"; };
 		0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LlamaMultimodal.swift; sourceTree = "<group>"; };
-		0D1594072F3D08DA00B38D52 /* llama.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = llama.xcframework; sourceTree = "<group>"; };
+		0DMLX00010000000000000002 /* MLXInference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MLXInference.swift; sourceTree = "<group>"; };
 		0D18BD6B2D5B24A600C82812 /* Ari-Direct-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Ari-Direct-Info.plist"; path = "/Users/blainemiller/Documents/mine/Personal/Apps/Ari/Ari/Ari/Ari-Direct-Info.plist"; sourceTree = "<absolute>"; };
 		0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		0D26740B2EA29F40005A432E /* PassphraseManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassphraseManagementView.swift; sourceTree = "<group>"; };
@@ -198,7 +201,7 @@
 		0DDC13C52F0274000066727E /* AriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DDC13F12F0274130066727E /* AriUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCodeManager.swift; sourceTree = "<group>"; };
-		0DF7B0DF2EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "gemma-3-4b-it-Q4_K_M.gguf"; sourceTree = "<group>"; };
+		0DMLX00010000000000000004 /* gemma-3-4b-it-4bit */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "gemma-3-4b-it-4bit"; sourceTree = "<group>"; };
 		0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0DFACDC82BB2DD5C00257687 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		0DFFAA012F5CB00100000001 /* FileVersionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileVersionStore.swift; sourceTree = "<group>"; };
@@ -242,7 +245,11 @@
 				0D4BEDED2ED27F6500966750 /* MediaStream in Frameworks */,
 				0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */,
 				0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */,
-				0D15940B2F3D0C8700B38D52 /* llama.xcframework in Frameworks */,
+				0DMLX00040000000000000001 /* MLX in Frameworks */,
+				0DMLX00040000000000000002 /* MLXRandom in Frameworks */,
+				0DMLX00040000000000000003 /* MLXLLM in Frameworks */,
+				0DMLX00040000000000000004 /* MLXVLM in Frameworks */,
+				0DMLX00040000000000000005 /* MLXLMCommon in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -314,7 +321,6 @@
 				0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */,
 				0DA924242E78C5B000912461 /* Ari.icon */,
 				0DFACDC82BB2DD5C00257687 /* Info.plist */,
-				0D1594072F3D08DA00B38D52 /* llama.xcframework */,
 				0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */,
 				0D0ED0B12BB2894F009D69C2 /* ContentView.swift */,
 				0D0ED0B32BB28950009D69C2 /* Assets.xcassets */,
@@ -344,8 +350,9 @@
 		0D685C0A2E6169420073E9B5 /* Local */ = {
 			isa = PBXGroup;
 			children = (
-				0DF7B0DF2EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf */,
+				0DMLX00010000000000000004 /* gemma-3-4b-it-4bit */,
 				0D685C062E6113420073E9B5 /* LLM.swift */,
+				0DMLX00010000000000000002 /* MLXInference.swift */,
 				0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */,
 				0D94C87A2E5EBBA50029A9C6 /* TemplateCustomizationView.swift */,
 				0D94C8632E5E25E30029A9C6 /* ModelManagementView.swift */,
@@ -478,6 +485,11 @@
 				0DSPLASHPROD001F1E96080025 /* Splash */,
 				0D3A9CFB2F5E7D3900C071C1 /* LanguageClient */,
 				0DC330FA2F6382D80049BCD3 /* MediaStream */,
+				0DMLX00030000000000000001 /* MLX */,
+				0DMLX00030000000000000002 /* MLXRandom */,
+				0DMLX00030000000000000003 /* MLXLLM */,
+				0DMLX00030000000000000004 /* MLXVLM */,
+				0DMLX00030000000000000005 /* MLXLMCommon */,
 			);
 			productName = Ari;
 			productReference = 0D0ED0AC2BB2894F009D69C2 /* Ari.app */;
@@ -568,6 +580,8 @@
 				0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */,
 				0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */,
 				0DC330F92F6382D80049BCD3 /* XCRemoteSwiftPackageReference "MediaStream" */,
+				0DMLX00020000000000000001 /* XCRemoteSwiftPackageReference "mlx-swift" */,
+				0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0D0ED0AD2BB2894F009D69C2 /* Products */;
@@ -589,7 +603,7 @@
 				0DA924252E78C5B000912461 /* Ari.icon in Resources */,
 				0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */,
 				0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */,
-				0DF7B0E02EFF4BB600B272D5 /* gemma-3-4b-it-Q4_K_M.gguf in Resources */,
+				0DMLX00010000000000000003 /* gemma-3-4b-it-4bit in Resources */,
 				0D85A6792EA020EB004AD636 /* template.html in Resources */,
 				0D0ED0B42BB28950009D69C2 /* Assets.xcassets in Resources */,
 			);
@@ -622,6 +636,7 @@
 				D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */,
 				0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */,
 				0D685C072E6113420073E9B5 /* LLM.swift in Sources */,
+				0DMLX00010000000000000001 /* MLXInference.swift in Sources */,
 				0D79B6AC2F57A4A80025051D /* CodeSessionView.swift in Sources */,
 				0DAA11112FA7000100000001 /* GitDiffView.swift in Sources */,
 				0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */,
@@ -845,7 +860,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 406;
+				CURRENT_PROJECT_VERSION = 500;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -892,7 +907,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 4.1.0;
+				MARKETING_VERSION = 5.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -921,7 +936,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 406;
+				CURRENT_PROJECT_VERSION = 500;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -968,7 +983,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 4.1.0;
+				MARKETING_VERSION = 5.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -1186,6 +1201,22 @@
 				minimumVersion = 0.16.0;
 			};
 		};
+		0DMLX00020000000000000001 /* XCRemoteSwiftPackageReference "mlx-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/ml-explore/mlx-swift.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.29.1;
+			};
+		};
+		0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/ml-explore/mlx-swift-lm.git";
+			requirement = {
+				kind = branch;
+				branch = main;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1252,6 +1283,31 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */;
 			productName = Splash;
+		};
+		0DMLX00030000000000000001 /* MLX */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000001 /* XCRemoteSwiftPackageReference "mlx-swift" */;
+			productName = MLX;
+		};
+		0DMLX00030000000000000002 /* MLXRandom */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000001 /* XCRemoteSwiftPackageReference "mlx-swift" */;
+			productName = MLXRandom;
+		};
+		0DMLX00030000000000000003 /* MLXLLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLLM;
+		};
+		0DMLX00030000000000000004 /* MLXVLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXVLM;
+		};
+		0DMLX00030000000000000005 /* MLXLMCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLMCommon;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -8,6 +8,18 @@
 import Foundation
 import SwiftUI
 import Combine
+
+private extension String {
+    func append(toFile path: String) throws {
+        if let handle = FileHandle(forWritingAtPath: path) {
+            handle.seekToEndOfFile()
+            if let data = self.data(using: .utf8) { handle.write(data) }
+            handle.closeFile()
+        } else {
+            try self.write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+}
 #if os(iOS)
 import UIKit
 #else
@@ -92,13 +104,13 @@ class Bot: LLM {
     var lastUsedProvider: ModelProvider = .local
     var lastUsedModel: String = ""
 
-    // Store the actual local model name (e.g., "gemma-3-4b-it-Q4_K_M")
+    // Store the actual local model name (e.g., "gemma-3-4b-it-4bit")
     private var localModelName: String = "Local Model"
 
     /// Returns true if this Bot has a local LLM model loaded (not just a cloud model)
     /// Used for graceful termination handling to avoid Metal cleanup crashes
     var hasLocalModel: Bool {
-        return model != nil
+        return modelPath.isEmpty == false
     }
 
     // MARK: - Provider Concurrency Control
@@ -338,8 +350,8 @@ class Bot: LLM {
         // Extract and store the local model name from the path
         if let path = path, !path.isEmpty {
             let url = URL(fileURLWithPath: path)
-            // Get filename without extension (e.g., "gemma-3-4b-it-Q4_K_M" from "gemma-3-4b-it-Q4_K_M.gguf")
-            self.localModelName = url.deletingPathExtension().lastPathComponent
+            // Get directory name for MLX models (e.g., "gemma-3-4b-it-4bit")
+            self.localModelName = url.lastPathComponent
         }
 
         // CRITICAL: LOCK IN CURRENT SETTINGS AT BOT CREATION TIME
@@ -776,6 +788,8 @@ class Bot: LLM {
 
     @MainActor
     func respond(to input: String, with images: [NSImage], conversationID: UUID? = nil) async {
+        let debugPath = NSHomeDirectory() + "/ari_respond_debug.log"
+        try? "Bot.respond(macOS) ENTERED - useSelectedModel=\(useSelectedModel), provider=\(selectedCloudProvider.rawValue), input=\(input.prefix(40))\n".write(toFile: debugPath, atomically: true, encoding: .utf8)
         // Determine which provider will be used
         let providerToUse: ModelProvider = useSelectedModel ? selectedCloudProvider : .local
 
@@ -933,25 +947,28 @@ class Bot: LLM {
                 await selectedModelClient.setOutput(to: errorMessage)
             }
         } else {
-            // Use local model with image support
-            print("🤖 BOT: Using local model (should not happen in cloud mode)")
+            // Use local model
+            print("🤖 BOT: Using LOCAL model path")
+            let dp = debugPath
+            try? "Bot.respond(macOS): LOCAL path - calling super.respond, modelPath=\(modelPath)\n".append(toFile: dp)
             lastUsedProvider = .local
             lastUsedModel = self.localModelName
             await super.respond(to: input, with: images.first)
+            try? "Bot.respond(macOS): super.respond RETURNED, output=\(output.prefix(50))\n".append(toFile: dp)
         }
 
-        
+
         // Track successful bot response for app store rating
         AppStoreRatingManager.shared.incrementSignificantActionCount()
 
         // Request app store rating if appropriate (after successful interaction)
         AppStoreRatingManager.shared.requestReviewIfAppropriate()
-        
+
         working = false
         print("🤖 BOT: respond() completed - bot.response: \(response.count) chars, selectedModelClient.output: \(selectedModelClient.output.count) chars")
     }
     #endif
-    
+
     @Published private(set) var response: String = ""
     
     private var cloudOutputCancellable: AnyCancellable?

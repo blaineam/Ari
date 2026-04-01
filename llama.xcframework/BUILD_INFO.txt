@@ -1,5 +1,0 @@
-Built: Wed Feb 11 11:04:59 PST 2026
-Commit: 4d3daf8
-Version: master
-Features: Metal, Multimodal (CLIP/mtmd)
-Platforms: iOS (arm64), iOS Simulator (arm64/x86_64), macOS (arm64/x86_64)

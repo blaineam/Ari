@@ -9,7 +9,7 @@ import SwiftUI
 
 struct ContentView: View {
     @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = false
-    @AppStorage("SelectedLocalModel") private var selectedLocalModel: String = "gemma-3-4b-it-Q4_K_M.gguf"
+    @AppStorage("SelectedLocalModel") private var selectedLocalModel: String = "gemma-3-4b-it-4bit"
     @State private var bot: Bot? = nil
     @State private var previousLocalModel: String = ""
     @State private var isReloadingModel: Bool = false
@@ -52,39 +52,22 @@ struct ContentView: View {
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
 
         // First check if it's the bundled default model
-        if modelName == "gemma-3-4b-it-Q4_K_M.gguf" {
-            let documentsModelPath = documentsPath.appendingPathComponent(modelName).path
-
-            #if os(iOS)
-            // On iOS, mmap from app bundle fails for large files
-            // Copy bundled model to Documents on first launch
-            if FileManager.default.fileExists(atPath: documentsModelPath) {
-                return documentsModelPath
+        if modelName == "gemma-3-4b-it-4bit" {
+            if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-4bit", ofType: nil) {
+                return bundlePath
             }
-
-            if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") {
-                do {
-                    try FileManager.default.copyItem(atPath: bundlePath, toPath: documentsModelPath)
-                    return documentsModelPath
-                } catch {
-                    print("❌ iOS: Failed to copy model: \(error)")
-                }
-            }
-            #endif
-
-            return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
         }
 
-        // Otherwise check in documents directory
-        let modelPath = documentsPath.appendingPathComponent(modelName).path
+        // Otherwise check in mlx-models directory
+        let modelPath = documentsPath.appendingPathComponent("mlx-models").appendingPathComponent(modelName).path
 
-        // Verify the file exists
+        // Verify the directory exists
         if FileManager.default.fileExists(atPath: modelPath) {
             return modelPath
         }
 
-        // If model not found, fallback to bundled model (with iOS handling)
-        return getModelPath(for: "gemma-3-4b-it-Q4_K_M.gguf")
+        // If model not found, fallback to bundled model
+        return getModelPath(for: "gemma-3-4b-it-4bit")
     }
     
     var body: some View {
@@ -250,8 +233,8 @@ struct ContentView: View {
         }
         .onChange(of: selectedLocalModel) { oldValue, newValue in
             // Normalize model names for comparison (handle with/without .gguf extension)
-            let normalizedOld = oldValue.replacingOccurrences(of: ".gguf", with: "")
-            let normalizedNew = newValue.replacingOccurrences(of: ".gguf", with: "")
+            let normalizedOld = oldValue.replacingOccurrences(of: ".gguf", with: "").replacingOccurrences(of: "-4bit", with: "")
+            let normalizedNew = newValue.replacingOccurrences(of: ".gguf", with: "").replacingOccurrences(of: "-4bit", with: "")
 
             // Only recreate bot if we're using local models and the model actually changed
             if !useSelectedModel && normalizedNew != normalizedOld {

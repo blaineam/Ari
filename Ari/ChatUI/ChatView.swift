@@ -724,7 +724,7 @@ struct ChatView: View {
     }
     
     // MARK: - AppStorage for Models
-    @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-3-4b-it-Q4_K_M.gguf"
+    @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-3-4b-it-4bit"
     @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-4o"
     @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4"
     @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-4-20250514"
@@ -2396,11 +2396,11 @@ struct ChatView: View {
             Menu {
                 // Bundled model (always available, cannot be deleted)
                 Button(action: {
-                    switchToModel(provider: .local, model: "gemma-3-4b-it-Q4_K_M.gguf")
+                    switchToModel(provider: .local, model: "gemma-3-4b-it-4bit")
                 }) {
                     HStack {
                         Text("Gemma 3 4B (Bundled)")
-                        if !useSelectedModel && selectedLocalModel == "gemma-3-4b-it-Q4_K_M.gguf" {
+                        if !useSelectedModel && selectedLocalModel == "gemma-3-4b-it-4bit" {
                             Image(systemName: "checkmark")
                         }
                     }
@@ -2885,13 +2885,20 @@ struct ChatView: View {
                     scrollToBottom(with: proxy)
                 }
                 .onChange(of: scrollID) { _, _ in
-                    // Only scroll when explicitly triggered via scrollID
-                    scrollToBottom(with: proxy)
+                    // During streaming, use non-animated scroll to avoid jitter
+                    let isStreaming = loading || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false)
+                    scrollToBottom(with: proxy, animated: !isStreaming)
                 }
                 .onChange(of: chatModel.current?.messages.count) { oldValue, newValue in
                     // Scroll when message count changes (new message added)
-                    // Now uses debounced scrollToBottom, no extra delay needed
                     scrollToBottom(with: proxy)
+                }
+                .onChange(of: chatModel.current?.messages.last?.content) { _, _ in
+                    // Scroll during streaming as content updates (non-animated to avoid jitter)
+                    let isStreaming = loading || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false)
+                    if isStreaming {
+                        scrollToBottom(with: proxy, animated: false)
+                    }
                 }
                 // Scroll when remote approval cards or code session activity appear/change (iOS)
                 #if os(iOS)
@@ -4267,6 +4274,11 @@ struct ChatView: View {
                     }
                     #else
                     Button(action: {
+                        capturePhotoOnMacOS()
+                    }) {
+                        Label("Take Photo", systemImage: "camera.fill")
+                    }
+                    Button(action: {
                         selectImageOnMacOS()
                     }) {
                         Label("Attach Image", systemImage: "photo.on.rectangle")
@@ -5243,52 +5255,58 @@ struct ChatView: View {
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
 
         // First check if it's the bundled default model
-        if modelName == "gemma-3-4b-it-Q4_K_M.gguf" {
-            let documentsModelPath = documentsPath.appendingPathComponent(modelName).path
-
-            #if os(iOS)
-            // On iOS, mmap from app bundle fails for large files
-            // Copy bundled model to Documents on first launch
-            if FileManager.default.fileExists(atPath: documentsModelPath) {
-                return documentsModelPath
+        if modelName == "gemma-3-4b-it-4bit" {
+            if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-4bit", ofType: nil) {
+                return bundlePath
             }
-
-            if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") {
-                do {
-                    try FileManager.default.copyItem(atPath: bundlePath, toPath: documentsModelPath)
-                    return documentsModelPath
-                } catch {
-                    print("❌ iOS: Failed to copy model: \(error)")
-                }
-            }
-            #endif
-
-            return Bundle.main.path(forResource: "gemma-3-4b-it-Q4_K_M", ofType: "gguf") ?? ""
+            return ""
         }
 
-        // Otherwise check in documents directory
-        let modelPath = documentsPath.appendingPathComponent(modelName).path
+        // Otherwise check in Documents/mlx-models/ directory
+        let modelURL = documentsPath.appendingPathComponent("mlx-models").appendingPathComponent(modelName)
+        // Resolve symlinks (Hub library creates symlinks to its cache)
+        let resolvedPath = modelURL.resolvingSymlinksInPath().path
 
-        // Verify the file exists
-        if FileManager.default.fileExists(atPath: modelPath) {
-            return modelPath
+        // Verify the directory exists (follows symlinks)
+        if FileManager.default.fileExists(atPath: resolvedPath) {
+            return resolvedPath
         }
 
-        // If model not found, fallback to bundled model (with iOS handling)
-        return getModelPath(for: "gemma-3-4b-it-Q4_K_M.gguf")
+        // If model not found, fallback to bundled model
+        return getModelPath(for: "gemma-3-4b-it-4bit")
     }
 
     private func getDownloadedModels() -> [String] {
+        var models: [String] = []
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        do {
-            let contents = try FileManager.default.contentsOfDirectory(at: documentsPath, includingPropertiesForKeys: nil)
-            return contents
-                .filter { $0.pathExtension == "gguf" }
-                .map { $0.lastPathComponent }
-                .filter { $0 != "gemma-3-4b-it-Q4_K_M.gguf" } // Exclude bundled model from downloaded list
-        } catch {
-            return []
+
+        // 1. MLX models in ~/Documents/mlx-models/
+        let mlxModelsDir = documentsPath.appendingPathComponent("mlx-models")
+        if let contents = try? FileManager.default.contentsOfDirectory(
+            at: mlxModelsDir,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) {
+            for url in contents {
+                let name = url.lastPathComponent
+                // Resolve symlinks to check for config.json
+                let resolved = url.resolvingSymlinksInPath()
+                let configPath = resolved.appendingPathComponent("config.json")
+                if FileManager.default.fileExists(atPath: configPath.path),
+                   name != MLXModelRegistry.bundledModelName {
+                    models.append(name)
+                }
+            }
         }
+
+        // 2. Legacy GGUF files in ~/Documents/
+        if let contents = try? FileManager.default.contentsOfDirectory(at: documentsPath, includingPropertiesForKeys: nil) {
+            for url in contents where url.pathExtension == "gguf" {
+                models.append(url.lastPathComponent)
+            }
+        }
+
+        return models
     }
     
     // Microphone button helper functions - shared by iOS and macOS
@@ -5324,7 +5342,7 @@ struct ChatView: View {
         }
     }
     
-    private func scrollToBottom(with proxy: ScrollViewProxy) {
+    private func scrollToBottom(with proxy: ScrollViewProxy, animated: Bool = true) {
         guard autoScroll else { return }
 
         // Cancel any pending scroll
@@ -5332,15 +5350,20 @@ struct ChatView: View {
 
         // Create new debounced scroll work item
         let workItem = DispatchWorkItem {
-            withAnimation(.easeOut(duration: 0.2)) {
+            if animated {
+                withAnimation(.easeOut(duration: 0.15)) {
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+            } else {
                 proxy.scrollTo("bottom", anchor: .bottom)
             }
         }
 
         scrollDebounceWorkItem = workItem
 
-        // Execute after short delay to debounce rapid scroll calls
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: workItem)
+        // Longer debounce during streaming to avoid jitter from rapid token updates
+        let delay: Double = animated ? 0.05 : 0.1
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
     
     private func setupInitialState() {
@@ -5400,7 +5423,21 @@ struct ChatView: View {
         case .ollama:
             return true // Ollama supports vision with multimodal models like llava, llava-phi3, bakllava, etc.
         case .local:
-            // Vision is available for local models if enabled and an mmproj file is associated
+            // Check if this MLX model is a VLM (has built-in vision support)
+            let mn = selectedLocalModel.lowercased()
+            let isGemma3n = mn.contains("gemma-3n") || mn.contains("gemma3n")
+            let isMLXVLM = mn.contains("-vlm") || mn.contains("vlm-") ||
+                           mn.contains("vl-") || mn.contains("-vl-") ||
+                           mn.contains("smolvlm") || mn.contains("qwen2.5-vl") ||
+                           mn.contains("qwen2-vl") ||
+                           mn.contains("qwen3.5") || mn.contains("qwen3_5") ||
+                           (!isGemma3n && (mn.contains("gemma-3") || mn.contains("gemma3"))) ||
+                           mn.contains("paligemma")
+            if isMLXVLM { return true }
+            // Also check the model registry's isVLM flag
+            if let registryModel = MLXModelRegistry.availableModels.first(where: { $0.name == selectedLocalModel }),
+               registryModel.isVLM { return true }
+            // Legacy llama.cpp vision support
             guard isLocalVisionEnabled else { return false }
             return LlamaMultimodalManager.shared.modelHasVisionSupport(selectedLocalModel)
         case .drawThings:
@@ -7142,7 +7179,6 @@ struct ChatView: View {
         if isCurrentConversation {
             // Update current directly — didSet is lightweight when ID doesn't change
             self.chatModel.current = conversation
-            self.scrollID = UUID()
         }
         // Update the backing array (triggers @Published → SwiftUI refresh)
         if conversation.isPrivate {
@@ -8068,7 +8104,7 @@ struct ChatView: View {
 
         // CRITICAL: Check if switching to a different local model while another conversation is using a local model
         if provider == .local && !chatModel.conversationsUsingLocalModel.isEmpty {
-            let currentLocalModel = UserDefaults.standard.string(forKey: "SelectedLocalModel") ?? "gemma-3-4b-it-Q4_K_M.gguf"
+            let currentLocalModel = UserDefaults.standard.string(forKey: "SelectedLocalModel") ?? "gemma-3-4b-it-4bit"
 
             // Only show warning if switching to a DIFFERENT model
             if model != currentLocalModel {
@@ -11066,10 +11102,10 @@ struct ChatView: View {
     
     private func getLocalModelDisplayName(_ modelFilename: String) -> String {
         // Special case for bundled model
-        if modelFilename == "gemma-3-4b-it-Q4_K_M.gguf" {
+        if modelFilename == "gemma-3-4b-it-4bit" {
             return "Gemma 3 4B (Bundled)"
         }
-        // For other models, remove .gguf extension
+        // For other models, clean up display name
         return modelFilename.replacingOccurrences(of: ".gguf", with: "")
     }
     

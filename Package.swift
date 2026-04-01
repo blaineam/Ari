@@ -4,30 +4,50 @@
 import PackageDescription
 
 let package = Package(
-    name: "llama-cpp",
+    name: "mlx-swift-lm",
     platforms: [
         .iOS(.v16),
-        .macOS(.v13),
+        .macOS(.v14),
         .visionOS(.v1)
     ],
     products: [
         .library(
-            name: "llama",
-            targets: ["llama"]
+            name: "MLXInference",
+            targets: ["MLXInference"]
         )
     ],
+    dependencies: [
+        // MLX Swift - Apple's machine learning framework for Apple Silicon
+        .package(url: "https://github.com/ml-explore/mlx-swift.git", from: "0.29.1"),
+        // MLX Swift LM - High-level LLM and VLM inference
+        .package(url: "https://github.com/ml-explore/mlx-swift-examples.git", from: "2.29.0"),
+    ],
     targets: [
-        .binaryTarget(
-            name: "llama",
-            url: "https://github.com/ggml-org/llama.cpp/releases/download/b8192/llama-b8192-xcframework.zip",
-            checksum: "34750d8056be51d7a295c28a34cca21634c54e8c4d5072e79fca019ec99cc6fd"
+        .target(
+            name: "MLXInference",
+            dependencies: [
+                .product(name: "MLX", package: "mlx-swift"),
+                .product(name: "MLXRandom", package: "mlx-swift"),
+                .product(name: "MLXLLM", package: "mlx-swift-examples"),
+                .product(name: "MLXVLM", package: "mlx-swift-examples"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-examples"),
+            ]
         )
     ]
 )
 
-// MARK: - Update Instructions
-// To update llama.cpp to a new version:
-// 1. Go to https://github.com/ggml-org/llama.cpp/releases
-// 2. Find the latest release with an XCFramework (look for llama-bXXXX-xcframework.zip)
-// 3. Run: ./scripts/update-llama.sh bXXXX
-// 4. Or manually update the URL and checksum above (see LLAMA_UPDATE.md)
+// MARK: - Migration Notes (llama.cpp → MLX Swift)
+//
+// Previous: llama.xcframework binary target (GGUF models)
+// Current: mlx-swift + mlx-swift-examples SPM packages (safetensors models)
+//
+// Key differences:
+// - Models are directories (safetensors + config.json) not single GGUF files
+// - Vision models bundle their own encoder (no separate mmproj files)
+// - Native Apple Silicon optimization via Metal (faster than llama.cpp on Apple devices)
+// - Models from mlx-community on HuggingFace (pre-quantized for Apple Silicon)
+//
+// To add a new model:
+// 1. Find the model on https://huggingface.co/mlx-community
+// 2. Add it to MLXModelRegistry.availableModels in MLXInference.swift
+// 3. Users download via Model Management UI
