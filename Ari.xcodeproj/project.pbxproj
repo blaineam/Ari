@@ -89,7 +89,7 @@
 		0DA924252E78C5B000912461 /* Ari.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0DA924242E78C5B000912461 /* Ari.icon */; };
 		0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0DC330FA2F6382D80049BCD3 /* MediaStream */; };
 		0DE8359D2ECFC1D10007EDE8 /* OpenCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */; };
-		0DMLX00010000000000000003 /* gemma-3-4b-it-4bit in Resources */ = {isa = PBXBuildFile; fileRef = 0DMLX00010000000000000004 /* gemma-3-4b-it-4bit */; };
+
 		0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA012F5CB00100000001 /* FileVersionStore.swift */; };
 		0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA042F5CB00100000004 /* NotificationManager.swift */; };
 		0DFFAA052F5CB00100000005 /* LSPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA062F5CB00100000006 /* LSPManager.swift */; };
@@ -201,7 +201,7 @@
 		0DDC13C52F0274000066727E /* AriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DDC13F12F0274130066727E /* AriUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCodeManager.swift; sourceTree = "<group>"; };
-		0DMLX00010000000000000004 /* gemma-3-4b-it-4bit */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "gemma-3-4b-it-4bit"; sourceTree = "<group>"; };
+
 		0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		0DFACDC82BB2DD5C00257687 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		0DFFAA012F5CB00100000001 /* FileVersionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileVersionStore.swift; sourceTree = "<group>"; };
@@ -350,7 +350,7 @@
 		0D685C0A2E6169420073E9B5 /* Local */ = {
 			isa = PBXGroup;
 			children = (
-				0DMLX00010000000000000004 /* gemma-3-4b-it-4bit */,
+
 				0D685C062E6113420073E9B5 /* LLM.swift */,
 				0DMLX00010000000000000002 /* MLXInference.swift */,
 				0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */,
@@ -603,7 +603,7 @@
 				0DA924252E78C5B000912461 /* Ari.icon in Resources */,
 				0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */,
 				0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */,
-				0DMLX00010000000000000003 /* gemma-3-4b-it-4bit in Resources */,
+
 				0D85A6792EA020EB004AD636 /* template.html in Resources */,
 				0D0ED0B42BB28950009D69C2 /* Assets.xcassets in Resources */,
 			);
