@@ -318,7 +318,7 @@ class ChatModel: ObservableObject {
     }
 
     /// Load conversations asynchronously, keeping the main thread free
-    private func loadConversationsAsync() async {
+    func loadConversationsAsync() async {
         // Do all file I/O on background queue
         let result: (regular: [Conversation], private_: [Conversation], isPerFile: Bool) = await withCheckedContinuation { continuation in
             fileIOQueue.async { [self] in

@@ -37,6 +37,27 @@ public struct Chat: Identifiable, Hashable, Codable, Sendable {
 // MARK: - LLM (MLX-backed)
 
 open class LLM: ObservableObject {
+    /// Shared model cache — avoids reloading the same model on iPhone (OOM crash)
+    private static var sharedModelCache: [String: ModelContainer] = [:]
+    private static var sharedModelLoadTasks: [String: Task<ModelContainer?, Never>] = [:]
+    private static var sharedModelIsVLM: [String: Bool] = [:]
+
+    /// Register for iOS memory pressure notifications once at class load time
+    private static let memoryPressureObserver: AnyObject = {
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            print("⚠️ [MLX] Memory warning received — clearing GPU cache")
+            MLX.GPU.clearCache()
+        }
+        // Cap MLX's GPU allocator cache to 512MB so it doesn't hoard memory between generations
+        MLX.GPU.set(cacheLimit: 512 * 1024 * 1024)
+        print("🔧 [MLX] GPU cache limit set to 512MB")
+        return NSObject()
+    }()
+
     /// The MLX model container (text or vision)
     private var modelContainer: ModelContainer?
     /// Task that loads the model — await this before using modelContainer
@@ -86,6 +107,13 @@ open class LLM: ObservableObject {
 
     /// Whether this model has been loaded successfully
     public var isModelLoaded: Bool { modelContainer != nil }
+
+    /// Wait for the model to finish loading (if a load is in progress)
+    public func awaitModelLoad() async {
+        if let task = modelLoadTask {
+            await task.value
+        }
+    }
 
     /// Whether vision is available (MLX VLM models bundle their vision encoder)
     @MainActor
@@ -341,6 +369,7 @@ open class LLM: ObservableObject {
 
     /// Load the MLX model from the model directory (or GGUF file)
     /// MLX Swift supports both native safetensors directories AND GGUF files (Q4_0, Q4_1, Q8_0)
+    /// Uses a shared cache so the same model isn't loaded twice (critical on iPhone to avoid OOM)
     private func loadMLXModel() async {
         let loadLog = NSHomeDirectory() + "/ari_model_load.log"
         let ts = ISO8601DateFormatter().string(from: Date())
@@ -350,6 +379,38 @@ open class LLM: ObservableObject {
             print("❌ [MLX] modelPath is empty, skipping load")
             return
         }
+
+        // Ensure memory pressure observer and GPU cache limit are active
+        _ = LLM.memoryPressureObserver
+
+        // Check shared cache first — reuse already-loaded model container
+        let cacheKey = URL(fileURLWithPath: modelPath).standardizedFileURL.path
+        if let cached = LLM.sharedModelCache[cacheKey] {
+            print("✅ [MLX] Reusing cached model container for: \(modelPath)")
+            self.modelContainer = cached
+            if let cachedVLM = LLM.sharedModelIsVLM[cacheKey] {
+                self.isVLM = cachedVLM
+            }
+            ActiveBotTracker.shared.markLocalModelLoaded()
+            return
+        }
+
+        // Check if another instance is already loading this model — wait for it
+        if let existingTask = LLM.sharedModelLoadTasks[cacheKey] {
+            print("⏳ [MLX] Another instance is loading this model, waiting...")
+            let result = await existingTask.value
+            if let container = result {
+                self.modelContainer = container
+                if let cachedVLM = LLM.sharedModelIsVLM[cacheKey] {
+                    self.isVLM = cachedVLM
+                }
+                ActiveBotTracker.shared.markLocalModelLoaded()
+                print("✅ [MLX] Got model from concurrent load: \(modelPath)")
+                return
+            }
+            // Other load failed, fall through to try ourselves
+        }
+
         print("🔄 [MLX] Loading model: \(modelPath), isVLM: \(isVLM)")
 
         let modelURL = URL(fileURLWithPath: modelPath)
@@ -359,11 +420,10 @@ open class LLM: ObservableObject {
         if isGGUF {
             guard FileManager.default.fileExists(atPath: modelPath) else {
                 print("❌ [MLX] GGUF file not found: \(modelPath)")
+                LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
                 return
             }
             print("🔄 [MLX] Loading GGUF file directly: \(modelPath)")
-            // Note: MLX Swift's LLMModelFactory can handle GGUF files
-            // It supports Q4_0, Q4_1, Q8_0 natively; others are cast to float16
         } else {
             // For MLX native models: verify config.json exists (directories)
             let configPath = modelURL.appendingPathComponent("config.json")
@@ -377,6 +437,7 @@ open class LLM: ObservableObject {
                     if FileManager.default.fileExists(atPath: bundleURL.appendingPathComponent("config.json").path) {
                         print("🔄 [MLX] Trying bundled model at: \(bundlePath)")
                         self.modelPath = bundlePath
+                        LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
                         await loadMLXModel()
                         return
                     } else {
@@ -386,6 +447,7 @@ open class LLM: ObservableObject {
                     try? "❌ Bundle.main.path returned nil for '\(MLXModelRegistry.bundledModelName)'\n".append(toFile: loadLog)
                 }
                 print("❌ [MLX] Failed to find model at: \(modelPath)")
+                LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
                 return
             }
         }
@@ -393,7 +455,6 @@ open class LLM: ObservableObject {
         do {
             let configuration: ModelConfiguration
             if isGGUF {
-                // For GGUF: point to the file's parent directory with the GGUF filename
                 configuration = ModelConfiguration(directory: modelURL.deletingLastPathComponent())
             } else {
                 configuration = ModelConfiguration(directory: modelURL)
@@ -407,6 +468,8 @@ open class LLM: ObservableObject {
                     try? "Attempting VLM load...\n".append(toFile: loadLog)
                     let container = try await VLMModelFactory.shared.loadContainer(configuration: configuration)
                     self.modelContainer = container
+                    LLM.sharedModelCache[cacheKey] = container
+                    LLM.sharedModelIsVLM[cacheKey] = true
                     try? "✅ VLM load succeeded\n".append(toFile: loadLog)
                     print("✅ [MLX] VLM model loaded: \(modelPath)")
                 } catch {
@@ -416,6 +479,8 @@ open class LLM: ObservableObject {
                     let container = try await LLMModelFactory.shared.loadContainer(configuration: configuration)
                     self.modelContainer = container
                     self.isVLM = false
+                    LLM.sharedModelCache[cacheKey] = container
+                    LLM.sharedModelIsVLM[cacheKey] = false
                     try? "✅ LLM fallback succeeded\n".append(toFile: loadLog)
                     print("✅ [MLX] LLM model loaded (VLM fallback): \(modelPath)")
                 }
@@ -424,6 +489,8 @@ open class LLM: ObservableObject {
                     try? "Attempting LLM load...\n".append(toFile: loadLog)
                     let container = try await LLMModelFactory.shared.loadContainer(configuration: configuration)
                     self.modelContainer = container
+                    LLM.sharedModelCache[cacheKey] = container
+                    LLM.sharedModelIsVLM[cacheKey] = false
                     try? "✅ LLM load succeeded\n".append(toFile: loadLog)
                     print("✅ [MLX] LLM model loaded: \(modelPath)")
                 } catch {
@@ -433,14 +500,18 @@ open class LLM: ObservableObject {
                     let container = try await VLMModelFactory.shared.loadContainer(configuration: configuration)
                     self.modelContainer = container
                     self.isVLM = true
+                    LLM.sharedModelCache[cacheKey] = container
+                    LLM.sharedModelIsVLM[cacheKey] = true
                     try? "✅ VLM fallback succeeded\n".append(toFile: loadLog)
                     print("✅ [MLX] VLM model loaded (LLM fallback): \(modelPath)")
                 }
             }
 
+            LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
             // Mark that a local model was loaded
             ActiveBotTracker.shared.markLocalModelLoaded()
         } catch {
+            LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
             let loadLog = NSHomeDirectory() + "/ari_model_load.log"
             try? "❌ OUTER CATCH: \(error)\n".append(toFile: loadLog)
             print("❌ [MLX] Failed to load model with both VLM and LLM factories: \(error)")
@@ -484,17 +555,30 @@ open class LLM: ObservableObject {
         currentGenerationTask?.cancel()
         currentGenerationTask = nil
 
+        // Release instance reference but keep shared cache intact
+        // Other Bot instances may still be using the same model container
         modelContainer = nil
 
-        // Force MLX to release GPU memory
-        MLX.GPU.clearCache()
+        // Only clear GPU cache if no other instance is using any model
+        if LLM.sharedModelCache.isEmpty {
+            MLX.GPU.clearCache()
+        }
 
         self.output = ""
         self.history.removeAll()
 
         // DON'T clear template or preprocess!
         // These are needed for stop sequence detection even after cleanup
-        print("🧹 Cleanup complete - template and preprocess preserved, GPU cache cleared")
+        print("🧹 Cleanup complete - template and preprocess preserved")
+    }
+
+    /// Clear the shared model cache and release GPU memory (call when switching models)
+    public static func clearSharedModelCache() {
+        sharedModelCache.removeAll()
+        sharedModelLoadTasks.removeAll()
+        sharedModelIsVLM.removeAll()
+        MLX.GPU.clearCache()
+        print("🧹 Shared model cache cleared, GPU cache cleared")
     }
 
     public convenience init(
@@ -1064,6 +1148,8 @@ open class LLM: ObservableObject {
                     }
                 }
 
+                // Release activation/KV-cache memory after generation — keeps GPU footprint low
+                MLX.GPU.clearCache()
                 continuation.finish()
             }
         }

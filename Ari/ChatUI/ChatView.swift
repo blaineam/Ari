@@ -1064,7 +1064,7 @@ struct ChatView: View {
                                 }
                             } catch {}
 
-                            chatModel?.load()
+                            await chatModel?.loadConversationsAsync()
 
                             let updatedConversation = chatModel?.conversations.first(where: { $0.id == conversationID })
                                 ?? chatModel?.privateConversations.first(where: { $0.id == conversationID })
@@ -1084,7 +1084,7 @@ struct ChatView: View {
                     }
 
                     print("⚠️ Timed out waiting for conversation \(conversationID) to sync")
-                    chatModel?.load()
+                    await chatModel?.loadConversationsAsync()
                     if let updated = chatModel?.conversations.first(where: { $0.id == conversationID })
                         ?? chatModel?.privateConversations.first(where: { $0.id == conversationID }) {
                         if chatModel?.current?.id == conversationID {
@@ -5252,50 +5252,35 @@ struct ChatView: View {
 
     // MARK: - Helper Methods
     private func getModelPath(for modelName: String) -> String {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-
         // First check if it's the bundled default model
         if modelName == "gemma-3-4b-it-4bit" {
             if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-4bit", ofType: nil) {
                 return bundlePath
             }
-            return ""
         }
 
-        // Otherwise check in Documents/mlx-models/ directory
-        let modelURL = documentsPath.appendingPathComponent("mlx-models").appendingPathComponent(modelName)
-        // Resolve symlinks (Hub library creates symlinks to its cache)
-        let resolvedPath = modelURL.resolvingSymlinksInPath().path
-
-        // Verify the directory exists (follows symlinks)
-        if FileManager.default.fileExists(atPath: resolvedPath) {
-            return resolvedPath
+        // Check mlx-models/ and Hub cache via centralized resolver
+        if let resolved = MLXModelDownloader.resolveModelDirectory(modelName) {
+            return resolved.path
         }
 
-        // If model not found, fallback to bundled model
-        return getModelPath(for: "gemma-3-4b-it-4bit")
+        // If model not found, fallback to bundled model (but avoid infinite recursion)
+        if modelName != "gemma-3-4b-it-4bit" {
+            return getModelPath(for: "gemma-3-4b-it-4bit")
+        }
+
+        return ""
     }
 
     private func getDownloadedModels() -> [String] {
         var models: [String] = []
         let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
 
-        // 1. MLX models in ~/Documents/mlx-models/
-        let mlxModelsDir = documentsPath.appendingPathComponent("mlx-models")
-        if let contents = try? FileManager.default.contentsOfDirectory(
-            at: mlxModelsDir,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) {
-            for url in contents {
-                let name = url.lastPathComponent
-                // Resolve symlinks to check for config.json
-                let resolved = url.resolvingSymlinksInPath()
-                let configPath = resolved.appendingPathComponent("config.json")
-                if FileManager.default.fileExists(atPath: configPath.path),
-                   name != MLXModelRegistry.bundledModelName {
-                    models.append(name)
-                }
+        // 1. MLX models via centralized resolver (checks mlx-models/ and Hub cache)
+        let downloaded = MLXModelDownloader.shared.listDownloadedModels()
+        for model in downloaded {
+            if model.name != MLXModelRegistry.bundledModelName {
+                models.append(model.name)
             }
         }
 
@@ -6468,9 +6453,7 @@ struct ChatView: View {
             }
 
             // Trigger a reload of conversations from disk in case iCloud has synced the file
-            await MainActor.run {
-                chatModel.load()
-            }
+            await chatModel.loadConversationsAsync()
 
             try? await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
         }

@@ -49,8 +49,6 @@ struct ContentView: View {
     }
 
     private func getModelPath(for modelName: String) -> String {
-        let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-
         // First check if it's the bundled default model
         if modelName == "gemma-3-4b-it-4bit" {
             if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-4bit", ofType: nil) {
@@ -58,16 +56,18 @@ struct ContentView: View {
             }
         }
 
-        // Otherwise check in mlx-models directory
-        let modelPath = documentsPath.appendingPathComponent("mlx-models").appendingPathComponent(modelName).path
-
-        // Verify the directory exists
-        if FileManager.default.fileExists(atPath: modelPath) {
-            return modelPath
+        // Check mlx-models/ and Hub cache via centralized resolver
+        if let resolved = MLXModelDownloader.resolveModelDirectory(modelName) {
+            return resolved.path
         }
 
-        // If model not found, fallback to bundled model
-        return getModelPath(for: "gemma-3-4b-it-4bit")
+        // If model not found, fallback to bundled model (but avoid infinite recursion)
+        if modelName != "gemma-3-4b-it-4bit" {
+            return getModelPath(for: "gemma-3-4b-it-4bit")
+        }
+
+        // No model available at all — return empty string so LLM.init handles gracefully
+        return ""
     }
     
     var body: some View {

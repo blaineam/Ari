@@ -30,6 +30,8 @@ class DispatchQueueProcessor: ObservableObject {
 
     /// Track prompt IDs we've already handled completion for (avoid duplicate reloads)
     private var handledCompletions: Set<UUID> = []
+    /// Fallback dedup key (prompt IDs can change across decodes if missing from JSON)
+    private var handledCompletionKeys: Set<String> = []
 
     private var checkTimer: Timer?
     private let queueFilename = "DispatchQueue.json"
@@ -337,8 +339,11 @@ class DispatchQueueProcessor: ObservableObject {
                prompt.assignedDeviceID != nil,
                prompt.assignedDeviceID != currentDeviceID {
                 if prompt.status == .completed || prompt.status == .failed {
-                    if !handledCompletions.contains(prompt.id) {
+                    // Dedup by ID and by content key (IDs can change across decodes)
+                    let dedupKey = "\(prompt.conversationID?.uuidString ?? "")-\(prompt.prompt.prefix(80))-\(prompt.status.rawValue)"
+                    if !handledCompletions.contains(prompt.id) && !handledCompletionKeys.contains(dedupKey) {
                         handledCompletions.insert(prompt.id)
+                        handledCompletionKeys.insert(dedupKey)
                         print("📥 Remote prompt completed: \(prompt.prompt.prefix(50))... status=\(prompt.status.rawValue)")
                         onRemotePromptCompleted?(prompt)
                     }
