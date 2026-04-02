@@ -426,7 +426,7 @@ public class MLXModelDownloader: ObservableObject {
 
     @Published public var activeDownloads: [String: Double] = [:]
 
-    /// Get the local models directory
+    /// Get the local models directory (symlink target for downloads)
     public static var modelsDirectory: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         let modelsDir = docs.appendingPathComponent("mlx-models")
@@ -434,45 +434,121 @@ public class MLXModelDownloader: ObservableObject {
         return modelsDir
     }
 
+    /// Get the Hub library cache directory where models are actually downloaded
+    public static var hubCacheDirectory: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        return docs.appendingPathComponent("huggingface").appendingPathComponent("models")
+    }
+
+    /// Check if a model directory has both config.json and weight files (safetensors or GGUF)
+    private static func isCompleteModelDirectory(_ dir: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path) else {
+            return false
+        }
+        // Must have at least one weight file
+        if let contents = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            return contents.contains { url in
+                url.pathExtension == "safetensors" || url.pathExtension == "gguf"
+            }
+        }
+        return false
+    }
+
+    /// Resolve a model directory, checking mlx-models/ first then the Hub cache
+    public static func resolveModelDirectory(_ modelName: String) -> URL? {
+        // 1. Check mlx-models/ (may be symlink to Hub cache)
+        let mlxDir = modelsDirectory.appendingPathComponent(modelName)
+        let mlxResolved = mlxDir.resolvingSymlinksInPath()
+        if isCompleteModelDirectory(mlxResolved) {
+            return mlxResolved
+        }
+
+        // 2. Check Hub cache using the model's repo ID from registry
+        if let entry = MLXModelRegistry.availableModels.first(where: { $0.name == modelName }) {
+            let hubDir = hubCacheDirectory.appendingPathComponent(entry.repoID)
+            if isCompleteModelDirectory(hubDir) {
+                return hubDir
+            }
+        }
+
+        // 3. Fallback: scan Hub cache for matching directory name
+        let hubBase = hubCacheDirectory
+        if let orgs = try? FileManager.default.contentsOfDirectory(at: hubBase, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for orgDir in orgs {
+                let candidate = orgDir.appendingPathComponent(modelName)
+                if isCompleteModelDirectory(candidate) {
+                    return candidate
+                }
+            }
+        }
+
+        return nil
+    }
+
     /// Check if a model is already downloaded
     public func isModelDownloaded(_ modelName: String) -> Bool {
-        let modelDir = Self.modelsDirectory.appendingPathComponent(modelName)
-        let configPath = modelDir.appendingPathComponent("config.json")
-        return FileManager.default.fileExists(atPath: configPath.path)
+        return Self.resolveModelDirectory(modelName) != nil
     }
 
     /// Get the local path for a downloaded model
     public func modelPath(for modelName: String) -> String? {
-        let modelDir = Self.modelsDirectory.appendingPathComponent(modelName)
-        let configPath = modelDir.appendingPathComponent("config.json")
-        guard FileManager.default.fileExists(atPath: configPath.path) else { return nil }
-        return modelDir.path
+        return Self.resolveModelDirectory(modelName)?.path
     }
 
     /// List all downloaded model directories
     public func listDownloadedModels() -> [(name: String, size: String)] {
-        let modelsDir = Self.modelsDirectory
-        guard let contents = try? FileManager.default.contentsOfDirectory(
-            at: modelsDir,
-            includingPropertiesForKeys: [.fileSizeKey, .isDirectoryKey],
+        var seen = Set<String>()
+        var results: [(name: String, size: String)] = []
+
+        // Scan mlx-models/ (symlinks)
+        if let contents = try? FileManager.default.contentsOfDirectory(
+            at: Self.modelsDirectory,
+            includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
-        ) else { return [] }
-
-        return contents.compactMap { url in
-            let configPath = url.appendingPathComponent("config.json")
-            guard FileManager.default.fileExists(atPath: configPath.path) else { return nil }
-
-            // Calculate total size of all files in the model directory
-            let totalSize = Self.directorySize(url)
-            let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(totalSize), countStyle: .file)
-            return (name: url.lastPathComponent, size: sizeStr)
+        ) {
+            for url in contents {
+                let resolved = url.resolvingSymlinksInPath()
+                guard Self.isCompleteModelDirectory(resolved) else { continue }
+                let name = url.lastPathComponent
+                seen.insert(name)
+                let totalSize = Self.directorySize(resolved)
+                let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(totalSize), countStyle: .file)
+                results.append((name: name, size: sizeStr))
+            }
         }
+
+        // Scan Hub cache for models not already found via symlinks
+        let hubBase = Self.hubCacheDirectory
+        if let orgs = try? FileManager.default.contentsOfDirectory(at: hubBase, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for orgDir in orgs {
+                if let models = try? FileManager.default.contentsOfDirectory(at: orgDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+                    for modelDir in models {
+                        let name = modelDir.lastPathComponent
+                        guard !seen.contains(name) else { continue }
+                        guard Self.isCompleteModelDirectory(modelDir) else { continue }
+                        seen.insert(name)
+                        let totalSize = Self.directorySize(modelDir)
+                        let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(totalSize), countStyle: .file)
+                        results.append((name: name, size: sizeStr))
+                    }
+                }
+            }
+        }
+
+        return results
     }
 
     /// Delete a downloaded model
     public func deleteModel(_ modelName: String) throws {
-        let modelDir = Self.modelsDirectory.appendingPathComponent(modelName)
-        try FileManager.default.removeItem(at: modelDir)
+        // Remove symlink in mlx-models/ if it exists
+        let symlinkDir = Self.modelsDirectory.appendingPathComponent(modelName)
+        if FileManager.default.fileExists(atPath: symlinkDir.path) {
+            try FileManager.default.removeItem(at: symlinkDir)
+        }
+        // Remove the actual model from Hub cache
+        if let resolved = Self.resolveModelDirectory(modelName) {
+            try FileManager.default.removeItem(at: resolved)
+        }
     }
 
     /// Download a model from HuggingFace Hub

@@ -13,19 +13,22 @@ import AppIntents
 /// Get the model path for an MLX model directory
 private func getLocalModelPath(for modelName: String) -> String {
     if modelName == "gemma-3-4b-it-4bit" {
-        // Bundled model: look in app bundle for the MLX model directory
-        return Bundle.main.path(forResource: "gemma-3-4b-it-4bit", ofType: nil) ?? ""
+        if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-4bit", ofType: nil) {
+            return bundlePath
+        }
     }
 
-    // For non-bundled models, look in the MLX models directory
-    let documentsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-    let modelPath = documentsPath.appendingPathComponent("mlx-models").appendingPathComponent(modelName).path
-    if FileManager.default.fileExists(atPath: modelPath) {
-        return modelPath
+    // Check mlx-models/ and Hub cache via centralized resolver
+    if let resolved = MLXModelDownloader.resolveModelDirectory(modelName) {
+        return resolved.path
     }
 
-    // Fallback to bundled model
-    return getLocalModelPath(for: "gemma-3-4b-it-4bit")
+    // Fallback to bundled model (avoid infinite recursion)
+    if modelName != "gemma-3-4b-it-4bit" {
+        return getLocalModelPath(for: "gemma-3-4b-it-4bit")
+    }
+
+    return ""
 }
 
 // MARK: - App Enum Definitions

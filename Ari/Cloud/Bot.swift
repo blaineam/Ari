@@ -579,7 +579,18 @@ class Bot: LLM {
             // Use local model
             lastUsedProvider = .local
             lastUsedModel = self.localModelName
-            await super.respond(to: input)
+            // Wait for model to finish loading before checking availability
+            print("🤖 BOT: Awaiting model load for local model...")
+            await awaitModelLoad()
+            print("🤖 BOT: Model load complete. isModelLoaded=\(isModelLoaded), modelPath=\(modelPath.prefix(40))")
+            if modelPath.isEmpty || !isModelLoaded {
+                let modelName = localModelName.isEmpty ? "local model" : localModelName
+                let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
+                await setOutput(to: errorMsg)
+                self.response = errorMsg
+            } else {
+                await super.respond(to: input)
+            }
         }
 
         // Track successful bot response for app store rating
@@ -762,10 +773,18 @@ class Bot: LLM {
             }
         } else {
             // Use local model with image support
-            print("🤖 BOT: Using local model (should not happen in cloud mode)")
             lastUsedProvider = .local
             lastUsedModel = self.localModelName
-            await super.respond(to: input, with: images.first)
+            // Wait for model to finish loading before checking availability
+            await awaitModelLoad()
+            if modelPath.isEmpty || !isModelLoaded {
+                let modelName = localModelName.isEmpty ? "local model" : localModelName
+                let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
+                await setOutput(to: errorMsg)
+                self.response = errorMsg
+            } else {
+                await super.respond(to: input, with: images.first)
+            }
         }
         
         
@@ -953,8 +972,17 @@ class Bot: LLM {
             try? "Bot.respond(macOS): LOCAL path - calling super.respond, modelPath=\(modelPath)\n".append(toFile: dp)
             lastUsedProvider = .local
             lastUsedModel = self.localModelName
-            await super.respond(to: input, with: images.first)
-            try? "Bot.respond(macOS): super.respond RETURNED, output=\(output.prefix(50))\n".append(toFile: dp)
+            // Wait for model to finish loading before checking availability
+            await awaitModelLoad()
+            if modelPath.isEmpty || !isModelLoaded {
+                let modelName = localModelName.isEmpty ? "local model" : localModelName
+                let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
+                await setOutput(to: errorMsg)
+                self.response = errorMsg
+            } else {
+                await super.respond(to: input, with: images.first)
+                try? "Bot.respond(macOS): super.respond RETURNED, output=\(output.prefix(50))\n".append(toFile: dp)
+            }
         }
 
 

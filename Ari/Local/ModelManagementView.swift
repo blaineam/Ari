@@ -921,24 +921,11 @@ struct ModelManagementView: View {
     private func loadDownloadedModels() {
         var models: [(name: String, size: String)] = []
 
-        // 1. MLX models stored in ~/Documents/mlx-models/ as directories (or symlinks to directories)
-        let modelsDir = MLXModelDownloader.modelsDirectory
-        if let contents = try? FileManager.default.contentsOfDirectory(
-            at: modelsDir,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) {
-            for url in contents {
-                // Resolve symlinks so we can find config.json and calculate size
-                let resolved = url.resolvingSymlinksInPath()
-                let configPath = resolved.appendingPathComponent("config.json")
-                guard FileManager.default.fileExists(atPath: configPath.path) else { continue }
-                guard url.lastPathComponent != MLXModelRegistry.bundledModelName else { continue }
-
-                let totalSize = directorySize(resolved)
-                let sizeString = ByteCountFormatter.string(fromByteCount: Int64(totalSize), countStyle: .file)
-                models.append((name: url.lastPathComponent, size: sizeString))
-            }
+        // 1. MLX models via centralized resolver (checks mlx-models/ and Hub cache)
+        let mlxModels = MLXModelDownloader.shared.listDownloadedModels()
+        for model in mlxModels {
+            guard model.name != MLXModelRegistry.bundledModelName else { continue }
+            models.append(model)
         }
 
         // 2. Legacy GGUF files in ~/Documents/
