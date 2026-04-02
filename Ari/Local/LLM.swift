@@ -42,6 +42,9 @@ open class LLM: ObservableObject {
     private static var sharedModelLoadTasks: [String: Task<ModelContainer?, Never>] = [:]
     private static var sharedModelIsVLM: [String: Bool] = [:]
 
+    /// Tracks whether any LLM instance is actively generating — unsafe to clear GPU cache during this
+    static var isGenerating: Bool = false
+
     /// Register for iOS memory pressure notifications once at class load time
     private static let memoryPressureObserver: AnyObject = {
         NotificationCenter.default.addObserver(
@@ -49,12 +52,17 @@ open class LLM: ObservableObject {
             object: nil,
             queue: .main
         ) { _ in
-            print("⚠️ [MLX] Memory warning received — clearing GPU cache")
-            MLX.GPU.clearCache()
+            if isGenerating {
+                // Never clear GPU cache mid-generation — can corrupt active computation buffers
+                print("⚠️ [MLX] Memory warning during generation — skipping GPU cache clear to avoid corruption")
+            } else {
+                print("⚠️ [MLX] Memory warning received — clearing GPU cache")
+                MLX.GPU.clearCache()
+            }
         }
-        // Cap MLX's GPU allocator cache to 512MB so it doesn't hoard memory between generations
-        MLX.GPU.set(cacheLimit: 512 * 1024 * 1024)
-        print("🔧 [MLX] GPU cache limit set to 512MB")
+        // Cap MLX's GPU allocator cache to 256MB — tighter limit so iOS has more headroom
+        MLX.GPU.set(cacheLimit: 256 * 1024 * 1024)
+        print("🔧 [MLX] GPU cache limit set to 256MB")
         return NSObject()
     }()
 
@@ -236,10 +244,16 @@ open class LLM: ObservableObject {
         self.topK = topK
         self.topP = topP
         self.temp = temp
-        self.historyLimit = historyLimit
         self.history = history
         self.stopSequence = stopSequence
+        #if os(iOS)
+        // On iPhone, cap tokens and history tighter to avoid OOM on large models
+        self.historyLimit = min(historyLimit, 8)
+        self.maxTokenCount = min(Int(maxTokenCount), 1024)
+        #else
+        self.historyLimit = historyLimit
         self.maxTokenCount = Int(maxTokenCount)
+        #endif
 
         // Handle empty path (cloud model case)
         let loadLog = NSHomeDirectory() + "/ari_model_load.log"
@@ -508,6 +522,20 @@ open class LLM: ObservableObject {
             }
 
             LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
+            // Clear temp allocations from model loading, then check memory headroom
+            MLX.GPU.clearCache()
+            let snap = MLX.GPU.snapshot()
+            let activeGB = snap.activeMemory / 1024 / 1024 / 1024
+            print("📊 [MLX mem] post-load active=\(snap.activeMemory / 1024 / 1024)MB peak=\(snap.peakMemory / 1024 / 1024)MB cache=\(snap.cacheMemory / 1024 / 1024)MB")
+            #if os(iOS)
+            // Warn if model takes >5GB — leaves too little headroom for generation on iPhone
+            if activeGB >= 5 {
+                let modelName = URL(fileURLWithPath: modelPath).lastPathComponent
+                let warning = "⚠️ **\(modelName)** requires \(snap.activeMemory / 1024 / 1024)MB GPU memory on this device. Generation may be unstable. Consider switching to a smaller model (4B or less)."
+                print("⚠️ [MLX] Memory headroom warning: \(snap.activeMemory / 1024 / 1024)MB active, generation likely to fail")
+                await MainActor.run { self.output = warning }
+            }
+            #endif
             // Mark that a local model was loaded
             ActiveBotTracker.shared.markLocalModelLoaded()
         } catch {
@@ -1071,6 +1099,9 @@ open class LLM: ObservableObject {
                     return
                 }
 
+                LLM.isGenerating = true
+                let memBefore = MLX.GPU.snapshot()
+                print("📊 [MLX mem] pre-gen  active=\(memBefore.activeMemory / 1024 / 1024)MB peak=\(memBefore.peakMemory / 1024 / 1024)MB cache=\(memBefore.cacheMemory / 1024 / 1024)MB")
                 do {
                     // Build chat messages using MLXLMCommon.Chat.Message
                     var chatMessages: [MLXLMCommon.Chat.Message] = []
@@ -1148,6 +1179,9 @@ open class LLM: ObservableObject {
                     }
                 }
 
+                LLM.isGenerating = false
+                let memAfter = MLX.GPU.snapshot()
+                print("📊 [MLX mem] post-gen active=\(memAfter.activeMemory / 1024 / 1024)MB peak=\(memAfter.peakMemory / 1024 / 1024)MB cache=\(memAfter.cacheMemory / 1024 / 1024)MB")
                 // Release activation/KV-cache memory after generation — keeps GPU footprint low
                 MLX.GPU.clearCache()
                 continuation.finish()
