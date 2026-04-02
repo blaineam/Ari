@@ -584,7 +584,11 @@ class Bot: LLM {
             print("🤖 BOT: Awaiting model load for local model...")
             await awaitModelLoad()
             print("🤖 BOT: Model load complete. isModelLoaded=\(isModelLoaded), modelPath=\(modelPath.prefix(40))")
-            if modelPath.isEmpty || !isModelLoaded {
+            if let loadError = modelLoadError {
+                // Pre-load size check failed — model too large for this device
+                await setOutput(to: loadError)
+                self.response = loadError
+            } else if modelPath.isEmpty || !isModelLoaded {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
                 let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
                 await setOutput(to: errorMsg)
@@ -786,7 +790,10 @@ class Bot: LLM {
             lastUsedModel = self.localModelName
             // Wait for model to finish loading before checking availability
             await awaitModelLoad()
-            if modelPath.isEmpty || !isModelLoaded {
+            if let loadError = modelLoadError {
+                await setOutput(to: loadError)
+                self.response = loadError
+            } else if modelPath.isEmpty || !isModelLoaded {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
                 let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
                 await setOutput(to: errorMsg)
