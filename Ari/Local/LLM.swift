@@ -70,6 +70,8 @@ open class LLM: ObservableObject {
     private var modelContainer: ModelContainer?
     /// Task that loads the model — await this before using modelContainer
     private var modelLoadTask: Task<Void, Never>?
+    /// Set when pre-load size check determines the model is too large to load safely
+    public var modelLoadError: String? = nil
     /// Whether the loaded model is a VLM
     private var isVLM: Bool = false
 
@@ -414,6 +416,37 @@ open class LLM: ObservableObject {
 
         // Ensure memory pressure observer and GPU cache limit are active
         _ = LLM.memoryPressureObserver
+
+        #if os(iOS)
+        // Pre-load memory check: estimate model size from weight files on disk.
+        // safetensors/gguf file sizes ≈ GPU memory needed (4-bit models map nearly 1:1).
+        // Add 20% overhead for tokenizer, config, activations during load itself.
+        // If estimated size exceeds available process memory, abort with a clear error
+        // instead of letting the OS kill us mid-load with no message.
+        let modelURL_precheck = URL(fileURLWithPath: modelPath)
+        var estimatedModelBytes: Int64 = 0
+        if let files = try? FileManager.default.contentsOfDirectory(
+            at: modelURL_precheck, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]
+        ) {
+            for file in files where file.pathExtension == "safetensors" || file.pathExtension == "gguf" {
+                let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) } ?? 0
+                estimatedModelBytes += size
+            }
+        }
+        if estimatedModelBytes > 0 {
+            let estimatedMB = estimatedModelBytes / 1024 / 1024
+            let estimatedWithOverheadMB = Int64(Double(estimatedMB) * 1.2)
+            // iOS app memory limit is roughly 5.5–6GB; use 4800MB as safe ceiling
+            // (same threshold used post-load for generation headroom check)
+            let limitMB: Int64 = 4800
+            print("📏 [MLX] Pre-load estimate: \(estimatedMB)MB on disk, ~\(estimatedWithOverheadMB)MB needed (limit \(limitMB)MB)")
+            if estimatedWithOverheadMB > limitMB {
+                print("🚫 [MLX] Model too large to load safely on this device — aborting")
+                self.modelLoadError = "⚠️ **\(URL(fileURLWithPath: modelPath).lastPathComponent) is too large for this device.**\n\nEstimated memory needed: **\(estimatedWithOverheadMB) MB** (limit ~\(limitMB) MB).\n\nTry a smaller model (e.g. gemma-3-4b-it-4bit or deepseek-r1-1.5b)."
+                return
+            }
+        }
+        #endif
 
         // Check shared cache first — reuse already-loaded model container
         let cacheKey = URL(fileURLWithPath: modelPath).standardizedFileURL.path
