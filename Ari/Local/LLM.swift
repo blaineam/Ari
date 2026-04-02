@@ -45,8 +45,9 @@ open class LLM: ObservableObject {
     /// Tracks whether any LLM instance is actively generating — unsafe to clear GPU cache during this
     static var isGenerating: Bool = false
 
-    /// Register for iOS memory pressure notifications once at class load time
+    /// Register for memory pressure notifications once at class load time
     private static let memoryPressureObserver: AnyObject = {
+        #if os(iOS)
         NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
@@ -60,9 +61,10 @@ open class LLM: ObservableObject {
                 MLX.GPU.clearCache()
             }
         }
-        // Cap MLX's GPU allocator cache to 256MB — tighter limit so iOS has more headroom
+        // Cap MLX's GPU allocator cache to 256MB on iOS — tighter limit for more headroom
         MLX.GPU.set(cacheLimit: 256 * 1024 * 1024)
         print("🔧 [MLX] GPU cache limit set to 256MB")
+        #endif
         return NSObject()
     }()
 
