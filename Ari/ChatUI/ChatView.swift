@@ -8146,7 +8146,19 @@ struct ChatView: View {
         case .drawThings:
             selectedDrawThingsModel = model
         case .local:
-            // Update AppStorage directly
+            // Evict old model from shared cache before loading new one
+            // Critical on iPhone: holding two 4B+ models simultaneously causes OOM crash
+            let previousModel = UserDefaults.standard.string(forKey: "SelectedLocalModel") ?? ""
+            if model != previousModel {
+                print("🔄 Switching local model from \(previousModel) to \(model) — clearing shared model cache")
+                LLM.clearSharedModelCache()
+                // Also cleanup any lingering Bot instances for old conversations
+                for (convID, bot) in conversationBots {
+                    bot.cleanup()
+                    conversationBotCancellables.removeValue(forKey: convID)
+                }
+                conversationBots.removeAll()
+            }
             UserDefaults.standard.set(model, forKey: "SelectedLocalModel")
         }
 
