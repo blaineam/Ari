@@ -8150,14 +8150,18 @@ struct ChatView: View {
             // Critical on iPhone: holding two 4B+ models simultaneously causes OOM crash
             let previousModel = UserDefaults.standard.string(forKey: "SelectedLocalModel") ?? ""
             if model != previousModel {
-                print("🔄 Switching local model from \(previousModel) to \(model) — clearing shared model cache")
-                LLM.clearSharedModelCache()
-                // Also cleanup any lingering Bot instances for old conversations
-                for (convID, bot) in conversationBots {
-                    bot.cleanup()
+                print("🔄 Switching local model from \(previousModel) to \(model) — releasing all model containers")
+                // Release modelContainer on all conversation bots first so ARC drops the weights
+                for (convID, convBot) in conversationBots {
+                    convBot.releaseModelContainer()
+                    convBot.cleanup()
                     conversationBotCancellables.removeValue(forKey: convID)
                 }
                 conversationBots.removeAll()
+                // Release the ContentView-level bot container too
+                bot.releaseModelContainer()
+                // Now clear the shared cache and GPU allocator pool
+                LLM.clearSharedModelCache()
             }
             UserDefaults.standard.set(model, forKey: "SelectedLocalModel")
         }

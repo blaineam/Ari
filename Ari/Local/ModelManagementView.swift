@@ -26,32 +26,45 @@ struct ModelManagementView: View {
     @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-4bit"
     @ObservedObject private var mmprojManager = LlamaMultimodalManager.shared
     // MLX models from mlx-community on HuggingFace (all repo IDs verified)
-    let availableModels: [(String, String)] = {
-        var models: [(String, String)] = [
-            // Bundled VLM model (already included in app)
-            ("gemma-3-4b-it-4bit", "mlx-community/gemma-3-4b-it-4bit"),
-            // Text models - small (iOS + macOS)
-            ("Qwen3-4B-4bit", "mlx-community/Qwen3-4B-4bit"),
-            ("Qwen3.5-4B-4bit", "mlx-community/Qwen3.5-4B-4bit"),
-            ("DeepSeek-R1-Distill-Qwen-1.5B-4bit", "mlx-community/DeepSeek-R1-Distill-Qwen-1.5B-4bit"),
-            ("Phi-4-mini-reasoning-4bit", "mlx-community/Phi-4-mini-reasoning-4bit"),
-            // Text models - medium
-            ("Qwen3-8B-4bit", "mlx-community/Qwen3-8B-4bit"),
-            ("Qwen3.5-9B-4bit", "mlx-community/Qwen3.5-9B-4bit"),
-            ("Qwen2.5-7B-Instruct-4bit", "mlx-community/Qwen2.5-7B-Instruct-4bit"),
-            // Vision Language Models (VLM)
-            ("Qwen2.5-VL-3B-Instruct-4bit", "mlx-community/Qwen2.5-VL-3B-Instruct-4bit"),
-            ("SmolVLM-500M-Instruct-bf16", "mlx-community/SmolVLM-500M-Instruct-bf16"),
-        ]
-        #if os(macOS)
-        // Large models (macOS only - need 16GB+ RAM)
-        models.append(("gemma-3-12b-it-4bit", "mlx-community/gemma-3-12b-it-4bit"))
-        models.append(("Qwen3.5-27B-4bit", "mlx-community/Qwen3.5-27B-4bit"))
-        models.append(("Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit", "mlx-community/Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit"))
-        models.append(("gemma-3-27b-it-4bit", "mlx-community/gemma-3-27b-it-4bit"))
-        #endif
-        return models
-    }()
+    // estimatedMB = approximate weight file size on disk (≈ GPU memory needed at 4-bit)
+    struct AvailableModel {
+        let name: String
+        let repoID: String
+        let estimatedMB: Int  // approximate weight file size in MB
+        let isBundled: Bool
+    }
+
+    let allAvailableModels: [AvailableModel] = [
+        // Bundled — already in app bundle, never needs downloading
+        AvailableModel(name: "gemma-3-4b-it-4bit",                                   repoID: "mlx-community/gemma-3-4b-it-4bit",                                   estimatedMB: 2500, isBundled: true),
+        // Small (fits any modern device)
+        AvailableModel(name: "SmolVLM-500M-Instruct-bf16",                            repoID: "mlx-community/SmolVLM-500M-Instruct-bf16",                            estimatedMB: 500,  isBundled: false),
+        AvailableModel(name: "DeepSeek-R1-Distill-Qwen-1.5B-4bit",                   repoID: "mlx-community/DeepSeek-R1-Distill-Qwen-1.5B-4bit",                   estimatedMB: 900,  isBundled: false),
+        AvailableModel(name: "Phi-4-mini-reasoning-4bit",                             repoID: "mlx-community/Phi-4-mini-reasoning-4bit",                             estimatedMB: 2200, isBundled: false),
+        AvailableModel(name: "Qwen3-4B-4bit",                                         repoID: "mlx-community/Qwen3-4B-4bit",                                         estimatedMB: 2400, isBundled: false),
+        AvailableModel(name: "Qwen3.5-4B-4bit",                                       repoID: "mlx-community/Qwen3.5-4B-4bit",                                       estimatedMB: 2400, isBundled: false),
+        AvailableModel(name: "Qwen2.5-VL-3B-Instruct-4bit",                          repoID: "mlx-community/Qwen2.5-VL-3B-Instruct-4bit",                          estimatedMB: 2000, isBundled: false),
+        // Medium (need 6GB+ device RAM)
+        AvailableModel(name: "Qwen2.5-7B-Instruct-4bit",                             repoID: "mlx-community/Qwen2.5-7B-Instruct-4bit",                             estimatedMB: 4200, isBundled: false),
+        AvailableModel(name: "Qwen3-8B-4bit",                                         repoID: "mlx-community/Qwen3-8B-4bit",                                         estimatedMB: 4800, isBundled: false),
+        AvailableModel(name: "Qwen3.5-9B-4bit",                                       repoID: "mlx-community/Qwen3.5-9B-4bit",                                       estimatedMB: 5400, isBundled: false),
+        // Large (need 16GB+ RAM — macOS or future high-RAM iPhone)
+        AvailableModel(name: "gemma-3-12b-it-4bit",                                   repoID: "mlx-community/gemma-3-12b-it-4bit",                                   estimatedMB: 7500, isBundled: false),
+        AvailableModel(name: "gemma-3-27b-it-4bit",                                   repoID: "mlx-community/gemma-3-27b-it-4bit",                                   estimatedMB: 16000, isBundled: false),
+        AvailableModel(name: "Qwen3.5-27B-4bit",                                      repoID: "mlx-community/Qwen3.5-27B-4bit",                                      estimatedMB: 16000, isBundled: false),
+        AvailableModel(name: "Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       repoID: "mlx-community/Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       estimatedMB: 16000, isBundled: false),
+    ]
+
+    /// Models that fit within this device's memory limit (with 20% load overhead)
+    var deviceCompatibleModels: [AvailableModel] {
+        let limit = LLM.deviceModelSizeLimitMB
+        return allAvailableModels.filter { Int(Double($0.estimatedMB) * 1.2) <= limit }
+    }
+
+    // Legacy computed for backward compat with any remaining tuple references
+    var availableModels: [(String, String)] {
+        deviceCompatibleModels.map { ($0.name, $0.repoID) }
+    }
     
     var body: some View {
         #if os(macOS)
@@ -332,12 +345,21 @@ struct ModelManagementView: View {
                 }
                 
                 Section("Available Models") {
-                    ForEach(availableModels, id: \.0) { model in
+                    ForEach(deviceCompatibleModels, id: \.name) { model in
                         HStack {
-                            Text(model.0)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(model.name)
+                                Text("~\(model.estimatedMB / 1024 > 0 ? "\(model.estimatedMB / 1024).\(model.estimatedMB % 1024 / 100)GB" : "\(model.estimatedMB)MB")")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
                             Spacer()
-                            if let progress = downloader.activeDownloads[model.0] {
-                                // Show download progress for this specific model
+                            if model.isBundled {
+                                // Already in the app bundle — no download needed
+                                Text("Built-in")
+                                    .font(.caption)
+                                    .foregroundColor(.blue)
+                            } else if let progress = downloader.activeDownloads[model.name] {
                                 HStack(spacing: 4) {
                                     ProgressView(value: progress)
                                         .progressViewStyle(LinearProgressViewStyle())
@@ -347,13 +369,13 @@ struct ModelManagementView: View {
                                         .foregroundColor(.secondary)
                                         .frame(width: 35)
                                 }
-                            } else if downloadedModels.contains(where: { $0.name == model.0 }) {
+                            } else if downloadedModels.contains(where: { $0.name == model.name }) {
                                 Text("Downloaded")
                                     .font(.caption)
                                     .foregroundColor(.green)
                             } else {
                                 Button {
-                                    modelToDownload = model.0
+                                    modelToDownload = model.name
                                     showingDownloadAlert = true
                                 } label: {
                                     Image(systemName: "arrow.down.circle")

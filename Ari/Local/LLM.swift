@@ -127,22 +127,48 @@ open class LLM: ObservableObject {
         }
     }
 
+    /// Device-specific safe model size limit in MB.
+    /// Uses 75% of physical RAM as the ceiling — leaves room for OS, app, and KV-cache overhead.
+    /// e.g. iPhone 17 Pro Max (8GB) → 6144MB, older 6GB iPhone → 4608MB, 16GB Mac → 12288MB
+    public static var deviceModelSizeLimitMB: Int {
+        let physicalMB = Int(ProcessInfo.processInfo.physicalMemory / 1024 / 1024)
+        return Int(Double(physicalMB) * 0.75)
+    }
+
+    /// Returns true if a model with the given on-disk weight size (MB) is too large for this device.
+    /// Adds 20% overhead for tokenizer, config, and load-time buffers.
+    public static func isModelTooLargeForDevice(weightsMB: Int64) -> Bool {
+        let estimatedMB = Int(Double(weightsMB) * 1.2)
+        let limit = deviceModelSizeLimitMB
+        return estimatedMB > limit
+    }
+
+    /// Estimate weight file size (MB) for a downloaded model directory.
+    public static func estimateModelWeightsMB(at path: String) -> Int64 {
+        let url = URL(fileURLWithPath: path)
+        var total: Int64 = 0
+        if let files = try? FileManager.default.contentsOfDirectory(
+            at: url, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]
+        ) {
+            for file in files where file.pathExtension == "safetensors" || file.pathExtension == "gguf" {
+                let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) } ?? 0
+                total += size
+            }
+        }
+        return total / 1024 / 1024
+    }
+
     /// Returns true if GPU memory is too tight to safely start a generation.
-    /// On iOS, generation needs ~500MB+ headroom beyond loaded weights for KV cache.
+    /// Generation needs headroom beyond loaded weights for KV cache and activations.
     public func isMemoryTooTightForGeneration() async -> Bool {
-        #if os(iOS)
         let snap = MLX.GPU.snapshot()
         let activeMB = snap.activeMemory / 1024 / 1024
-        // iPhone 17 Pro Max app limit is ~5.5–6GB; warn above 4.8GB active to leave
-        // at least ~700MB for KV cache, activations, and Swift/UIKit overhead
-        let tooTight = activeMB > 4800
+        let limit = LLM.deviceModelSizeLimitMB
+        let tooTight = activeMB > limit
         if tooTight {
-            print("⚠️ [MLX] Memory too tight: active=\(activeMB)MB > 4800MB threshold")
+            print("⚠️ [MLX] Memory too tight: active=\(activeMB)MB > \(limit)MB threshold")
         }
         return tooTight
-        #else
-        return false
-        #endif
     }
 
     /// Whether vision is available (MLX VLM models bundle their vision encoder)
@@ -419,36 +445,22 @@ open class LLM: ObservableObject {
         // Ensure memory pressure observer and GPU cache limit are active
         _ = LLM.memoryPressureObserver
 
-        #if os(iOS)
         // Pre-load memory check: estimate model size from weight files on disk.
         // safetensors/gguf file sizes ≈ GPU memory needed (4-bit models map nearly 1:1).
         // Add 20% overhead for tokenizer, config, activations during load itself.
-        // If estimated size exceeds available process memory, abort with a clear error
-        // instead of letting the OS kill us mid-load with no message.
-        let modelURL_precheck = URL(fileURLWithPath: modelPath)
-        var estimatedModelBytes: Int64 = 0
-        if let files = try? FileManager.default.contentsOfDirectory(
-            at: modelURL_precheck, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]
-        ) {
-            for file in files where file.pathExtension == "safetensors" || file.pathExtension == "gguf" {
-                let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) } ?? 0
-                estimatedModelBytes += size
-            }
-        }
-        if estimatedModelBytes > 0 {
-            let estimatedMB = estimatedModelBytes / 1024 / 1024
-            let estimatedWithOverheadMB = Int64(Double(estimatedMB) * 1.2)
-            // iOS app memory limit is roughly 5.5–6GB; use 4800MB as safe ceiling
-            // (same threshold used post-load for generation headroom check)
-            let limitMB: Int64 = 4800
-            print("📏 [MLX] Pre-load estimate: \(estimatedMB)MB on disk, ~\(estimatedWithOverheadMB)MB needed (limit \(limitMB)MB)")
+        // If estimated size exceeds the device-specific safe limit, abort with a clear
+        // error instead of letting the OS kill us mid-load with no message.
+        let weightsMB = LLM.estimateModelWeightsMB(at: modelPath)
+        if weightsMB > 0 {
+            let estimatedWithOverheadMB = Int64(Double(weightsMB) * 1.2)
+            let limitMB = Int64(LLM.deviceModelSizeLimitMB)
+            print("📏 [MLX] Pre-load estimate: \(weightsMB)MB on disk, ~\(estimatedWithOverheadMB)MB needed (device limit \(limitMB)MB)")
             if estimatedWithOverheadMB > limitMB {
                 print("🚫 [MLX] Model too large to load safely on this device — aborting")
-                self.modelLoadError = "⚠️ **\(URL(fileURLWithPath: modelPath).lastPathComponent) is too large for this device.**\n\nEstimated memory needed: **\(estimatedWithOverheadMB) MB** (limit ~\(limitMB) MB).\n\nTry a smaller model (e.g. gemma-3-4b-it-4bit or deepseek-r1-1.5b)."
+                self.modelLoadError = "⚠️ **\(URL(fileURLWithPath: modelPath).lastPathComponent) is too large for this device.**\n\nEstimated memory needed: **\(estimatedWithOverheadMB) MB** (device limit ~\(limitMB) MB).\n\nTry a smaller model (e.g. gemma-3-4b-it-4bit or deepseek-r1-1.5b)."
                 return
             }
         }
-        #endif
 
         // Check shared cache first — reuse already-loaded model container
         let cacheKey = URL(fileURLWithPath: modelPath).standardizedFileURL.path
@@ -580,15 +592,13 @@ open class LLM: ObservableObject {
             let snap = MLX.GPU.snapshot()
             let activeGB = snap.activeMemory / 1024 / 1024 / 1024
             print("📊 [MLX mem] post-load active=\(snap.activeMemory / 1024 / 1024)MB peak=\(snap.peakMemory / 1024 / 1024)MB cache=\(snap.cacheMemory / 1024 / 1024)MB")
-            #if os(iOS)
-            // Warn if model takes >5GB — leaves too little headroom for generation on iPhone
-            if activeGB >= 5 {
+            // Warn if model leaves insufficient headroom for generation on this device
+            let activeMB = snap.activeMemory / 1024 / 1024
+            if activeMB > LLM.deviceModelSizeLimitMB {
                 let modelName = URL(fileURLWithPath: modelPath).lastPathComponent
-                let warning = "⚠️ **\(modelName)** requires \(snap.activeMemory / 1024 / 1024)MB GPU memory on this device. Generation may be unstable. Consider switching to a smaller model (4B or less)."
-                print("⚠️ [MLX] Memory headroom warning: \(snap.activeMemory / 1024 / 1024)MB active, generation likely to fail")
-                await MainActor.run { self.output = warning }
+                print("⚠️ [MLX] Memory headroom warning: \(activeMB)MB active, generation likely to fail")
+                await MainActor.run { self.output = "⚠️ **\(modelName)** requires \(activeMB) MB GPU memory on this device. Generation may fail. Consider switching to a smaller model." }
             }
-            #endif
             // Mark that a local model was loaded
             ActiveBotTracker.shared.markLocalModelLoaded()
         } catch {
@@ -653,13 +663,24 @@ open class LLM: ObservableObject {
         print("🧹 Cleanup complete - template and preprocess preserved")
     }
 
-    /// Clear the shared model cache and release GPU memory (call when switching models)
+    /// Clear the shared model cache and release GPU memory (call when switching models).
+    /// Also nils the modelContainer on this instance so ARC releases the weights immediately.
     public static func clearSharedModelCache() {
         sharedModelCache.removeAll()
         sharedModelLoadTasks.removeAll()
         sharedModelIsVLM.removeAll()
         MLX.GPU.clearCache()
         print("🧹 Shared model cache cleared, GPU cache cleared")
+    }
+
+    /// Release this instance's model container immediately (without full cleanup).
+    /// Call before loading a different model to ensure the old weights are freed from GPU memory.
+    public func releaseModelContainer() {
+        modelContainer = nil
+        modelLoadTask = nil
+        modelLoadError = nil
+        MLX.GPU.clearCache()
+        print("🧹 Model container released from LLM instance")
     }
 
     public convenience init(
