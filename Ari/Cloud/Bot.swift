@@ -8,6 +8,7 @@
 import Foundation
 import SwiftUI
 import Combine
+import MLX
 
 private extension String {
     func append(toFile path: String) throws {
@@ -588,6 +589,14 @@ class Bot: LLM {
                 let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
                 await setOutput(to: errorMsg)
                 self.response = errorMsg
+            } else if await isMemoryTooTightForGeneration() {
+                let modelName = localModelName.isEmpty ? "local model" : localModelName
+                let snap = MLX.GPU.snapshot()
+                let activeMB = snap.activeMemory / 1024 / 1024
+                let errorMsg = "⚠️ **Not enough memory to run \(modelName).**\n\nThe model is using **\(activeMB) MB** of GPU memory, leaving too little headroom for generation. Try:\n• Switching to a smaller model (e.g. gemma-3-4b-it-4bit)\n• Closing other apps\n• Restarting Ari"
+                print("⚠️ BOT: Memory too tight for generation — active=\(activeMB)MB")
+                await setOutput(to: errorMsg)
+                self.response = errorMsg
             } else {
                 await super.respond(to: input)
             }
@@ -782,11 +791,18 @@ class Bot: LLM {
                 let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
                 await setOutput(to: errorMsg)
                 self.response = errorMsg
+            } else if await isMemoryTooTightForGeneration() {
+                let modelName = localModelName.isEmpty ? "local model" : localModelName
+                let snap = MLX.GPU.snapshot()
+                let activeMB = snap.activeMemory / 1024 / 1024
+                let errorMsg = "⚠️ **Not enough memory to run \(modelName).**\n\nThe model is using **\(activeMB) MB** of GPU memory, leaving too little headroom for generation. Try:\n• Switching to a smaller model (e.g. gemma-3-4b-it-4bit)\n• Closing other apps\n• Restarting Ari"
+                await setOutput(to: errorMsg)
+                self.response = errorMsg
             } else {
                 await super.respond(to: input, with: images.first)
             }
         }
-        
+
         
         // Track successful bot response for app store rating
         AppStoreRatingManager.shared.incrementSignificantActionCount()

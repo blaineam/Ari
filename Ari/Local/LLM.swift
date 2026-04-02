@@ -123,6 +123,24 @@ open class LLM: ObservableObject {
         }
     }
 
+    /// Returns true if GPU memory is too tight to safely start a generation.
+    /// On iOS, generation needs ~500MB+ headroom beyond loaded weights for KV cache.
+    public func isMemoryTooTightForGeneration() async -> Bool {
+        #if os(iOS)
+        let snap = MLX.GPU.snapshot()
+        let activeMB = snap.activeMemory / 1024 / 1024
+        // iPhone 17 Pro Max app limit is ~5.5–6GB; warn above 4.8GB active to leave
+        // at least ~700MB for KV cache, activations, and Swift/UIKit overhead
+        let tooTight = activeMB > 4800
+        if tooTight {
+            print("⚠️ [MLX] Memory too tight: active=\(activeMB)MB > 4800MB threshold")
+        }
+        return tooTight
+        #else
+        return false
+        #endif
+    }
+
     /// Whether vision is available (MLX VLM models bundle their vision encoder)
     @MainActor
     public var isVisionAvailable: Bool {
