@@ -11,6 +11,7 @@
 
 import Foundation
 import AuthenticationServices
+import CommonCrypto
 import SwiftUI
 
 // MARK: - OpenAI OAuth Configuration
