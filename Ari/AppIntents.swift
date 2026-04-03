@@ -39,6 +39,7 @@ enum AIProviderEnum: String, AppEnum {
     case grok = "Grok"
     case ollama = "Ollama"
     case local = "Local"
+    case bedrock = "AWS Bedrock"
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "AI Provider")
     static var caseDisplayRepresentations: [AIProviderEnum: DisplayRepresentation] = [
@@ -46,7 +47,8 @@ enum AIProviderEnum: String, AppEnum {
         .anthropic: "Anthropic",
         .grok: "Grok",
         .ollama: "Ollama",
-        .local: "Local"
+        .local: "Local",
+        .bedrock: "AWS Bedrock"
     ]
 }
 
@@ -179,6 +181,8 @@ struct AskAri: AppIntent {
                 provider = .ollama
             case .local:
                 provider = .local
+            case .bedrock:
+                provider = .bedrock
             }
             useCloudModel = provider != .local
         } else {
@@ -290,6 +294,25 @@ struct AskAri: AppIntent {
                         history: []
                     )
                     
+                case .bedrock:
+                    let modelId = UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-20250514-v1:0"
+                    modelDisplayName = BedrockModelInfo.displayName(for: modelId)
+                    guard let credentials = AWSCredentials.fromKeychain() else {
+                        response = "Please configure your AWS credentials in the app settings"
+                        return .result(value: response, dialog: IntentDialog(stringLiteral: response))
+                    }
+                    let regionStr = UserDefaults.standard.string(forKey: "SelectedBedrockRegion") ?? "us-east-1"
+                    let region = AWSBedrockRegion(rawValue: regionStr) ?? .usEast1
+                    let useFIPS = UserDefaults.standard.bool(forKey: "BedrockUseFIPS")
+                    response = try await client.makeBedrockRequest(
+                        prompt: question,
+                        model: modelId,
+                        credentials: credentials,
+                        region: region,
+                        history: [],
+                        useFIPS: useFIPS
+                    )
+
                 case .drawThings:
                     // Draw Things is image generation only, fallback to App Intents model
                     let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-4bit"

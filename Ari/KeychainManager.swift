@@ -152,6 +152,15 @@ extension KeychainManager {
     public static let geminiAPIKey = "ari-gemini-api-key"
     public static let drawThingsSharedSecret = "ari-drawthings-secret"
 
+    // AWS Bedrock
+    public static let bedrockAccessKeyID = "ari-bedrock-access-key-id"
+    public static let bedrockSecretAccessKey = "ari-bedrock-secret-access-key"
+    public static let bedrockSessionToken = "ari-bedrock-session-token"
+
+    // OpenAI OAuth
+    public static let openAIOAuthToken = "ari-openai-oauth-token"
+    public static let openAIOAuthRefreshToken = "ari-openai-oauth-refresh-token"
+
     // Encryption
     public static let encryptionPassphraseKey = "ari-encryption-passphrase"
     public static let encryptionPassphraseHistoryKey = "ari-encryption-passphrase-history"
