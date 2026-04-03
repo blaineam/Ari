@@ -1065,7 +1065,7 @@ struct APISettingsViewiOS: View {
             Text(mdmPlistContent)
                 .font(.system(.caption2, design: .monospaced))
                 .padding(8)
-                .background(Color(.systemGray6))
+                .background(Color(UIColor.systemGray6))
                 .cornerRadius(6)
                 .textSelection(.enabled)
 
