@@ -45,21 +45,31 @@ struct APISettingsViewiOS: View {
     @State private var bedrockAccessKeyID = ""
     @State private var bedrockSecretAccessKey = ""
     @State private var bedrockSessionToken = ""
+    @State private var bedrockAPIKey = ""
     @State private var showBedrockAccessKey = false
     @State private var showBedrockSecretKey = false
+    @State private var showBedrockAPIKey = false
     @AppStorage("SelectedBedrockRegion") private var selectedBedrockRegion: String = "us-east-1"
     @AppStorage("SelectedBedrockModel") private var selectedBedrockModel: String = "anthropic.claude-sonnet-4-20250514-v1:0"
     @AppStorage("BedrockUseFIPS") private var bedrockUseFIPS: Bool = false
-
-    // OpenAI OAuth
-    @StateObject private var oauthManager = OpenAIOAuthManager.shared
-    @AppStorage("OpenAI_UseOAuth") private var useOpenAIOAuth: Bool = false
-    @AppStorage("OpenAI_OAuth_ClientID") private var openAIOAuthClientID: String = ""
+    @AppStorage("BedrockAuthMode") private var bedrockAuthMode: String = "iam"
 
     // Fortress Mode
     @ObservedObject private var fortressMode = FortressMode.shared
     @AppStorage("FortressMode_Enabled") private var fortressModeEnabled: Bool = false
     @AppStorage("FortressMode_GovCloudOnly") private var fortressModeGovCloudOnly: Bool = false
+
+    // Validation state
+    @State private var openAIKeyValid: Bool? = nil
+    @State private var grokKeyValid: Bool? = nil
+    @State private var anthropicKeyValid: Bool? = nil
+    @State private var geminiKeyValid: Bool? = nil
+    @State private var bedrockCredsValid: Bool? = nil
+    @State private var isValidatingOpenAI = false
+    @State private var isValidatingGrok = false
+    @State private var isValidatingAnthropic = false
+    @State private var isValidatingGemini = false
+    @State private var isValidatingBedrock = false
 
     var body: some View {
         NavigationView {
@@ -100,14 +110,35 @@ struct APISettingsViewiOS: View {
                         
                         if !openAIKey.isEmpty {
                             HStack {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                Text("API key configured")
-                                    .font(.caption)
-                                    .foregroundColor(.green)
+                                if isValidatingOpenAI {
+                                    ProgressView()
+                                        .scaleEffect(0.7)
+                                    Text("Validating...")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                } else if let valid = openAIKeyValid {
+                                    Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .foregroundColor(valid ? .green : .red)
+                                    Text(valid ? "API key valid" : "API key invalid")
+                                        .font(.caption)
+                                        .foregroundColor(valid ? .green : .red)
+                                } else {
+                                    Image(systemName: "questionmark.circle.fill")
+                                        .foregroundColor(.yellow)
+                                    Text("API key entered - tap to validate")
+                                        .font(.caption)
+                                        .foregroundColor(.yellow)
+                                }
+                            }
+                            .onTapGesture {
+                                Task {
+                                    isValidatingOpenAI = true
+                                    openAIKeyValid = await CloudModelClient().validateOpenAIKey(openAIKey)
+                                    isValidatingOpenAI = false
+                                }
                             }
                         }
-                        
+
                         Button(action: {
                             if let url = URL(string: "https://platform.openai.com/api-keys") {
                                 #if os(iOS)
@@ -167,11 +198,32 @@ struct APISettingsViewiOS: View {
                         
                         if !grokKey.isEmpty {
                             HStack {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                Text("API key configured")
-                                    .font(.caption)
-                                    .foregroundColor(.green)
+                                if isValidatingGrok {
+                                    ProgressView()
+                                        .scaleEffect(0.7)
+                                    Text("Validating...")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                } else if let valid = grokKeyValid {
+                                    Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .foregroundColor(valid ? .green : .red)
+                                    Text(valid ? "API key valid" : "API key invalid")
+                                        .font(.caption)
+                                        .foregroundColor(valid ? .green : .red)
+                                } else {
+                                    Image(systemName: "questionmark.circle.fill")
+                                        .foregroundColor(.yellow)
+                                    Text("API key entered - tap to validate")
+                                        .font(.caption)
+                                        .foregroundColor(.yellow)
+                                }
+                            }
+                            .onTapGesture {
+                                Task {
+                                    isValidatingGrok = true
+                                    grokKeyValid = await CloudModelClient().validateGrokKey(grokKey)
+                                    isValidatingGrok = false
+                                }
                             }
                         }
 
@@ -234,14 +286,35 @@ struct APISettingsViewiOS: View {
                         
                         if !anthropicKey.isEmpty {
                             HStack {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                Text("API key configured")
-                                    .font(.caption)
-                                    .foregroundColor(.green)
+                                if isValidatingAnthropic {
+                                    ProgressView()
+                                        .scaleEffect(0.7)
+                                    Text("Validating...")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                } else if let valid = anthropicKeyValid {
+                                    Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .foregroundColor(valid ? .green : .red)
+                                    Text(valid ? "API key valid" : "API key invalid")
+                                        .font(.caption)
+                                        .foregroundColor(valid ? .green : .red)
+                                } else {
+                                    Image(systemName: "questionmark.circle.fill")
+                                        .foregroundColor(.yellow)
+                                    Text("API key entered - tap to validate")
+                                        .font(.caption)
+                                        .foregroundColor(.yellow)
+                                }
+                            }
+                            .onTapGesture {
+                                Task {
+                                    isValidatingAnthropic = true
+                                    anthropicKeyValid = await CloudModelClient().validateAnthropicKey(anthropicKey)
+                                    isValidatingAnthropic = false
+                                }
                             }
                         }
-                        
+
                         Button(action: {
                             if let url = URL(string: "https://console.anthropic.com/account/keys") {
                                 #if os(iOS)
@@ -301,11 +374,32 @@ struct APISettingsViewiOS: View {
 
                         if !geminiKey.isEmpty {
                             HStack {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                Text("API key configured")
-                                    .font(.caption)
-                                    .foregroundColor(.green)
+                                if isValidatingGemini {
+                                    ProgressView()
+                                        .scaleEffect(0.7)
+                                    Text("Validating...")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                } else if let valid = geminiKeyValid {
+                                    Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .foregroundColor(valid ? .green : .red)
+                                    Text(valid ? "API key valid" : "API key invalid")
+                                        .font(.caption)
+                                        .foregroundColor(valid ? .green : .red)
+                                } else {
+                                    Image(systemName: "questionmark.circle.fill")
+                                        .foregroundColor(.yellow)
+                                    Text("API key entered - tap to validate")
+                                        .font(.caption)
+                                        .foregroundColor(.yellow)
+                                }
+                            }
+                            .onTapGesture {
+                                Task {
+                                    isValidatingGemini = true
+                                    geminiKeyValid = await CloudModelClient().validateGeminiKey(geminiKey)
+                                    isValidatingGemini = false
+                                }
                             }
                         }
 
@@ -570,83 +664,10 @@ struct APISettingsViewiOS: View {
                             Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock")
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
 
-                // MARK: - OpenAI OAuth
-                Section(header:
-                    HStack {
-                        Image(systemName: "person.badge.key.fill")
-                            .foregroundColor(.green)
-                        Text("OpenAI Sign-In (OAuth)")
-                            .font(.headline)
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Sign in with your OpenAI account to use your ChatGPT subscription. Requires an OAuth Client ID registered at platform.openai.com.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        Toggle(isOn: $useOpenAIOAuth) {
-                            Text("Use OAuth instead of API key")
-                        }
-
-                        if useOpenAIOAuth {
-                            HStack {
-                                Image(systemName: "rectangle.and.pencil.and.ellipsis")
-                                    .foregroundColor(.green)
-                                    .frame(width: 20)
-                                TextField("OAuth Client ID", text: $openAIOAuthClientID)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                                    #if os(iOS)
-                                    .autocapitalization(.none)
-                                    #endif
-                                    .disableAutocorrection(true)
-                            }
-
-                            if oauthManager.isAuthenticated {
-                                HStack {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.green)
-                                    Text("Signed in via OAuth")
-                                        .font(.caption)
-                                        .foregroundColor(.green)
-                                    Spacer()
-                                    Button("Sign Out") {
-                                        oauthManager.signOut()
-                                    }
-                                    .foregroundColor(.red)
-                                    .font(.caption)
-                                }
-                            } else {
-                                Button(action: {
-                                    oauthManager.startOAuthFlow()
-                                }) {
-                                    HStack {
-                                        if oauthManager.isAuthenticating {
-                                            ProgressView()
-                                                .scaleEffect(0.8)
-                                        } else {
-                                            Image(systemName: "arrow.right.circle.fill")
-                                                .foregroundColor(.green)
-                                        }
-                                        Text(oauthManager.isAuthenticating ? "Signing in..." : "Sign in with OpenAI")
-                                            .foregroundColor(.accentColor)
-                                        Spacer()
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                                .disabled(openAIOAuthClientID.isEmpty || oauthManager.isAuthenticating)
-                            }
-
-                            if let error = oauthManager.error {
-                                Text(error)
-                                    .font(.caption)
-                                    .foregroundColor(.red)
-                            }
+                            // MDM Documentation
+                            Divider()
+                            mdmDocumentationView
                         }
                     }
                     .padding(.vertical, 4)
@@ -666,60 +687,129 @@ struct APISettingsViewiOS: View {
                             .font(.caption)
                             .foregroundColor(.secondary)
 
-                        // Access Key ID
-                        HStack {
-                            Image(systemName: "key.fill")
-                                .foregroundColor(.orange)
-                                .frame(width: 20)
-                            if showBedrockAccessKey {
-                                TextField("AWS Access Key ID", text: $bedrockAccessKeyID)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            } else {
-                                SecureField("AWS Access Key ID", text: $bedrockAccessKeyID)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            }
-                            Button(action: { showBedrockAccessKey.toggle() }) {
-                                Image(systemName: showBedrockAccessKey ? "eye.slash.fill" : "eye.fill")
-                                    .foregroundColor(.accentColor)
-                            }
-                            .buttonStyle(PlainButtonStyle())
+                        // Auth Mode Picker
+                        Picker("Authentication", selection: $bedrockAuthMode) {
+                            Text("IAM Credentials").tag("iam")
+                            Text("API Key (Bearer Token)").tag("bearer")
                         }
+                        .pickerStyle(SegmentedPickerStyle())
 
-                        // Secret Access Key
-                        HStack {
-                            Image(systemName: "key.horizontal.fill")
-                                .foregroundColor(.orange)
-                                .frame(width: 20)
-                            if showBedrockSecretKey {
-                                TextField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            } else {
-                                SecureField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            }
-                            Button(action: { showBedrockSecretKey.toggle() }) {
-                                Image(systemName: showBedrockSecretKey ? "eye.slash.fill" : "eye.fill")
-                                    .foregroundColor(.accentColor)
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                        }
-
-                        // Session Token (optional)
-                        HStack {
-                            Image(systemName: "clock.badge.checkmark.fill")
-                                .foregroundColor(.orange)
-                                .frame(width: 20)
-                            SecureField("Session Token (optional, for temp credentials)", text: $bedrockSessionToken)
-                                .textFieldStyle(RoundedBorderTextFieldStyle())
-                        }
-
-                        if !bedrockAccessKeyID.isEmpty && !bedrockSecretAccessKey.isEmpty {
+                        if bedrockAuthMode == "bearer" {
+                            // Bearer Token API Key
                             HStack {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                Text("AWS credentials configured")
-                                    .font(.caption)
-                                    .foregroundColor(.green)
+                                Image(systemName: "key.fill")
+                                    .foregroundColor(.orange)
+                                    .frame(width: 20)
+                                if showBedrockAPIKey {
+                                    TextField("Bedrock API Key", text: $bedrockAPIKey)
+                                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                                } else {
+                                    SecureField("Bedrock API Key", text: $bedrockAPIKey)
+                                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                                }
+                                Button(action: { showBedrockAPIKey.toggle() }) {
+                                    Image(systemName: showBedrockAPIKey ? "eye.slash.fill" : "eye.fill")
+                                        .foregroundColor(.accentColor)
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+
+                            Text("Use a long-term Bedrock API key. No separate AWS credentials needed.")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+
+                            if !bedrockAPIKey.isEmpty {
+                                HStack {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(.green)
+                                    Text("API key configured")
+                                        .font(.caption)
+                                        .foregroundColor(.green)
+                                }
+                            }
+                        } else {
+                            // Access Key ID
+                            HStack {
+                                Image(systemName: "key.fill")
+                                    .foregroundColor(.orange)
+                                    .frame(width: 20)
+                                if showBedrockAccessKey {
+                                    TextField("AWS Access Key ID", text: $bedrockAccessKeyID)
+                                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                                } else {
+                                    SecureField("AWS Access Key ID", text: $bedrockAccessKeyID)
+                                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                                }
+                                Button(action: { showBedrockAccessKey.toggle() }) {
+                                    Image(systemName: showBedrockAccessKey ? "eye.slash.fill" : "eye.fill")
+                                        .foregroundColor(.accentColor)
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+
+                            // Secret Access Key
+                            HStack {
+                                Image(systemName: "key.horizontal.fill")
+                                    .foregroundColor(.orange)
+                                    .frame(width: 20)
+                                if showBedrockSecretKey {
+                                    TextField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
+                                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                                } else {
+                                    SecureField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
+                                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                                }
+                                Button(action: { showBedrockSecretKey.toggle() }) {
+                                    Image(systemName: showBedrockSecretKey ? "eye.slash.fill" : "eye.fill")
+                                        .foregroundColor(.accentColor)
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                            }
+
+                            // Session Token (optional)
+                            HStack {
+                                Image(systemName: "clock.badge.checkmark.fill")
+                                    .foregroundColor(.orange)
+                                    .frame(width: 20)
+                                SecureField("Session Token (optional, for temp credentials)", text: $bedrockSessionToken)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            }
+
+                            if !bedrockAccessKeyID.isEmpty && !bedrockSecretAccessKey.isEmpty {
+                                HStack {
+                                    if isValidatingBedrock {
+                                        ProgressView()
+                                            .scaleEffect(0.7)
+                                        Text("Validating...")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    } else if let valid = bedrockCredsValid {
+                                        Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                            .foregroundColor(valid ? .green : .red)
+                                        Text(valid ? "AWS credentials valid" : "AWS credentials invalid")
+                                            .font(.caption)
+                                            .foregroundColor(valid ? .green : .red)
+                                    } else {
+                                        Image(systemName: "questionmark.circle.fill")
+                                            .foregroundColor(.yellow)
+                                        Text("Credentials entered - tap to validate")
+                                            .font(.caption)
+                                            .foregroundColor(.yellow)
+                                    }
+                                }
+                                .onTapGesture {
+                                    Task {
+                                        isValidatingBedrock = true
+                                        let creds = AWSCredentials(
+                                            accessKeyID: bedrockAccessKeyID,
+                                            secretAccessKey: bedrockSecretAccessKey,
+                                            sessionToken: bedrockSessionToken.isEmpty ? nil : bedrockSessionToken
+                                        )
+                                        let region = AWSBedrockRegion(rawValue: selectedBedrockRegion) ?? .usEast1
+                                        bedrockCredsValid = await CloudModelClient().validateBedrockCredentials(creds, region: region)
+                                        isValidatingBedrock = false
+                                    }
+                                }
                             }
                         }
 
@@ -868,24 +958,34 @@ struct APISettingsViewiOS: View {
         }
         .onChange(of: openAIKey) { _, newValue in
             saveToKeychain(KeychainManager.openAIAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            openAIKeyValid = nil
         }
         .onChange(of: grokKey) { _, newValue in
             saveToKeychain(KeychainManager.grokAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            grokKeyValid = nil
         }
         .onChange(of: anthropicKey) { _, newValue in
             saveToKeychain(KeychainManager.anthropicAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            anthropicKeyValid = nil
         }
         .onChange(of: geminiKey) { _, newValue in
             saveToKeychain(KeychainManager.geminiAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            geminiKeyValid = nil
         }
         .onChange(of: bedrockAccessKeyID) { _, newValue in
             saveToKeychain(KeychainManager.bedrockAccessKeyID, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            bedrockCredsValid = nil
         }
         .onChange(of: bedrockSecretAccessKey) { _, newValue in
             saveToKeychain(KeychainManager.bedrockSecretAccessKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            bedrockCredsValid = nil
         }
         .onChange(of: bedrockSessionToken) { _, newValue in
             saveToKeychain(KeychainManager.bedrockSessionToken, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            bedrockCredsValid = nil
+        }
+        .onChange(of: bedrockAPIKey) { _, newValue in
+            saveToKeychain(KeychainManager.bedrockAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
 
@@ -918,6 +1018,10 @@ struct APISettingsViewiOS: View {
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockSessionToken) {
             bedrockSessionToken = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockAPIKey) {
+            bedrockAPIKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
     private func saveToKeychain(_ key: String, _ value: String) {
@@ -928,17 +1032,116 @@ struct APISettingsViewiOS: View {
         }
     }
 
+    private var mdmDocumentationView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "doc.text.fill")
+                    .foregroundColor(.blue)
+                Text("IT Admin: Enable via MDM")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+            }
+
+            Text("System administrators can force-enable Fortress Mode using a managed app configuration profile (MDM). Users will not be able to disable it.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            let mdmPlistContent = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+              "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <dict>
+              <key>FortressMode_Enabled</key>
+              <true/>
+              <key>FortressMode_AdminLocked</key>
+              <true/>
+              <key>FortressMode_GovCloudOnly</key>
+              <false/>
+            </dict>
+            </plist>
+            """
+
+            Text(mdmPlistContent)
+                .font(.system(.caption2, design: .monospaced))
+                .padding(8)
+                .background(Color(.systemGray6))
+                .cornerRadius(6)
+                .textSelection(.enabled)
+
+            Text("Keys: FortressMode_Enabled (Bool), FortressMode_AdminLocked (Bool), FortressMode_GovCloudOnly (Bool). Deploy via com.apple.configuration.managed.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            HStack(spacing: 12) {
+                Button(action: {
+                    #if os(iOS)
+                    UIPasteboard.general.string = mdmPlistContent
+                    #else
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(mdmPlistContent, forType: .string)
+                    #endif
+                }) {
+                    HStack {
+                        Image(systemName: "doc.on.doc")
+                        Text("Copy Profile")
+                    }
+                    .font(.caption)
+                }
+
+                Button(action: {
+                    let subject = "Ari App - Fortress Mode MDM Configuration"
+                    let body = """
+                    Hi IT Team,
+
+                    Please deploy the following managed app configuration profile for the Ari app to enforce Fortress Mode. This prevents users from sending data to third-party AI providers.
+
+                    App Bundle ID: com.yourorg.Ari
+
+                    Managed App Configuration (com.apple.configuration.managed):
+
+                    \(mdmPlistContent)
+
+                    Configuration Keys:
+                    - FortressMode_Enabled (Bool): Enables Fortress Mode
+                    - FortressMode_AdminLocked (Bool): Prevents users from disabling
+                    - FortressMode_GovCloudOnly (Bool): Restricts Bedrock to GovCloud regions only
+
+                    Allowed providers in Fortress Mode: Local models, Ollama, Draw Things, AWS Bedrock (user's own account).
+
+                    Thank you.
+                    """
+                    let encodedSubject = subject.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    let encodedBody = body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    if let url = URL(string: "mailto:?subject=\(encodedSubject)&body=\(encodedBody)") {
+                        #if os(iOS)
+                        UIApplication.shared.open(url)
+                        #else
+                        NSWorkspace.shared.open(url)
+                        #endif
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "envelope")
+                        Text("Email IT")
+                    }
+                    .font(.caption)
+                }
+            }
+        }
+    }
+
     private func fetchOllamaModels() async {
-        // Prevent multiple simultaneous calls  
+        // Prevent multiple simultaneous calls
         if isLoadingOllamaModels {
             print("Ollama model fetch already in progress, ignoring request")
             return
         }
-        
+
         isLoadingOllamaModels = true
         let client = CloudModelClient()
         let models = await client.fetchOllamaModels(baseURL: ollamaURL)
-        
+
         await MainActor.run {
             availableOllamaModels = models
             if !models.isEmpty && selectedOllamaModel.isEmpty {
@@ -947,7 +1150,7 @@ struct APISettingsViewiOS: View {
             isLoadingOllamaModels = false
         }
     }
-    
+
     private func fetchDrawThingsModels() async {
         // Prevent multiple simultaneous calls
         if isLoadingDrawThingsModels {
@@ -1007,22 +1210,32 @@ struct APISettingsViewMacOS: View {
     @State private var bedrockAccessKeyID = ""
     @State private var bedrockSecretAccessKey = ""
     @State private var bedrockSessionToken = ""
+    @State private var bedrockAPIKey = ""
     @State private var showBedrockAccessKey = false
     @State private var showBedrockSecretKey = false
+    @State private var showBedrockAPIKey = false
     @AppStorage("SelectedBedrockRegion") private var selectedBedrockRegion: String = "us-east-1"
     @AppStorage("SelectedBedrockModel") private var selectedBedrockModel: String = "anthropic.claude-sonnet-4-20250514-v1:0"
     @AppStorage("BedrockUseFIPS") private var bedrockUseFIPS: Bool = false
-
-    // OpenAI OAuth
-    @StateObject private var oauthManager = OpenAIOAuthManager.shared
-    @AppStorage("OpenAI_UseOAuth") private var useOpenAIOAuth: Bool = false
-    @AppStorage("OpenAI_OAuth_ClientID") private var openAIOAuthClientID: String = ""
+    @AppStorage("BedrockAuthMode") private var bedrockAuthMode: String = "iam"
 
     // Fortress Mode
     @ObservedObject private var fortressMode = FortressMode.shared
     @AppStorage("FortressMode_Enabled") private var fortressModeEnabled: Bool = false
     @AppStorage("FortressMode_GovCloudOnly") private var fortressModeGovCloudOnly: Bool = false
-    
+
+    // Validation state
+    @State private var openAIKeyValid: Bool? = nil
+    @State private var grokKeyValid: Bool? = nil
+    @State private var anthropicKeyValid: Bool? = nil
+    @State private var geminiKeyValid: Bool? = nil
+    @State private var bedrockCredsValid: Bool? = nil
+    @State private var isValidatingOpenAI = false
+    @State private var isValidatingGrok = false
+    @State private var isValidatingAnthropic = false
+    @State private var isValidatingGemini = false
+    @State private var isValidatingBedrock = false
+
     var body: some View {
         VStack(spacing: 0) {
             // Custom title bar
@@ -1048,7 +1261,6 @@ struct APISettingsViewMacOS: View {
             ScrollView {
                 VStack(spacing: 20) {
                     fortressModeSection
-                    openAIOAuthSection
                     openAISection
                     grokSection
                     anthropicSection
@@ -1071,24 +1283,34 @@ struct APISettingsViewMacOS: View {
         }
         .onChange(of: openAIKey) { _, newValue in
             saveToKeychain(KeychainManager.openAIAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            openAIKeyValid = nil
         }
         .onChange(of: grokKey) { _, newValue in
             saveToKeychain(KeychainManager.grokAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            grokKeyValid = nil
         }
         .onChange(of: anthropicKey) { _, newValue in
             saveToKeychain(KeychainManager.anthropicAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            anthropicKeyValid = nil
         }
         .onChange(of: geminiKey) { _, newValue in
             saveToKeychain(KeychainManager.geminiAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            geminiKeyValid = nil
         }
         .onChange(of: bedrockAccessKeyID) { _, newValue in
             saveToKeychain(KeychainManager.bedrockAccessKeyID, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            bedrockCredsValid = nil
         }
         .onChange(of: bedrockSecretAccessKey) { _, newValue in
             saveToKeychain(KeychainManager.bedrockSecretAccessKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            bedrockCredsValid = nil
         }
         .onChange(of: bedrockSessionToken) { _, newValue in
             saveToKeychain(KeychainManager.bedrockSessionToken, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            bedrockCredsValid = nil
+        }
+        .onChange(of: bedrockAPIKey) { _, newValue in
+            saveToKeychain(KeychainManager.bedrockAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
 
@@ -1121,6 +1343,10 @@ struct APISettingsViewMacOS: View {
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockSessionToken) {
             bedrockSessionToken = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockAPIKey) {
+            bedrockAPIKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
     private func saveToKeychain(_ key: String, _ value: String) {
@@ -1130,7 +1356,7 @@ struct APISettingsViewMacOS: View {
             KeychainManager.shared.setString(value, forKey: key)
         }
     }
-    
+
     // MARK: - OpenAI Section
     private var openAISection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1170,14 +1396,35 @@ struct APISettingsViewMacOS: View {
             
             if !openAIKey.isEmpty {
                 HStack {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text("API key configured")
-                        .font(.caption)
-                        .foregroundColor(.green)
+                    if isValidatingOpenAI {
+                        ProgressView()
+                            .scaleEffect(0.7)
+                        Text("Validating...")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else if let valid = openAIKeyValid {
+                        Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .foregroundColor(valid ? .green : .red)
+                        Text(valid ? "API key valid" : "API key invalid")
+                            .font(.caption)
+                            .foregroundColor(valid ? .green : .red)
+                    } else {
+                        Image(systemName: "questionmark.circle.fill")
+                            .foregroundColor(.yellow)
+                        Text("API key entered - tap to validate")
+                            .font(.caption)
+                            .foregroundColor(.yellow)
+                    }
+                }
+                .onTapGesture {
+                    Task {
+                        isValidatingOpenAI = true
+                        openAIKeyValid = await CloudModelClient().validateOpenAIKey(openAIKey)
+                        isValidatingOpenAI = false
+                    }
                 }
             }
-            
+
             Button(action: {
                 if let url = URL(string: "https://platform.openai.com/api-keys") {
                     NSWorkspace.shared.open(url)
@@ -1237,11 +1484,32 @@ struct APISettingsViewMacOS: View {
             
             if !grokKey.isEmpty {
                 HStack {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text("API key configured")
-                        .font(.caption)
-                        .foregroundColor(.green)
+                    if isValidatingGrok {
+                        ProgressView()
+                            .scaleEffect(0.7)
+                        Text("Validating...")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else if let valid = grokKeyValid {
+                        Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .foregroundColor(valid ? .green : .red)
+                        Text(valid ? "API key valid" : "API key invalid")
+                            .font(.caption)
+                            .foregroundColor(valid ? .green : .red)
+                    } else {
+                        Image(systemName: "questionmark.circle.fill")
+                            .foregroundColor(.yellow)
+                        Text("API key entered - tap to validate")
+                            .font(.caption)
+                            .foregroundColor(.yellow)
+                    }
+                }
+                .onTapGesture {
+                    Task {
+                        isValidatingGrok = true
+                        grokKeyValid = await CloudModelClient().validateGrokKey(grokKey)
+                        isValidatingGrok = false
+                    }
                 }
             }
 
@@ -1304,14 +1572,35 @@ struct APISettingsViewMacOS: View {
             
             if !anthropicKey.isEmpty {
                 HStack {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text("API key configured")
-                        .font(.caption)
-                        .foregroundColor(.green)
+                    if isValidatingAnthropic {
+                        ProgressView()
+                            .scaleEffect(0.7)
+                        Text("Validating...")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else if let valid = anthropicKeyValid {
+                        Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .foregroundColor(valid ? .green : .red)
+                        Text(valid ? "API key valid" : "API key invalid")
+                            .font(.caption)
+                            .foregroundColor(valid ? .green : .red)
+                    } else {
+                        Image(systemName: "questionmark.circle.fill")
+                            .foregroundColor(.yellow)
+                        Text("API key entered - tap to validate")
+                            .font(.caption)
+                            .foregroundColor(.yellow)
+                    }
+                }
+                .onTapGesture {
+                    Task {
+                        isValidatingAnthropic = true
+                        anthropicKeyValid = await CloudModelClient().validateAnthropicKey(anthropicKey)
+                        isValidatingAnthropic = false
+                    }
                 }
             }
-            
+
             Button(action: {
                 if let url = URL(string: "https://console.anthropic.com/account/keys") {
                     NSWorkspace.shared.open(url)
@@ -1371,11 +1660,32 @@ struct APISettingsViewMacOS: View {
 
             if !geminiKey.isEmpty {
                 HStack {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text("API key configured")
-                        .font(.caption)
-                        .foregroundColor(.green)
+                    if isValidatingGemini {
+                        ProgressView()
+                            .scaleEffect(0.7)
+                        Text("Validating...")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else if let valid = geminiKeyValid {
+                        Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                            .foregroundColor(valid ? .green : .red)
+                        Text(valid ? "API key valid" : "API key invalid")
+                            .font(.caption)
+                            .foregroundColor(valid ? .green : .red)
+                    } else {
+                        Image(systemName: "questionmark.circle.fill")
+                            .foregroundColor(.yellow)
+                        Text("API key entered - tap to validate")
+                            .font(.caption)
+                            .foregroundColor(.yellow)
+                    }
+                }
+                .onTapGesture {
+                    Task {
+                        isValidatingGemini = true
+                        geminiKeyValid = await CloudModelClient().validateGeminiKey(geminiKey)
+                        isValidatingGemini = false
+                    }
                 }
             }
 
@@ -1601,83 +1911,10 @@ struct APISettingsViewMacOS: View {
                 Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock")
                     .font(.caption2)
                     .foregroundColor(.secondary)
-            }
-        }
-        .padding()
-        .background(Color(NSColor.controlBackgroundColor))
-        .cornerRadius(8)
-    }
 
-    // MARK: - OpenAI OAuth Section
-    private var openAIOAuthSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Image(systemName: "person.badge.key.fill")
-                    .foregroundColor(.green)
-                    .font(.title3)
-                Text("OpenAI Sign-In (OAuth)")
-                    .font(.headline)
-                Spacer()
-            }
-
-            Text("Sign in with your OpenAI account to use your ChatGPT subscription. Requires an OAuth Client ID registered at platform.openai.com.")
-                .font(.caption)
-                .foregroundColor(.secondary)
-
-            Toggle(isOn: $useOpenAIOAuth) {
-                Text("Use OAuth instead of API key")
-            }
-
-            if useOpenAIOAuth {
-                HStack {
-                    Image(systemName: "rectangle.and.pencil.and.ellipsis")
-                        .foregroundColor(.green)
-                        .frame(width: 20)
-                    TextField("OAuth Client ID", text: $openAIOAuthClientID)
-                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                        .disableAutocorrection(true)
-                }
-
-                if oauthManager.isAuthenticated {
-                    HStack {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.green)
-                        Text("Signed in via OAuth")
-                            .font(.caption)
-                            .foregroundColor(.green)
-                        Spacer()
-                        Button("Sign Out") {
-                            oauthManager.signOut()
-                        }
-                        .foregroundColor(.red)
-                        .font(.caption)
-                    }
-                } else {
-                    Button(action: {
-                        oauthManager.startOAuthFlow()
-                    }) {
-                        HStack {
-                            if oauthManager.isAuthenticating {
-                                ProgressView()
-                                    .scaleEffect(0.8)
-                            } else {
-                                Image(systemName: "arrow.right.circle.fill")
-                                    .foregroundColor(.green)
-                            }
-                            Text(oauthManager.isAuthenticating ? "Signing in..." : "Sign in with OpenAI")
-                                .foregroundColor(.accentColor)
-                            Spacer()
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(openAIOAuthClientID.isEmpty || oauthManager.isAuthenticating)
-                }
-
-                if let error = oauthManager.error {
-                    Text(error)
-                        .font(.caption)
-                        .foregroundColor(.red)
-                }
+                // MDM Documentation
+                Divider()
+                mdmDocumentationView
             }
         }
         .padding()
@@ -1701,64 +1938,135 @@ struct APISettingsViewMacOS: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
 
-            // Access Key ID
-            HStack {
-                Image(systemName: "key.fill")
-                    .foregroundColor(.orange)
-                    .frame(width: 20)
-                Group {
-                    if showBedrockAccessKey {
-                        TextField("AWS Access Key ID", text: $bedrockAccessKeyID)
-                    } else {
-                        SecureField("AWS Access Key ID", text: $bedrockAccessKeyID)
-                    }
-                }
-                .textFieldStyle(RoundedBorderTextFieldStyle())
-
-                Button(action: { showBedrockAccessKey.toggle() }) {
-                    Image(systemName: showBedrockAccessKey ? "eye.slash.fill" : "eye.fill")
-                        .foregroundColor(.accentColor)
-                }
-                .buttonStyle(.plain)
+            // Auth Mode Picker
+            Picker("Authentication", selection: $bedrockAuthMode) {
+                Text("IAM Credentials").tag("iam")
+                Text("API Key (Bearer Token)").tag("bearer")
             }
+            .pickerStyle(SegmentedPickerStyle())
 
-            // Secret Access Key
-            HStack {
-                Image(systemName: "key.horizontal.fill")
-                    .foregroundColor(.orange)
-                    .frame(width: 20)
-                Group {
-                    if showBedrockSecretKey {
-                        TextField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
-                    } else {
-                        SecureField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
-                    }
-                }
-                .textFieldStyle(RoundedBorderTextFieldStyle())
-
-                Button(action: { showBedrockSecretKey.toggle() }) {
-                    Image(systemName: showBedrockSecretKey ? "eye.slash.fill" : "eye.fill")
-                        .foregroundColor(.accentColor)
-                }
-                .buttonStyle(.plain)
-            }
-
-            // Session Token
-            HStack {
-                Image(systemName: "clock.badge.checkmark.fill")
-                    .foregroundColor(.orange)
-                    .frame(width: 20)
-                SecureField("Session Token (optional, for temp credentials)", text: $bedrockSessionToken)
-                    .textFieldStyle(RoundedBorderTextFieldStyle())
-            }
-
-            if !bedrockAccessKeyID.isEmpty && !bedrockSecretAccessKey.isEmpty {
+            if bedrockAuthMode == "bearer" {
+                // Bearer Token API Key
                 HStack {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text("AWS credentials configured")
-                        .font(.caption)
-                        .foregroundColor(.green)
+                    Image(systemName: "key.fill")
+                        .foregroundColor(.orange)
+                        .frame(width: 20)
+                    Group {
+                        if showBedrockAPIKey {
+                            TextField("Bedrock API Key", text: $bedrockAPIKey)
+                        } else {
+                            SecureField("Bedrock API Key", text: $bedrockAPIKey)
+                        }
+                    }
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
+
+                    Button(action: { showBedrockAPIKey.toggle() }) {
+                        Image(systemName: showBedrockAPIKey ? "eye.slash.fill" : "eye.fill")
+                            .foregroundColor(.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Text("Use a long-term Bedrock API key. No separate AWS credentials needed.")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+
+                if !bedrockAPIKey.isEmpty {
+                    HStack {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        Text("API key configured")
+                            .font(.caption)
+                            .foregroundColor(.green)
+                    }
+                }
+            } else {
+                // Access Key ID
+                HStack {
+                    Image(systemName: "key.fill")
+                        .foregroundColor(.orange)
+                        .frame(width: 20)
+                    Group {
+                        if showBedrockAccessKey {
+                            TextField("AWS Access Key ID", text: $bedrockAccessKeyID)
+                        } else {
+                            SecureField("AWS Access Key ID", text: $bedrockAccessKeyID)
+                        }
+                    }
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
+
+                    Button(action: { showBedrockAccessKey.toggle() }) {
+                        Image(systemName: showBedrockAccessKey ? "eye.slash.fill" : "eye.fill")
+                            .foregroundColor(.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Secret Access Key
+                HStack {
+                    Image(systemName: "key.horizontal.fill")
+                        .foregroundColor(.orange)
+                        .frame(width: 20)
+                    Group {
+                        if showBedrockSecretKey {
+                            TextField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
+                        } else {
+                            SecureField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
+                        }
+                    }
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
+
+                    Button(action: { showBedrockSecretKey.toggle() }) {
+                        Image(systemName: showBedrockSecretKey ? "eye.slash.fill" : "eye.fill")
+                            .foregroundColor(.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Session Token
+                HStack {
+                    Image(systemName: "clock.badge.checkmark.fill")
+                        .foregroundColor(.orange)
+                        .frame(width: 20)
+                    SecureField("Session Token (optional, for temp credentials)", text: $bedrockSessionToken)
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                }
+
+                if !bedrockAccessKeyID.isEmpty && !bedrockSecretAccessKey.isEmpty {
+                    HStack {
+                        if isValidatingBedrock {
+                            ProgressView()
+                                .scaleEffect(0.7)
+                            Text("Validating...")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else if let valid = bedrockCredsValid {
+                            Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundColor(valid ? .green : .red)
+                            Text(valid ? "AWS credentials valid" : "AWS credentials invalid")
+                                .font(.caption)
+                                .foregroundColor(valid ? .green : .red)
+                        } else {
+                            Image(systemName: "questionmark.circle.fill")
+                                .foregroundColor(.yellow)
+                            Text("Credentials entered - tap to validate")
+                                .font(.caption)
+                                .foregroundColor(.yellow)
+                        }
+                    }
+                    .onTapGesture {
+                        Task {
+                            isValidatingBedrock = true
+                            let creds = AWSCredentials(
+                                accessKeyID: bedrockAccessKeyID,
+                                secretAccessKey: bedrockSecretAccessKey,
+                                sessionToken: bedrockSessionToken.isEmpty ? nil : bedrockSessionToken
+                            )
+                            let region = AWSBedrockRegion(rawValue: selectedBedrockRegion) ?? .usEast1
+                            bedrockCredsValid = await CloudModelClient().validateBedrockCredentials(creds, region: region)
+                            isValidatingBedrock = false
+                        }
+                    }
                 }
             }
 
@@ -1887,7 +2195,98 @@ struct APISettingsViewMacOS: View {
         await fetchOllamaModels()
         await fetchDrawThingsModels()
     }
-    
+
+    private var mdmDocumentationView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Image(systemName: "doc.text.fill")
+                    .foregroundColor(.blue)
+                Text("IT Admin: Enable via MDM")
+                    .font(.caption)
+                    .fontWeight(.semibold)
+            }
+
+            Text("System administrators can force-enable Fortress Mode using a managed app configuration profile (MDM). Users will not be able to disable it.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            let mdmPlistContent = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+              "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <dict>
+              <key>FortressMode_Enabled</key>
+              <true/>
+              <key>FortressMode_AdminLocked</key>
+              <true/>
+              <key>FortressMode_GovCloudOnly</key>
+              <false/>
+            </dict>
+            </plist>
+            """
+
+            Text(mdmPlistContent)
+                .font(.system(.caption2, design: .monospaced))
+                .padding(8)
+                .background(Color(NSColor.controlBackgroundColor).opacity(0.5))
+                .cornerRadius(6)
+                .textSelection(.enabled)
+
+            Text("Keys: FortressMode_Enabled (Bool), FortressMode_AdminLocked (Bool), FortressMode_GovCloudOnly (Bool). Deploy via com.apple.configuration.managed.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            HStack(spacing: 12) {
+                Button(action: {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(mdmPlistContent, forType: .string)
+                }) {
+                    HStack {
+                        Image(systemName: "doc.on.doc")
+                        Text("Copy Profile")
+                    }
+                    .font(.caption)
+                }
+
+                Button(action: {
+                    let subject = "Ari App - Fortress Mode MDM Configuration"
+                    let body = """
+                    Hi IT Team,
+
+                    Please deploy the following managed app configuration profile for the Ari app to enforce Fortress Mode. This prevents users from sending data to third-party AI providers.
+
+                    App Bundle ID: com.yourorg.Ari
+
+                    Managed App Configuration (com.apple.configuration.managed):
+
+                    \(mdmPlistContent)
+
+                    Configuration Keys:
+                    - FortressMode_Enabled (Bool): Enables Fortress Mode
+                    - FortressMode_AdminLocked (Bool): Prevents users from disabling
+                    - FortressMode_GovCloudOnly (Bool): Restricts Bedrock to GovCloud regions only
+
+                    Allowed providers in Fortress Mode: Local models, Ollama, Draw Things, AWS Bedrock (user's own account).
+
+                    Thank you.
+                    """
+                    let encodedSubject = subject.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    let encodedBody = body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    if let url = URL(string: "mailto:?subject=\(encodedSubject)&body=\(encodedBody)") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "envelope")
+                        Text("Email IT")
+                    }
+                    .font(.caption)
+                }
+            }
+        }
+    }
+
     private func fetchOllamaModels() async {
         guard !isLoadingOllamaModels else { return }
         isLoadingOllamaModels = true

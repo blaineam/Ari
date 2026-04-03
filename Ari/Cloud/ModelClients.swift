@@ -1800,14 +1800,16 @@ extension CloudModelClient {
 extension CloudModelClient {
 
     /// Bedrock InvokeModel (non-streaming) using Anthropic Messages API format
+    /// Supports both IAM SigV4 signing and Bearer token authentication.
     func makeBedrockRequest(
         prompt: String,
         model: String,
-        credentials: AWSCredentials,
+        credentials: AWSCredentials? = nil,
         region: AWSBedrockRegion,
         history: [Chat] = [],
         systemPrompt: String = "",
-        useFIPS: Bool = false
+        useFIPS: Bool = false,
+        bearerToken: String? = nil
     ) async throws -> String {
         let endpoint = useFIPS ? region.bedrockFIPSEndpoint : region.bedrockEndpoint
         let urlString = "\(endpoint)/model/\(model)/invoke"
@@ -1831,9 +1833,17 @@ extension CloudModelClient {
 
         let bodyData = try JSONSerialization.data(withJSONObject: body)
 
-        let signer = AWSSigV4Signer(credentials: credentials, region: region)
-        signer.sign(request: &request, body: bodyData)
-        request.httpBody = bodyData
+        // Apply authentication
+        if let token = bearerToken {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.httpBody = bodyData
+        } else if let creds = credentials {
+            let signer = AWSSigV4Signer(credentials: creds, region: region)
+            signer.sign(request: &request, body: bodyData)
+            request.httpBody = bodyData
+        } else {
+            throw ModelError.missingAPIKey
+        }
 
         let (data, response) = try await URLSession.shared.data(for: request)
 
@@ -1849,14 +1859,16 @@ extension CloudModelClient {
     }
 
     /// Bedrock InvokeModelWithResponseStream (streaming) for real-time token output
+    /// Supports both IAM SigV4 signing and Bearer token authentication.
     func makeBedrockRequestStreaming(
         prompt: String,
         model: String,
-        credentials: AWSCredentials,
+        credentials: AWSCredentials? = nil,
         region: AWSBedrockRegion,
         history: [Chat] = [],
         systemPrompt: String = "",
-        useFIPS: Bool = false
+        useFIPS: Bool = false,
+        bearerToken: String? = nil
     ) async throws -> String {
         let endpoint = useFIPS ? region.bedrockFIPSEndpoint : region.bedrockEndpoint
         let urlString = "\(endpoint)/model/\(model)/invoke-with-response-stream"
@@ -1880,9 +1892,17 @@ extension CloudModelClient {
 
         let bodyData = try JSONSerialization.data(withJSONObject: body)
 
-        let signer = AWSSigV4Signer(credentials: credentials, region: region)
-        signer.sign(request: &request, body: bodyData)
-        request.httpBody = bodyData
+        // Apply authentication
+        if let token = bearerToken {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.httpBody = bodyData
+        } else if let creds = credentials {
+            let signer = AWSSigV4Signer(credentials: creds, region: region)
+            signer.sign(request: &request, body: bodyData)
+            request.httpBody = bodyData
+        } else {
+            throw ModelError.missingAPIKey
+        }
 
         await setOutput(to: "")
 
@@ -3201,5 +3221,98 @@ extension CloudModelClient {
 
         print("✅ Veo 3.1 video downloaded: \(data.count) bytes")
         return data
+    }
+}
+
+// MARK: - API Key Validation
+extension CloudModelClient {
+    /// Validate an OpenAI API key by making a lightweight models list request
+    func validateOpenAIKey(_ key: String) async -> Bool {
+        guard let url = URL(string: "https://api.openai.com/v1/models") else { return false }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 10
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch { return false }
+    }
+
+    /// Validate a Grok API key
+    func validateGrokKey(_ key: String) async -> Bool {
+        guard let url = URL(string: "https://api.x.ai/v1/models") else { return false }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 10
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch { return false }
+    }
+
+    /// Validate an Anthropic API key
+    func validateAnthropicKey(_ key: String) async -> Bool {
+        guard let url = URL(string: "https://api.anthropic.com/v1/models") else { return false }
+        var request = URLRequest(url: url)
+        request.setValue(key, forHTTPHeaderField: "x-api-key")
+        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        request.timeoutInterval = 10
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch { return false }
+    }
+
+    /// Validate a Gemini API key
+    func validateGeminiKey(_ key: String) async -> Bool {
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models?key=\(key)") else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch { return false }
+    }
+
+    /// Validate AWS Bedrock credentials by calling ListFoundationModels
+    func validateBedrockCredentials(_ credentials: AWSCredentials, region: AWSBedrockRegion) async -> Bool {
+        let endpoint = "https://bedrock.\(region.rawValue).amazonaws.com"
+        guard let url = URL(string: "\(endpoint)/foundation-models") else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 10
+        let emptyBody = Data()
+        let signer = AWSSigV4Signer(credentials: credentials, region: region, service: "bedrock")
+        signer.sign(request: &request, body: emptyBody)
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch { return false }
+    }
+
+    /// Fetch available Bedrock models dynamically via ListFoundationModels API
+    func fetchBedrockModels(credentials: AWSCredentials, region: AWSBedrockRegion) async -> [BedrockModelInfo] {
+        let endpoint = "https://bedrock.\(region.rawValue).amazonaws.com"
+        guard let url = URL(string: "\(endpoint)/foundation-models?byOutputModality=TEXT") else { return [] }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 15
+        let emptyBody = Data()
+        let signer = AWSSigV4Signer(credentials: credentials, region: region, service: "bedrock")
+        signer.sign(request: &request, body: emptyBody)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let summaries = json["modelSummaries"] as? [[String: Any]] else { return [] }
+            return summaries.compactMap { summary -> BedrockModelInfo? in
+                guard let modelId = summary["modelId"] as? String,
+                      let modelName = summary["modelName"] as? String,
+                      let providerName = summary["providerName"] as? String else { return nil }
+                return BedrockModelInfo(modelID: modelId, displayName: modelName, provider: providerName)
+            }
+        } catch { return [] }
     }
 }

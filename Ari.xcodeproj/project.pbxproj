@@ -76,7 +76,6 @@
 		0D94C86F2E5E8FBC0029A9C6 /* ModelSelectionHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C86E2E5E8FBC0029A9C6 /* ModelSelectionHelper.swift */; };
 		AA00000100000004BEDROCK2 /* AWSSignatureV4.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */; };
 		AA00000100000005FORTRES2 /* FortressMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000002FORTRES1 /* FortressMode.swift */; };
-		AA00000100000006OAUTHO2 /* OpenAIOAuth.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000003OAUTHO1 /* OpenAIOAuth.swift */; };
 		0D94C8772E5EB06E0029A9C6 /* DocumentPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8762E5EB06E0029A9C6 /* DocumentPicker.swift */; };
 		0D94C87B2E5EBBA50029A9C6 /* TemplateCustomizationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C87A2E5EBBA50029A9C6 /* TemplateCustomizationView.swift */; };
 		0D94C87E2E5EDC830029A9C6 /* GRPCCodeGen in Frameworks */ = {isa = PBXBuildFile; productRef = 0D94C87D2E5EDC830029A9C6 /* GRPCCodeGen */; };
@@ -193,7 +192,6 @@
 		0D94C86E2E5E8FBC0029A9C6 /* ModelSelectionHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelSelectionHelper.swift; sourceTree = "<group>"; };
 		AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AWSSignatureV4.swift; sourceTree = "<group>"; };
 		AA00000100000002FORTRES1 /* FortressMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FortressMode.swift; sourceTree = "<group>"; };
-		AA00000100000003OAUTHO1 /* OpenAIOAuth.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenAIOAuth.swift; sourceTree = "<group>"; };
 		0D94C8762E5EB06E0029A9C6 /* DocumentPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentPicker.swift; sourceTree = "<group>"; };
 		0D94C87A2E5EBBA50029A9C6 /* TemplateCustomizationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateCustomizationView.swift; sourceTree = "<group>"; };
 		0D94C88E2E5EDDD80029A9C6 /* imageService.grpc.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = imageService.grpc.swift; sourceTree = "<group>"; };
@@ -388,7 +386,6 @@
 				0D94C8602E5E25E30029A9C6 /* Bot.swift */,
 				AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */,
 				AA00000100000002FORTRES1 /* FortressMode.swift */,
-				AA00000100000003OAUTHO1 /* OpenAIOAuth.swift */,
 			);
 			path = Cloud;
 			sourceTree = "<group>";
@@ -683,7 +680,6 @@
 				0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */,
 				AA00000100000004BEDROCK2 /* AWSSignatureV4.swift in Sources */,
 				AA00000100000005FORTRES2 /* FortressMode.swift in Sources */,
-				AA00000100000006OAUTHO2 /* OpenAIOAuth.swift in Sources */,
 				0D94C8682E5E25E30029A9C6 /* VoiceManager.swift in Sources */,
 				0DE8359D2ECFC1D10007EDE8 /* OpenCodeManager.swift in Sources */,
 				0D94C8692E5E25E30029A9C6 /* AppIntents.swift in Sources */,
