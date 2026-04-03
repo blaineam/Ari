@@ -710,6 +710,7 @@ struct ChatView: View {
     
     @State private var availableOllamaModels: [String] = []
     @State private var availableDrawThingsModels: [String] = []
+    @State private var availableBedrockModels: [BedrockModelInfo] = BedrockModelInfo.availableModels
     @AppStorage("SelectedDrawThingsModel") private var selectedDrawThingsModel = ""
     @State private var downloadedModels: [String] = []
     @State private var isMainMenuOpen = false
@@ -2695,6 +2696,33 @@ struct ChatView: View {
                     HStack {
                         Label("Draw Things (Images)", systemImage: "paintbrush")
                         if useSelectedModel && selectedCloudProvider == .drawThings {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
+                }
+            }
+
+            // AWS Bedrock Models - show if credentials are configured
+            if BedrockAuth.hasCredentials {
+                Menu {
+                    ForEach(availableBedrockModels, id: \.modelID) { model in
+                        Button(action: {
+                            switchToModel(provider: .bedrock, model: model.modelID)
+                        }) {
+                            HStack {
+                                Text("\(model.displayName) (\(model.provider))")
+                                if useSelectedModel && selectedCloudProvider == .bedrock && selectedBedrockModel == model.modelID {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Label("AWS Bedrock", systemImage: "cloud.fill")
+                        if useSelectedModel && selectedCloudProvider == .bedrock {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -11013,6 +11041,7 @@ struct ChatView: View {
         // Refresh all model lists concurrently
         async let ollamaTask: () = fetchOllamaModels()
         async let drawThingsTask: () = fetchDrawThingsModels()
+        async let bedrockTask: () = fetchBedrockModels()
 
         // Also refresh downloaded models (only update if changed)
         await MainActor.run {
@@ -11025,6 +11054,31 @@ struct ChatView: View {
         // Wait for all tasks to complete
         await ollamaTask
         await drawThingsTask
+        await bedrockTask
+    }
+
+    private func fetchBedrockModels() async {
+        // Only fetch if credentials are available
+        guard BedrockAuth.hasCredentials else { return }
+
+        let client = CloudModelClient()
+        let regionStr = UserDefaults.standard.string(forKey: "SelectedBedrockRegion") ?? "us-east-1"
+        let region = AWSBedrockRegion(rawValue: regionStr) ?? .usEast1
+
+        let models: [BedrockModelInfo]
+        if BedrockAuth.mode == .iamCredentials, let creds = AWSCredentials.fromKeychain() {
+            models = await client.fetchBedrockModels(credentials: creds, region: region)
+        } else {
+            // Bearer token doesn't support ListFoundationModels; use static list
+            models = []
+        }
+
+        await MainActor.run {
+            if !models.isEmpty {
+                availableBedrockModels = models
+            }
+            // Keep static fallback if API fetch returns empty
+        }
     }
     
     private func getCurrentModelName() -> String {

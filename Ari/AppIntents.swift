@@ -297,8 +297,8 @@ struct AskAri: AppIntent {
                 case .bedrock:
                     let modelId = UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-20250514-v1:0"
                     modelDisplayName = BedrockModelInfo.displayName(for: modelId)
-                    guard let credentials = AWSCredentials.fromKeychain() else {
-                        response = "Please configure your AWS credentials in the app settings"
+                    guard BedrockAuth.hasCredentials else {
+                        response = "Please configure your AWS Bedrock credentials in the app settings"
                         return .result(value: response, dialog: IntentDialog(stringLiteral: response))
                     }
                     let regionStr = UserDefaults.standard.string(forKey: "SelectedBedrockRegion") ?? "us-east-1"
@@ -307,10 +307,11 @@ struct AskAri: AppIntent {
                     response = try await client.makeBedrockRequest(
                         prompt: question,
                         model: modelId,
-                        credentials: credentials,
+                        credentials: BedrockAuth.mode == .iamCredentials ? AWSCredentials.fromKeychain() : nil,
                         region: region,
                         history: [],
-                        useFIPS: useFIPS
+                        useFIPS: useFIPS,
+                        bearerToken: BedrockAuth.mode == .bearerToken ? BedrockAuth.bearerToken : nil
                     )
 
                 case .drawThings:

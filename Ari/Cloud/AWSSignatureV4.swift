@@ -16,7 +16,7 @@ struct AWSCredentials {
     let secretAccessKey: String
     let sessionToken: String?
 
-    /// Load credentials from Keychain
+    /// Load SigV4 credentials from Keychain
     static func fromKeychain() -> AWSCredentials? {
         guard let accessKey = KeychainManager.shared.getString(forKey: KeychainManager.bedrockAccessKeyID),
               !accessKey.isEmpty,
@@ -31,6 +31,48 @@ struct AWSCredentials {
             secretAccessKey: secretKey,
             sessionToken: (sessionToken?.isEmpty == false) ? sessionToken : nil
         )
+    }
+}
+
+// MARK: - Bedrock Auth Mode
+
+/// Bedrock supports two authentication modes:
+/// 1. AWS IAM credentials (SigV4 signing) - short or long-term access keys
+/// 2. Bearer token (long-term API key) - simpler, no separate AWS credentials needed
+enum BedrockAuthMode: String, Codable {
+    case iamCredentials = "iam"
+    case bearerToken = "bearer"
+}
+
+/// Resolves the current Bedrock auth configuration from Keychain/UserDefaults
+struct BedrockAuth {
+    /// Which auth mode is active
+    static var mode: BedrockAuthMode {
+        BedrockAuthMode(rawValue: UserDefaults.standard.string(forKey: "BedrockAuthMode") ?? "iam") ?? .iamCredentials
+    }
+
+    /// Load the bearer token API key from Keychain
+    static var bearerToken: String? {
+        let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockAPIKey)
+        return (key?.isEmpty == false) ? key : nil
+    }
+
+    /// Whether valid credentials are available (either mode)
+    static var hasCredentials: Bool {
+        switch mode {
+        case .bearerToken:
+            return bearerToken != nil
+        case .iamCredentials:
+            return AWSCredentials.fromKeychain() != nil
+        }
+    }
+
+    /// Apply auth to a URLRequest. For bearer token, sets Authorization header.
+    /// For IAM, caller must use AWSSigV4Signer separately.
+    static func applyBearerAuth(to request: inout URLRequest) {
+        if mode == .bearerToken, let token = bearerToken {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
     }
 }
 
@@ -92,6 +134,11 @@ enum AWSBedrockRegion: String, CaseIterable, Codable {
     var bedrockHost: String {
         return "bedrock-runtime.\(rawValue).amazonaws.com"
     }
+
+    /// The Bedrock control-plane endpoint (for ListFoundationModels etc.)
+    var bedrockControlEndpoint: String {
+        return "https://bedrock.\(rawValue).amazonaws.com"
+    }
 }
 
 // MARK: - Available Bedrock Models
@@ -134,7 +181,7 @@ struct BedrockModelInfo {
 struct AWSSigV4Signer {
     let credentials: AWSCredentials
     let region: AWSBedrockRegion
-    let service = "bedrock"
+    var service: String = "bedrock"
 
     /// Sign a URLRequest with AWS Signature V4
     func sign(request: inout URLRequest, body: Data, date: Date = Date()) {
