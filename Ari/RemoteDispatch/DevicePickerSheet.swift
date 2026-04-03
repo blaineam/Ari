@@ -825,6 +825,7 @@ struct DevicePickerSheet: View {
         case .grok: return ModelSelectionHelper.grokModels
         case .anthropic: return ModelSelectionHelper.anthropicModels
         case .gemini: return ModelSelectionHelper.geminiModels
+        case .bedrock: return BedrockModelInfo.availableModels.map { $0.modelID }
         default: return []
         }
     }

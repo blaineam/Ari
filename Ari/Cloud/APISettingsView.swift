@@ -40,7 +40,27 @@ struct APISettingsViewiOS: View {
     @State private var selectedDrawThingsModel = ""
     @State private var isLoadingOllamaModels = false
     @State private var isLoadingDrawThingsModels = false
-    
+
+    // AWS Bedrock
+    @State private var bedrockAccessKeyID = ""
+    @State private var bedrockSecretAccessKey = ""
+    @State private var bedrockSessionToken = ""
+    @State private var showBedrockAccessKey = false
+    @State private var showBedrockSecretKey = false
+    @AppStorage("SelectedBedrockRegion") private var selectedBedrockRegion: String = "us-east-1"
+    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel: String = "anthropic.claude-sonnet-4-20250514-v1:0"
+    @AppStorage("BedrockUseFIPS") private var bedrockUseFIPS: Bool = false
+
+    // OpenAI OAuth
+    @StateObject private var oauthManager = OpenAIOAuthManager.shared
+    @AppStorage("OpenAI_UseOAuth") private var useOpenAIOAuth: Bool = false
+    @AppStorage("OpenAI_OAuth_ClientID") private var openAIOAuthClientID: String = ""
+
+    // Fortress Mode
+    @ObservedObject private var fortressMode = FortressMode.shared
+    @AppStorage("FortressMode_Enabled") private var fortressModeEnabled: Bool = false
+    @AppStorage("FortressMode_GovCloudOnly") private var fortressModeGovCloudOnly: Bool = false
+
     var body: some View {
         NavigationView {
             Form {
@@ -498,6 +518,278 @@ struct APISettingsViewiOS: View {
                     .padding(.vertical, 4)
                 }
                 
+                // MARK: - Fortress Mode
+                Section(header:
+                    HStack {
+                        Image(systemName: "shield.lefthalf.filled")
+                            .foregroundColor(.red)
+                        Text("Fortress Mode")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, and AWS Bedrock (your own account) are allowed.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+
+                        Toggle(isOn: Binding(
+                            get: { fortressMode.isEnabled },
+                            set: { fortressMode.setEnabled($0) }
+                        )) {
+                            HStack {
+                                Image(systemName: fortressMode.isEnabled ? "lock.shield.fill" : "lock.shield")
+                                    .foregroundColor(fortressMode.isEnabled ? .red : .gray)
+                                Text("Enable Fortress Mode")
+                            }
+                        }
+                        .disabled(fortressMode.isAdminLocked)
+
+                        if fortressMode.isAdminLocked {
+                            HStack {
+                                Image(systemName: "exclamationmark.lock.fill")
+                                    .foregroundColor(.red)
+                                Text("Locked by system administrator")
+                                    .font(.caption)
+                                    .foregroundColor(.red)
+                            }
+                        }
+
+                        if fortressMode.isEnabled {
+                            Toggle(isOn: Binding(
+                                get: { fortressMode.isGovCloudOnly },
+                                set: { fortressMode.setGovCloudOnly($0) }
+                            )) {
+                                HStack {
+                                    Image(systemName: "building.columns.fill")
+                                        .foregroundColor(.blue)
+                                    Text("GovCloud regions only")
+                                }
+                            }
+                            .disabled(fortressMode.isAdminLocked)
+
+                            Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                // MARK: - OpenAI OAuth
+                Section(header:
+                    HStack {
+                        Image(systemName: "person.badge.key.fill")
+                            .foregroundColor(.green)
+                        Text("OpenAI Sign-In (OAuth)")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Sign in with your OpenAI account to use your ChatGPT subscription. Requires an OAuth Client ID registered at platform.openai.com.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+
+                        Toggle(isOn: $useOpenAIOAuth) {
+                            Text("Use OAuth instead of API key")
+                        }
+
+                        if useOpenAIOAuth {
+                            HStack {
+                                Image(systemName: "rectangle.and.pencil.and.ellipsis")
+                                    .foregroundColor(.green)
+                                    .frame(width: 20)
+                                TextField("OAuth Client ID", text: $openAIOAuthClientID)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                                    #if os(iOS)
+                                    .autocapitalization(.none)
+                                    #endif
+                                    .disableAutocorrection(true)
+                            }
+
+                            if oauthManager.isAuthenticated {
+                                HStack {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundColor(.green)
+                                    Text("Signed in via OAuth")
+                                        .font(.caption)
+                                        .foregroundColor(.green)
+                                    Spacer()
+                                    Button("Sign Out") {
+                                        oauthManager.signOut()
+                                    }
+                                    .foregroundColor(.red)
+                                    .font(.caption)
+                                }
+                            } else {
+                                Button(action: {
+                                    oauthManager.startOAuthFlow()
+                                }) {
+                                    HStack {
+                                        if oauthManager.isAuthenticating {
+                                            ProgressView()
+                                                .scaleEffect(0.8)
+                                        } else {
+                                            Image(systemName: "arrow.right.circle.fill")
+                                                .foregroundColor(.green)
+                                        }
+                                        Text(oauthManager.isAuthenticating ? "Signing in..." : "Sign in with OpenAI")
+                                            .foregroundColor(.accentColor)
+                                        Spacer()
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(PlainButtonStyle())
+                                .disabled(openAIOAuthClientID.isEmpty || oauthManager.isAuthenticating)
+                            }
+
+                            if let error = oauthManager.error {
+                                Text(error)
+                                    .font(.caption)
+                                    .foregroundColor(.red)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                // MARK: - AWS Bedrock
+                Section(header:
+                    HStack {
+                        Image(systemName: "cloud.fill")
+                            .foregroundColor(.orange)
+                        Text("AWS Bedrock")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Access AI models through your own AWS account. Supports GovCloud regions for data compliance requirements.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+
+                        // Access Key ID
+                        HStack {
+                            Image(systemName: "key.fill")
+                                .foregroundColor(.orange)
+                                .frame(width: 20)
+                            if showBedrockAccessKey {
+                                TextField("AWS Access Key ID", text: $bedrockAccessKeyID)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            } else {
+                                SecureField("AWS Access Key ID", text: $bedrockAccessKeyID)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            }
+                            Button(action: { showBedrockAccessKey.toggle() }) {
+                                Image(systemName: showBedrockAccessKey ? "eye.slash.fill" : "eye.fill")
+                                    .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+
+                        // Secret Access Key
+                        HStack {
+                            Image(systemName: "key.horizontal.fill")
+                                .foregroundColor(.orange)
+                                .frame(width: 20)
+                            if showBedrockSecretKey {
+                                TextField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            } else {
+                                SecureField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            }
+                            Button(action: { showBedrockSecretKey.toggle() }) {
+                                Image(systemName: showBedrockSecretKey ? "eye.slash.fill" : "eye.fill")
+                                    .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+
+                        // Session Token (optional)
+                        HStack {
+                            Image(systemName: "clock.badge.checkmark.fill")
+                                .foregroundColor(.orange)
+                                .frame(width: 20)
+                            SecureField("Session Token (optional, for temp credentials)", text: $bedrockSessionToken)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                        }
+
+                        if !bedrockAccessKeyID.isEmpty && !bedrockSecretAccessKey.isEmpty {
+                            HStack {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("AWS credentials configured")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
+                            }
+                        }
+
+                        // Region picker
+                        HStack {
+                            Image(systemName: "globe")
+                                .foregroundColor(.orange)
+                                .frame(width: 20)
+                            Picker("Region", selection: $selectedBedrockRegion) {
+                                let allowedRegions = fortressMode.isEnabled
+                                    ? FortressMode.shared.allowedBedrockRegions()
+                                    : AWSBedrockRegion.allCases
+                                ForEach(allowedRegions, id: \.rawValue) { region in
+                                    Text("\(region.displayName) (\(region.rawValue))")
+                                        .tag(region.rawValue)
+                                }
+                            }
+                        }
+
+                        // Model picker
+                        HStack {
+                            Image(systemName: "cpu")
+                                .foregroundColor(.orange)
+                                .frame(width: 20)
+                            Picker("Model", selection: $selectedBedrockModel) {
+                                ForEach(BedrockModelInfo.availableModels, id: \.modelID) { model in
+                                    Text("\(model.displayName) (\(model.provider))")
+                                        .tag(model.modelID)
+                                }
+                            }
+                        }
+
+                        // FIPS toggle
+                        Toggle(isOn: $bedrockUseFIPS) {
+                            HStack {
+                                Image(systemName: "lock.shield.fill")
+                                    .foregroundColor(.orange)
+                                VStack(alignment: .leading) {
+                                    Text("Use FIPS endpoints")
+                                    Text("Required for some compliance frameworks")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+
+                        Button(action: {
+                            if let url = URL(string: "https://console.aws.amazon.com/bedrock/") {
+                                #if os(iOS)
+                                UIApplication.shared.open(url)
+                                #else
+                                NSWorkspace.shared.open(url)
+                                #endif
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "arrow.up.right.square.fill")
+                                    .foregroundColor(.orange)
+                                Text("Open AWS Bedrock Console")
+                                    .foregroundColor(.accentColor)
+                                Spacer()
+                            }
+                            .font(.caption)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.vertical, 4)
+                }
+
                 Section(header:
                     HStack {
                         Image(systemName: "key.radiowaves.forward.fill")
@@ -586,6 +878,15 @@ struct APISettingsViewiOS: View {
         .onChange(of: geminiKey) { _, newValue in
             saveToKeychain(KeychainManager.geminiAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+        .onChange(of: bedrockAccessKeyID) { _, newValue in
+            saveToKeychain(KeychainManager.bedrockAccessKeyID, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        .onChange(of: bedrockSecretAccessKey) { _, newValue in
+            saveToKeychain(KeychainManager.bedrockSecretAccessKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        .onChange(of: bedrockSessionToken) { _, newValue in
+            saveToKeychain(KeychainManager.bedrockSessionToken, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 
     private func loadKeysFromKeychain() {
@@ -605,6 +906,18 @@ struct APISettingsViewiOS: View {
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) {
             geminiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockAccessKeyID) {
+            bedrockAccessKeyID = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockSecretAccessKey) {
+            bedrockSecretAccessKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockSessionToken) {
+            bedrockSessionToken = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
     private func saveToKeychain(_ key: String, _ value: String) {
@@ -614,7 +927,7 @@ struct APISettingsViewiOS: View {
             KeychainManager.shared.setString(value, forKey: key)
         }
     }
-    
+
     private func fetchOllamaModels() async {
         // Prevent multiple simultaneous calls  
         if isLoadingOllamaModels {
@@ -689,6 +1002,26 @@ struct APISettingsViewMacOS: View {
     @State private var availableDrawThingsModels: [String] = []
     @State private var isLoadingOllamaModels = false
     @State private var isLoadingDrawThingsModels = false
+
+    // AWS Bedrock
+    @State private var bedrockAccessKeyID = ""
+    @State private var bedrockSecretAccessKey = ""
+    @State private var bedrockSessionToken = ""
+    @State private var showBedrockAccessKey = false
+    @State private var showBedrockSecretKey = false
+    @AppStorage("SelectedBedrockRegion") private var selectedBedrockRegion: String = "us-east-1"
+    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel: String = "anthropic.claude-sonnet-4-20250514-v1:0"
+    @AppStorage("BedrockUseFIPS") private var bedrockUseFIPS: Bool = false
+
+    // OpenAI OAuth
+    @StateObject private var oauthManager = OpenAIOAuthManager.shared
+    @AppStorage("OpenAI_UseOAuth") private var useOpenAIOAuth: Bool = false
+    @AppStorage("OpenAI_OAuth_ClientID") private var openAIOAuthClientID: String = ""
+
+    // Fortress Mode
+    @ObservedObject private var fortressMode = FortressMode.shared
+    @AppStorage("FortressMode_Enabled") private var fortressModeEnabled: Bool = false
+    @AppStorage("FortressMode_GovCloudOnly") private var fortressModeGovCloudOnly: Bool = false
     
     var body: some View {
         VStack(spacing: 0) {
@@ -714,10 +1047,13 @@ struct APISettingsViewMacOS: View {
             // Main content with proper scrolling
             ScrollView {
                 VStack(spacing: 20) {
+                    fortressModeSection
+                    openAIOAuthSection
                     openAISection
                     grokSection
                     anthropicSection
                     geminiSection
+                    bedrockSection
                     ollamaSection
                     drawThingsSection
                     passphraseManagementSection
@@ -745,6 +1081,15 @@ struct APISettingsViewMacOS: View {
         .onChange(of: geminiKey) { _, newValue in
             saveToKeychain(KeychainManager.geminiAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
         }
+        .onChange(of: bedrockAccessKeyID) { _, newValue in
+            saveToKeychain(KeychainManager.bedrockAccessKeyID, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        .onChange(of: bedrockSecretAccessKey) { _, newValue in
+            saveToKeychain(KeychainManager.bedrockSecretAccessKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        .onChange(of: bedrockSessionToken) { _, newValue in
+            saveToKeychain(KeychainManager.bedrockSessionToken, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 
     private func loadKeysFromKeychain() {
@@ -763,6 +1108,18 @@ struct APISettingsViewMacOS: View {
 
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) {
             geminiKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockAccessKeyID) {
+            bedrockAccessKeyID = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockSecretAccessKey) {
+            bedrockSecretAccessKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockSessionToken) {
+            bedrockSessionToken = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
@@ -1189,6 +1546,283 @@ struct APISettingsViewMacOS: View {
     
     // MARK: - Passphrase Management Section
     @State private var showPassphraseManagement = false
+
+    // MARK: - Fortress Mode Section
+    private var fortressModeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "shield.lefthalf.filled")
+                    .foregroundColor(.red)
+                    .font(.title3)
+                Text("Fortress Mode")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, and AWS Bedrock (your own account) are allowed.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            Toggle(isOn: Binding(
+                get: { fortressMode.isEnabled },
+                set: { fortressMode.setEnabled($0) }
+            )) {
+                HStack {
+                    Image(systemName: fortressMode.isEnabled ? "lock.shield.fill" : "lock.shield")
+                        .foregroundColor(fortressMode.isEnabled ? .red : .gray)
+                    Text("Enable Fortress Mode")
+                }
+            }
+            .disabled(fortressMode.isAdminLocked)
+
+            if fortressMode.isAdminLocked {
+                HStack {
+                    Image(systemName: "exclamationmark.lock.fill")
+                        .foregroundColor(.red)
+                    Text("Locked by system administrator")
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+            }
+
+            if fortressMode.isEnabled {
+                Toggle(isOn: Binding(
+                    get: { fortressMode.isGovCloudOnly },
+                    set: { fortressMode.setGovCloudOnly($0) }
+                )) {
+                    HStack {
+                        Image(systemName: "building.columns.fill")
+                            .foregroundColor(.blue)
+                        Text("GovCloud regions only (Bedrock)")
+                    }
+                }
+                .disabled(fortressMode.isAdminLocked)
+
+                Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+
+    // MARK: - OpenAI OAuth Section
+    private var openAIOAuthSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "person.badge.key.fill")
+                    .foregroundColor(.green)
+                    .font(.title3)
+                Text("OpenAI Sign-In (OAuth)")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Text("Sign in with your OpenAI account to use your ChatGPT subscription. Requires an OAuth Client ID registered at platform.openai.com.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            Toggle(isOn: $useOpenAIOAuth) {
+                Text("Use OAuth instead of API key")
+            }
+
+            if useOpenAIOAuth {
+                HStack {
+                    Image(systemName: "rectangle.and.pencil.and.ellipsis")
+                        .foregroundColor(.green)
+                        .frame(width: 20)
+                    TextField("OAuth Client ID", text: $openAIOAuthClientID)
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                        .disableAutocorrection(true)
+                }
+
+                if oauthManager.isAuthenticated {
+                    HStack {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        Text("Signed in via OAuth")
+                            .font(.caption)
+                            .foregroundColor(.green)
+                        Spacer()
+                        Button("Sign Out") {
+                            oauthManager.signOut()
+                        }
+                        .foregroundColor(.red)
+                        .font(.caption)
+                    }
+                } else {
+                    Button(action: {
+                        oauthManager.startOAuthFlow()
+                    }) {
+                        HStack {
+                            if oauthManager.isAuthenticating {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                            } else {
+                                Image(systemName: "arrow.right.circle.fill")
+                                    .foregroundColor(.green)
+                            }
+                            Text(oauthManager.isAuthenticating ? "Signing in..." : "Sign in with OpenAI")
+                                .foregroundColor(.accentColor)
+                            Spacer()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(openAIOAuthClientID.isEmpty || oauthManager.isAuthenticating)
+                }
+
+                if let error = oauthManager.error {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+            }
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+
+    // MARK: - AWS Bedrock Section
+    private var bedrockSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "cloud.fill")
+                    .foregroundColor(.orange)
+                    .font(.title3)
+                Text("AWS Bedrock")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Text("Access AI models through your own AWS account. Supports commercial and GovCloud regions for data compliance.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            // Access Key ID
+            HStack {
+                Image(systemName: "key.fill")
+                    .foregroundColor(.orange)
+                    .frame(width: 20)
+                Group {
+                    if showBedrockAccessKey {
+                        TextField("AWS Access Key ID", text: $bedrockAccessKeyID)
+                    } else {
+                        SecureField("AWS Access Key ID", text: $bedrockAccessKeyID)
+                    }
+                }
+                .textFieldStyle(RoundedBorderTextFieldStyle())
+
+                Button(action: { showBedrockAccessKey.toggle() }) {
+                    Image(systemName: showBedrockAccessKey ? "eye.slash.fill" : "eye.fill")
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Secret Access Key
+            HStack {
+                Image(systemName: "key.horizontal.fill")
+                    .foregroundColor(.orange)
+                    .frame(width: 20)
+                Group {
+                    if showBedrockSecretKey {
+                        TextField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
+                    } else {
+                        SecureField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
+                    }
+                }
+                .textFieldStyle(RoundedBorderTextFieldStyle())
+
+                Button(action: { showBedrockSecretKey.toggle() }) {
+                    Image(systemName: showBedrockSecretKey ? "eye.slash.fill" : "eye.fill")
+                        .foregroundColor(.accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Session Token
+            HStack {
+                Image(systemName: "clock.badge.checkmark.fill")
+                    .foregroundColor(.orange)
+                    .frame(width: 20)
+                SecureField("Session Token (optional, for temp credentials)", text: $bedrockSessionToken)
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
+            }
+
+            if !bedrockAccessKeyID.isEmpty && !bedrockSecretAccessKey.isEmpty {
+                HStack {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("AWS credentials configured")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            }
+
+            // Region picker
+            HStack {
+                Image(systemName: "globe")
+                    .foregroundColor(.orange)
+                    .frame(width: 20)
+                Picker("Region", selection: $selectedBedrockRegion) {
+                    let allowedRegions = fortressMode.isEnabled
+                        ? FortressMode.shared.allowedBedrockRegions()
+                        : AWSBedrockRegion.allCases
+                    ForEach(allowedRegions, id: \.rawValue) { region in
+                        Text("\(region.displayName) (\(region.rawValue))")
+                            .tag(region.rawValue)
+                    }
+                }
+            }
+
+            // Model picker
+            HStack {
+                Image(systemName: "cpu")
+                    .foregroundColor(.orange)
+                    .frame(width: 20)
+                Picker("Model", selection: $selectedBedrockModel) {
+                    ForEach(BedrockModelInfo.availableModels, id: \.modelID) { model in
+                        Text("\(model.displayName) (\(model.provider))")
+                            .tag(model.modelID)
+                    }
+                }
+            }
+
+            // FIPS toggle
+            Toggle(isOn: $bedrockUseFIPS) {
+                HStack {
+                    Image(systemName: "lock.shield.fill")
+                        .foregroundColor(.orange)
+                    VStack(alignment: .leading) {
+                        Text("Use FIPS endpoints")
+                        Text("Required for some compliance frameworks")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+
+            Button(action: {
+                NSWorkspace.shared.open(URL(string: "https://console.aws.amazon.com/bedrock/")!)
+            }) {
+                HStack {
+                    Image(systemName: "arrow.up.right.square.fill")
+                        .foregroundColor(.orange)
+                    Text("Open AWS Bedrock Console")
+                        .foregroundColor(.accentColor)
+                    Spacer()
+                }
+                .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
 
     private var passphraseManagementSection: some View {
         VStack(alignment: .leading, spacing: 12) {

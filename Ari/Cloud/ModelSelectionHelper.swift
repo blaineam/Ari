@@ -247,8 +247,8 @@ struct ModelSelectionHelper {
                 return "gemini-2.5-flash"
             }
 
-        case .ollama, .local, .drawThings:
-            return ""  // No auto-selection for local models
+        case .ollama, .local, .drawThings, .bedrock:
+            return ""  // No auto-selection for local/self-hosted models
         }
     }
     
@@ -322,6 +322,9 @@ struct ModelSelectionHelper {
 
         case .ollama, .local, .drawThings:
             return model
+
+        case .bedrock:
+            return BedrockModelInfo.displayName(for: model)
         }
     }
 }

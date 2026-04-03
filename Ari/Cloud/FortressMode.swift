@@ -1,0 +1,109 @@
+//
+//  FortressMode.swift
+//  Ari
+//
+//  Fortress Mode prevents the app from communicating with third-party cloud AI providers.
+//  When enabled, only privacy-preserving providers are allowed:
+//  - Local (on-device MLX models)
+//  - Ollama (self-hosted)
+//  - Draw Things (self-hosted)
+//  - AWS Bedrock (user's own AWS account, including GovCloud)
+//
+//  A system administrator can lock Fortress Mode via MDM configuration profile
+//  to prevent users from disabling it, ensuring strict data compliance.
+//
+
+import Foundation
+import SwiftUI
+
+// MARK: - Fortress Mode Manager
+
+final class FortressMode: ObservableObject {
+    static let shared = FortressMode()
+
+    /// UserDefaults key for user-toggled fortress mode
+    private static let userEnabledKey = "FortressMode_Enabled"
+
+    /// MDM/admin configuration key (set via managed app configuration or config profile).
+    /// When this is true, fortress mode cannot be disabled by the user.
+    private static let adminLockedKey = "FortressMode_AdminLocked"
+
+    /// Whether fortress mode restricts to GovCloud-only Bedrock (no commercial regions)
+    private static let govCloudOnlyKey = "FortressMode_GovCloudOnly"
+
+    private init() {}
+
+    /// Whether fortress mode is currently active (either user-enabled or admin-locked)
+    var isEnabled: Bool {
+        return isAdminLocked || UserDefaults.standard.bool(forKey: FortressMode.userEnabledKey)
+    }
+
+    /// Whether an admin has locked fortress mode (cannot be disabled by user)
+    var isAdminLocked: Bool {
+        // Check managed app configuration (MDM) first
+        if let managed = UserDefaults.standard.dictionary(forKey: "com.apple.configuration.managed"),
+           let locked = managed["FortressMode_AdminLocked"] as? Bool {
+            return locked
+        }
+        // Fall back to standard UserDefaults (can be set via defaults write for testing)
+        return UserDefaults.standard.bool(forKey: FortressMode.adminLockedKey)
+    }
+
+    /// Whether fortress mode restricts Bedrock to GovCloud regions only
+    var isGovCloudOnly: Bool {
+        if let managed = UserDefaults.standard.dictionary(forKey: "com.apple.configuration.managed"),
+           let govOnly = managed["FortressMode_GovCloudOnly"] as? Bool {
+            return govOnly
+        }
+        return UserDefaults.standard.bool(forKey: FortressMode.govCloudOnlyKey)
+    }
+
+    /// Toggle fortress mode (only works if not admin-locked)
+    func setEnabled(_ enabled: Bool) {
+        guard !isAdminLocked else {
+            print("[FortressMode] Cannot change - admin locked")
+            return
+        }
+        UserDefaults.standard.set(enabled, forKey: FortressMode.userEnabledKey)
+    }
+
+    /// Toggle GovCloud-only restriction (only works if not admin-locked)
+    func setGovCloudOnly(_ govCloudOnly: Bool) {
+        guard !isAdminLocked else {
+            print("[FortressMode] Cannot change GovCloud setting - admin locked")
+            return
+        }
+        UserDefaults.standard.set(govCloudOnly, forKey: FortressMode.govCloudOnlyKey)
+    }
+
+    /// Check if a provider is allowed under current fortress mode settings
+    func isProviderAllowed(_ provider: ModelProvider) -> Bool {
+        guard isEnabled else { return true }
+        return provider.isPrivateProvider
+    }
+
+    /// Check if a Bedrock region is allowed under current settings
+    func isRegionAllowed(_ region: AWSBedrockRegion) -> Bool {
+        guard isEnabled && isGovCloudOnly else { return true }
+        return region.isGovCloud
+    }
+
+    /// Get a user-facing message explaining why a provider is blocked
+    func blockedMessage(for provider: ModelProvider) -> String {
+        if isAdminLocked {
+            return "**Fortress Mode is active (admin-enforced).**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. Only local models, Ollama, Draw Things, and AWS Bedrock are allowed.\n\nContact your system administrator to change this setting."
+        }
+        return "**Fortress Mode is active.**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. Only local models, Ollama, Draw Things, and AWS Bedrock are allowed.\n\nYou can disable Fortress Mode in Settings → API Settings."
+    }
+
+    /// Get the list of allowed providers in fortress mode
+    static let allowedProviders: [ModelProvider] = [.local, .ollama, .drawThings, .bedrock]
+
+    /// Filters available Bedrock regions based on fortress mode settings
+    func allowedBedrockRegions() -> [AWSBedrockRegion] {
+        if isEnabled && isGovCloudOnly {
+            return AWSBedrockRegion.allCases.filter { $0.isGovCloud }
+        }
+        return AWSBedrockRegion.allCases
+    }
+}

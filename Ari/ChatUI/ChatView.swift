@@ -730,6 +730,7 @@ struct ChatView: View {
     @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-4-20250514"
     @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = "gemini-2.5-flash"
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
+    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel = "anthropic.claude-sonnet-4-20250514-v1:0"
     @AppStorage("AutoSelectOpenAI") private var autoSelectOpenAI = false
     @AppStorage("AutoSelectGrok") private var autoSelectGrok = false
     @AppStorage("AutoSelectAnthropic") private var autoSelectAnthropic = false
@@ -1699,6 +1700,8 @@ struct ChatView: View {
                     break
                 case .drawThings:
                     // Draw Things doesn't have model selection in the same way
+                    break
+                case .bedrock:
                     break
                 }
                 selectedCloudProvider = pendingCloudProvider
@@ -5427,9 +5430,11 @@ struct ChatView: View {
             return LlamaMultimodalManager.shared.modelHasVisionSupport(selectedLocalModel)
         case .drawThings:
             return false // Draw Things is for image generation, not vision input
+        case .bedrock:
+            return false
         }
     }
-    
+
     private func setupVoiceManager() {
         speechManager.setVoiceManager(voiceManager)
         speechManager.onAllSpeechComplete = {
@@ -5515,6 +5520,8 @@ struct ChatView: View {
                 return (.ollama, selectedOllamaModel)
             case .drawThings:
                 return (.drawThings, selectedDrawThingsModel)
+            case .bedrock:
+                return (.bedrock, selectedBedrockModel)
             case .local:
                 return (.local, selectedLocalModel)
             }
@@ -8061,6 +8068,8 @@ struct ChatView: View {
             return "Ollama \(model)"
         case .drawThings:
             return "Draw Things \(model)"
+        case .bedrock:
+            return "Bedrock \(model)"
         case .local:
             return "Local \(model)"
         }
@@ -8145,6 +8154,8 @@ struct ChatView: View {
             selectedOllamaModel = model
         case .drawThings:
             selectedDrawThingsModel = model
+        case .bedrock:
+            selectedBedrockModel = model
         case .local:
             // Evict old model from shared cache before loading new one
             // Critical on iPhone: holding two 4B+ models simultaneously causes OOM crash
@@ -8297,6 +8308,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedOllamaModel
                 case .drawThings:
                     targetConversation.selectedModel = self.selectedDrawThingsModel
+                case .bedrock:
+                    targetConversation.selectedModel = self.selectedBedrockModel
                 case .local:
                     targetConversation.selectedModel = self.selectedLocalModel
                 }
@@ -8585,6 +8598,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedOllamaModel
                 case .drawThings:
                     targetConversation.selectedModel = self.selectedDrawThingsModel
+                case .bedrock:
+                    targetConversation.selectedModel = self.selectedBedrockModel
                 case .local:
                     targetConversation.selectedModel = self.selectedLocalModel
                 }
@@ -8789,6 +8804,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedOllamaModel
                 case .drawThings:
                     targetConversation.selectedModel = self.selectedDrawThingsModel
+                case .bedrock:
+                    targetConversation.selectedModel = self.selectedBedrockModel
                 case .local:
                     targetConversation.selectedModel = self.selectedLocalModel
                 }
@@ -9451,6 +9468,8 @@ struct ChatView: View {
                         currentConversation.selectedModel = self.selectedOllamaModel
                     case .drawThings:
                         currentConversation.selectedModel = self.selectedDrawThingsModel
+                    case .bedrock:
+                        currentConversation.selectedModel = self.selectedBedrockModel
                     case .local:
                         currentConversation.selectedModel = self.selectedLocalModel
                     }
@@ -9762,6 +9781,8 @@ struct ChatView: View {
                         currentConversation.lastUsedModel = selectedLocalModel
                     case .drawThings:
                         currentConversation.lastUsedModel = "draw-things"
+                    case .bedrock:
+                        currentConversation.lastUsedModel = selectedBedrockModel
                     }
                 } else {
                     currentConversation.lastUsedProvider = .local
@@ -11034,6 +11055,7 @@ struct ChatView: View {
             case .gemini: selectedGeminiModel
             case .ollama: selectedOllamaModel
             case .drawThings: selectedDrawThingsModel
+            case .bedrock: selectedBedrockModel
             case .local: selectedLocalModel
             }
         } else {
@@ -11096,9 +11118,11 @@ struct ChatView: View {
             return "Local: \(getLocalModelDisplayName(model))"
         case .drawThings:
             return "Draw Things: \(model)"
+        case .bedrock:
+            return "Bedrock: \(model)"
         }
     }
-    
+
     private func getLocalModelDisplayName(_ modelFilename: String) -> String {
         // Special case for bundled model
         if modelFilename == "gemma-3-4b-it-4bit" {
@@ -11143,9 +11167,11 @@ struct ChatView: View {
             return "desktopcomputer"
         case .drawThings:
             return "paintbrush.fill"
+        case .bedrock:
+            return "cloud.fill"
         }
     }
-    
+
     private func getCurrentModelColor() -> Color {
         guard let currentConv = chatModel.current else {
             return useSelectedModel ? .green : .gray
@@ -11181,6 +11207,8 @@ struct ChatView: View {
             return .gray
         case .drawThings:
             return .pink
+        case .bedrock:
+            return .orange
         }
     }
     

@@ -126,7 +126,7 @@ class Bot: LLM {
 
         // Cloud providers can handle unlimited parallel requests
         switch provider {
-        case .openai, .anthropic, .grok, .gemini:
+        case .openai, .anthropic, .grok, .gemini, .bedrock:
             return true
         case .local, .ollama, .drawThings:
             // Resource-limited providers: only allow one at a time
@@ -148,7 +148,7 @@ class Bot: LLM {
         switch provider {
         case .local, .ollama, .drawThings:
             busyProviders[provider] = conversationID
-        case .openai, .anthropic, .grok, .gemini:
+        case .openai, .anthropic, .grok, .gemini, .bedrock:
             break // Cloud providers don't need tracking
         }
     }
@@ -173,6 +173,7 @@ class Bot: LLM {
     @Published private var instanceAutoSelectAnthropic: Bool?
     @Published private var instanceAutoSelectGemini: Bool?
     @Published private var instanceSelectedGeminiModel: String?
+    @Published private var instanceSelectedBedrockModel: String?
 
     // AppStorage for global defaults (only used when no instance override exists)
     @AppStorage("UseSelectedModel") private var appStorageUseSelectedModel: Bool = false
@@ -186,6 +187,9 @@ class Bot: LLM {
     @AppStorage("AutoSelectGrok") private var appStorageAutoSelectGrok: Bool = false
     @AppStorage("AutoSelectAnthropic") private var appStorageAutoSelectAnthropic: Bool = false
     @AppStorage("AutoSelectGemini") private var appStorageAutoSelectGemini: Bool = false
+    @AppStorage("SelectedBedrockModel") private var appStorageSelectedBedrockModel: String = "anthropic.claude-sonnet-4-20250514-v1:0"
+    @AppStorage("SelectedBedrockRegion") private var appStorageSelectedBedrockRegion: String = "us-east-1"
+    @AppStorage("BedrockUseFIPS") private var appStorageBedrockUseFIPS: Bool = false
 
     // Computed properties that respect instance overrides (ISOLATED STATE)
     var useSelectedModel: Bool {
@@ -309,6 +313,25 @@ class Bot: LLM {
         }
     }
 
+    var selectedBedrockModel: String {
+        get { instanceSelectedBedrockModel ?? appStorageSelectedBedrockModel }
+        set {
+            if instanceSelectedBedrockModel != nil {
+                instanceSelectedBedrockModel = newValue
+            } else {
+                appStorageSelectedBedrockModel = newValue
+            }
+        }
+    }
+
+    var selectedBedrockRegion: AWSBedrockRegion {
+        AWSBedrockRegion(rawValue: appStorageSelectedBedrockRegion) ?? .usEast1
+    }
+
+    var bedrockUseFIPS: Bool {
+        appStorageBedrockUseFIPS
+    }
+
     let selectedModelClient = CloudModelClient()
 
     // Migrate old Gemini model names to new valid ones
@@ -377,6 +400,7 @@ class Bot: LLM {
         self.instanceAutoSelectGrok = self.appStorageAutoSelectGrok
         self.instanceAutoSelectAnthropic = self.appStorageAutoSelectAnthropic
         self.instanceAutoSelectGemini = self.appStorageAutoSelectGemini
+        self.instanceSelectedBedrockModel = self.appStorageSelectedBedrockModel
 
         // Migrate old Gemini model names to new ones
         self.migrateGeminiModelName()
@@ -415,6 +439,7 @@ class Bot: LLM {
             case .anthropic: self.instanceSelectedAnthropicModel = model
             case .gemini: self.instanceSelectedGeminiModel = model
             case .ollama: self.instanceSelectedOllamaModel = model
+            case .bedrock: self.instanceSelectedBedrockModel = model
             case .local, .drawThings: break
             }
         }
@@ -451,6 +476,13 @@ class Bot: LLM {
         speechMode = isUsingSpeech
 
         if useSelectedModel {
+            // Fortress Mode check - block disallowed providers
+            if FortressMode.shared.isEnabled && !FortressMode.shared.isProviderAllowed(selectedCloudProvider) {
+                await selectedModelClient.setOutput(to: FortressMode.shared.blockedMessage(for: selectedCloudProvider))
+                working = false
+                return
+            }
+
             do {
                 let apiKey: String
                 var response: String
@@ -545,6 +577,30 @@ class Bot: LLM {
                         baseURL: baseURL,
                         history: history,
                         systemPrompt: codeSessionSystemPrompt
+                    )
+
+                case .bedrock:
+                    guard let credentials = AWSCredentials.fromKeychain() else {
+                        await selectedModelClient.setOutput(to: "Please configure your AWS credentials in API Settings")
+                        working = false
+                        return
+                    }
+                    let region = selectedBedrockRegion
+                    if FortressMode.shared.isEnabled && !FortressMode.shared.isRegionAllowed(region) {
+                        await selectedModelClient.setOutput(to: "**Fortress Mode (GovCloud-only) is active.**\n\nThe selected region \(region.displayName) is not a GovCloud region. Please select a GovCloud region in API Settings.")
+                        working = false
+                        return
+                    }
+                    lastUsedProvider = .bedrock
+                    lastUsedModel = selectedBedrockModel
+                    response = try await selectedModelClient.makeBedrockRequestStreaming(
+                        prompt: input,
+                        model: selectedBedrockModel,
+                        credentials: credentials,
+                        region: region,
+                        history: history,
+                        systemPrompt: codeSessionSystemPrompt,
+                        useFIPS: bedrockUseFIPS
                     )
 
                 case .local:
@@ -748,6 +804,24 @@ class Bot: LLM {
                         history: history,
                         imageDataArray: imageDataArray,
                         systemPrompt: imageCodeSessionPrompt
+                    )
+
+                case .bedrock:
+                    guard let credentials = AWSCredentials.fromKeychain() else {
+                        await selectedModelClient.setOutput(to: "Please configure your AWS credentials in API Settings")
+                        working = false
+                        return
+                    }
+                    lastUsedProvider = .bedrock
+                    lastUsedModel = selectedBedrockModel
+                    response = try await selectedModelClient.makeBedrockRequestStreaming(
+                        prompt: input,
+                        model: selectedBedrockModel,
+                        credentials: credentials,
+                        region: selectedBedrockRegion,
+                        history: history,
+                        systemPrompt: imageCodeSessionPrompt,
+                        useFIPS: bedrockUseFIPS
                     )
 
                 case .local:
@@ -954,6 +1028,24 @@ class Bot: LLM {
                         systemPrompt: macCodeSessionPrompt
                     )
 
+                case .bedrock:
+                    guard let credentials = AWSCredentials.fromKeychain() else {
+                        await selectedModelClient.setOutput(to: "Please configure your AWS credentials in API Settings")
+                        working = false
+                        return
+                    }
+                    lastUsedProvider = .bedrock
+                    lastUsedModel = selectedBedrockModel
+                    response = try await selectedModelClient.makeBedrockRequestStreaming(
+                        prompt: input,
+                        model: selectedBedrockModel,
+                        credentials: credentials,
+                        region: selectedBedrockRegion,
+                        history: history,
+                        systemPrompt: macCodeSessionPrompt,
+                        useFIPS: bedrockUseFIPS
+                    )
+
                 case .local:
                     // User explicitly selected local model - use it
                     lastUsedProvider = .local
@@ -1082,6 +1174,8 @@ class Bot: LLM {
             message += " with Ollama"
         case .drawThings:
             message += " with Draw Things"
+        case .bedrock:
+            message += " with AWS Bedrock"
         case .local:
             message += " with local model"
         }

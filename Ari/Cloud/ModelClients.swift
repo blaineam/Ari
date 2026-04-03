@@ -11,6 +11,18 @@ enum ModelProvider: String, CaseIterable, Codable {
     case gemini = "Gemini"
     case ollama = "Ollama"
     case drawThings = "Draw Things"
+    case bedrock = "AWS Bedrock"
+
+    /// Whether this provider is considered "private" (data never leaves user-controlled infrastructure).
+    /// Used by Fortress Mode to determine which providers are allowed.
+    var isPrivateProvider: Bool {
+        switch self {
+        case .local, .ollama, .drawThings, .bedrock:
+            return true
+        case .openai, .anthropic, .grok, .gemini:
+            return false
+        }
+    }
 }
 
 // MARK: - Shared Error Types
@@ -1781,6 +1793,350 @@ extension CloudModelClient {
             //print("Failed to fetch Ollama models: \(error)")
         }
         return []
+    }
+}
+
+// MARK: - AWS Bedrock Client Extension
+extension CloudModelClient {
+
+    /// Bedrock InvokeModel (non-streaming) using Anthropic Messages API format
+    func makeBedrockRequest(
+        prompt: String,
+        model: String,
+        credentials: AWSCredentials,
+        region: AWSBedrockRegion,
+        history: [Chat] = [],
+        systemPrompt: String = "",
+        useFIPS: Bool = false
+    ) async throws -> String {
+        let endpoint = useFIPS ? region.bedrockFIPSEndpoint : region.bedrockEndpoint
+        let urlString = "\(endpoint)/model/\(model)/invoke"
+
+        guard let url = URL(string: urlString) else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 600
+
+        let body = buildBedrockRequestBody(
+            prompt: prompt,
+            model: model,
+            history: history,
+            systemPrompt: systemPrompt
+        )
+
+        let bodyData = try JSONSerialization.data(withJSONObject: body)
+
+        let signer = AWSSigV4Signer(credentials: credentials, region: region)
+        signer.sign(request: &request, body: bodyData)
+        request.httpBody = bodyData
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let message = errorJson["message"] as? String {
+                throw ModelError.apiError("Bedrock API Error: \(message)")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        return try parseBedrockResponse(data: data, model: model)
+    }
+
+    /// Bedrock InvokeModelWithResponseStream (streaming) for real-time token output
+    func makeBedrockRequestStreaming(
+        prompt: String,
+        model: String,
+        credentials: AWSCredentials,
+        region: AWSBedrockRegion,
+        history: [Chat] = [],
+        systemPrompt: String = "",
+        useFIPS: Bool = false
+    ) async throws -> String {
+        let endpoint = useFIPS ? region.bedrockFIPSEndpoint : region.bedrockEndpoint
+        let urlString = "\(endpoint)/model/\(model)/invoke-with-response-stream"
+
+        guard let url = URL(string: urlString) else {
+            throw ModelError.invalidURL
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/vnd.amazon.eventstream", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 600
+
+        let body = buildBedrockRequestBody(
+            prompt: prompt,
+            model: model,
+            history: history,
+            systemPrompt: systemPrompt
+        )
+
+        let bodyData = try JSONSerialization.data(withJSONObject: body)
+
+        let signer = AWSSigV4Signer(credentials: credentials, region: region)
+        signer.sign(request: &request, body: bodyData)
+        request.httpBody = bodyData
+
+        await setOutput(to: "")
+
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            var errorData = Data()
+            for try await byte in bytes {
+                errorData.append(byte)
+            }
+            if let errorJson = try? JSONSerialization.jsonObject(with: errorData) as? [String: Any],
+               let message = errorJson["message"] as? String {
+                throw ModelError.apiError("Bedrock API Error: \(message)")
+            }
+            throw ModelError.httpError(httpResponse.statusCode)
+        }
+
+        var fullContent = ""
+        var byteBuffer = Data()
+
+        for try await byte in bytes {
+            byteBuffer.append(byte)
+
+            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
+                continue
+            }
+
+            var remaining = bufferString
+            while let newlineIndex = remaining.firstIndex(of: "\n") {
+                let line = String(remaining[..<newlineIndex])
+                remaining = String(remaining[remaining.index(after: newlineIndex)...])
+
+                guard !line.isEmpty else { continue }
+
+                let jsonString: String
+                if line.hasPrefix("data: ") {
+                    jsonString = String(line.dropFirst(6))
+                } else if line.hasPrefix("{") {
+                    jsonString = line
+                } else {
+                    if let payloadData = Data(base64Encoded: line),
+                       let decoded = String(data: payloadData, encoding: .utf8),
+                       let jsonStart = decoded.firstIndex(of: "{"),
+                       let jsonEnd = decoded.lastIndex(of: "}") {
+                        jsonString = String(decoded[jsonStart...jsonEnd])
+                    } else {
+                        continue
+                    }
+                }
+
+                guard let jsonData = jsonString.data(using: .utf8),
+                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+                    continue
+                }
+
+                // Handle Anthropic-style events (Claude on Bedrock)
+                if let eventType = json["type"] as? String {
+                    switch eventType {
+                    case "message_start":
+                        if let msg = json["message"] as? [String: Any],
+                           let usage = msg["usage"] as? [String: Any],
+                           let inputToks = usage["input_tokens"] as? Int {
+                            self.lastInputTokens = inputToks
+                            self.lastOutputTokens = 0
+                        }
+                    case "content_block_delta":
+                        if let delta = json["delta"] as? [String: Any],
+                           let text = delta["text"] as? String {
+                            fullContent += text
+                            await setOutput(to: fullContent)
+                        }
+                    case "message_delta":
+                        if let usage = json["usage"] as? [String: Any],
+                           let outputToks = usage["output_tokens"] as? Int {
+                            self.lastOutputTokens = outputToks
+                        }
+                    case "message_stop":
+                        break
+                    default:
+                        break
+                    }
+                    if eventType == "message_stop" { break }
+                }
+                // Handle Titan/Llama style responses
+                else if let outputText = json["outputText"] as? String {
+                    fullContent += outputText
+                    await setOutput(to: fullContent)
+                }
+                else if let generation = json["generation"] as? String {
+                    fullContent += generation
+                    await setOutput(to: fullContent)
+                }
+                // Handle bytes payload wrapper from Bedrock event stream
+                else if let bytesPayload = json["bytes"] as? String,
+                        let decodedData = Data(base64Encoded: bytesPayload),
+                        let innerJson = try? JSONSerialization.jsonObject(with: decodedData) as? [String: Any] {
+                    if let innerType = innerJson["type"] as? String {
+                        if innerType == "content_block_delta",
+                           let delta = innerJson["delta"] as? [String: Any],
+                           let text = delta["text"] as? String {
+                            fullContent += text
+                            await setOutput(to: fullContent)
+                        }
+                        if innerType == "message_delta",
+                           let usage = innerJson["usage"] as? [String: Any],
+                           let outputToks = usage["output_tokens"] as? Int {
+                            self.lastOutputTokens = outputToks
+                        }
+                    } else if let outputText = innerJson["outputText"] as? String {
+                        fullContent += outputText
+                        await setOutput(to: fullContent)
+                    } else if let generation = innerJson["generation"] as? String {
+                        fullContent += generation
+                        await setOutput(to: fullContent)
+                    }
+                }
+            }
+
+            byteBuffer = remaining.data(using: .utf8) ?? Data()
+        }
+
+        let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
+
+        return trimmedContent.isEmpty ? "..." : trimmedContent
+    }
+
+    // MARK: - Bedrock Request Body Builders
+
+    private func buildBedrockRequestBody(
+        prompt: String,
+        model: String,
+        history: [Chat],
+        systemPrompt: String
+    ) -> [String: Any] {
+        if model.hasPrefix("anthropic.") {
+            return buildAnthropicBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
+        } else if model.hasPrefix("meta.") {
+            return buildLlamaBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
+        } else if model.hasPrefix("amazon.") {
+            return buildTitanBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
+        } else if model.hasPrefix("mistral.") {
+            return buildMistralBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
+        } else {
+            return buildAnthropicBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
+        }
+    }
+
+    private func buildAnthropicBedrockBody(prompt: String, history: [Chat], systemPrompt: String) -> [String: Any] {
+        var messages: [[String: Any]] = []
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+            let role = chat.role == .user ? "user" : "assistant"
+            messages.append(["role": role, "content": chat.content])
+        }
+        messages.append(["role": "user", "content": prompt])
+
+        let system = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
+
+        return [
+            "anthropic_version": "bedrock-2023-05-31",
+            "messages": messages,
+            "max_tokens": 4096,
+            "temperature": 0.7,
+            "system": system
+        ]
+    }
+
+    private func buildLlamaBedrockBody(prompt: String, history: [Chat], systemPrompt: String) -> [String: Any] {
+        let system = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
+        var contextPrompt = "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\(system)<|eot_id|>"
+
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+            let role = chat.role == .user ? "user" : "assistant"
+            contextPrompt += "<|start_header_id|>\(role)<|end_header_id|>\n\(chat.content)<|eot_id|>"
+        }
+        contextPrompt += "<|start_header_id|>user<|end_header_id|>\n\(prompt)<|eot_id|><|start_header_id|>assistant<|end_header_id|>"
+
+        return [
+            "prompt": contextPrompt,
+            "max_gen_len": 4096,
+            "temperature": 0.7
+        ]
+    }
+
+    private func buildTitanBedrockBody(prompt: String, history: [Chat], systemPrompt: String) -> [String: Any] {
+        var contextPrompt = ""
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+            let role = chat.role == .user ? "User" : "Bot"
+            contextPrompt += "\(role): \(chat.content)\n"
+        }
+        contextPrompt += "User: \(prompt)\nBot: "
+
+        return [
+            "inputText": contextPrompt,
+            "textGenerationConfig": [
+                "maxTokenCount": 4096,
+                "temperature": 0.7,
+                "topP": 0.9
+            ]
+        ]
+    }
+
+    private func buildMistralBedrockBody(prompt: String, history: [Chat], systemPrompt: String) -> [String: Any] {
+        let system = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
+        var contextPrompt = "<s>"
+
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+            if chat.role == .user {
+                contextPrompt += "[INST] \(chat.content) [/INST]"
+            } else {
+                contextPrompt += " \(chat.content)</s>"
+            }
+        }
+        contextPrompt += "[INST] \(system)\n\n\(prompt) [/INST]"
+
+        return [
+            "prompt": contextPrompt,
+            "max_tokens": 4096,
+            "temperature": 0.7
+        ]
+    }
+
+    private func parseBedrockResponse(data: Data, model: String) throws -> String {
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw ModelError.invalidResponse
+        }
+
+        if let content = json["content"] as? [[String: Any]],
+           let firstContent = content.first,
+           let text = firstContent["text"] as? String {
+            if let usage = json["usage"] as? [String: Any] {
+                if let input = usage["input_tokens"] as? Int { self.lastInputTokens = input }
+                if let output = usage["output_tokens"] as? Int { self.lastOutputTokens = output }
+            }
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let results = json["results"] as? [[String: Any]],
+           let first = results.first,
+           let outputText = first["outputText"] as? String {
+            return outputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let generation = json["generation"] as? String {
+            return generation.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let outputs = json["outputs"] as? [[String: Any]],
+           let first = outputs.first,
+           let text = first["text"] as? String {
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        throw ModelError.invalidResponse
     }
 }
 
