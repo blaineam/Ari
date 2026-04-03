@@ -1154,7 +1154,7 @@ extension CloudModelClient {
 
         // Gemini uses a top-level "systemInstruction" field with parts format
         let geminiSystem = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
-        var requestBody: [String: Any] = [
+        let requestBody: [String: Any] = [
             "contents": contents,
             "systemInstruction": [
                 "parts": [["text": geminiSystem]]
