@@ -3291,17 +3291,40 @@ extension CloudModelClient {
         } catch { return false }
     }
 
+    /// Validate a Bedrock bearer token API key by calling ListFoundationModels
+    func validateBedrockBearerToken(_ token: String, region: AWSBedrockRegion) async -> Bool {
+        let endpoint = "https://bedrock.\(region.rawValue).amazonaws.com"
+        guard let url = URL(string: "\(endpoint)/foundation-models") else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 10
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch { return false }
+    }
+
     /// Fetch available Bedrock models dynamically via ListFoundationModels API
-    func fetchBedrockModels(credentials: AWSCredentials, region: AWSBedrockRegion) async -> [BedrockModelInfo] {
+    func fetchBedrockModels(credentials: AWSCredentials? = nil, bearerToken: String? = nil, region: AWSBedrockRegion) async -> [BedrockModelInfo] {
         let endpoint = "https://bedrock.\(region.rawValue).amazonaws.com"
         guard let url = URL(string: "\(endpoint)/foundation-models?byOutputModality=TEXT") else { return [] }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 15
-        let emptyBody = Data()
-        let signer = AWSSigV4Signer(credentials: credentials, region: region, service: "bedrock")
-        signer.sign(request: &request, body: emptyBody)
+
+        if let credentials = credentials {
+            let emptyBody = Data()
+            let signer = AWSSigV4Signer(credentials: credentials, region: region, service: "bedrock")
+            signer.sign(request: &request, body: emptyBody)
+        } else if let bearerToken = bearerToken {
+            request.setValue("Bearer \(bearerToken)", forHTTPHeaderField: "Authorization")
+        } else {
+            return []
+        }
+
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
