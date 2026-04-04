@@ -664,11 +664,11 @@ struct APISettingsViewiOS: View {
                             Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock")
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
-
-                            // MDM Documentation
-                            Divider()
-                            mdmDocumentationView
                         }
+
+                        // MDM Documentation - always visible so IT admins can find it
+                        Divider()
+                        mdmDocumentationView
                     }
                     .padding(.vertical, 4)
                 }
@@ -1935,11 +1935,11 @@ struct APISettingsViewMacOS: View {
                 Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock")
                     .font(.caption2)
                     .foregroundColor(.secondary)
-
-                // MDM Documentation
-                Divider()
-                mdmDocumentationView
             }
+
+            // MDM Documentation - always visible so IT admins can find it
+            Divider()
+            mdmDocumentationView
         }
         .padding()
         .background(Color(NSColor.controlBackgroundColor))
