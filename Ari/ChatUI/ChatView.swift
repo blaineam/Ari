@@ -11068,8 +11068,9 @@ struct ChatView: View {
         let models: [BedrockModelInfo]
         if BedrockAuth.mode == .iamCredentials, let creds = AWSCredentials.fromKeychain() {
             models = await client.fetchBedrockModels(credentials: creds, region: region)
+        } else if BedrockAuth.mode == .bearerToken, let token = BedrockAuth.bearerToken {
+            models = await client.fetchBedrockModels(bearerToken: token, region: region)
         } else {
-            // Bearer token doesn't support ListFoundationModels; use static list
             models = []
         }
 

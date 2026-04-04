@@ -720,11 +720,33 @@ struct APISettingsViewiOS: View {
 
                             if !bedrockAPIKey.isEmpty {
                                 HStack {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.green)
-                                    Text("API key configured")
-                                        .font(.caption)
-                                        .foregroundColor(.green)
+                                    if isValidatingBedrock {
+                                        ProgressView()
+                                            .scaleEffect(0.7)
+                                        Text("Validating...")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    } else if let valid = bedrockCredsValid {
+                                        Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                            .foregroundColor(valid ? .green : .red)
+                                        Text(valid ? "API key valid" : "API key invalid")
+                                            .font(.caption)
+                                            .foregroundColor(valid ? .green : .red)
+                                    } else {
+                                        Image(systemName: "questionmark.circle.fill")
+                                            .foregroundColor(.yellow)
+                                        Text("API key entered - tap to validate")
+                                            .font(.caption)
+                                            .foregroundColor(.yellow)
+                                    }
+                                }
+                                .onTapGesture {
+                                    Task {
+                                        isValidatingBedrock = true
+                                        let region = AWSBedrockRegion(rawValue: selectedBedrockRegion) ?? .usEast1
+                                        bedrockCredsValid = await CloudModelClient().validateBedrockBearerToken(bedrockAPIKey, region: region)
+                                        isValidatingBedrock = false
+                                    }
                                 }
                             }
                         } else {
@@ -986,6 +1008,7 @@ struct APISettingsViewiOS: View {
         }
         .onChange(of: bedrockAPIKey) { _, newValue in
             saveToKeychain(KeychainManager.bedrockAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            bedrockCredsValid = nil
         }
     }
 
@@ -1311,6 +1334,7 @@ struct APISettingsViewMacOS: View {
         }
         .onChange(of: bedrockAPIKey) { _, newValue in
             saveToKeychain(KeychainManager.bedrockAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            bedrockCredsValid = nil
         }
     }
 
@@ -1973,11 +1997,33 @@ struct APISettingsViewMacOS: View {
 
                 if !bedrockAPIKey.isEmpty {
                     HStack {
-                        Image(systemName: "checkmark.circle.fill")
-                            .foregroundColor(.green)
-                        Text("API key configured")
-                            .font(.caption)
-                            .foregroundColor(.green)
+                        if isValidatingBedrock {
+                            ProgressView()
+                                .scaleEffect(0.7)
+                            Text("Validating...")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else if let valid = bedrockCredsValid {
+                            Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundColor(valid ? .green : .red)
+                            Text(valid ? "API key valid" : "API key invalid")
+                                .font(.caption)
+                                .foregroundColor(valid ? .green : .red)
+                        } else {
+                            Image(systemName: "questionmark.circle.fill")
+                                .foregroundColor(.yellow)
+                            Text("API key entered - tap to validate")
+                                .font(.caption)
+                                .foregroundColor(.yellow)
+                        }
+                    }
+                    .onTapGesture {
+                        Task {
+                            isValidatingBedrock = true
+                            let region = AWSBedrockRegion(rawValue: selectedBedrockRegion) ?? .usEast1
+                            bedrockCredsValid = await CloudModelClient().validateBedrockBearerToken(bedrockAPIKey, region: region)
+                            isValidatingBedrock = false
+                        }
                     }
                 }
             } else {
