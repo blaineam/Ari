@@ -1929,105 +1929,117 @@ extension CloudModelClient {
         var fullContent = ""
         var byteBuffer = Data()
 
+        // AWS Bedrock uses a binary event stream format:
+        // [4 bytes total_length][4 bytes headers_length][4 bytes prelude_crc]
+        // [headers][payload][4 bytes message_crc]
         for try await byte in bytes {
             byteBuffer.append(byte)
 
-            guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
-                continue
-            }
+            // Need at least 12 bytes for the prelude
+            while byteBuffer.count >= 12 {
+                let totalLength = Int(UInt32(bigEndian: byteBuffer[0..<4].withUnsafeBytes { $0.load(as: UInt32.self) }))
+                let headersLength = Int(UInt32(bigEndian: byteBuffer[4..<8].withUnsafeBytes { $0.load(as: UInt32.self) }))
 
-            var remaining = bufferString
-            while let newlineIndex = remaining.firstIndex(of: "\n") {
-                let line = String(remaining[..<newlineIndex])
-                remaining = String(remaining[remaining.index(after: newlineIndex)...])
+                // Wait for full message
+                guard byteBuffer.count >= totalLength else { break }
 
-                guard !line.isEmpty else { continue }
+                // Extract one complete message
+                let messageData = byteBuffer.prefix(totalLength)
+                byteBuffer = Data(byteBuffer.dropFirst(totalLength))
 
-                let jsonString: String
-                if line.hasPrefix("data: ") {
-                    jsonString = String(line.dropFirst(6))
-                } else if line.hasPrefix("{") {
-                    jsonString = line
-                } else {
-                    if let payloadData = Data(base64Encoded: line),
-                       let decoded = String(data: payloadData, encoding: .utf8),
-                       let jsonStart = decoded.firstIndex(of: "{"),
-                       let jsonEnd = decoded.lastIndex(of: "}") {
-                        jsonString = String(decoded[jsonStart...jsonEnd])
+                // Payload starts after prelude (12 bytes) + headers
+                let payloadStart = 12 + headersLength
+                let payloadEnd = totalLength - 4 // subtract message CRC
+                guard payloadEnd > payloadStart else { continue }
+
+                let payloadData = messageData[payloadStart..<payloadEnd]
+
+                // Parse headers to check event type
+                var headerType = ""
+                var headerOffset = 12
+                let headersEnd = 12 + headersLength
+                while headerOffset < headersEnd && headerOffset < messageData.count {
+                    let nameLen = Int(messageData[headerOffset])
+                    headerOffset += 1
+                    guard headerOffset + nameLen <= headersEnd else { break }
+                    let name = String(data: messageData[headerOffset..<(headerOffset + nameLen)], encoding: .utf8) ?? ""
+                    headerOffset += nameLen
+                    let valueType = messageData[headerOffset]
+                    headerOffset += 1
+                    if valueType == 7 { // String type
+                        guard headerOffset + 2 <= headersEnd else { break }
+                        let valueLen = Int(UInt16(bigEndian: messageData[headerOffset..<(headerOffset + 2)].withUnsafeBytes { $0.load(as: UInt16.self) }))
+                        headerOffset += 2
+                        guard headerOffset + valueLen <= headersEnd else { break }
+                        let value = String(data: messageData[headerOffset..<(headerOffset + valueLen)], encoding: .utf8) ?? ""
+                        headerOffset += valueLen
+                        if name == ":event-type" {
+                            headerType = value
+                        }
                     } else {
-                        continue
+                        // Skip other header types
+                        break
                     }
                 }
 
-                guard let jsonData = jsonString.data(using: .utf8),
-                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+                // Skip exception events
+                if headerType == "exception" || headerType.isEmpty {
+                    // Try parsing as JSON error
+                    if let json = try? JSONSerialization.jsonObject(with: payloadData) as? [String: Any],
+                       let message = json["message"] as? String {
+                        throw ModelError.apiError("Bedrock API Error: \(message)")
+                    }
                     continue
                 }
 
-                // Handle Anthropic-style events (Claude on Bedrock)
-                if let eventType = json["type"] as? String {
-                    switch eventType {
-                    case "message_start":
-                        if let msg = json["message"] as? [String: Any],
-                           let usage = msg["usage"] as? [String: Any],
-                           let inputToks = usage["input_tokens"] as? Int {
-                            self.lastInputTokens = inputToks
-                            self.lastOutputTokens = 0
-                        }
-                    case "content_block_delta":
-                        if let delta = json["delta"] as? [String: Any],
-                           let text = delta["text"] as? String {
-                            fullContent += text
-                            await setOutput(to: fullContent)
-                        }
-                    case "message_delta":
-                        if let usage = json["usage"] as? [String: Any],
-                           let outputToks = usage["output_tokens"] as? Int {
-                            self.lastOutputTokens = outputToks
-                        }
-                    case "message_stop":
-                        break
-                    default:
-                        break
-                    }
-                    if eventType == "message_stop" { break }
+                // Parse the payload JSON
+                guard let json = try? JSONSerialization.jsonObject(with: payloadData) as? [String: Any] else {
+                    continue
                 }
-                // Handle Titan/Llama style responses
-                else if let outputText = json["outputText"] as? String {
-                    fullContent += outputText
-                    await setOutput(to: fullContent)
-                }
-                else if let generation = json["generation"] as? String {
-                    fullContent += generation
-                    await setOutput(to: fullContent)
-                }
-                // Handle bytes payload wrapper from Bedrock event stream
-                else if let bytesPayload = json["bytes"] as? String,
-                        let decodedData = Data(base64Encoded: bytesPayload),
-                        let innerJson = try? JSONSerialization.jsonObject(with: decodedData) as? [String: Any] {
+
+                // The payload contains a "bytes" field with base64-encoded inner JSON
+                if let bytesPayload = json["bytes"] as? String,
+                   let decodedData = Data(base64Encoded: bytesPayload),
+                   let innerJson = try? JSONSerialization.jsonObject(with: decodedData) as? [String: Any] {
+
+                    // Handle Anthropic-style events (Claude on Bedrock)
                     if let innerType = innerJson["type"] as? String {
-                        if innerType == "content_block_delta",
-                           let delta = innerJson["delta"] as? [String: Any],
-                           let text = delta["text"] as? String {
-                            fullContent += text
-                            await setOutput(to: fullContent)
+                        switch innerType {
+                        case "message_start":
+                            if let msg = innerJson["message"] as? [String: Any],
+                               let usage = msg["usage"] as? [String: Any],
+                               let inputToks = usage["input_tokens"] as? Int {
+                                self.lastInputTokens = inputToks
+                                self.lastOutputTokens = 0
+                            }
+                        case "content_block_delta":
+                            if let delta = innerJson["delta"] as? [String: Any],
+                               let text = delta["text"] as? String {
+                                fullContent += text
+                                await setOutput(to: fullContent)
+                            }
+                        case "message_delta":
+                            if let usage = innerJson["usage"] as? [String: Any],
+                               let outputToks = usage["output_tokens"] as? Int {
+                                self.lastOutputTokens = outputToks
+                            }
+                        case "message_stop":
+                            break
+                        default:
+                            break
                         }
-                        if innerType == "message_delta",
-                           let usage = innerJson["usage"] as? [String: Any],
-                           let outputToks = usage["output_tokens"] as? Int {
-                            self.lastOutputTokens = outputToks
-                        }
-                    } else if let outputText = innerJson["outputText"] as? String {
+                    }
+                    // Handle Titan/Llama/Mistral style responses
+                    else if let outputText = innerJson["outputText"] as? String {
                         fullContent += outputText
                         await setOutput(to: fullContent)
-                    } else if let generation = innerJson["generation"] as? String {
+                    }
+                    else if let generation = innerJson["generation"] as? String {
                         fullContent += generation
                         await setOutput(to: fullContent)
                     }
                 }
             }
-
-            byteBuffer = remaining.data(using: .utf8) ?? Data()
         }
 
         let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
