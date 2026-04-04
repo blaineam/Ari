@@ -117,6 +117,16 @@ enum AWSBedrockRegion: String, CaseIterable, Codable {
         }
     }
 
+    /// The inference profile prefix for cross-region inference (e.g. "us", "eu", "ap")
+    var inferenceProfilePrefix: String {
+        switch self {
+        case .usEast1, .usEast2, .usWest2: return "us"
+        case .euWest1, .euWest2, .euCentral1: return "eu"
+        case .apSoutheast1, .apSoutheast2, .apNortheast1: return "ap"
+        case .usGovWest1, .usGovEast1: return "us"
+        }
+    }
+
     /// The Bedrock runtime endpoint for this region
     var bedrockEndpoint: String {
         if isGovCloud {
