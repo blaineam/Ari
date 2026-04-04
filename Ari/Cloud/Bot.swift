@@ -808,8 +808,8 @@ class Bot: LLM {
                     )
 
                 case .bedrock:
-                    guard let credentials = AWSCredentials.fromKeychain() else {
-                        await selectedModelClient.setOutput(to: "Please configure your AWS credentials in API Settings")
+                    guard BedrockAuth.hasCredentials else {
+                        await selectedModelClient.setOutput(to: "Please configure your AWS Bedrock credentials in API Settings")
                         working = false
                         return
                     }
@@ -818,11 +818,12 @@ class Bot: LLM {
                     response = try await selectedModelClient.makeBedrockRequestStreaming(
                         prompt: input,
                         model: selectedBedrockModel,
-                        credentials: credentials,
+                        credentials: BedrockAuth.mode == .iamCredentials ? AWSCredentials.fromKeychain() : nil,
                         region: selectedBedrockRegion,
                         history: history,
                         systemPrompt: imageCodeSessionPrompt,
-                        useFIPS: bedrockUseFIPS
+                        useFIPS: bedrockUseFIPS,
+                        bearerToken: BedrockAuth.mode == .bearerToken ? BedrockAuth.bearerToken : nil
                     )
 
                 case .local:
@@ -1030,8 +1031,8 @@ class Bot: LLM {
                     )
 
                 case .bedrock:
-                    guard let credentials = AWSCredentials.fromKeychain() else {
-                        await selectedModelClient.setOutput(to: "Please configure your AWS credentials in API Settings")
+                    guard BedrockAuth.hasCredentials else {
+                        await selectedModelClient.setOutput(to: "Please configure your AWS Bedrock credentials in API Settings")
                         working = false
                         return
                     }
@@ -1040,11 +1041,12 @@ class Bot: LLM {
                     response = try await selectedModelClient.makeBedrockRequestStreaming(
                         prompt: input,
                         model: selectedBedrockModel,
-                        credentials: credentials,
+                        credentials: BedrockAuth.mode == .iamCredentials ? AWSCredentials.fromKeychain() : nil,
                         region: selectedBedrockRegion,
                         history: history,
                         systemPrompt: macCodeSessionPrompt,
-                        useFIPS: bedrockUseFIPS
+                        useFIPS: bedrockUseFIPS,
+                        bearerToken: BedrockAuth.mode == .bearerToken ? BedrockAuth.bearerToken : nil
                     )
 
                 case .local:
