@@ -1812,7 +1812,10 @@ extension CloudModelClient {
         bearerToken: String? = nil
     ) async throws -> String {
         let endpoint = useFIPS ? region.bedrockFIPSEndpoint : region.bedrockEndpoint
-        let urlString = "\(endpoint)/model/\(model)/invoke"
+        // Use cross-region inference profile ID for on-demand models
+        let inferenceModelId = Self.bedrockInferenceProfileId(for: model, region: region)
+        let encodedModel = inferenceModelId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? inferenceModelId
+        let urlString = "\(endpoint)/model/\(encodedModel)/invoke"
 
         guard let url = URL(string: urlString) else {
             throw ModelError.invalidURL
@@ -1871,7 +1874,10 @@ extension CloudModelClient {
         bearerToken: String? = nil
     ) async throws -> String {
         let endpoint = useFIPS ? region.bedrockFIPSEndpoint : region.bedrockEndpoint
-        let urlString = "\(endpoint)/model/\(model)/invoke-with-response-stream"
+        // Use cross-region inference profile ID for on-demand models
+        let inferenceModelId = Self.bedrockInferenceProfileId(for: model, region: region)
+        let encodedModel = inferenceModelId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? inferenceModelId
+        let urlString = "\(endpoint)/model/\(encodedModel)/invoke-with-response-stream"
 
         guard let url = URL(string: urlString) else {
             throw ModelError.invalidURL
@@ -2028,6 +2034,27 @@ extension CloudModelClient {
         await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
 
         return trimmedContent.isEmpty ? "..." : trimmedContent
+    }
+
+    // MARK: - Bedrock Inference Profile
+
+    /// Maps a raw model ID to a cross-region inference profile ID.
+    /// AWS Bedrock requires inference profile IDs (e.g. "us.anthropic.claude-sonnet-4-20250514-v1:0")
+    /// for on-demand invocation of newer models.
+    private static func bedrockInferenceProfileId(for model: String, region: AWSBedrockRegion) -> String {
+        // If the model already has a geographic prefix (us., eu., ap.), use as-is
+        let geoPrexifes = ["us.", "eu.", "ap."]
+        for prefix in geoPrexifes {
+            if model.hasPrefix(prefix) {
+                return model
+            }
+        }
+        // If it's an ARN or custom ID, use as-is
+        if model.hasPrefix("arn:") || model.contains("/") {
+            return model
+        }
+        // Add the region's geographic prefix for cross-region inference
+        return "\(region.inferenceProfilePrefix).\(model)"
     }
 
     // MARK: - Bedrock Request Body Builders
