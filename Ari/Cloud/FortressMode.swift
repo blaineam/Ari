@@ -64,6 +64,7 @@ final class FortressMode: ObservableObject {
             print("[FortressMode] Cannot change - admin locked")
             return
         }
+        objectWillChange.send()
         UserDefaults.standard.set(enabled, forKey: FortressMode.userEnabledKey)
     }
 
@@ -73,6 +74,7 @@ final class FortressMode: ObservableObject {
             print("[FortressMode] Cannot change GovCloud setting - admin locked")
             return
         }
+        objectWillChange.send()
         UserDefaults.standard.set(govCloudOnly, forKey: FortressMode.govCloudOnlyKey)
     }
 
