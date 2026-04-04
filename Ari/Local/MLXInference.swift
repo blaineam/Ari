@@ -156,7 +156,7 @@ public class MLXInferenceEngine: ObservableObject {
         modelPath = nil
         modelConfig = nil
         // Force MLX to release GPU memory
-        MLX.GPU.clearCache()
+        Memory.clearCache()
         print("🧹 [MLX] Model unloaded, GPU cache cleared")
     }
 
@@ -205,37 +205,30 @@ public class MLXInferenceEngine: ObservableObject {
                     )
 
                     // Prepare and generate inside container.perform
+                    let finalChatMessages = chatMessages
                     let _ = try await container.perform { context in
-                        let userInput = UserInput(chat: chatMessages)
+                        let userInput = UserInput(chat: finalChatMessages)
                         let mlxInput = try await context.processor.prepare(input: userInput)
 
                         var tokenCount = 0
-                        var previousText = ""
-                        let result = try MLXLMCommon.generate(
+                        let stream = try MLXLMCommon.generate(
                             input: mlxInput,
+                            cache: nil,
                             parameters: generateConfig,
                             context: context
-                        ) { tokens in
+                        )
+                        for await generation in stream {
                             if self.shouldStop || Task.isCancelled {
-                                return .stop
+                                break
                             }
-
-                            let fullText = context.tokenizer.decode(tokens: tokens)
-                            let newText = String(fullText.dropFirst(previousText.count))
-                            previousText = fullText
-
-                            if !newText.isEmpty {
-                                continuation.yield(newText)
+                            if let text = generation.chunk, !text.isEmpty {
+                                continuation.yield(text)
                             }
-
                             tokenCount += 1
                             if tokenCount >= maxTokens {
-                                return .stop
+                                break
                             }
-
-                            return .more
                         }
-                        return result
                     }
 
                 } catch {
@@ -344,37 +337,30 @@ public class MLXInferenceEngine: ObservableObject {
                     )
 
                     // Prepare and generate inside container.perform
+                    let finalChatMessages = chatMessages
                     let _ = try await container.perform { context in
-                        let userInput = UserInput(chat: chatMessages)
+                        let userInput = UserInput(chat: finalChatMessages)
                         let mlxInput = try await context.processor.prepare(input: userInput)
 
                         var tokenCount = 0
-                        var previousText = ""
-                        let result = try MLXLMCommon.generate(
+                        let stream = try MLXLMCommon.generate(
                             input: mlxInput,
+                            cache: nil,
                             parameters: generateConfig,
                             context: context
-                        ) { tokens in
+                        )
+                        for await generation in stream {
                             if self.shouldStop || Task.isCancelled {
-                                return .stop
+                                break
                             }
-
-                            let fullText = context.tokenizer.decode(tokens: tokens)
-                            let newText = String(fullText.dropFirst(previousText.count))
-                            previousText = fullText
-
-                            if !newText.isEmpty {
-                                continuation.yield(newText)
+                            if let text = generation.chunk, !text.isEmpty {
+                                continuation.yield(text)
                             }
-
                             tokenCount += 1
                             if tokenCount >= maxTokens {
-                                return .stop
+                                break
                             }
-
-                            return .more
                         }
-                        return result
                     }
 
                 } catch {
@@ -591,14 +577,14 @@ public class MLXModelDownloader: ObservableObject {
             // Ensure the downloaded model has a chat template (some mlx-community models strip it)
             Self.ensureChatTemplate(at: destDir.resolvingSymlinksInPath())
 
-            await MainActor.run {
+            _ = await MainActor.run {
                 activeDownloads.removeValue(forKey: modelName)
             }
 
             return destDir.path
 
         } catch {
-            await MainActor.run {
+            _ = await MainActor.run {
                 activeDownloads.removeValue(forKey: modelName)
             }
             throw MLXInferenceError.downloadFailed(error.localizedDescription)

@@ -643,20 +643,20 @@ class Bot: LLM {
             print("🤖 BOT: Model load complete. isModelLoaded=\(isModelLoaded), modelPath=\(modelPath.prefix(40))")
             if let loadError = modelLoadError {
                 // Pre-load size check failed — model too large for this device
-                await setOutput(to: loadError)
+                setOutput(to: loadError)
                 self.response = loadError
             } else if modelPath.isEmpty || !isModelLoaded {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
                 let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
-                await setOutput(to: errorMsg)
+                setOutput(to: errorMsg)
                 self.response = errorMsg
             } else if await isMemoryTooTightForGeneration() {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
-                let snap = MLX.GPU.snapshot()
+                let snap = Memory.snapshot()
                 let activeMB = snap.activeMemory / 1024 / 1024
                 let errorMsg = "⚠️ **Not enough memory to run \(modelName).**\n\nThe model is using **\(activeMB) MB** of GPU memory, leaving too little headroom for generation. Try:\n• Switching to a smaller model (e.g. gemma-3-4b-it-4bit)\n• Closing other apps\n• Restarting Ari"
                 print("⚠️ BOT: Memory too tight for generation — active=\(activeMB)MB")
-                await setOutput(to: errorMsg)
+                setOutput(to: errorMsg)
                 self.response = errorMsg
             } else {
                 await super.respond(to: input)
@@ -701,6 +701,13 @@ class Bot: LLM {
         speechMode = isUsingSpeech
 
         if useSelectedModel {
+            // Fortress Mode check - block disallowed providers
+            if FortressMode.shared.isEnabled && !FortressMode.shared.isProviderAllowed(selectedCloudProvider) {
+                await selectedModelClient.setOutput(to: FortressMode.shared.blockedMessage(for: selectedCloudProvider))
+                working = false
+                return
+            }
+
             do {
                 let apiKey: String
                 var response: String
@@ -867,19 +874,19 @@ class Bot: LLM {
             // Wait for model to finish loading before checking availability
             await awaitModelLoad()
             if let loadError = modelLoadError {
-                await setOutput(to: loadError)
+                setOutput(to: loadError)
                 self.response = loadError
             } else if modelPath.isEmpty || !isModelLoaded {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
                 let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
-                await setOutput(to: errorMsg)
+                setOutput(to: errorMsg)
                 self.response = errorMsg
             } else if await isMemoryTooTightForGeneration() {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
-                let snap = MLX.GPU.snapshot()
+                let snap = Memory.snapshot()
                 let activeMB = snap.activeMemory / 1024 / 1024
                 let errorMsg = "⚠️ **Not enough memory to run \(modelName).**\n\nThe model is using **\(activeMB) MB** of GPU memory, leaving too little headroom for generation. Try:\n• Switching to a smaller model (e.g. gemma-3-4b-it-4bit)\n• Closing other apps\n• Restarting Ari"
-                await setOutput(to: errorMsg)
+                setOutput(to: errorMsg)
                 self.response = errorMsg
             } else {
                 await super.respond(to: input, with: images.first)
@@ -925,6 +932,13 @@ class Bot: LLM {
         working = true
 
         if useSelectedModel {
+            // Fortress Mode check - block disallowed providers
+            if FortressMode.shared.isEnabled && !FortressMode.shared.isProviderAllowed(selectedCloudProvider) {
+                await selectedModelClient.setOutput(to: FortressMode.shared.blockedMessage(for: selectedCloudProvider))
+                working = false
+                return
+            }
+
             do {
                 let apiKey: String
                 var response: String
@@ -1095,7 +1109,7 @@ class Bot: LLM {
             if modelPath.isEmpty || !isModelLoaded {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
                 let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
-                await setOutput(to: errorMsg)
+                setOutput(to: errorMsg)
                 self.response = errorMsg
             } else {
                 await super.respond(to: input, with: images.first)
