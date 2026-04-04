@@ -58,11 +58,11 @@ open class LLM: ObservableObject {
                 print("⚠️ [MLX] Memory warning during generation — skipping GPU cache clear to avoid corruption")
             } else {
                 print("⚠️ [MLX] Memory warning received — clearing GPU cache")
-                MLX.GPU.clearCache()
+                Memory.clearCache()
             }
         }
         // Cap MLX's GPU allocator cache to 256MB on iOS — tighter limit for more headroom
-        MLX.GPU.set(cacheLimit: 256 * 1024 * 1024)
+        Memory.cacheLimit = 256 * 1024 * 1024
         print("🔧 [MLX] GPU cache limit set to 256MB")
         #endif
         return NSObject()
@@ -161,7 +161,7 @@ open class LLM: ObservableObject {
     /// Returns true if GPU memory is too tight to safely start a generation.
     /// Generation needs headroom beyond loaded weights for KV cache and activations.
     public func isMemoryTooTightForGeneration() async -> Bool {
-        let snap = MLX.GPU.snapshot()
+        let snap = Memory.snapshot()
         let activeMB = snap.activeMemory / 1024 / 1024
         let limit = LLM.deviceModelSizeLimitMB
         let tooTight = activeMB > limit
@@ -588,9 +588,8 @@ open class LLM: ObservableObject {
 
             LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
             // Clear temp allocations from model loading, then check memory headroom
-            MLX.GPU.clearCache()
-            let snap = MLX.GPU.snapshot()
-            let activeGB = snap.activeMemory / 1024 / 1024 / 1024
+            Memory.clearCache()
+            let snap = Memory.snapshot()
             print("📊 [MLX mem] post-load active=\(snap.activeMemory / 1024 / 1024)MB peak=\(snap.peakMemory / 1024 / 1024)MB cache=\(snap.cacheMemory / 1024 / 1024)MB")
             // Warn if model leaves insufficient headroom for generation on this device
             let activeMB = snap.activeMemory / 1024 / 1024
@@ -630,8 +629,9 @@ open class LLM: ObservableObject {
                 errorMsg += "\n\n💡 **GGUF hint:** MLX supports Q4_0, Q4_1, Q8_0 quantizations natively. K-quants are auto-cast to float16 (uses more memory)."
             }
 
+            let finalErrorMsg = errorMsg
             await MainActor.run {
-                self.output = errorMsg
+                self.output = finalErrorMsg
             }
         }
     }
@@ -652,7 +652,7 @@ open class LLM: ObservableObject {
 
         // Only clear GPU cache if no other instance is using any model
         if LLM.sharedModelCache.isEmpty {
-            MLX.GPU.clearCache()
+            Memory.clearCache()
         }
 
         self.output = ""
@@ -669,7 +669,7 @@ open class LLM: ObservableObject {
         sharedModelCache.removeAll()
         sharedModelLoadTasks.removeAll()
         sharedModelIsVLM.removeAll()
-        MLX.GPU.clearCache()
+        Memory.clearCache()
         print("🧹 Shared model cache cleared, GPU cache cleared")
     }
 
@@ -679,7 +679,7 @@ open class LLM: ObservableObject {
         modelContainer = nil
         modelLoadTask = nil
         modelLoadError = nil
-        MLX.GPU.clearCache()
+        Memory.clearCache()
         print("🧹 Model container released from LLM instance")
     }
 
@@ -1174,7 +1174,7 @@ open class LLM: ObservableObject {
                 }
 
                 LLM.isGenerating = true
-                let memBefore = MLX.GPU.snapshot()
+                let memBefore = Memory.snapshot()
                 print("📊 [MLX mem] pre-gen  active=\(memBefore.activeMemory / 1024 / 1024)MB peak=\(memBefore.peakMemory / 1024 / 1024)MB cache=\(memBefore.cacheMemory / 1024 / 1024)MB")
                 do {
                     // Build chat messages using MLXLMCommon.Chat.Message
@@ -1206,44 +1206,37 @@ open class LLM: ObservableObject {
                     )
 
                     // Prepare input and generate inside container.perform
+                    let finalChatMessages = chatMessages
+                    let weakSelf = self
                     let _ = try await container.perform { context in
-                        let mlxUserInput = UserInput(chat: chatMessages)
+                        let mlxUserInput = UserInput(chat: finalChatMessages)
                         let mlxInput = try await context.processor.prepare(input: mlxUserInput)
 
                         var tokenCount = 0
-                        var previousText = ""
-                        let result = try MLXLMCommon.generate(
+                        let stream = try MLXLMCommon.generate(
                             input: mlxInput,
+                            cache: nil,
                             parameters: generateConfig,
                             context: context
-                        ) { tokens in
-                            guard self?.shouldContinuePredicting == true && !Task.isCancelled else {
-                                return .stop
+                        )
+                        for await generation in stream {
+                            guard weakSelf?.shouldContinuePredicting == true && !Task.isCancelled else {
+                                break
                             }
-
-                            // Decode all tokens so far and extract the new delta
-                            let fullText = context.tokenizer.decode(tokens: tokens)
-                            let newText = String(fullText.dropFirst(previousText.count))
-                            previousText = fullText
-
-                            if !newText.isEmpty {
-                                if let self = self {
-                                    if !self.processToken(newText, to: continuation) {
-                                        return .stop
+                            if let text = generation.chunk, !text.isEmpty {
+                                if let strongSelf = weakSelf {
+                                    if !strongSelf.processToken(text, to: continuation) {
+                                        break
                                     }
                                 } else {
-                                    return .stop
+                                    break
                                 }
                             }
-
                             tokenCount += 1
                             if tokenCount >= maxTokens {
-                                return .stop
+                                break
                             }
-
-                            return .more
                         }
-                        return result
                     }
 
                 } catch {
@@ -1254,10 +1247,10 @@ open class LLM: ObservableObject {
                 }
 
                 LLM.isGenerating = false
-                let memAfter = MLX.GPU.snapshot()
+                let memAfter = Memory.snapshot()
                 print("📊 [MLX mem] post-gen active=\(memAfter.activeMemory / 1024 / 1024)MB peak=\(memAfter.peakMemory / 1024 / 1024)MB cache=\(memAfter.cacheMemory / 1024 / 1024)MB")
                 // Release activation/KV-cache memory after generation — keeps GPU footprint low
-                MLX.GPU.clearCache()
+                Memory.clearCache()
                 continuation.finish()
             }
         }
@@ -1562,7 +1555,7 @@ open class LLM: ObservableObject {
         shouldContinuePredicting = true
         clearRepetitionTracking()
 
-        var generatedOutput = ""
+        nonisolated(unsafe) var generatedOutput = ""
 
         do {
             // Build chat messages with image for VLM
@@ -1586,45 +1579,41 @@ open class LLM: ObservableObject {
             )
 
             // Prepare VLM input and generate inside container.perform
+            let finalChatMessages = chatMessages
             let _ = try await container.perform { context in
-                let userInput = UserInput(chat: chatMessages)
+                let userInput = UserInput(chat: finalChatMessages)
                 let mlxInput = try await context.processor.prepare(input: userInput)
 
                 var tokenCount = 0
-                var previousText = ""
-                let result = try MLXLMCommon.generate(
+                let stream = try MLXLMCommon.generate(
                     input: mlxInput,
+                    cache: nil,
                     parameters: generateConfig,
                     context: context
-                ) { tokens in
+                )
+                for await generation in stream {
                     guard self.shouldContinuePredicting && !Task.isCancelled else {
-                        return .stop
+                        break
                     }
 
-                    let fullText = context.tokenizer.decode(tokens: tokens)
-                    let newText = String(fullText.dropFirst(previousText.count))
-                    previousText = fullText
-
-                    if !newText.isEmpty {
+                    if let newText = generation.chunk, !newText.isEmpty {
                         self.updateRepetitionTracking(newText)
                         if self.detectRepetition() {
                             print("📷 Stopping due to repetition")
-                            return .stop
+                            break
                         }
 
                         if let stopSeq = self.stopSequence, newText.contains(stopSeq) {
-                            // Append any text before the stop sequence
                             if let range = newText.range(of: stopSeq) {
                                 let before = String(newText[..<range.lowerBound])
                                 if !before.isEmpty {
                                     generatedOutput += before
                                 }
                             }
-                            return .stop
+                            break
                         }
 
                         generatedOutput += newText
-                        // Fire-and-forget MainActor update for @Published property
                         let snapshot = generatedOutput
                         Task { @MainActor in
                             self.update(newText)
@@ -1634,12 +1623,9 @@ open class LLM: ObservableObject {
 
                     tokenCount += 1
                     if tokenCount >= 2048 {
-                        return .stop
+                        break
                     }
-
-                    return .more
                 }
-                return result
             }
         } catch {
             if !Task.isCancelled {

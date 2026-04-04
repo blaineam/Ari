@@ -1937,8 +1937,8 @@ extension CloudModelClient {
 
             // Need at least 12 bytes for the prelude
             while byteBuffer.count >= 12 {
-                let totalLength = Int(UInt32(bigEndian: byteBuffer[0..<4].withUnsafeBytes { $0.load(as: UInt32.self) }))
-                let headersLength = Int(UInt32(bigEndian: byteBuffer[4..<8].withUnsafeBytes { $0.load(as: UInt32.self) }))
+                let totalLength = Int(UInt32(bigEndian: byteBuffer[0..<4].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }))
+                let headersLength = Int(UInt32(bigEndian: byteBuffer[4..<8].withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }))
 
                 // Wait for full message
                 guard byteBuffer.count >= totalLength else { break }
@@ -1968,7 +1968,7 @@ extension CloudModelClient {
                     headerOffset += 1
                     if valueType == 7 { // String type
                         guard headerOffset + 2 <= headersEnd else { break }
-                        let valueLen = Int(UInt16(bigEndian: messageData[headerOffset..<(headerOffset + 2)].withUnsafeBytes { $0.load(as: UInt16.self) }))
+                        let valueLen = Int(UInt16(bigEndian: messageData[headerOffset..<(headerOffset + 2)].withUnsafeBytes { $0.loadUnaligned(as: UInt16.self) }))
                         headerOffset += 2
                         guard headerOffset + valueLen <= headersEnd else { break }
                         let value = String(data: messageData[headerOffset..<(headerOffset + valueLen)], encoding: .utf8) ?? ""

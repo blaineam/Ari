@@ -438,10 +438,10 @@ struct ModelManagementView: View {
                                 .autocapitalization(.none)
                                 #endif
                                 .disableAutocorrection(true)
-                                .onChange(of: customModelURL) { newValue in
+                                .onChange(of: customModelURL) {
                                     // Auto-extract repo ID from HuggingFace URLs
                                     // e.g., https://huggingface.co/mlx-community/model-name → mlx-community/model-name
-                                    let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let trimmed = customModelURL.trimmingCharacters(in: .whitespacesAndNewlines)
                                     if trimmed.contains("huggingface.co/") {
                                         let parts = trimmed.components(separatedBy: "huggingface.co/")
                                         if let pathPart = parts.last {
@@ -887,9 +887,9 @@ struct ModelManagementView: View {
                     TextField("HuggingFace Repo ID or URL", text: $customModelURL)
                         .textFieldStyle(.roundedBorder)
                         .disableAutocorrection(true)
-                        .onChange(of: customModelURL) { newValue in
+                        .onChange(of: customModelURL) {
                             // Auto-extract repo ID from HuggingFace URLs
-                            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let trimmed = customModelURL.trimmingCharacters(in: .whitespacesAndNewlines)
                             if trimmed.contains("huggingface.co/") {
                                 let parts = trimmed.components(separatedBy: "huggingface.co/")
                                 if let pathPart = parts.last {

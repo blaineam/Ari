@@ -848,7 +848,9 @@ struct ChatView: View {
                 queue: .main
             ) { [weak remoteCodeSessionMonitor] notification in
                 let payloadData = notification.userInfo?["payloadData"] as? Data
-                remoteCodeSessionMonitor?.handleCodeSessionSignal(payloadData: payloadData)
+                MainActor.assumeIsolated {
+                    remoteCodeSessionMonitor?.handleCodeSessionSignal(payloadData: payloadData)
+                }
             }
 
             // Wire up the dispatch execution callback
@@ -2438,8 +2440,8 @@ struct ChatView: View {
                 }
             }
 
-            // OpenAI Models - only show if API key is configured
-            if let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !apiKey.isEmpty {
+            // OpenAI Models - only show if API key is configured and not blocked by Fortress mode
+            if !FortressMode.shared.isEnabled, let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !apiKey.isEmpty {
                 Menu {
                     // Auto-select option
                     Button(action: {
@@ -2500,8 +2502,8 @@ struct ChatView: View {
                 }
             }
 
-            // Grok Models - only show if API key is configured
-            if let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !apiKey.isEmpty {
+            // Grok Models - only show if API key is configured and not blocked by Fortress mode
+            if !FortressMode.shared.isEnabled, let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !apiKey.isEmpty {
                 Menu {
                     // Auto-select option
                     Button(action: {
@@ -2549,8 +2551,8 @@ struct ChatView: View {
                 }
             }
 
-            // Anthropic Models - only show if API key is configured
-            if let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !apiKey.isEmpty {
+            // Anthropic Models - only show if API key is configured and not blocked by Fortress mode
+            if !FortressMode.shared.isEnabled, let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !apiKey.isEmpty {
                 Menu {
                     // Auto-select option
                     Button(action: {
@@ -2598,8 +2600,8 @@ struct ChatView: View {
                 }
             }
 
-            // Gemini Models - only show if API key is configured
-            if let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !apiKey.isEmpty {
+            // Gemini Models - only show if API key is configured and not blocked by Fortress mode
+            if !FortressMode.shared.isEnabled, let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !apiKey.isEmpty {
                 Menu {
                     // Auto-select option
                     Button(action: {
@@ -9262,18 +9264,48 @@ struct ChatView: View {
         }
 
         // Check if input is an image or video generation request
-        // CRITICAL: Use conversation-specific settings to check request type
-        guard let currentConv = chatModel.current else { return }
+        // CRITICAL: Sync global UI model selection to conversation BEFORE detection,
+        // so we don't use stale provider from a previous image generation
+        guard var currentConv = chatModel.current else { return }
+        currentConv.selectedProvider = useSelectedModel ? selectedCloudProvider : .local
+        switch currentConv.selectedProvider {
+        case .openai: currentConv.selectedModel = selectedOpenAIModel
+        case .grok: currentConv.selectedModel = selectedGrokModel
+        case .anthropic: currentConv.selectedModel = selectedAnthropicModel
+        case .gemini: currentConv.selectedModel = selectedGeminiModel
+        case .ollama: currentConv.selectedModel = selectedOllamaModel
+        case .drawThings: currentConv.selectedModel = selectedDrawThingsModel
+        case .bedrock: currentConv.selectedModel = selectedBedrockModel
+        case .local: currentConv.selectedModel = selectedLocalModel
+        }
         let imageDetectionType = detectImageGenerationType(inputText, conversation: currentConv)
         let isImageRequest = imageDetectionType != .none
         let isVideoRequest = isVideoGenerationRequest(inputText, conversation: currentConv)
 
-        // If keyword-based image detection triggered, show confirmation dialog
+        // Show confirmation dialog when:
+        // - keyword-based detection triggers (ambiguous text prompt)
+        // - model-based detection triggers but text has no image keywords (e.g. "Hello?" sent to Draw Things)
+        let needsConfirmation: Bool
         if imageDetectionType == .keywordBased {
+            needsConfirmation = true
+        } else if imageDetectionType == .modelBased {
+            // Image-only model selected, but does the prompt actually look like an image request?
+            let lowered = inputText.lowercased()
+            let imageKeywords = ["generate", "create", "draw", "make", "produce", "design", "render", "paint", "sketch", "illustrate"]
+            let imageNouns = ["image", "picture", "photo", "artwork", "illustration", "drawing", "painting", "graphic", "portrait", "landscape", "scene"]
+            let hasAction = imageKeywords.contains { lowered.contains($0) }
+            let hasNoun = imageNouns.contains { lowered.contains($0) }
+            // If the prompt clearly looks like an image request, skip confirmation
+            needsConfirmation = !(hasAction && hasNoun)
+        } else {
+            needsConfirmation = false
+        }
+
+        if needsConfirmation {
             pendingImageGenerationText = inputText
             // Calculate target image model based on current provider
             let provider = currentConv.selectedProvider
-            if provider == .local || provider == .ollama {
+            if provider == .local || provider == .ollama || provider == .drawThings {
                 pendingImageGenerationTargetModel = "Draw Things"
             } else if provider == .grok {
                 pendingImageGenerationTargetModel = "Grok Imagine (grok-imagine-image)"
@@ -9508,8 +9540,30 @@ struct ChatView: View {
             }
 
             // Use conversation-specific settings OR overrides (NEVER global settings for background)
-            let conversationProvider = overrideProvider ?? currentConversation.selectedProvider
+            var conversationProvider = overrideProvider ?? currentConversation.selectedProvider
             let conversationModel = overrideModel ?? currentConversation.selectedModel
+
+            // Fortress Mode: block requests to non-compliant providers and fall back to local
+            if FortressMode.shared.isEnabled && !FortressMode.shared.isProviderAllowed(conversationProvider) {
+                let blockedProvider = conversationProvider
+                conversationProvider = .local
+                await MainActor.run {
+                    currentConversation.selectedProvider = .local
+                    chatModel.update(currentConversation)
+                    // Show a warning message in the conversation
+                    var conv = currentConversation
+                    let warningMsg = Message(
+                        content: FortressMode.shared.blockedMessage(for: blockedProvider),
+                        isCurrentUser: false
+                    )
+                    conv.messages.append(warningMsg)
+                    chatModel.update(conv)
+                    chatModel.current = conv
+                    conversationsLoading.remove(conv.id)
+                    loading = false
+                }
+                return
+            }
 
             print("🔵 🎯 Using CONVERSATION-SPECIFIC settings:")
             print("   - provider: \(conversationProvider.rawValue)")
@@ -9857,9 +9911,10 @@ struct ChatView: View {
             // Skip keyword detection and stale pending flags for background executions (remote dispatch)
             let shouldCheckKeywords = !skipKeywordImageDetection && !isBackgroundExecution
             skipKeywordImageDetection = false  // Reset flag
-            // Force image generation for image-only providers (DrawThings) even during background execution
-            let isDrawThingsProvider = conversationProvider == .drawThings
-            let isImageReq = isDrawThingsProvider || (!isBackgroundExecution && pendingIsImageRequest) || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
+            // Image detection: use pending flag (set by confirmation dialog) or keyword detection
+            // Draw Things during background execution (remote dispatch) still forces image generation
+            let isDrawThingsBackground = conversationProvider == .drawThings && isBackgroundExecution
+            let isImageReq = isDrawThingsBackground || (!isBackgroundExecution && pendingIsImageRequest) || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
             let isVideoReq = (!isBackgroundExecution && pendingIsVideoRequest) || isVideoGenerationRequest(temporaryInput, conversation: currentConversation)
 
             print("🤖 About to process query - conversation provider: \(conversationProvider.rawValue), model: \(conversationModel)")

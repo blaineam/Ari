@@ -149,7 +149,7 @@ class CloudKitSignalService: ObservableObject {
                 _ = try await privateDB.save(testRecord)
                 print("☁️ [CloudKitSignal] ✅ Verification: test record saved successfully")
                 // Clean up test record
-                try? await privateDB.deleteRecord(withID: testID)
+                _ = try? await privateDB.deleteRecord(withID: testID)
             } catch {
                 print("☁️ [CloudKitSignal] ❌ Verification failed: \(error.localizedDescription)")
             }
