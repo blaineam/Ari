@@ -33,6 +33,7 @@ struct DocumentationView: View {
         case privacy = "Privacy Features"
         case models = "AI Models"
         case unreadBadges = "Unread Badges"
+        case fortressMode = "Fortress Mode & MDM"
 
         // Filter sections based on platform
         static var availableSections: [DocSection] {
@@ -121,6 +122,7 @@ struct MacOSDocView: View {
         case .privacy: return "lock.shield"
         case .models: return "cpu"
         case .unreadBadges: return "bell.badge"
+        case .fortressMode: return "shield.lefthalf.filled"
         }
     }
 
@@ -159,6 +161,8 @@ struct MacOSDocView: View {
             ModelsContent()
         case .unreadBadges:
             UnreadBadgesContent()
+        case .fortressMode:
+            FortressModeContent()
         }
     }
 }
@@ -212,6 +216,7 @@ struct iOSDocView: View {
         case .privacy: return "lock.shield"
         case .models: return "cpu"
         case .unreadBadges: return "bell.badge"
+        case .fortressMode: return "shield.lefthalf.filled"
         }
     }
 }
@@ -264,6 +269,8 @@ struct SectionDetailView: View {
             ModelsContent()
         case .unreadBadges:
             UnreadBadgesContent()
+        case .fortressMode:
+            FortressModeContent()
         }
     }
 }
@@ -1928,5 +1935,152 @@ struct ProviderSection: View {
                 .foregroundColor(.secondary)
         }
         .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Fortress Mode & MDM Content
+struct FortressModeContent: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Fortress Mode")
+                .font(.title2)
+                .fontWeight(.bold)
+
+            Text("Fortress Mode prevents data from being sent to third-party cloud AI providers. When enabled, only privacy-safe providers are allowed:")
+                .font(.body)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Local on-device models", systemImage: "desktopcomputer")
+                Label("Ollama (self-hosted)", systemImage: "server.rack")
+                Label("Draw Things (local)", systemImage: "paintbrush")
+                Label("AWS Bedrock (your own account)", systemImage: "cloud.fill")
+            }
+            .font(.body)
+            .padding(.leading, 8)
+
+            Text("Users can toggle Fortress Mode in API Settings. When GovCloud-only is also enabled, Bedrock is restricted to GovCloud regions (us-gov-west-1, us-gov-east-1) with optional FIPS 140-3 endpoints.")
+                .font(.body)
+
+            Divider()
+
+            Text("IT Admin: MDM Configuration")
+                .font(.title3)
+                .fontWeight(.semibold)
+
+            Text("System administrators can force-enable Fortress Mode using a managed app configuration profile (MDM). When admin-locked, users cannot disable Fortress Mode.")
+                .font(.body)
+
+            let mdmPlistContent = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+              "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <dict>
+              <key>FortressMode_Enabled</key>
+              <true/>
+              <key>FortressMode_AdminLocked</key>
+              <true/>
+              <key>FortressMode_GovCloudOnly</key>
+              <false/>
+            </dict>
+            </plist>
+            """
+
+            Text(mdmPlistContent)
+                .font(.system(.caption, design: .monospaced))
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.1))
+                .cornerRadius(8)
+                .textSelection(.enabled)
+
+            Text("Configuration Keys")
+                .font(.headline)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top) {
+                    Text("FortressMode_Enabled")
+                        .font(.system(.body, design: .monospaced))
+                        .fontWeight(.medium)
+                    Text("(Bool)")
+                        .foregroundColor(.secondary)
+                }
+                Text("Enables Fortress Mode, restricting to privacy-safe providers only.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                HStack(alignment: .top) {
+                    Text("FortressMode_AdminLocked")
+                        .font(.system(.body, design: .monospaced))
+                        .fontWeight(.medium)
+                    Text("(Bool)")
+                        .foregroundColor(.secondary)
+                }
+                Text("Prevents users from disabling Fortress Mode. Set to true for enforced compliance.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                HStack(alignment: .top) {
+                    Text("FortressMode_GovCloudOnly")
+                        .font(.system(.body, design: .monospaced))
+                        .fontWeight(.medium)
+                    Text("(Bool)")
+                        .foregroundColor(.secondary)
+                }
+                Text("Restricts AWS Bedrock to GovCloud regions only (us-gov-west-1, us-gov-east-1).")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.leading, 8)
+
+            Text("Deploy this configuration via com.apple.configuration.managed in your MDM solution (Jamf, Intune, Mosyle, etc.).")
+                .font(.body)
+
+            HStack(spacing: 12) {
+                Button(action: {
+                    #if os(iOS)
+                    UIPasteboard.general.string = mdmPlistContent
+                    #else
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(mdmPlistContent, forType: .string)
+                    #endif
+                }) {
+                    Label("Copy MDM Profile", systemImage: "doc.on.doc")
+                }
+
+                Button(action: {
+                    let subject = "Ari App - Fortress Mode MDM Configuration"
+                    let body = """
+                    Hi IT Team,
+
+                    Please deploy the following managed app configuration profile for the Ari app to enforce Fortress Mode. This prevents users from sending data to third-party AI providers.
+
+                    Managed App Configuration (com.apple.configuration.managed):
+
+                    \(mdmPlistContent)
+
+                    Configuration Keys:
+                    - FortressMode_Enabled (Bool): Enables Fortress Mode
+                    - FortressMode_AdminLocked (Bool): Prevents users from disabling
+                    - FortressMode_GovCloudOnly (Bool): Restricts Bedrock to GovCloud regions only
+
+                    Allowed providers in Fortress Mode: Local models, Ollama, Draw Things, AWS Bedrock (user's own account).
+
+                    Thank you.
+                    """
+                    let encodedSubject = subject.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    let encodedBody = body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+                    if let url = URL(string: "mailto:?subject=\(encodedSubject)&body=\(encodedBody)") {
+                        #if os(iOS)
+                        UIApplication.shared.open(url)
+                        #else
+                        NSWorkspace.shared.open(url)
+                        #endif
+                    }
+                }) {
+                    Label("Email IT", systemImage: "envelope")
+                }
+            }
+        }
     }
 }

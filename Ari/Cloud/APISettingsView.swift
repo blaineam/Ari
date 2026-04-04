@@ -457,23 +457,20 @@ struct APISettingsViewiOS: View {
                             HStack {
                                 ProgressView()
                                     .scaleEffect(0.8)
-                                Text("Loading models...")
+                                Text("Checking connection...")
+                                    .font(.caption)
                                     .foregroundColor(.secondary)
                             }
                         } else if !availableOllamaModels.isEmpty {
                             HStack {
-                                Image(systemName: "cube.box.fill")
-                                    .foregroundColor(.blue)
-                                    .frame(width: 20)
-                                
-                                Picker("Model", selection: $selectedOllamaModel) {
-                                    ForEach(availableOllamaModels, id: \.self) { model in
-                                        Text(model).tag(model)
-                                    }
-                                }
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("Connected - \(availableOllamaModels.count) models available")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
                             }
                         }
-                        
+
                         Button(action: {
                             Task {
                                 await fetchOllamaModels()
@@ -481,7 +478,7 @@ struct APISettingsViewiOS: View {
                         }) {
                             HStack {
                                 Image(systemName: "arrow.clockwise")
-                                Text("Fetch Available Models")
+                                Text("Validate Connection")
                                 Spacer()
                             }
                             .foregroundColor(.accentColor)
@@ -542,44 +539,32 @@ struct APISettingsViewiOS: View {
                             .disableAutocorrection(true)
                         }
                         
-                        // Only show model picker if models have been fetched
-                        if !availableDrawThingsModels.isEmpty {
+                        if isLoadingDrawThingsModels {
                             HStack {
-                                Image(systemName: "cube.fill")
-                                    .foregroundColor(.pink)
-                                    .frame(width: 20)
-                                
-                                Picker("Model", selection: Binding(
-                                    get: { 
-                                        let current = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
-                                        return availableDrawThingsModels.contains(current) ? current : (availableDrawThingsModels.first ?? "")
-                                    },
-                                    set: { 
-                                        UserDefaults.standard.set($0, forKey: "DrawThings_Model")
-                                        UserDefaults.standard.set($0, forKey: "SelectedDrawThingsModel") 
-                                    }
-                                )) {
-                                    ForEach(availableDrawThingsModels, id: \.self) { model in
-                                        Text(model).tag(model)
-                                    }
-                                }
-                                .pickerStyle(MenuPickerStyle())
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                                Text("Checking connection...")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        } else if !availableDrawThingsModels.isEmpty {
+                            HStack {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("Connected - \(availableDrawThingsModels.count) models available")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
                             }
                         }
-                        
+
                         Button(action: {
                             Task {
                                 await fetchDrawThingsModels()
                             }
                         }) {
                             HStack {
-                                if isLoadingDrawThingsModels {
-                                    ProgressView()
-                                        .scaleEffect(0.8)
-                                } else {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                                Text(isLoadingDrawThingsModels ? "Loading..." : "Fetch Available Models")
+                                Image(systemName: "arrow.clockwise")
+                                Text("Validate Connection")
                                 Spacer()
                             }
                             .foregroundColor(.accentColor)
@@ -666,9 +651,6 @@ struct APISettingsViewiOS: View {
                                 .foregroundColor(.secondary)
                         }
 
-                        // MDM Documentation - always visible so IT admins can find it
-                        Divider()
-                        mdmDocumentationView
                     }
                     .padding(.vertical, 4)
                 }
@@ -847,19 +829,6 @@ struct APISettingsViewiOS: View {
                                 ForEach(allowedRegions, id: \.rawValue) { region in
                                     Text("\(region.displayName) (\(region.rawValue))")
                                         .tag(region.rawValue)
-                                }
-                            }
-                        }
-
-                        // Model picker
-                        HStack {
-                            Image(systemName: "cpu")
-                                .foregroundColor(.orange)
-                                .frame(width: 20)
-                            Picker("Model", selection: $selectedBedrockModel) {
-                                ForEach(BedrockModelInfo.availableModels, id: \.modelID) { model in
-                                    Text("\(model.displayName) (\(model.provider))")
-                                        .tag(model.modelID)
                                 }
                             }
                         }
@@ -1052,105 +1021,6 @@ struct APISettingsViewiOS: View {
             KeychainManager.shared.delete(forKey: key)
         } else {
             KeychainManager.shared.setString(value, forKey: key)
-        }
-    }
-
-    private var mdmDocumentationView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "doc.text.fill")
-                    .foregroundColor(.blue)
-                Text("IT Admin: Enable via MDM")
-                    .font(.caption)
-                    .fontWeight(.semibold)
-            }
-
-            Text("System administrators can force-enable Fortress Mode using a managed app configuration profile (MDM). Users will not be able to disable it.")
-                .font(.caption2)
-                .foregroundColor(.secondary)
-
-            let mdmPlistContent = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-              "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-            <plist version="1.0">
-            <dict>
-              <key>FortressMode_Enabled</key>
-              <true/>
-              <key>FortressMode_AdminLocked</key>
-              <true/>
-              <key>FortressMode_GovCloudOnly</key>
-              <false/>
-            </dict>
-            </plist>
-            """
-
-            Text(mdmPlistContent)
-                .font(.system(.caption2, design: .monospaced))
-                .padding(8)
-                .background(Color.secondary.opacity(0.1))
-                .cornerRadius(6)
-                .textSelection(.enabled)
-
-            Text("Keys: FortressMode_Enabled (Bool), FortressMode_AdminLocked (Bool), FortressMode_GovCloudOnly (Bool). Deploy via com.apple.configuration.managed.")
-                .font(.caption2)
-                .foregroundColor(.secondary)
-
-            HStack(spacing: 12) {
-                Button(action: {
-                    #if os(iOS)
-                    UIPasteboard.general.string = mdmPlistContent
-                    #else
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(mdmPlistContent, forType: .string)
-                    #endif
-                }) {
-                    HStack {
-                        Image(systemName: "doc.on.doc")
-                        Text("Copy Profile")
-                    }
-                    .font(.caption)
-                }
-
-                Button(action: {
-                    let subject = "Ari App - Fortress Mode MDM Configuration"
-                    let body = """
-                    Hi IT Team,
-
-                    Please deploy the following managed app configuration profile for the Ari app to enforce Fortress Mode. This prevents users from sending data to third-party AI providers.
-
-                    App Bundle ID: com.yourorg.Ari
-
-                    Managed App Configuration (com.apple.configuration.managed):
-
-                    \(mdmPlistContent)
-
-                    Configuration Keys:
-                    - FortressMode_Enabled (Bool): Enables Fortress Mode
-                    - FortressMode_AdminLocked (Bool): Prevents users from disabling
-                    - FortressMode_GovCloudOnly (Bool): Restricts Bedrock to GovCloud regions only
-
-                    Allowed providers in Fortress Mode: Local models, Ollama, Draw Things, AWS Bedrock (user's own account).
-
-                    Thank you.
-                    """
-                    let encodedSubject = subject.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                    let encodedBody = body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                    if let url = URL(string: "mailto:?subject=\(encodedSubject)&body=\(encodedBody)") {
-                        #if os(iOS)
-                        UIApplication.shared.open(url)
-                        #else
-                        NSWorkspace.shared.open(url)
-                        #endif
-                    }
-                }) {
-                    HStack {
-                        Image(systemName: "envelope")
-                        Text("Email IT")
-                    }
-                    .font(.caption)
-                }
-            }
         }
     }
 
@@ -1761,29 +1631,23 @@ struct APISettingsViewMacOS: View {
                     ProgressView()
                         .scaleEffect(0.7)
                 } else {
-                    Button("Refresh Models") {
+                    Button("Validate Connection") {
                         Task { await fetchOllamaModels() }
                     }
                     .buttonStyle(.bordered)
                 }
             }
-            
+
             if !availableOllamaModels.isEmpty {
                 HStack {
-                    Text("Model:")
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("Connected - \(availableOllamaModels.count) models available")
                         .font(.caption)
-                        .foregroundColor(.secondary)
-                    
-                    Picker("", selection: $selectedOllamaModel) {
-                        ForEach(availableOllamaModels, id: \.self) { model in
-                            Text(model).tag(model)
-                        }
-                    }
-                    .pickerStyle(MenuPickerStyle())
-                    .frame(maxWidth: 300)
+                        .foregroundColor(.green)
                 }
             }
-            
+
             Button(action: {
                 if let url = URL(string: "https://ollama.ai") {
                     NSWorkspace.shared.open(url)
@@ -1832,32 +1696,23 @@ struct APISettingsViewMacOS: View {
                     ProgressView()
                         .scaleEffect(0.7)
                 } else {
-                    Button("Refresh Models") {
+                    Button("Validate Connection") {
                         Task { await fetchDrawThingsModels() }
                     }
                     .buttonStyle(.bordered)
                 }
             }
-            
+
             if !availableDrawThingsModels.isEmpty {
                 HStack {
-                    Text("Model:")
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("Connected - \(availableDrawThingsModels.count) models available")
                         .font(.caption)
-                        .foregroundColor(.secondary)
-                    
-                    Picker("", selection: $selectedDrawThingsModel) {
-                        ForEach(availableDrawThingsModels, id: \.self) { model in
-                            Text(model).tag(model)
-                        }
-                    }
-                    .pickerStyle(MenuPickerStyle())
-                    .frame(maxWidth: 300)
-                }
-                .onChange(of: selectedDrawThingsModel) { _, newValue in
-                    UserDefaults.standard.set(newValue, forKey: "DrawThings_Model")
+                        .foregroundColor(.green)
                 }
             }
-            
+
             Button(action: {
                 if let url = URL(string: "https://drawthings.ai") {
                     NSWorkspace.shared.open(url)
@@ -1936,10 +1791,6 @@ struct APISettingsViewMacOS: View {
                     .font(.caption2)
                     .foregroundColor(.secondary)
             }
-
-            // MDM Documentation - always visible so IT admins can find it
-            Divider()
-            mdmDocumentationView
         }
         .padding()
         .background(Color(NSColor.controlBackgroundColor))
@@ -2132,19 +1983,6 @@ struct APISettingsViewMacOS: View {
                 }
             }
 
-            // Model picker
-            HStack {
-                Image(systemName: "cpu")
-                    .foregroundColor(.orange)
-                    .frame(width: 20)
-                Picker("Model", selection: $selectedBedrockModel) {
-                    ForEach(BedrockModelInfo.availableModels, id: \.modelID) { model in
-                        Text("\(model.displayName) (\(model.provider))")
-                            .tag(model.modelID)
-                    }
-                }
-            }
-
             // FIPS toggle
             Toggle(isOn: $bedrockUseFIPS) {
                 HStack {
@@ -2240,97 +2078,6 @@ struct APISettingsViewMacOS: View {
     private func loadAvailableModels() async {
         await fetchOllamaModels()
         await fetchDrawThingsModels()
-    }
-
-    private var mdmDocumentationView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "doc.text.fill")
-                    .foregroundColor(.blue)
-                Text("IT Admin: Enable via MDM")
-                    .font(.caption)
-                    .fontWeight(.semibold)
-            }
-
-            Text("System administrators can force-enable Fortress Mode using a managed app configuration profile (MDM). Users will not be able to disable it.")
-                .font(.caption2)
-                .foregroundColor(.secondary)
-
-            let mdmPlistContent = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-              "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-            <plist version="1.0">
-            <dict>
-              <key>FortressMode_Enabled</key>
-              <true/>
-              <key>FortressMode_AdminLocked</key>
-              <true/>
-              <key>FortressMode_GovCloudOnly</key>
-              <false/>
-            </dict>
-            </plist>
-            """
-
-            Text(mdmPlistContent)
-                .font(.system(.caption2, design: .monospaced))
-                .padding(8)
-                .background(Color(NSColor.controlBackgroundColor).opacity(0.5))
-                .cornerRadius(6)
-                .textSelection(.enabled)
-
-            Text("Keys: FortressMode_Enabled (Bool), FortressMode_AdminLocked (Bool), FortressMode_GovCloudOnly (Bool). Deploy via com.apple.configuration.managed.")
-                .font(.caption2)
-                .foregroundColor(.secondary)
-
-            HStack(spacing: 12) {
-                Button(action: {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(mdmPlistContent, forType: .string)
-                }) {
-                    HStack {
-                        Image(systemName: "doc.on.doc")
-                        Text("Copy Profile")
-                    }
-                    .font(.caption)
-                }
-
-                Button(action: {
-                    let subject = "Ari App - Fortress Mode MDM Configuration"
-                    let body = """
-                    Hi IT Team,
-
-                    Please deploy the following managed app configuration profile for the Ari app to enforce Fortress Mode. This prevents users from sending data to third-party AI providers.
-
-                    App Bundle ID: com.yourorg.Ari
-
-                    Managed App Configuration (com.apple.configuration.managed):
-
-                    \(mdmPlistContent)
-
-                    Configuration Keys:
-                    - FortressMode_Enabled (Bool): Enables Fortress Mode
-                    - FortressMode_AdminLocked (Bool): Prevents users from disabling
-                    - FortressMode_GovCloudOnly (Bool): Restricts Bedrock to GovCloud regions only
-
-                    Allowed providers in Fortress Mode: Local models, Ollama, Draw Things, AWS Bedrock (user's own account).
-
-                    Thank you.
-                    """
-                    let encodedSubject = subject.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                    let encodedBody = body.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-                    if let url = URL(string: "mailto:?subject=\(encodedSubject)&body=\(encodedBody)") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }) {
-                    HStack {
-                        Image(systemName: "envelope")
-                        Text("Email IT")
-                    }
-                    .font(.caption)
-                }
-            }
-        }
     }
 
     private func fetchOllamaModels() async {
