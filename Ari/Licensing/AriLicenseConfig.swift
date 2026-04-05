@@ -32,8 +32,8 @@ enum AriLicense {
     /// Where users can request a license.
     static let purchaseURL = URL(string: "https://tessera.wemiller.com/")!
 
-    /// Trial duration in days.
-    static let trialDays = 14
+    /// Trial duration in days. Set to 0 to require a license immediately (no free trial).
+    static let trialDays = 0
 
     /// The configured Tessera instance.
     /// Access via `AriLicense.shared` throughout the app.
