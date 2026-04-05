@@ -191,10 +191,10 @@ class AriIOSAppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication,
-                     didReceiveRemoteNotification userInfo: [String: Any],
+                     didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
         Task { @MainActor in
-            await CloudKitSignalService.shared.handleNotification(userInfo: userInfo)
+            await CloudKitSignalService.shared.handleNotification(userInfo: userInfo as? [String: Any] ?? [:])
             completionHandler(.newData)
         }
     }
