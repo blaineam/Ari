@@ -3,15 +3,11 @@
 //  Ari
 //
 //  Tessera licensing configuration for the Ari app.
-//  This file configures the licensing system for direct (non-MAS) distribution.
+//  Runtime detection determines App Store vs direct distribution — no compiler flags needed.
 //
 
 import Foundation
 import SwiftUI
-
-// Import Tessera when building for direct distribution.
-// For App Store builds, the APPSTORE flag disables all licensing code.
-#if !APPSTORE
 import Tessera
 
 /// Tessera licensing configuration for Ari.
@@ -53,5 +49,3 @@ enum AriLicense {
         return Tessera(configuration: config)
     }()
 }
-
-#endif
