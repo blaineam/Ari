@@ -2,27 +2,26 @@
 //  TrialManager.swift
 //  Tessera
 //
-//  Hardware-anchored, tamper-resistant trial system.
+//  Two-tier trial enforcement:
 //
-//  Trial tokens are stored in FIVE independent locations to survive app deletion:
+//  Tier 1 (Server-side — when trialRegistryURL is configured):
+//    On trial start, the app registers a hardware fingerprint hash with the
+//    Tessera Cloudflare Worker, which stores it in KV. On reinstall, the app
+//    checks the server before allowing a new trial. Since the KV store is
+//    server-side, users CANNOT reset it by wiping local storage.
+//    This is the definitive source of truth.
+//
+//  Tier 2 (Local anchors — always active, offline fallback):
+//    Trial tokens stored in 5 local locations act as an offline cache.
+//    If the server is unreachable, local anchors are used within the grace period.
+//    If the server is NOT configured, local anchors are the only enforcement.
+//
+//  Local anchors:
 //  1. macOS Keychain (persists through app uninstall)
 //  2. Hidden file in ~/Library (persists through app uninstall)
-//  3. UserDefaults (fastest access, first to be checked)
-//  4. Extended attribute on ~/Library/Preferences (very hard to discover)
-//  5. Secondary Keychain entry under an unrelated service name (decoy)
-//
-//  Each token contains:
-//  - Trial start date
-//  - Short hardware fingerprint (binds token to this machine)
-//  - HMAC proving the token wasn't tampered with
-//
-//  Anti-bypass measures:
-//  - If ANY anchor has a valid token, the trial is considered started
-//  - If anchors disagree on the start date, the EARLIEST date wins
-//  - Hardware fingerprint prevents copying tokens between machines
-//  - Monotonic date tracking detects clock manipulation
-//  - Anchor count tracking: if we EVER had 5 anchors but now have 0,
-//    that's evidence of deliberate wipe → trial denied
+//  3. UserDefaults (fastest access)
+//  4. Extended attribute on ~/Library/Preferences (hard to discover)
+//  5. Decoy Keychain entry under unrelated service name
 //
 
 import Foundation
@@ -30,12 +29,24 @@ import CryptoKit
 
 /// A trial token stored in each anchor location.
 struct TrialToken: Codable {
-    let start: TimeInterval  // Unix timestamp of trial start
-    let hw: String           // Short hardware fingerprint
-    let hmac: String         // HMAC-SHA256 proving integrity
+    let start: TimeInterval
+    let hw: String
+    let hmac: String
 }
 
-/// Manages the hardware-anchored trial system.
+/// Response from the trial registry server.
+private struct TrialRegistryCheckResponse: Codable {
+    let used: Bool
+    let registered_at: String?
+}
+
+private struct TrialRegistryRegisterResponse: Codable {
+    let allowed: Bool
+    let registered_at: String?
+    let message: String?
+}
+
+/// Manages the two-tier trial system.
 struct TrialManager {
     private let configuration: TesseraConfiguration
     private let keychain: KeychainStore
@@ -43,14 +54,13 @@ struct TrialManager {
     private static let trialTokenKey = "trial_token"
     private static let lastSeenDateKey = "last_seen_date"
     private static let anchorCountKey = "anchor_watermark"
+    private static let serverTrialStartKey = "server_trial_start"
 
     init(configuration: TesseraConfiguration) {
         self.configuration = configuration
         self.keychain = KeychainStore(appIdentifier: configuration.appIdentifier)
     }
 
-    /// The HMAC key derived from hardware identity + app salt.
-    /// This ensures tokens can't be forged or transferred between machines.
     private var hmacKey: SymmetricKey? {
         guard let fingerprint = HardwareFingerprint.generate(salt: configuration.trialSalt) else {
             return nil
@@ -60,57 +70,227 @@ struct TrialManager {
         return SymmetricKey(data: hash)
     }
 
+    private var hardwareFingerprint: String? {
+        HardwareFingerprint.generate(salt: configuration.trialSalt)
+    }
+
     // MARK: - Public API
 
-    /// Check the current trial status.
-    ///
-    /// Returns the number of days remaining, or an error if the trial is expired/tampered.
-    func checkTrial() -> Result<Int, TesseraError> {
+    /// Check the current trial status (async — may contact the trial registry).
+    func checkTrial() async -> Result<Int, TesseraError> {
         guard configuration.trialDurationDays > 0 else {
             return .failure(.trialExpired)
         }
 
-        // Check for clock tampering
         if isClockTampered() {
             return .failure(.clockTampered)
         }
 
-        // Record current date for future tampering detection
         recordCurrentDate()
 
-        // Collect valid tokens from all anchors
-        let tokens = collectValidTokens()
+        // Collect local anchors
+        let localTokens = collectValidTokens()
         let previousWatermark = getAnchorWatermark()
 
-        if tokens.isEmpty {
-            // No valid tokens anywhere — but was there ever a trial?
-            // If we previously recorded a watermark > 0, someone wiped the anchors.
+        // --- Server-side check (if configured) ---
+        if configuration.trialRegistryURL != nil {
+            return await checkTrialWithServer(localTokens: localTokens, previousWatermark: previousWatermark)
+        }
+
+        // --- Local-only fallback ---
+        return checkTrialLocalOnly(localTokens: localTokens, previousWatermark: previousWatermark)
+    }
+
+    /// Whether a trial has ever been started on this machine (sync, local check only).
+    var hasExistingTrial: Bool {
+        !collectValidTokens().isEmpty
+            || getAnchorWatermark() > 0
+            || keychain.getString(Self.serverTrialStartKey) != nil
+    }
+
+    /// Clear all trial data (for testing/development only).
+    func resetTrial() {
+        keychain.delete(Self.trialTokenKey)
+        keychain.delete(Self.lastSeenDateKey)
+        keychain.delete(Self.anchorCountKey)
+        keychain.delete(Self.serverTrialStartKey)
+        decoyKeychain.delete(decoyTokenKey)
+        removeHiddenFileToken()
+        removeExtendedAttributeToken()
+        UserDefaults.standard.removeObject(forKey: userDefaultsKey)
+    }
+
+    // MARK: - Server-side Trial
+
+    /// Check trial with the server as the source of truth.
+    private func checkTrialWithServer(localTokens: [TrialToken], previousWatermark: Int) async -> Result<Int, TesseraError> {
+        guard let fingerprint = hardwareFingerprint else {
+            return .failure(.trialTampered)
+        }
+
+        // Ask the server if this machine has already used a trial
+        let serverResult = await queryTrialRegistry(fingerprint: fingerprint)
+
+        switch serverResult {
+        case .alreadyUsed(let registeredAt):
+            // Server says trial was already used — trust the server.
+            // Calculate days remaining from the server-registered start date.
+            let elapsed = Date().timeIntervalSince(registeredAt)
+            let trialDuration = TimeInterval(configuration.trialDurationDays * 86400)
+
+            if elapsed >= trialDuration {
+                return .failure(.trialExpired)
+            }
+
+            let daysRemaining = Int(ceil((trialDuration - elapsed) / 86400))
+
+            // Ensure local anchors are in sync
+            rehealAnchors(startTime: registeredAt.timeIntervalSince1970)
+
+            return .success(max(1, daysRemaining))
+
+        case .notUsed:
+            // Server says no trial registered — start one
+            let registered = await registerTrialWithServer(fingerprint: fingerprint)
+            if registered {
+                let _ = startNewLocalTrial()
+                return .success(configuration.trialDurationDays)
+            }
+            // Server registration failed — fall back to local check
+            return checkTrialLocalOnly(localTokens: localTokens, previousWatermark: previousWatermark)
+
+        case .serverUnreachable:
+            // Can't reach the server — use local anchors within grace period
+            // But also check if we have a cached server start date
+            if let cachedStart = getCachedServerTrialStart() {
+                let elapsed = Date().timeIntervalSince(cachedStart)
+                let trialDuration = TimeInterval(configuration.trialDurationDays * 86400)
+                if elapsed >= trialDuration {
+                    return .failure(.trialExpired)
+                }
+                let daysRemaining = Int(ceil((trialDuration - elapsed) / 86400))
+                return .success(max(1, daysRemaining))
+            }
+
+            // No cached server data — fall back to local-only
+            return checkTrialLocalOnly(localTokens: localTokens, previousWatermark: previousWatermark)
+        }
+    }
+
+    private enum ServerTrialResult {
+        case alreadyUsed(Date)
+        case notUsed
+        case serverUnreachable
+    }
+
+    private func queryTrialRegistry(fingerprint: String) async -> ServerTrialResult {
+        guard let baseURL = configuration.trialRegistryURL,
+              let secret = configuration.trialRegistrySecret else {
+            return .serverUnreachable
+        }
+
+        let url = baseURL.appendingPathComponent("trial/check")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 8
+
+        let body: [String: String] = [
+            "fingerprint": fingerprint,
+            "app_id": configuration.appIdentifier
+        ]
+        request.httpBody = try? JSONEncoder().encode(body)
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return .serverUnreachable
+            }
+
+            let result = try JSONDecoder().decode(TrialRegistryCheckResponse.self, from: data)
+
+            if result.used, let dateStr = result.registered_at {
+                let formatter = ISO8601DateFormatter()
+                if let date = formatter.date(from: dateStr) {
+                    // Cache the server start date locally
+                    try? keychain.setString(dateStr, for: Self.serverTrialStartKey)
+                    return .alreadyUsed(date)
+                }
+            }
+            return .notUsed
+        } catch {
+            return .serverUnreachable
+        }
+    }
+
+    private func registerTrialWithServer(fingerprint: String) async -> Bool {
+        guard let baseURL = configuration.trialRegistryURL,
+              let secret = configuration.trialRegistrySecret else {
+            return false
+        }
+
+        let url = baseURL.appendingPathComponent("trial/register")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 8
+
+        let body: [String: String] = [
+            "fingerprint": fingerprint,
+            "app_id": configuration.appIdentifier
+        ]
+        request.httpBody = try? JSONEncoder().encode(body)
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                return false
+            }
+
+            let result = try JSONDecoder().decode(TrialRegistryRegisterResponse.self, from: data)
+
+            // Cache the registration date
+            if let dateStr = result.registered_at {
+                try? keychain.setString(dateStr, for: Self.serverTrialStartKey)
+            }
+
+            return result.allowed
+        } catch {
+            return false
+        }
+    }
+
+    private func getCachedServerTrialStart() -> Date? {
+        guard let dateStr = keychain.getString(Self.serverTrialStartKey) else { return nil }
+        return ISO8601DateFormatter().date(from: dateStr)
+    }
+
+    // MARK: - Local-only Trial
+
+    /// Local-only trial check (used when server is not configured or unreachable).
+    private func checkTrialLocalOnly(localTokens: [TrialToken], previousWatermark: Int) -> Result<Int, TesseraError> {
+        if localTokens.isEmpty {
             if previousWatermark > 0 {
                 return .failure(.trialTampered)
             }
 
-            // Truly fresh — no prior trial on this machine
-            if startNewTrial() {
+            if startNewLocalTrial() {
                 return .success(configuration.trialDurationDays)
             }
             return .failure(.trialTampered)
         }
 
-        // Update the watermark to the highest number of anchors we've ever seen.
-        // This only goes UP — a drop from 5 to 1 means 4 were deliberately deleted.
-        if tokens.count > previousWatermark {
-            setAnchorWatermark(tokens.count)
+        if localTokens.count > previousWatermark {
+            setAnchorWatermark(localTokens.count)
         }
 
-        // If anchor count dropped significantly, someone is clearing anchors.
-        // Allow some degradation (e.g. one anchor lost is normal), but
-        // if more than half are gone compared to what we've seen, flag it.
-        if previousWatermark >= 4 && tokens.count <= 1 {
+        if previousWatermark >= 4 && localTokens.count <= 1 {
             return .failure(.trialTampered)
         }
 
-        // Use the earliest start date (prevents backdating attacks)
-        let earliestStart = tokens.map(\.start).min()!
+        let earliestStart = localTokens.map(\.start).min()!
         let startDate = Date(timeIntervalSince1970: earliestStart)
         let elapsed = Date().timeIntervalSince(startDate)
         let trialDuration = TimeInterval(configuration.trialDurationDays * 86400)
@@ -120,36 +300,13 @@ struct TrialManager {
         }
 
         let daysRemaining = Int(ceil((trialDuration - elapsed) / 86400))
-
-        // Re-heal: write token back to any missing anchors so they're harder to
-        // fully wipe next time. This is silent self-repair.
         rehealAnchors(startTime: earliestStart)
 
         return .success(max(1, daysRemaining))
     }
 
-    /// Whether a trial has ever been started on this machine.
-    var hasExistingTrial: Bool {
-        !collectValidTokens().isEmpty || getAnchorWatermark() > 0
-    }
-
-    /// Clear all trial data (for testing/development only).
-    func resetTrial() {
-        keychain.delete(Self.trialTokenKey)
-        keychain.delete(Self.lastSeenDateKey)
-        keychain.delete(Self.anchorCountKey)
-        decoyKeychain.delete(decoyTokenKey)
-        removeHiddenFileToken()
-        removeExtendedAttributeToken()
-        UserDefaults.standard.removeObject(forKey: userDefaultsKey)
-    }
-
     // MARK: - Anchor Watermark
 
-    /// The anchor watermark is stored in a SEPARATE keychain entry under a
-    /// generic-looking service name. It records the highest number of anchors
-    /// we've ever seen. If all anchors are wiped but this survives, we know
-    /// someone tampered. If this is ALSO wiped, we still have the decoy anchor.
     private func getAnchorWatermark() -> Int {
         guard let str = keychain.getString(Self.anchorCountKey),
               let val = Int(str) else { return 0 }
@@ -160,42 +317,21 @@ struct TrialManager {
         try? keychain.setString(String(count), for: Self.anchorCountKey)
     }
 
-    // MARK: - Token Storage Anchors
+    // MARK: - Token Collection
 
-    /// Collect valid tokens from all five storage locations.
     private func collectValidTokens() -> [TrialToken] {
         var tokens: [TrialToken] = []
 
-        // Anchor 1: Keychain
-        if let token = loadKeychainToken(), validateToken(token) {
-            tokens.append(token)
-        }
-
-        // Anchor 2: Hidden file
-        if let token = loadHiddenFileToken(), validateToken(token) {
-            tokens.append(token)
-        }
-
-        // Anchor 3: UserDefaults
-        if let token = loadUserDefaultsToken(), validateToken(token) {
-            tokens.append(token)
-        }
-
-        // Anchor 4: Extended attribute on ~/Library/Preferences
-        if let token = loadExtendedAttributeToken(), validateToken(token) {
-            tokens.append(token)
-        }
-
-        // Anchor 5: Decoy keychain entry (looks like an unrelated system preference)
-        if let token = loadDecoyKeychainToken(), validateToken(token) {
-            tokens.append(token)
-        }
+        if let token = loadKeychainToken(), validateToken(token) { tokens.append(token) }
+        if let token = loadHiddenFileToken(), validateToken(token) { tokens.append(token) }
+        if let token = loadUserDefaultsToken(), validateToken(token) { tokens.append(token) }
+        if let token = loadExtendedAttributeToken(), validateToken(token) { tokens.append(token) }
+        if let token = loadDecoyKeychainToken(), validateToken(token) { tokens.append(token) }
 
         return tokens
     }
 
-    /// Start a new trial and write tokens to all anchors.
-    private func startNewTrial() -> Bool {
+    private func startNewLocalTrial() -> Bool {
         guard let hwFingerprint = HardwareFingerprint.shortFingerprint(salt: configuration.trialSalt),
               let key = hmacKey else {
             return false
@@ -204,22 +340,16 @@ struct TrialManager {
         let startTime = Date().timeIntervalSince1970
         let token = createToken(start: startTime, hw: hwFingerprint, key: key)
 
-        // Write to all five anchors
         saveKeychainToken(token)
         saveHiddenFileToken(token)
         saveUserDefaultsToken(token)
         saveExtendedAttributeToken(token)
         saveDecoyKeychainToken(token)
-
-        // Record initial watermark
         setAnchorWatermark(5)
 
         return true
     }
 
-    /// Re-write the token to any anchors that are missing (silent self-repair).
-    /// This way if a user deletes one or two anchors, they get silently rewritten
-    /// on the next launch, making a complete wipe a moving target.
     private func rehealAnchors(startTime: TimeInterval) {
         guard let hwFingerprint = HardwareFingerprint.shortFingerprint(salt: configuration.trialSalt),
               let key = hmacKey else { return }
@@ -238,8 +368,7 @@ struct TrialManager {
     private func createToken(start: TimeInterval, hw: String, key: SymmetricKey) -> TrialToken {
         let message = "\(start):\(hw)"
         let hmac = HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: key)
-        let hmacString = Data(hmac).base64EncodedString()
-        return TrialToken(start: start, hw: hw, hmac: hmacString)
+        return TrialToken(start: start, hw: hw, hmac: Data(hmac).base64EncodedString())
     }
 
     private func validateToken(_ token: TrialToken) -> Bool {
@@ -248,10 +377,8 @@ struct TrialManager {
             return false
         }
 
-        // Check hardware fingerprint matches this machine
         guard token.hw == currentHW else { return false }
 
-        // Verify HMAC integrity
         let message = "\(token.start):\(token.hw)"
         guard let expectedHMAC = Data(base64Encoded: token.hmac) else { return false }
 
@@ -262,7 +389,6 @@ struct TrialManager {
 
     private func isClockTampered() -> Bool {
         guard let lastSeen = keychain.getDate(Self.lastSeenDateKey) else { return false }
-        // Allow 1 hour of clock drift (DST, NTP corrections, etc.)
         return Date().timeIntervalSince(lastSeen) < -3600
     }
 
@@ -324,16 +450,8 @@ struct TrialManager {
     }
 
     // MARK: - Anchor 4: Extended Attribute
-    //
-    // Stores the trial token as a macOS extended attribute (xattr) on the
-    // ~/Library/Preferences directory itself. This is extremely hard to discover:
-    // - `ls -la` doesn't show xattrs
-    // - You need `xattr -l` to even see them
-    // - Most "clean my Mac" tools don't touch xattrs on system directories
-    // - The attribute name is intentionally generic-looking
 
     #if os(macOS)
-    /// The xattr name is deliberately bland — looks like a system cache marker.
     private var xattrName: String {
         let hash = SHA256.hash(data: Data("tessera:\(configuration.appIdentifier)".utf8))
         let short = hash.prefix(8).map { String(format: "%02x", $0) }.joined()
@@ -348,28 +466,21 @@ struct TrialManager {
     private func loadExtendedAttributeToken() -> TrialToken? {
         let path = xattrTargetPath
         let name = xattrName
-
-        // Get the size of the xattr
         let size = getxattr(path, name, nil, 0, 0, 0)
         guard size > 0 else { return nil }
 
-        // Read the data
         var buffer = Data(count: size)
         let readSize = buffer.withUnsafeMutableBytes { ptr in
             getxattr(path, name, ptr.baseAddress, size, 0, 0)
         }
         guard readSize == size else { return nil }
-
         return try? JSONDecoder().decode(TrialToken.self, from: buffer)
     }
 
     private func saveExtendedAttributeToken(_ token: TrialToken) {
         guard let data = try? JSONEncoder().encode(token) else { return }
-        let path = xattrTargetPath
-        let name = xattrName
-
         data.withUnsafeBytes { ptr in
-            _ = setxattr(path, name, ptr.baseAddress, data.count, 0, 0)
+            _ = setxattr(xattrTargetPath, xattrName, ptr.baseAddress, data.count, 0, 0)
         }
     }
 
@@ -377,31 +488,21 @@ struct TrialManager {
         removexattr(xattrTargetPath, xattrName, 0)
     }
     #else
-    // iOS doesn't support user-accessible xattrs
     private func loadExtendedAttributeToken() -> TrialToken? { nil }
     private func saveExtendedAttributeToken(_ token: TrialToken) {}
     private func removeExtendedAttributeToken() {}
     #endif
 
-    // MARK: - Anchor 5: Decoy Keychain Entry
-    //
-    // A second Keychain entry stored under a completely different service name
-    // that doesn't contain "tessera" at all. Even if someone searches Keychain
-    // Access for "tessera" and deletes everything, this one survives.
+    // MARK: - Anchor 5: Decoy Keychain
 
-    /// The decoy keychain uses a service name derived from the hardware fingerprint,
-    /// so it's unique per-machine but contains no "tessera" branding.
     private var decoyKeychain: KeychainStore {
-        // Use a generic-looking service name that varies per machine
         guard let hwHash = HardwareFingerprint.shortFingerprint(salt: "decoy-\(configuration.trialSalt)") else {
             return KeychainStore(appIdentifier: "sys.preference.\(configuration.appIdentifier.hashValue)")
         }
         return KeychainStore(appIdentifier: "com.apple.preference.\(hwHash.prefix(8))")
     }
 
-    private var decoyTokenKey: String {
-        "cache_metadata"
-    }
+    private var decoyTokenKey: String { "cache_metadata" }
 
     private func loadDecoyKeychainToken() -> TrialToken? {
         guard let data = decoyKeychain.getData(decoyTokenKey) else { return nil }
@@ -411,13 +512,5 @@ struct TrialManager {
     private func saveDecoyKeychainToken(_ token: TrialToken) {
         guard let data = try? JSONEncoder().encode(token) else { return }
         try? decoyKeychain.setData(data, for: decoyTokenKey)
-    }
-}
-
-// MARK: - TrialToken Equatable (for nil checks in reheal)
-
-extension TrialToken: Equatable {
-    static func == (lhs: TrialToken, rhs: TrialToken) -> Bool {
-        lhs.start == rhs.start && lhs.hw == rhs.hw && lhs.hmac == rhs.hmac
     }
 }

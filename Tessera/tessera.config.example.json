@@ -24,6 +24,14 @@
     "data_path": "licensing"
   },
 
+  "trial_registry": {
+    "_comment": "Optional but recommended. Server-side trial tracking via Cloudflare Worker + KV.",
+    "_comment2": "Without this, trials can be reset by wiping local storage. With it, trial starts are registered server-side and cannot be reset.",
+    "enabled": false,
+    "worker_url": "https://tessera.yourname.workers.dev",
+    "trial_secret": "REPLACE_WITH_RANDOM_SECRET"
+  },
+
   "stripe": {
     "_comment": "Optional. Set enabled=true to activate Stripe subscription billing.",
     "enabled": false,
