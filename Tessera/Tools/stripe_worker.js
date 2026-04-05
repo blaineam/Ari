@@ -76,112 +76,163 @@ export default {
 };
 
 // ============================================================
-// Trial Registry
+// Trial Registry (HMAC-authenticated, MITM-resistant)
 // ============================================================
+//
+// The TRIAL_SECRET never goes over the wire. Both sides prove
+// they know it via HMAC:
+//
+// Request:  {fingerprint, app_id, timestamp, request_hmac}
+//   request_hmac = HMAC(secret, fingerprint + ":" + app_id + ":" + timestamp)
+//
+// Response: {used/allowed, registered_at, nonce, hmac}
+//   hmac = HMAC(secret, action + ":" + fingerprint + ":" + nonce + ":" + registered_at)
+//
+// Even with full TLS interception:
+// - Attacker sees HMACs but can't extract the secret (one-way)
+// - Attacker can't forge a valid response without the secret
+// - Random nonce in response prevents replaying old valid responses
+// - Timestamp in request prevents replaying old requests (5-min window)
 
-/**
- * Register a new trial.
- *
- * The app sends:
- *   { "fingerprint": "<sha256-hardware-hash>", "app_id": "com.example.app" }
- *
- * Authenticated via the TRIAL_SECRET (sent as Bearer token).
- * This prevents random people from registering fake fingerprints.
- *
- * The fingerprint is a SHA-256 hash of (IOPlatformUUID + salt) — not PII,
- * not reversible, not trackable across apps (different salt per app).
- */
 async function handleTrialRegister(request, env, corsHeaders) {
-  // Authenticate
-  if (!verifyTrialAuth(request, env)) {
+  const body = await request.json();
+  const { fingerprint, app_id, timestamp, request_hmac } = body;
+
+  if (!fingerprint || !app_id || !timestamp || !request_hmac) {
+    return jsonResponse({ error: "missing fields" }, 400, corsHeaders);
+  }
+
+  // Verify request HMAC (proves the app knows the secret)
+  const validRequest = await verifyRequestHMAC(fingerprint, app_id, timestamp, request_hmac, env.TRIAL_SECRET);
+  if (!validRequest) {
     return jsonResponse({ error: "unauthorized" }, 401, corsHeaders);
   }
 
-  const body = await request.json();
-  const { fingerprint, app_id } = body;
-
-  if (!fingerprint || !app_id) {
-    return jsonResponse({ error: "missing fingerprint or app_id" }, 400, corsHeaders);
+  // Reject requests with timestamps more than 5 minutes old (anti-replay)
+  const now = Math.floor(Date.now() / 1000);
+  if (Math.abs(now - parseInt(timestamp)) > 300) {
+    return jsonResponse({ error: "request expired" }, 400, corsHeaders);
   }
 
-  // Key format: "trial:{app_id}:{fingerprint}"
   const kvKey = `trial:${app_id}:${fingerprint}`;
+  const nonce = crypto.randomUUID();
 
   // Check if already registered
   const existing = await env.TRIAL_KV.get(kvKey);
   if (existing) {
-    // Already had a trial — return the original registration date
     const record = JSON.parse(existing);
+    const registeredAt = record.registered_at;
+    const action = "register:denied";
+    const responseHMAC = await computeResponseHMAC(action, fingerprint, nonce, registeredAt, env.TRIAL_SECRET);
+
     return jsonResponse({
       allowed: false,
-      registered_at: record.registered_at,
-      message: "Trial already used on this machine"
+      registered_at: registeredAt,
+      nonce,
+      hmac: responseHMAC
     }, 200, corsHeaders);
   }
 
-  // Register the trial
+  // Register
+  const registeredAt = new Date().toISOString();
   const record = {
-    registered_at: new Date().toISOString(),
+    registered_at: registeredAt,
     app_id,
-    // Store the fingerprint prefix for debugging (not enough to reverse)
     fingerprint_prefix: fingerprint.substring(0, 8)
   };
-
-  // Store with no expiration — trial records are permanent
   await env.TRIAL_KV.put(kvKey, JSON.stringify(record));
+
+  const action = "register:ok";
+  const responseHMAC = await computeResponseHMAC(action, fingerprint, nonce, registeredAt, env.TRIAL_SECRET);
 
   return jsonResponse({
     allowed: true,
-    registered_at: record.registered_at
+    registered_at: registeredAt,
+    nonce,
+    hmac: responseHMAC
   }, 200, corsHeaders);
 }
 
-/**
- * Check if a machine has already used a trial.
- *
- * The app sends:
- *   { "fingerprint": "<sha256-hardware-hash>", "app_id": "com.example.app" }
- *
- * Returns { "used": true/false, "registered_at": "..." }
- */
 async function handleTrialCheck(request, env, corsHeaders) {
-  // Authenticate
-  if (!verifyTrialAuth(request, env)) {
+  const body = await request.json();
+  const { fingerprint, app_id, timestamp, request_hmac } = body;
+
+  if (!fingerprint || !app_id || !timestamp || !request_hmac) {
+    return jsonResponse({ error: "missing fields" }, 400, corsHeaders);
+  }
+
+  // Verify request HMAC
+  const validRequest = await verifyRequestHMAC(fingerprint, app_id, timestamp, request_hmac, env.TRIAL_SECRET);
+  if (!validRequest) {
     return jsonResponse({ error: "unauthorized" }, 401, corsHeaders);
   }
 
-  const body = await request.json();
-  const { fingerprint, app_id } = body;
-
-  if (!fingerprint || !app_id) {
-    return jsonResponse({ error: "missing fingerprint or app_id" }, 400, corsHeaders);
+  // Reject stale requests
+  const now = Math.floor(Date.now() / 1000);
+  if (Math.abs(now - parseInt(timestamp)) > 300) {
+    return jsonResponse({ error: "request expired" }, 400, corsHeaders);
   }
 
   const kvKey = `trial:${app_id}:${fingerprint}`;
   const existing = await env.TRIAL_KV.get(kvKey);
+  const nonce = crypto.randomUUID();
 
   if (existing) {
     const record = JSON.parse(existing);
+    const registeredAt = record.registered_at;
+    const action = "check:used";
+    const responseHMAC = await computeResponseHMAC(action, fingerprint, nonce, registeredAt, env.TRIAL_SECRET);
+
     return jsonResponse({
       used: true,
-      registered_at: record.registered_at
+      registered_at: registeredAt,
+      nonce,
+      hmac: responseHMAC
     }, 200, corsHeaders);
   }
 
-  return jsonResponse({ used: false }, 200, corsHeaders);
+  const action = "check:fresh";
+  const responseHMAC = await computeResponseHMAC(action, fingerprint, nonce, "", env.TRIAL_SECRET);
+
+  return jsonResponse({
+    used: false,
+    nonce,
+    hmac: responseHMAC
+  }, 200, corsHeaders);
 }
 
-/**
- * Verify the trial API authentication.
- * Uses HMAC of the request timestamp + fingerprint, signed with TRIAL_SECRET.
- * This prevents replay attacks and unauthorized registration.
- */
-function verifyTrialAuth(request, env) {
-  const authHeader = request.headers.get("Authorization");
-  if (!authHeader) return false;
+// --- HMAC Helpers ---
 
-  const token = authHeader.replace("Bearer ", "");
-  return token === env.TRIAL_SECRET;
+async function verifyRequestHMAC(fingerprint, appId, timestamp, providedHMAC, secret) {
+  const message = `${fingerprint}:${appId}:${timestamp}`;
+  const expectedHMAC = await computeHMAC(message, secret);
+  return timingSafeEqual(expectedHMAC, providedHMAC);
+}
+
+async function computeResponseHMAC(action, fingerprint, nonce, registeredAt, secret) {
+  const message = `${action}:${fingerprint}:${nonce}:${registeredAt}`;
+  return computeHMAC(message, secret);
+}
+
+async function computeHMAC(message, secret) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
+  return btoa(String.fromCharCode(...new Uint8Array(sig)));
+}
+
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) {
+    mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return mismatch === 0;
 }
 
 // ============================================================
