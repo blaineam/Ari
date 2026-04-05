@@ -99,6 +99,8 @@
 		0DMCP000000000000000021 /* MCPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000011 /* MCPManager.swift */; };
 		0DMCP000000000000000022 /* MCPSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000012 /* MCPSettingsView.swift */; };
 		0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSPLASHPROD001F1E96080025 /* Splash */; };
+		0DTESSERA0040000000000001 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
+		0DTESSERA0050000000000001 /* AriLicenseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DTESSERA0010000000000001 /* AriLicenseConfig.swift */; };
 		8A0346B5E2C44AD7A081CA6C /* DocumentationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009D4406B24F43FE8E37350C /* DocumentationView.swift */; };
 		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
 /* End PBXBuildFile section */
@@ -134,6 +136,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0DTESSERA0010000000000001 /* AriLicenseConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriLicenseConfig.swift; sourceTree = "<group>"; };
 		009D4406B24F43FE8E37350C /* DocumentationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentationView.swift; sourceTree = "<group>"; };
 		0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainManager.swift; sourceTree = "<group>"; };
 		0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriEncryptionProvider.swift; sourceTree = "<group>"; };
@@ -254,6 +257,7 @@
 				0DMLX00040000000000000003 /* MLXLLM in Frameworks */,
 				0DMLX00040000000000000004 /* MLXVLM in Frameworks */,
 				0DMLX00040000000000000005 /* MLXLMCommon in Frameworks */,
+				0DTESSERA0040000000000001 /* Tessera in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -332,6 +336,7 @@
 				0D0ED0B62BB28950009D69C2 /* Preview Content */,
 				0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */,
 				0D18BD6B2D5B24A600C82812 /* Ari-Direct-Info.plist */,
+				0DTESSERA0060000000000001 /* Licensing */,
 			);
 			path = Ari;
 			sourceTree = "<group>";
@@ -342,6 +347,14 @@
 				0D0ED0B72BB28950009D69C2 /* Preview Assets.xcassets */,
 			);
 			path = "Preview Content";
+			sourceTree = "<group>";
+		};
+		0DTESSERA0060000000000001 /* Licensing */ = {
+			isa = PBXGroup;
+			children = (
+				0DTESSERA0010000000000001 /* AriLicenseConfig.swift */,
+			);
+			path = Licensing;
 			sourceTree = "<group>";
 		};
 		0D2095E22BB2AE8200DE8ED4 /* Frameworks */ = {
@@ -588,6 +601,7 @@
 				0DC330F92F6382D80049BCD3 /* XCRemoteSwiftPackageReference "MediaStream" */,
 				0DMLX00020000000000000001 /* XCRemoteSwiftPackageReference "mlx-swift" */,
 				0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
+				0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0D0ED0AD2BB2894F009D69C2 /* Products */;
@@ -706,6 +720,7 @@
 				0D685BF62E5FB92D0073E9B5 /* ProperFlatBuffer.swift in Sources */,
 				0D685BF72E5FB92D0073E9B5 /* DrawThingsGRPCClientV2.swift in Sources */,
 				0D94C86F2E5E8FBC0029A9C6 /* ModelSelectionHelper.swift in Sources */,
+				0DTESSERA0050000000000001 /* AriLicenseConfig.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1225,6 +1240,14 @@
 				branch = main;
 			};
 		};
+		0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/blaineam/Tessera";
+			requirement = {
+				branch = main;
+				kind = branch;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1316,6 +1339,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
 			productName = MLXLMCommon;
+		};
+		0DTESSERA0030000000000001 /* Tessera */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */;
+			productName = Tessera;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
