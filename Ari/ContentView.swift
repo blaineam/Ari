@@ -6,6 +6,9 @@
 //
 
 import SwiftUI
+#if !APPSTORE
+import Tessera
+#endif
 
 struct ContentView: View {
     @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = false
