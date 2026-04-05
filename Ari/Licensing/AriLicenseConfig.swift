@@ -30,7 +30,7 @@ enum AriLicense {
     static let revocationURL = URL(string: "https://tessera.wemiller.com/apps/ari/licensing/revoked.json")!
 
     /// Where users can request a license.
-    static let purchaseURL = URL(string: "https://tessera.wemiller.com/")!
+    static let purchaseURL = URL(string: "https://wemiller.com/apps/ari-helper/")!
 
     /// Trial duration in days. Set to 0 to require a license immediately (no free trial).
     static let trialDays = 0
