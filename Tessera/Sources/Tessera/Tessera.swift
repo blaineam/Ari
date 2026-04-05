@@ -109,8 +109,8 @@ public final class Tessera: ObservableObject {
             }
         }
 
-        // Step 4: Check trial
-        let trialResult = trialManager.checkTrial()
+        // Step 4: Check trial (async — may contact trial registry server)
+        let trialResult = await trialManager.checkTrial()
         switch trialResult {
         case .success(let daysRemaining):
             state = .trial(daysRemaining: daysRemaining)
@@ -156,13 +156,15 @@ public final class Tessera: ObservableObject {
         keychain.delete(Self.licenseKeyStorageKey)
         license = nil
 
-        // Fall back to trial if available
-        let trialResult = trialManager.checkTrial()
-        switch trialResult {
-        case .success(let daysRemaining):
-            state = .trial(daysRemaining: daysRemaining)
-        case .failure:
-            state = trialManager.hasExistingTrial ? .trialExpired : .unlicensed
+        // Fall back to trial if available (async check)
+        Task {
+            let trialResult = await trialManager.checkTrial()
+            switch trialResult {
+            case .success(let daysRemaining):
+                state = .trial(daysRemaining: daysRemaining)
+            case .failure:
+                state = trialManager.hasExistingTrial ? .trialExpired : .unlicensed
+            }
         }
     }
 

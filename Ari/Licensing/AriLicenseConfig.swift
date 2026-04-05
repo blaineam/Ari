@@ -39,6 +39,16 @@ enum AriLicense {
 
     /// The configured Tessera instance.
     /// Access via `AriLicense.shared` throughout the app.
+    /// Trial registry URL (Cloudflare Worker).
+    /// Prevents trial resets even if all local storage is wiped.
+    static let trialRegistryURL = URL(string: "https://tessera.wemiller.workers.dev")
+
+    /// Shared secret for trial registry authentication.
+    /// IMPORTANT: Replace with your actual TRIAL_SECRET from the Cloudflare Worker.
+    static let trialRegistrySecret = "REPLACE_WITH_YOUR_TRIAL_SECRET"
+
+    /// The configured Tessera instance.
+    /// Access via `AriLicense.shared` throughout the app.
     @MainActor
     static let shared: Tessera = {
         let config = TesseraConfiguration(
@@ -50,7 +60,9 @@ enum AriLicense {
             revocationCheckIntervalHours: 24,
             trialSalt: "ari-tessera-v1-2026",
             purchaseURL: purchaseURL,
-            appDisplayName: "Ari"
+            appDisplayName: "Ari",
+            trialRegistryURL: trialRegistryURL,
+            trialRegistrySecret: trialRegistrySecret
         )
         return Tessera(configuration: config)
     }()

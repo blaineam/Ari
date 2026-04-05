@@ -41,6 +41,17 @@ public struct TesseraConfiguration: Sendable {
     /// The display name of the app (used in the default activation UI).
     public let appDisplayName: String
 
+    /// Optional URL of the Tessera trial registry (Cloudflare Worker).
+    /// When set, trial starts are registered server-side, making them impossible
+    /// to reset by wiping local storage. Format: "https://tessera.yourname.workers.dev"
+    /// Set to nil to use local-only trial enforcement (less secure but zero-infra).
+    public let trialRegistryURL: URL?
+
+    /// Shared secret for authenticating with the trial registry.
+    /// Must match the TRIAL_SECRET configured on the Cloudflare Worker.
+    /// Only needed if trialRegistryURL is set.
+    public let trialRegistrySecret: String?
+
     public init(
         publicKeyBase64: String,
         revocationURL: URL,
@@ -50,7 +61,9 @@ public struct TesseraConfiguration: Sendable {
         revocationCheckIntervalHours: Int = 24,
         trialSalt: String = "tessera-v1",
         purchaseURL: URL? = nil,
-        appDisplayName: String = "App"
+        appDisplayName: String = "App",
+        trialRegistryURL: URL? = nil,
+        trialRegistrySecret: String? = nil
     ) {
         self.publicKeyBase64 = publicKeyBase64
         self.revocationURL = revocationURL
@@ -61,5 +74,7 @@ public struct TesseraConfiguration: Sendable {
         self.trialSalt = trialSalt
         self.purchaseURL = purchaseURL
         self.appDisplayName = appDisplayName
+        self.trialRegistryURL = trialRegistryURL
+        self.trialRegistrySecret = trialRegistrySecret
     }
 }
