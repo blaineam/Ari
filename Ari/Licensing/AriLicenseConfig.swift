@@ -24,7 +24,7 @@ enum AriLicense {
     // MARK: - Configuration
 
     /// Ed25519 public key (base64-encoded, 32 bytes).
-    /// Generate with: python3 TesseraTools/tessera_cli.py generate-keypair
+    /// Generate with: python3 Tessera/Tools/tessera_cli.py generate-keypair
     /// IMPORTANT: Replace this placeholder with your real public key!
     static let publicKey = "REPLACE_WITH_YOUR_ED25519_PUBLIC_KEY_BASE64"
 

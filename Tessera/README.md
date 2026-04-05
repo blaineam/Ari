@@ -2,55 +2,129 @@
 
 **Cryptographic App Licensing for macOS**
 
-Zero infrastructure. Zero tracking. Unforgeable licenses.
+Zero infrastructure. Zero tracking. Unforgeable licenses. Stripe subscriptions.
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 ---
 
-Tessera is a Swift package that adds a complete licensing system to your macOS app for distribution outside the Mac App Store. It uses Ed25519 cryptographic signatures to create unforgeable license keys, with a hardware-anchored trial system that resists bypass, and a remote revocation mechanism that runs on a static JSON file — no servers required.
+## What is Tessera?
 
-## Quick Start
+Tessera is a complete, self-contained licensing platform for macOS apps distributed outside the Mac App Store. Fork this repo, run the setup wizard, and you have:
 
-### 1. Add Tessera to your Xcode project
+- **Ed25519 signed license keys** — cryptographically unforgeable
+- **Hardware-anchored trials** — tamper-resistant, clock-manipulation-proof
+- **Remote revocation** — via a static JSON file on your domain (no servers)
+- **Stripe subscription billing** — automatic license delivery and renewal
+- **Management dashboard** — monitor, revoke, and nickname licenses
+- **GitHub Action CI** — generate licenses from anywhere
+- **Marketing site** — glassmorphic GitHub Pages site ready to deploy
+- **Dual MAS/Direct distribution** — single codebase, one compiler flag
 
-Add the `Tessera` directory as a local Swift package in Xcode:
+All of this runs on **free infrastructure**: GitHub Actions, GitHub Pages, and Cloudflare Workers (free tier).
 
-**File → Add Package Dependencies → Add Local → select the `Tessera/` directory**
+---
 
-Or reference it in your `Package.swift`:
+## Repository Structure
 
-```swift
-.package(path: "../Tessera")
+```
+Tessera/
+├── Sources/Tessera/          # Swift Package — the library you import
+│   ├── Core/                 # License validator, revocation, keychain
+│   ├── Trial/                # Hardware-anchored trial system
+│   ├── Security/             # Binary integrity checker
+│   ├── UI/                   # SwiftUI gate, activation view, status badge
+│   └── Types/                # License, state, config, error types
+├── Tests/TesseraTests/       # Unit tests
+├── Tools/                    # CLI, Stripe worker, setup script
+│   ├── tessera_cli.py        # License generation & management CLI
+│   ├── stripe_worker.js      # Cloudflare Worker for Stripe webhooks
+│   ├── wrangler.toml         # Cloudflare Worker config
+│   ├── setup.sh              # One-command setup wizard
+│   └── requirements.txt      # Python dependencies
+├── Site/                     # GitHub Pages site (deploy to your repo)
+│   ├── index.html            # Marketing page
+│   ├── dashboard.html        # License management dashboard
+│   ├── checkout.html         # Stripe checkout page template
+│   └── CNAME                 # Custom domain config
+├── .github/workflows/        # GitHub Actions
+│   ├── tessera-generate-license.yml   # Manual + webhook license generation
+│   └── tessera-renew-license.yml      # Subscription renewal handling
+├── Package.swift             # Swift Package Manager manifest
+├── tessera.config.example.json  # Configuration template
+├── INTEGRATION_GUIDE.md      # Step-by-step integration docs
+├── WHY_TESSERA.md            # Comparison with alternatives
+└── LICENSE                   # MIT
 ```
 
-### 2. Generate your keypair
+---
+
+## Quick Start (Fork & Deploy)
+
+### 1. Fork this repo
+
+Click **Fork** on GitHub, or:
+```bash
+gh repo create my-licensing --template blaineam/tessera --public
+```
+
+### 2. Run the setup wizard
 
 ```bash
-pip install cryptography
-python3 TesseraTools/tessera_cli.py generate-keypair --output-dir ./keys
+cd tessera
+chmod +x Tools/setup.sh
+./Tools/setup.sh
 ```
 
-This creates:
-- `keys/private.pem` — Keep this secret! Used to sign licenses.
-- Prints the base64 public key to embed in your app.
+This will:
+- Generate your Ed25519 keypair
+- Create `tessera.config.json` from the template
+- Print the public key to embed in your app
 
-### 3. Configure Tessera in your app
+### 3. Add repo secrets
+
+Go to **Settings → Secrets and variables → Actions** and add:
+
+| Secret | Value |
+|--------|-------|
+| `TESSERA_PRIVATE_KEY` | Contents of `Tools/keys/private.pem` |
+| `PAGES_REPO_TOKEN` | GitHub PAT with `repo` scope |
+
+And optionally (for Stripe):
+
+| Secret | Value |
+|--------|-------|
+| `STRIPE_SECRET_KEY` | `sk_live_...` from Stripe |
+| `STRIPE_WEBHOOK_SECRET` | `whsec_...` from Stripe |
+| `SMTP_USERNAME` | Email account for license delivery |
+| `SMTP_PASSWORD` | Email password or app password |
+
+Also add **repository variables** (Settings → Variables):
+
+| Variable | Value |
+|----------|-------|
+| `TESSERA_PAGES_REPO` | `yourname/yourname.github.io` |
+| `TESSERA_DATA_PATH` | `licensing` (path in pages repo) |
+
+### 4. Add the Swift package to your app
+
+In Xcode: **File → Add Package Dependencies → Add Local** → select this directory.
+
+Then in your app:
 
 ```swift
 import Tessera
 
+// Configure once
 @MainActor
 let tessera = Tessera(configuration: .init(
-    publicKeyBase64: "YOUR_BASE64_PUBLIC_KEY_HERE",
-    revocationURL: URL(string: "https://yourdomain.com/revoked.json")!,
-    trialDurationDays: 14,
+    publicKeyBase64: "YOUR_PUBLIC_KEY_FROM_SETUP",
+    revocationURL: URL(string: "https://yourdomain.com/licensing/revoked.json")!,
     appIdentifier: "com.yourcompany.yourapp",
     appDisplayName: "Your App"
 ))
-```
 
-### 4. Gate your UI
-
-```swift
+// Gate your app (one line)
 @main
 struct MyApp: App {
     var body: some Scene {
@@ -62,156 +136,91 @@ struct MyApp: App {
 }
 ```
 
-That's it. Your app is now gated behind a valid license or active trial.
+### 5. Deploy the site
 
-### 5. Generate licenses
+Copy `Site/` contents to your GitHub Pages repo. Update the `CNAME` file with your domain.
 
+### 6. Generate your first license
+
+Via GitHub Actions UI, or locally:
 ```bash
-# Generate a 1-year pro license
-python3 TesseraTools/tessera_cli.py generate \
-    --private-key ./keys/private.pem \
-    --tier pro \
-    --duration 365
-
-# Output: TESS-eyJsa...Qw==-a8Hk...9g==
+python3 Tools/tessera_cli.py generate \
+    --private-key Tools/keys/private.pem \
+    --tier pro --duration 365
 ```
-
-Or use the GitHub Action to generate licenses from anywhere (see below).
 
 ---
 
-## How It Works
+## Stripe Integration
 
-### License Keys
+Tessera includes a complete Stripe subscription billing pipeline:
 
-A Tessera license key looks like:
 ```
-TESS-eyJsaWQiOiJhYm...base64payload...-c2lnbmF0dXJl...base64sig...
-```
-
-It contains a JSON payload signed with Ed25519:
-
-```json
-{
-    "lid": "550e8400-e29b-41d4-a716-446655440000",
-    "iat": 1712300000,
-    "exp": 1743836000,
-    "tier": "pro",
-    "feat": 0,
-    "v": 1
-}
+Customer → Checkout Page → Stripe → Webhook → Cloudflare Worker → GitHub Action → License Key → Email
+                                                                                                 ↓
+                                                                          Subscription Renewal → New License → Email
 ```
 
-- **lid**: License ID (UUID) — used for revocation lookup
-- **iat**: Issued-at timestamp
-- **exp**: Expiry timestamp (0 = perpetual)
-- **tier**: License tier name
-- **feat**: Feature flags bitmask
-- **v**: Schema version
+### Setup
 
-The signature is verified against the embedded public key. Without the private key, creating a valid license is computationally impossible.
+1. **Create Stripe Products & Prices** in your Stripe Dashboard
+2. **Configure `checkout.html`** with your Stripe publishable key and Price IDs
+3. **Deploy the Cloudflare Worker**:
+   ```bash
+   cd Tools
+   npx wrangler secret put STRIPE_WEBHOOK_SECRET
+   npx wrangler secret put STRIPE_SECRET_KEY
+   npx wrangler secret put GITHUB_TOKEN
+   npx wrangler secret put GITHUB_REPO        # yourname/tessera
+   npx wrangler secret put GITHUB_WORKFLOW_ID  # tessera-generate-license.yml
+   npx wrangler deploy
+   ```
+4. **Add the webhook URL** in Stripe Dashboard → Webhooks:
+   - URL: `https://tessera-stripe.yourname.workers.dev/webhook`
+   - Events: `checkout.session.completed`, `invoice.paid`, `customer.subscription.deleted`
 
-### Trial System
+5. **Set metadata on your Stripe Prices** (in the Stripe Dashboard):
+   - `tier`: `personal`, `pro`, or `team`
+   - `duration_days`: `365` (or `30` for monthly)
+   - `features`: `0`
 
-The trial is hardware-anchored and stored in three independent locations:
+### How Renewals Work
 
-| Location | Survives App Delete? |
-|----------|---------------------|
-| macOS Keychain | Yes |
-| Hidden file (`~/Library/.tessera_*`) | Yes |
-| UserDefaults | No |
-
-Anti-bypass measures:
-- If **any** anchor has a valid token → trial was already started
-- Anchors disagreeing on start date → earliest date wins (prevents backdating)
-- Hardware fingerprint (IOPlatformUUID hash) → prevents copying between Macs
-- Monotonic date tracking → detects clock manipulation
-
-### Revocation
-
-Host a static JSON file anywhere (GitHub Pages, your domain, S3, etc.):
-
-```json
-{
-    "revoked": ["license-uuid-1", "license-uuid-2"],
-    "messages": {
-        "license-uuid-1": "Transferred to new key."
-    },
-    "updated": "2026-04-05T00:00:00Z"
-}
-```
-
-The app fetches this periodically and caches it locally. If the network is unavailable, the cached list is used within a configurable grace period (default: 30 days).
-
-To revoke a license, just add its UUID to the list.
-
-### Binary Integrity
-
-On macOS, Tessera verifies the app's code signature at runtime using `SecCodeCheckValidity`. This detects binary patching (e.g., hex-editing the embedded public key). Combined with Apple's notarization requirement, this makes tampering extremely difficult.
+When a subscription renews:
+1. Stripe fires `invoice.paid`
+2. The Cloudflare Worker receives it and triggers the **renewal workflow**
+3. A new license key is generated with the new expiration date
+4. The old license is marked as `renewed_by` in `licenses.json`
+5. The new key is emailed to the customer
+6. The old key continues to work until its original expiry (graceful overlap)
 
 ---
 
 ## Dual Distribution (MAS + Direct)
 
-Tessera supports a single codebase for both Mac App Store and direct distribution using a compiler flag:
+Support both Mac App Store and direct distribution from one codebase:
 
-**Xcode → Build Settings → Swift Compiler - Custom Flags:**
-- MAS target: add `-DAPPSTORE`
-- Direct target: leave it out
-
-In your code:
+1. **MAS target**: Add `-DAPPSTORE` to Swift Compiler flags
+2. **Direct target**: No flag needed
 
 ```swift
+// Automatically a no-op on App Store builds
 ContentView()
     .tesseraGateIfNeeded(tessera)
 ```
-
-On `APPSTORE` builds, the gate is a no-op. On direct builds, it enforces licensing.
-
----
-
-## GitHub Action
-
-Generate licenses from anywhere using the included GitHub Action:
-
-1. Add secrets to your repo:
-   - `TESSERA_PRIVATE_KEY` — Your Ed25519 private key PEM
-   - `PAGES_REPO_TOKEN` — PAT with repo scope for your GitHub Pages repo
-
-2. Trigger the action:
-   - Go to Actions → "Tessera: Generate License"
-   - Select tier, duration, and optional nickname
-   - The action generates the key and updates your licenses.json
 
 ---
 
 ## Management Dashboard
 
-The Tessera Dashboard (`dashboard.html`) is a zero-infrastructure management UI:
+Open `Site/dashboard.html` in your browser. It connects to GitHub via your PAT (stored in localStorage only) and provides:
 
-- View all issued licenses with status, expiry timeline, and nicknames
-- Revoke/unrevoke licenses with custom messages
-- Trigger license generation via GitHub Action
-- Edit nicknames for personal reference
-- Track subscription renewal dates
-
-It runs entirely client-side using the GitHub API with a Personal Access Token.
-
----
-
-## Configuration Reference
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `publicKeyBase64` | String | (required) | Ed25519 public key, base64-encoded |
-| `revocationURL` | URL | (required) | URL to the revocation JSON file |
-| `trialDurationDays` | Int | 14 | Trial length in days (0 to disable) |
-| `appIdentifier` | String | (required) | Bundle ID or unique app identifier |
-| `offlineGracePeriodDays` | Int | 30 | Max days without revocation check |
-| `revocationCheckIntervalHours` | Int | 24 | How often to re-fetch revocation list |
-| `trialSalt` | String | "tessera-v1" | Salt for trial tokens (change to invalidate old trials) |
-| `purchaseURL` | URL? | nil | Link to purchase page (shown in activation UI) |
-| `appDisplayName` | String | "App" | App name shown in the activation UI |
+- License overview (active, expiring, expired, revoked counts)
+- Expiration timeline visualization
+- Editable nicknames for each license
+- One-click revocation with custom messages
+- Subscription tracking with renewal indicators
+- Manual license entry
 
 ---
 
@@ -219,72 +228,34 @@ It runs entirely client-side using the GitHub API with a Personal Access Token.
 
 | Attack | Defense |
 |--------|---------|
-| Forge a license | Ed25519 — computationally infeasible without private key |
+| Forge license | Ed25519 signature — computationally infeasible |
 | Patch binary | `SecCodeCheckValidity` runtime integrity check |
-| Reset trial (delete app) | Keychain + hidden file persist through app deletion |
+| Reset trial (delete app) | Keychain + hidden file persist |
 | Reset trial (delete Keychain) | Hidden file persists; any anchor = trial started |
 | Clock manipulation | Monotonic date tracking detects backwards clock |
-| Copy trial to another Mac | Hardware fingerprint (IOPlatformUUID) mismatch |
-| Modify revocation cache | Cache stored in Keychain, integrity verified |
-| MITM revocation check | HTTPS + expected JSON schema validation |
+| Copy trial between Macs | Hardware fingerprint (IOPlatformUUID) mismatch |
+| MITM revocation check | HTTPS + JSON schema validation |
 
 ---
 
-## API Reference
+## Configuration Reference
 
-### Tessera (Main Class)
-
-```swift
-@MainActor
-public final class Tessera: ObservableObject {
-    @Published public private(set) var state: TesseraState
-    @Published public private(set) var license: TesseraLicense?
-
-    public init(configuration: TesseraConfiguration)
-
-    public func evaluate() async              // Check current state
-    public func activate(rawKey: String) async throws  // Activate a license
-    public func deactivate()                  // Remove license from this machine
-    public func recheckRevocation() async     // Force revocation check
-    public var hasUsedTrial: Bool             // Whether trial was ever started
-}
-```
-
-### TesseraState
-
-```swift
-public enum TesseraState {
-    case licensed(TesseraLicense)           // Valid license active
-    case trial(daysRemaining: Int)          // Within trial period
-    case trialExpired                       // Trial finished
-    case expired(TesseraLicense)            // License past expiry
-    case revoked(TesseraLicense, message: String?)  // License revoked
-    case unlicensed                         // No license or trial
-
-    public var isUnlocked: Bool             // Whether app should be usable
-    public var statusDescription: String    // Human-readable status
-}
-```
-
-### SwiftUI Modifiers
-
-```swift
-// Gate with default activation UI
-ContentView().tesseraGate(tessera)
-
-// Gate with custom activation UI
-ContentView().tesseraGate(tessera) {
-    MyCustomActivationView()
-}
-
-// Conditional gate (no-op on APPSTORE builds)
-ContentView().tesseraGateIfNeeded(tessera)
-```
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `publicKeyBase64` | String | required | Ed25519 public key |
+| `revocationURL` | URL | required | URL to `revoked.json` |
+| `trialDurationDays` | Int | 14 | Trial length (0 = disabled) |
+| `appIdentifier` | String | required | Bundle ID |
+| `offlineGracePeriodDays` | Int | 30 | Days without revocation check allowed |
+| `revocationCheckIntervalHours` | Int | 24 | Revocation check frequency |
+| `trialSalt` | String | "tessera-v1" | Salt for trial tokens |
+| `purchaseURL` | URL? | nil | Link to purchase page |
+| `appDisplayName` | String | "App" | Name in activation UI |
 
 ---
 
 ## License
 
-MIT License — free for commercial and open-source use.
+MIT — free for commercial and open-source use.
 
 Copyright (c) 2026 Blaine Miller
