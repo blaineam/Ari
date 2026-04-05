@@ -1,5 +1,5 @@
 {
-  "originHash" : "b2484c5b64233397a62b10029d139b088143fe354812f973789d03173a06e3ab",
+  "originHash" : "f2e8a74612565d46197704d2698284b9ed57b7c9cfee7a4ad59b6cd7bf6934b1",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -269,6 +269,15 @@
       "state" : {
         "revision" : "58c4bc11963a140358d791f678a60a2745a23146",
         "version" : "1.2.1"
+      }
+    },
+    {
+      "identity" : "tessera",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/blaineam/Tessera",
+      "state" : {
+        "branch" : "main",
+        "revision" : "2a816a6ef05dee8e1597081f26b82f568355c858"
       }
     },
     {
