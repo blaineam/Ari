@@ -12,9 +12,7 @@ import CloudKit
 #if os(macOS)
 import AppKit
 #endif
-#if !APPSTORE
 import Tessera
-#endif
 
 // MARK: - Active Bot Tracker
 // Allows the app delegate to access active Bot instances for cleanup during termination
@@ -295,9 +293,7 @@ struct AriApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
-                #if !APPSTORE
                 .tesseraGateIfNeeded(AriLicense.shared)
-                #endif
         }
     }
 }
