@@ -29,7 +29,7 @@ enum AriLicense {
     static let purchaseURL = URL(string: "https://wemiller.com/apps/ari-helper/")!
 
     /// Trial duration in days. Set to 0 to require a license immediately (no free trial).
-    static let trialDays = 0
+    static let trialDays = 7
 
     /// The configured Tessera instance.
     /// Access via `AriLicense.shared` throughout the app.
@@ -44,7 +44,9 @@ enum AriLicense {
             revocationCheckIntervalHours: 24,
             trialSalt: "ari-tessera-v1-2026",
             purchaseURL: purchaseURL,
-            appDisplayName: "Ari"
+            appDisplayName: "Ari",
+            trialRegistryURL: URL(string: "https://tessera.blaineams3.workers.dev")!,
+            trialRegistrySecret: "REMOVED"
         )
         return Tessera(configuration: config)
     }()
