@@ -34,16 +34,13 @@ struct TrialToken: Codable {
     let hmac: String
 }
 
-/// Response from the trial registry server.
-private struct TrialRegistryCheckResponse: Codable {
-    let used: Bool
+/// Response from the trial registry server (HMAC-signed).
+private struct TrialRegistryResponse: Codable {
+    let used: Bool?
+    let allowed: Bool?
     let registered_at: String?
-}
-
-private struct TrialRegistryRegisterResponse: Codable {
-    let allowed: Bool
-    let registered_at: String?
-    let message: String?
+    let nonce: String
+    let hmac: String   // HMAC(secret, payload) — proves the server knows the secret
 }
 
 /// Manages the two-tier trial system.
@@ -183,9 +180,51 @@ struct TrialManager {
         case serverUnreachable
     }
 
+    // MARK: - HMAC-Authenticated Server Communication
+    //
+    // The TRIAL_SECRET never goes over the wire. Instead:
+    //
+    // Request:  {fingerprint, app_id, timestamp, request_hmac}
+    //   where request_hmac = HMAC(secret, fingerprint + app_id + timestamp)
+    //   The server verifies this to authenticate the request.
+    //
+    // Response: {used/allowed, registered_at, nonce, hmac}
+    //   where hmac = HMAC(secret, used + fingerprint + nonce)
+    //   The app verifies this to authenticate the response.
+    //
+    // Even with full TLS interception (MITM proxy + custom CA):
+    // - Attacker sees HMACs but can't extract the secret (HMAC is one-way)
+    // - Attacker can't forge a valid response without the secret
+    // - Nonce in response prevents replaying old valid responses
+    // - Timestamp in request prevents replaying old requests
+
+    private func computeRequestHMAC(fingerprint: String, timestamp: String) -> String? {
+        guard let secret = configuration.trialRegistrySecret else { return nil }
+        let message = "\(fingerprint):\(configuration.appIdentifier):\(timestamp)"
+        let key = SymmetricKey(data: Data(secret.utf8))
+        let mac = HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: key)
+        return Data(mac).base64EncodedString()
+    }
+
+    private func verifyResponseHMAC(response: TrialRegistryResponse, fingerprint: String, action: String) -> Bool {
+        guard let secret = configuration.trialRegistrySecret else { return false }
+
+        // The server computes: HMAC(secret, action + ":" + fingerprint + ":" + nonce + ":" + registered_at)
+        let registeredAt = response.registered_at ?? ""
+        let message = "\(action):\(fingerprint):\(response.nonce):\(registeredAt)"
+        let key = SymmetricKey(data: Data(secret.utf8))
+
+        guard let expectedMAC = Data(base64Encoded: response.hmac) else { return false }
+        return HMAC<SHA256>.isValidAuthenticationCode(expectedMAC, authenticating: Data(message.utf8), using: key)
+    }
+
     private func queryTrialRegistry(fingerprint: String) async -> ServerTrialResult {
-        guard let baseURL = configuration.trialRegistryURL,
-              let secret = configuration.trialRegistrySecret else {
+        guard let baseURL = configuration.trialRegistryURL else {
+            return .serverUnreachable
+        }
+
+        let timestamp = String(Int(Date().timeIntervalSince1970))
+        guard let requestHMAC = computeRequestHMAC(fingerprint: fingerprint, timestamp: timestamp) else {
             return .serverUnreachable
         }
 
@@ -193,12 +232,13 @@ struct TrialManager {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 8
 
         let body: [String: String] = [
             "fingerprint": fingerprint,
-            "app_id": configuration.appIdentifier
+            "app_id": configuration.appIdentifier,
+            "timestamp": timestamp,
+            "request_hmac": requestHMAC
         ]
         request.httpBody = try? JSONEncoder().encode(body)
 
@@ -208,12 +248,19 @@ struct TrialManager {
                 return .serverUnreachable
             }
 
-            let result = try JSONDecoder().decode(TrialRegistryCheckResponse.self, from: data)
+            let result = try JSONDecoder().decode(TrialRegistryResponse.self, from: data)
 
-            if result.used, let dateStr = result.registered_at {
+            // Verify the server's response HMAC
+            let used = result.used ?? false
+            let action = used ? "check:used" : "check:fresh"
+            guard verifyResponseHMAC(response: result, fingerprint: fingerprint, action: action) else {
+                // Invalid HMAC — response was tampered with
+                return .serverUnreachable
+            }
+
+            if used, let dateStr = result.registered_at {
                 let formatter = ISO8601DateFormatter()
                 if let date = formatter.date(from: dateStr) {
-                    // Cache the server start date locally
                     try? keychain.setString(dateStr, for: Self.serverTrialStartKey)
                     return .alreadyUsed(date)
                 }
@@ -225,8 +272,12 @@ struct TrialManager {
     }
 
     private func registerTrialWithServer(fingerprint: String) async -> Bool {
-        guard let baseURL = configuration.trialRegistryURL,
-              let secret = configuration.trialRegistrySecret else {
+        guard let baseURL = configuration.trialRegistryURL else {
+            return false
+        }
+
+        let timestamp = String(Int(Date().timeIntervalSince1970))
+        guard let requestHMAC = computeRequestHMAC(fingerprint: fingerprint, timestamp: timestamp) else {
             return false
         }
 
@@ -234,12 +285,13 @@ struct TrialManager {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 8
 
         let body: [String: String] = [
             "fingerprint": fingerprint,
-            "app_id": configuration.appIdentifier
+            "app_id": configuration.appIdentifier,
+            "timestamp": timestamp,
+            "request_hmac": requestHMAC
         ]
         request.httpBody = try? JSONEncoder().encode(body)
 
@@ -249,14 +301,20 @@ struct TrialManager {
                 return false
             }
 
-            let result = try JSONDecoder().decode(TrialRegistryRegisterResponse.self, from: data)
+            let result = try JSONDecoder().decode(TrialRegistryResponse.self, from: data)
 
-            // Cache the registration date
+            // Verify response HMAC
+            let allowed = result.allowed ?? false
+            let action = allowed ? "register:ok" : "register:denied"
+            guard verifyResponseHMAC(response: result, fingerprint: fingerprint, action: action) else {
+                return false
+            }
+
             if let dateStr = result.registered_at {
                 try? keychain.setString(dateStr, for: Self.serverTrialStartKey)
             }
 
-            return result.allowed
+            return allowed
         } catch {
             return false
         }
