@@ -485,7 +485,7 @@ struct AriMessageMediaItem: MediaItem {
                 // For private images, decrypt first then read EXIF
                 if let decryptedData = try? ImageEncryptionHelper.shared.loadGeneratedImage(filename: filename, isPrivate: true) {
                     let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-                    try? decryptedData.write(to: tempURL)
+                    try? decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
                     prompt = ImageEncryptionHelper.shared.readUserPromptFromEXIF(imageURL: tempURL)
                     model = ImageEncryptionHelper.shared.readModelNameFromEXIF(imageURL: tempURL)
                     try? FileManager.default.removeItem(at: tempURL)
@@ -537,7 +537,7 @@ struct AriMessageMediaItem: MediaItem {
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("gallery_img_\(UUID().uuidString).\(ext)")
         do {
-            try decryptedData.write(to: tempURL)
+            try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
             return tempURL
         } catch {
             print("⚠️ [loadImageURL] Failed to write temp file: \(error)")
@@ -6880,7 +6880,7 @@ struct ChatView: View {
             if conversation.isPrivate {
                 // Encrypt private conversation data before writing to iCloud
                 let encryptedData = try EncryptionManager.shared.encrypt(data)
-                try encryptedData.write(to: syncURL, options: .atomic)
+                try encryptedData.write(to: syncURL, options: [.atomic, .completeFileProtection])
                 print("📤 Wrote encrypted conversation sync file: \(filename) (\(conversation.messages.count) messages)")
             } else {
                 try data.write(to: syncURL, options: .atomic)
@@ -10112,8 +10112,8 @@ struct ChatView: View {
         ) {
             // Download and save image locally
             do {
-                let (data, _) = try await URLSession.shared.data(from: imageURL)
-                
+                let (data, _) = try await PinnedSession.shared.data(from: imageURL)
+
                 // Use iCloud documents if available, otherwise local documents
                 if let iCloudURL = FileManager.default.url(forUbiquityContainerIdentifier: "iCloud.Ari")?.appendingPathComponent("Documents") {
                     // Ensure iCloud Documents directory exists
@@ -10440,7 +10440,7 @@ struct ChatView: View {
             } else {
                 finalVideoData = videoData
             }
-            try finalVideoData.write(to: videoURL)
+            try finalVideoData.write(to: videoURL, options: isPrivate ? [.atomic, .completeFileProtection] : [.atomic])
 
             // Save thumbnail if available
             var thumbnailFilename: String? = nil
@@ -10453,7 +10453,7 @@ struct ChatView: View {
                 } else {
                     finalThumbData = thumbData
                 }
-                try finalThumbData.write(to: thumbnailURL)
+                try finalThumbData.write(to: thumbnailURL, options: isPrivate ? [.atomic, .completeFileProtection] : [.atomic])
             }
 
             // Update message with video info
@@ -10614,7 +10614,7 @@ struct ChatView: View {
             } else {
                 finalVideoData = videoData
             }
-            try finalVideoData.write(to: videoURL)
+            try finalVideoData.write(to: videoURL, options: isPrivate ? [.atomic, .completeFileProtection] : [.atomic])
 
             // Update message with video info
             if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
@@ -10777,7 +10777,7 @@ struct ChatView: View {
             } else {
                 finalVideoData = videoData
             }
-            try finalVideoData.write(to: videoURL)
+            try finalVideoData.write(to: videoURL, options: isPrivate ? [.atomic, .completeFileProtection] : [.atomic])
 
             // Update message with video info
             if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {

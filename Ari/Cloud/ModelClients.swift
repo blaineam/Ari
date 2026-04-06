@@ -1377,8 +1377,10 @@ extension CloudModelClient {
                 errorData.append(byte)
             }
 
-            if let errorString = String(data: errorData, encoding: .utf8) {
-                print("🔴 Gemini error response: \(errorString)")
+            if let errorJson = try? JSONSerialization.jsonObject(with: errorData) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any] {
+                let msg = error["message"] as? String ?? "Unknown"
+                print("🔴 Gemini streaming error: \(msg.prefix(200))")
             }
 
             if let errorJson = try? JSONSerialization.jsonObject(with: errorData) as? [String: Any],
@@ -2750,7 +2752,7 @@ extension CloudModelClient {
                         print("  Type: \(error["type"] ?? "Unknown")")
                         print("  Code: \(error["code"] ?? "Unknown")")
                     } else {
-                        print("  Full response: \(errorJson)")
+                        print("  Error details unavailable (status \(httpResponse.statusCode))")
                     }
                 }
                 return nil
@@ -2802,7 +2804,11 @@ extension CloudModelClient {
             // Check for both 'url' and 'b64_json' formats
             // gpt-image-1 uses b64_json, dall-e models typically use url
             if let urlString = firstImage["url"] as? String,
-               let imageURL = URL(string: urlString) {
+               let imageURL = URL(string: urlString),
+               let scheme = imageURL.scheme?.lowercased(),
+               let host = imageURL.host?.lowercased(),
+               scheme == "https",
+               host.hasSuffix(".openai.com") || host.hasSuffix(".windows.net") || host.hasSuffix(".x.ai") || host.hasSuffix(".grok.com") {
                 return imageURL
             } else if let b64String = firstImage["b64_json"] as? String {
                 guard let imageData = Data(base64Encoded: b64String) else {
