@@ -266,8 +266,8 @@ class ShellExecutor {
     cd "$1" 2>/dev/null || { echo "Failed to cd to: $1" >&2; exit 1; }
     shift
 
-    # Execute the command
-    eval "$@"
+    # Execute the command (exec instead of eval to prevent shell metacharacter injection)
+    exec "$@"
     """
 
     /// URL of the Application Scripts directory for this app
@@ -378,8 +378,9 @@ class ShellExecutor {
             result = try await executeSandboxed(command: command, timeout: timeout)
         }
 
-        // Track working directory changes after successful cd commands
-        if result.exitCode == 0 && command.contains("cd ") {
+        // Track working directory changes after successful cd/pushd/popd commands
+        let firstToken = command.trimmingCharacters(in: .whitespaces).components(separatedBy: .whitespaces).first ?? ""
+        if result.exitCode == 0 && (firstToken == "cd" || firstToken == "pushd" || firstToken == "popd") {
             await updateWorkingDirectory()
         }
 
@@ -397,9 +398,16 @@ class ShellExecutor {
             }
             if pwdResult.exitCode == 0 {
                 let newDir = pwdResult.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !newDir.isEmpty, FileManager.default.fileExists(atPath: newDir) {
-                    currentWorkingDirectory = URL(fileURLWithPath: newDir)
-                    print("🛠️ [ShellExecutor] Working directory updated → \(newDir)")
+                let resolvedNew = URL(fileURLWithPath: newDir).standardized.path
+                let resolvedWorkspace = workingDirectory.standardized.path
+                // Only accept pwd results within the workspace root to prevent directory escape
+                if !resolvedNew.isEmpty,
+                   FileManager.default.fileExists(atPath: resolvedNew),
+                   resolvedNew == resolvedWorkspace || resolvedNew.hasPrefix(resolvedWorkspace + "/") {
+                    currentWorkingDirectory = URL(fileURLWithPath: resolvedNew)
+                    print("🛠️ [ShellExecutor] Working directory updated → \(resolvedNew)")
+                } else if !newDir.isEmpty {
+                    print("⚠️ [ShellExecutor] pwd returned path outside workspace, ignoring: \(newDir)")
                 }
             }
         } catch {

@@ -162,6 +162,12 @@ extension KeychainManager {
     public static let encryptionPassphraseKey = "ari-encryption-passphrase"
     public static let encryptionPassphraseHistoryKey = "ari-encryption-passphrase-history"
 
+    // Licensing
+    public static let trialRegistrySecretKey = "ari-trial-registry-secret"
+
+    // MCP auth tokens (prefix — actual key is prefix + server UUID)
+    public static let mcpAuthTokenPrefix = "ari-mcp-auth-"
+
     // Migration flag
     public static let migrationCompletedKey = "ari-keychain-migration-v1"
 }
