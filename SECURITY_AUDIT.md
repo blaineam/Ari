@@ -152,24 +152,40 @@
 
 ---
 
-## Recommended Prioritization
+## Fix Status
 
-**Immediate (this week):**
-1. C1 — Shell injection via `eval` (trivially exploitable)
-2. C3 — Re-enable ATS (one-line fix, massive impact)
-3. C5 — Rotate hardcoded licensing secret
-4. C7/C8 — Add device authorization to remote dispatch
-5. C4 — Move MCP tokens to Keychain
+| Finding | Status | Details |
+|---------|--------|---------|
+| C1 | **FIXED** | `eval "$@"` → `exec "$@"` in ShellExecutor.swift |
+| C2 | **FIXED** | Gemini API key moved from URL query to `x-goog-api-key` header |
+| C3 | **WONTFIX** | ATS exception required for Ollama/Draw Things (localhost HTTP) |
+| C4 | **FIXED** | MCP auth tokens stored in Keychain, stripped from UserDefaults |
+| C5 | **FIXED** | Hardcoded secret removed, loaded from Keychain at runtime |
+| C6 | **FIXED** | `SecAccessControlCreateWithFlags` with biometric/passcode for sensitive keys |
+| C7 | **FIXED** | Device authorization via heartbeat file for remote prompts |
+| C8 | **FIXED** | Device authorization for remote control commands |
+| C9 | **FIXED** | `pwd` output validated against workspace boundary |
+| C10 | **FIXED** | `cd` detection changed from substring to first-token check |
+| C11 | **FIXED** | `EndpointValidator` enforces HTTPS or localhost-only HTTP |
+| C12 | **FIXED** | `PinnedSession` with `CertificatePinningDelegate` for all remote API calls |
+| C13 | **FIXED** | Passphrase data removed from notification `userInfo` |
+| C14 | **FIXED** | API keys serialized via `JSONSerialization`, model names too |
+| H1 | **FIXED** | PBKDF2 with 600k iterations for user-provided passphrases |
+| H2 | **FIXED** | Per-device random salt via HKDF for cache key derivation |
+| H3 | **FIXED** | `zeroData()` helper applied to all key extraction points |
+| H4 | **FIXED** | Prefer `.deviceOwnerAuthenticationWithBiometrics` when available |
+| H5 | **FIXED** | `NSUbiquitousContainerIsDocumentScopePublic` set to `false` |
+| H6 | **FIXED** | File creation uses `FileProtectionType.completeUntilFirstUserAuthentication` |
+| H7 | **FIXED** | Clipboard auto-clear: 60s for views, 120s for API keys |
+| H8 | **FIXED** | Forbidden header blocklist in MCP custom headers |
+| H9 | **FIXED** | Atomic temp file + move with post-write symlink verification |
+| H10 | **FIXED** | `which` fallback removed, returns nil instead |
+| H11 | **FIXED** | Verbose API error logging consolidated to sanitized single line |
+| H12 | **FIXED** | iCloud writes use `[.atomic, .completeFileProtection]` |
 
-**Short-term (this sprint):**
-6. C2 — Move Gemini API key to header
-7. C6/C13 — Add Keychain access controls
-8. C9/C10 — Fix working directory validation
-9. H1/H2 — Implement PBKDF2 with proper salting
-10. H5/H6 — Enable file protection and private iCloud scope
-
-**Medium-term:**
-11. C11/C12 — URL validation and certificate pinning
-12. C14 — Escape API keys in shell commands
-13. H7 — Clipboard expiration
-14. H8/H9/H10 — Header injection, TOCTOU, LSP validation
+### Additional fixes applied during remediation:
+- **SSRF in Gemini video download**: `downloadGeminiVideo` now validates URIs against trusted Google domains before sending API key
+- **Gemini key validation**: `validateGeminiKey` moved API key from URL query to header
+- **Operation name validation**: Gemini video polling validates `operationName` format to prevent path traversal
+- **Shell path escaping**: `launchOpenCode` properly escapes single quotes in folder paths
+- **Draw Things URL validation**: gRPC client rejects non-localhost HTTP URLs
