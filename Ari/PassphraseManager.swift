@@ -53,8 +53,9 @@ class PassphraseManager {
 
     /// Saves passphrase history to iCloud Keychain
     private func savePassphraseHistory(_ history: [PassphraseEntry]) {
-        guard let data = try? JSONEncoder().encode(history) else { return }
+        guard var data = try? JSONEncoder().encode(history) else { return }
         KeychainManager.shared.setData(data, forKey: KeychainManager.encryptionPassphraseHistoryKey)
+        zeroData(&data)
     }
 
     /// Adds a new passphrase to history
@@ -170,8 +171,9 @@ class PassphraseManager {
 
         // Try to load from iCloud Keychain
         if let passphraseString = KeychainManager.shared.getString(forKey: KeychainManager.encryptionPassphraseKey),
-           let passphraseData = Data(base64Encoded: passphraseString) {
+           var passphraseData = Data(base64Encoded: passphraseString) {
             let key = SymmetricKey(data: passphraseData)
+            zeroData(&passphraseData)
             addToHistory(key, isActive: true)
             return key
         }
@@ -188,8 +190,10 @@ class PassphraseManager {
     func getCurrentPassphrase() -> SymmetricKey? {
         // Try to load from iCloud Keychain
         if let passphraseString = KeychainManager.shared.getString(forKey: KeychainManager.encryptionPassphraseKey),
-           let passphraseData = Data(base64Encoded: passphraseString) {
-            return SymmetricKey(data: passphraseData)
+           var passphraseData = Data(base64Encoded: passphraseString) {
+            let key = SymmetricKey(data: passphraseData)
+            zeroData(&passphraseData)
+            return key
         }
 
         return nil
@@ -236,12 +240,13 @@ class PassphraseManager {
 
     /// Restores a previous passphrase from history (makes it active again)
     func restorePassphrase(_ entry: PassphraseEntry) {
-        guard let keyData = Data(base64Encoded: entry.passphraseBase64) else {
+        guard var keyData = Data(base64Encoded: entry.passphraseBase64) else {
             print("[PassphraseManager] Failed to decode passphrase from history")
             return
         }
 
         let key = SymmetricKey(data: keyData)
+        zeroData(&keyData)
 
         // Save current passphrase to history as inactive BEFORE changing
         if let currentKey = getCurrentPassphrase() {
@@ -307,7 +312,9 @@ class PassphraseManager {
             }
         }
         guard result == kCCSuccess else { return nil }
-        return SymmetricKey(data: derivedKey)
+        let key = SymmetricKey(data: derivedKey)
+        zeroData(&derivedKey)
+        return key
     }
 
     /// Gets the current passphrase as a displayable string
@@ -333,8 +340,9 @@ class PassphraseManager {
 
         // Try all historical passphrases
         for entry in history {
-            guard let keyData = Data(base64Encoded: entry.passphraseBase64) else { continue }
+            guard var keyData = Data(base64Encoded: entry.passphraseBase64) else { continue }
             let key = SymmetricKey(data: keyData)
+            zeroData(&keyData)
 
             if let decrypted = try? AES.GCM.SealedBox(combined: data),
                let result = try? AES.GCM.open(decrypted, using: key) {

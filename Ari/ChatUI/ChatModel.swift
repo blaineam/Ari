@@ -1686,7 +1686,7 @@ if let contents = contents {
             let encryptedData = try EncryptionManager.shared.encrypt(jsonData)
 
             // Write with FileHandle to ensure proper synchronization
-            FileManager.default.createFile(atPath: privateConversationsURL.path, contents: nil, attributes: nil)
+            FileManager.default.createFile(atPath: privateConversationsURL.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
             let fileHandle = try FileHandle(forWritingTo: privateConversationsURL)
             defer {
                 try? fileHandle.close()
@@ -1801,7 +1801,7 @@ if let contents = contents {
             let encryptedData = try EncryptionManager.shared.encrypt(dataToWrite)
 
             // Write with FileHandle to ensure proper synchronization
-            FileManager.default.createFile(atPath: privateConversationsURL.path, contents: nil, attributes: nil)
+            FileManager.default.createFile(atPath: privateConversationsURL.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
             let fileHandle = try FileHandle(forWritingTo: privateConversationsURL)
             defer {
                 try? fileHandle.close()

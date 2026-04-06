@@ -403,7 +403,7 @@ class EncryptionMigrationHelper {
                 at: privateConversationsURL.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            try newEncryptedData.write(to: privateConversationsURL)
+            try newEncryptedData.write(to: privateConversationsURL, options: [.atomic, .completeFileProtection])
 
             print("✅ Successfully migrated conversations to new passphrase")
 
@@ -453,7 +453,7 @@ class EncryptionMigrationHelper {
                 guard let newEncryptedData = newSealedBox.combined else { continue }
 
                 // Write back
-                try newEncryptedData.write(to: fileURL)
+                try newEncryptedData.write(to: fileURL, options: [.atomic, .completeFileProtection])
 
                 print("✅ Migrated image: \(fileURL.lastPathComponent)")
             } catch {
