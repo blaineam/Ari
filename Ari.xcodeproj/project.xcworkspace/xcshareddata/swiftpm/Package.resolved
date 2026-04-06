@@ -79,7 +79,7 @@
       "location" : "https://github.com/blaineam/MediaStream",
       "state" : {
         "branch" : "main",
-        "revision" : "45a4256289e750a3bf69d3b26b576dc134945906"
+        "revision" : "7c21224701e62b0d66fc588c436cb5d1e01f519b"
       }
     },
     {
@@ -277,7 +277,7 @@
       "location" : "https://github.com/blaineam/Tessera",
       "state" : {
         "branch" : "main",
-        "revision" : "2523dc05c7df6cc5c1b49af072d7656ca8106127"
+        "revision" : "1a85bac6b0d742cf3aea6e17b33ade5c1737047f"
       }
     },
     {
