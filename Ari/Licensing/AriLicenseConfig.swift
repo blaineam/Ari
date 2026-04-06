@@ -40,13 +40,14 @@ enum AriLicense {
             revocationURL: revocationURL,
             trialDurationDays: trialDays,
             appIdentifier: "com.blainemiller.ari",
-            offlineGracePeriodDays: 30,
+            offlineGracePeriodDays: 7,
             revocationCheckIntervalHours: 24,
             trialSalt: "ari-tessera-v1-2026",
             purchaseURL: purchaseURL,
             appDisplayName: "Ari",
             trialRegistryURL: URL(string: "https://tessera.blaineams3.workers.dev")!,
-            trialRegistrySecret: "UCuyrzNZC4XnNIX"
+            trialRegistrySecret: "UCuyrzNZC4XnNIX",
+            expectedTeamID: "8ZVSPZYSVF"
         )
         return Tessera(configuration: config)
     }()
