@@ -199,3 +199,9 @@
 - **MEDIUM: MCP custom header value injection**: Reject custom header values containing CRLF characters
 - **MEDIUM: MCP endpoint URL scheme**: Validate endpoint is `http://` or `https://` only, blocking `file://` and other schemes
 - **LOW: Sensitive URI in logs**: Removed full video URI from Veo debug log output
+
+### Third audit pass fixes:
+- **HIGH: SSRF via image URLs from API responses**: `generateImage` now validates returned image URLs against trusted domains (*.openai.com, *.windows.net, *.x.ai, *.grok.com)
+- **HIGH: Missing file protection on remaining encrypted writes**: Added `[.atomic, .completeFileProtection]` to: AriEncryptionProvider re-encryption, ChatModel per-file saves and migration, ChatView sync files, video files, thumbnails, and decrypted temp images
+- **MEDIUM: URLSession.shared for remote image downloads**: ChatView and MessageView now use `PinnedSession.shared` for downloading remote images
+- **MEDIUM: Verbose error logging**: Sanitized Gemini streaming error logs to parsed JSON message only; removed full error JSON dump in image generation
