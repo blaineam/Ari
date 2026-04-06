@@ -1135,7 +1135,7 @@ class ChatModel: ObservableObject {
             let data = try encoder.encode(conversation)
             if conversation.isPrivate {
                 let encrypted = try EncryptionManager.shared.encrypt(data)
-                try encrypted.write(to: url, options: .atomic)
+                try encrypted.write(to: url, options: [.atomic, .completeFileProtection])
             } else {
                 try data.write(to: url, options: .atomic)
             }
