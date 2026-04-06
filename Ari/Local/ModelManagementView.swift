@@ -44,14 +44,19 @@ struct ModelManagementView: View {
         AvailableModel(name: "Qwen3-4B-4bit",                                         repoID: "mlx-community/Qwen3-4B-4bit",                                         estimatedMB: 2400, isBundled: false),
         AvailableModel(name: "Qwen3.5-4B-4bit",                                       repoID: "mlx-community/Qwen3.5-4B-4bit",                                       estimatedMB: 2400, isBundled: false),
         AvailableModel(name: "Qwen2.5-VL-3B-Instruct-4bit",                          repoID: "mlx-community/Qwen2.5-VL-3B-Instruct-4bit",                          estimatedMB: 2000, isBundled: false),
-        // Medium (need 6GB+ device RAM)
+        // Gemma 4 E4B — 4.5B effective, multimodal (image+text), 4-bit
         AvailableModel(name: "gemma-4-e4b-it-4bit",                                   repoID: "mlx-community/gemma-4-e4b-it-4bit",                                   estimatedMB: 5200, isBundled: false),
+        // Gemma 4 26B MoE — 26B total, 4B active per token, multimodal
+        AvailableModel(name: "gemma-4-26b-a4b-it-4bit",                               repoID: "mlx-community/gemma-4-26b-a4b-it-4bit",                               estimatedMB: 5000, isBundled: false),
+        // Medium (need 6GB+ device RAM)
         AvailableModel(name: "Qwen2.5-7B-Instruct-4bit",                             repoID: "mlx-community/Qwen2.5-7B-Instruct-4bit",                             estimatedMB: 4200, isBundled: false),
         AvailableModel(name: "Qwen3-8B-4bit",                                         repoID: "mlx-community/Qwen3-8B-4bit",                                         estimatedMB: 4800, isBundled: false),
         AvailableModel(name: "Qwen3.5-9B-4bit",                                       repoID: "mlx-community/Qwen3.5-9B-4bit",                                       estimatedMB: 5400, isBundled: false),
-        // Large (need 16GB+ RAM — macOS only)
-        AvailableModel(name: "gemma-4-26b-a4b-it-4bit",                               repoID: "mlx-community/gemma-4-26b-a4b-it-4bit",                               estimatedMB: 5000, isBundled: false),
-        AvailableModel(name: "gemma-4-31b-it-4bit",                                   repoID: "mlx-community/gemma-4-31b-it-4bit",                                   estimatedMB: 5000, isBundled: false),
+        // Higher quality Gemma 4 (8-bit quantization, need 12GB+ RAM)
+        AvailableModel(name: "gemma-4-e4b-it-8bit",                                   repoID: "mlx-community/gemma-4-e4b-it-8bit",                                   estimatedMB: 8500, isBundled: false),
+        AvailableModel(name: "gemma-4-26b-a4b-it-8bit",                               repoID: "mlx-community/gemma-4-26b-a4b-it-8bit",                               estimatedMB: 8500, isBundled: false),
+        // Large (need 16GB+ RAM)
+        AvailableModel(name: "gemma-4-31b-it-4bit",                                   repoID: "mlx-community/gemma-4-31b-it-4bit",                                   estimatedMB: 18000, isBundled: false),
         AvailableModel(name: "Qwen3.5-27B-4bit",                                      repoID: "mlx-community/Qwen3.5-27B-4bit",                                      estimatedMB: 16000, isBundled: false),
         AvailableModel(name: "Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       repoID: "mlx-community/Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       estimatedMB: 16000, isBundled: false),
     ]
