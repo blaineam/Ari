@@ -183,7 +183,7 @@ class DispatchQueueProcessor: ObservableObject {
             // This ensures ALL write paths are safe, not just enqueue/updatePrompt
             let encryptedQueue = queue.map { encryptIfPrivate($0) }
             let data = try encoder.encode(encryptedQueue)
-            try data.write(to: url, options: .atomic)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
             // Signal other devices via CloudKit push with embedded payload for instant delivery
             // (skip payload for large queues with image data to stay under CKRecord limits)
             CloudKitSignalService.shared.sendSignal(type: "queue", payloadJSON: data.count < 90_000 ? data : nil)

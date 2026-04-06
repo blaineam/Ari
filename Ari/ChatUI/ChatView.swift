@@ -6941,7 +6941,7 @@ struct ChatView: View {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(payload) {
-            try? data.write(to: fileURL, options: .atomic)
+            try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
             // Signal dispatcher device via CloudKit push with embedded payload for instant delivery
             CloudKitSignalService.shared.sendSignal(type: "codeSession", contextID: conversationID.uuidString, payloadJSON: data)
         }
