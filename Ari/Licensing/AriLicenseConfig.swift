@@ -31,10 +31,20 @@ enum AriLicense {
     /// Trial duration in days. Set to 0 to require a license immediately (no free trial).
     static let trialDays = 7
 
+    /// Load the trial registry secret from Keychain (never hardcode secrets in source).
+    /// Set this value in Keychain during first-run provisioning or via server-side config.
+    private static var trialRegistrySecret: String? {
+        KeychainManager.shared.getString(forKey: KeychainManager.trialRegistrySecretKey)
+    }
+
     /// The configured Tessera instance.
     /// Access via `AriLicense.shared` throughout the app.
     @MainActor
     static let shared: Tessera = {
+        let secret = trialRegistrySecret ?? ""
+        if secret.isEmpty {
+            print("⚠️ [AriLicense] Trial registry secret not found in Keychain — trial registration will fail. Provision via KeychainManager.")
+        }
         let config = TesseraConfiguration(
             publicKeyBase64: publicKey,
             revocationURL: revocationURL,
@@ -46,7 +56,7 @@ enum AriLicense {
             purchaseURL: purchaseURL,
             appDisplayName: "Ari",
             trialRegistryURL: URL(string: "https://tessera.blaineams3.workers.dev")!,
-            trialRegistrySecret: "UCuyrzNZC4XnNIX"
+            trialRegistrySecret: secret
         )
         return Tessera(configuration: config)
     }()
