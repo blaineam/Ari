@@ -37,7 +37,8 @@ public func isMLXVisionModel(_ modelName: String) -> Bool {
     return lower.contains("-vlm") || lower.contains("vlm-") ||
            lower.contains("vl-") || lower.contains("-vl-") ||
            lower.contains("smolvlm") || lower.contains("qwen2.5-vl") ||
-           lower.contains("qwen2-vl") || lower.contains("vision")
+           lower.contains("qwen2-vl") || lower.contains("vision") ||
+           lower.contains("gemma-4") || lower.contains("gemma4")
 }
 
 // MARK: - LlamaMultimodalManager (Legacy Compatibility)

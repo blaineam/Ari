@@ -725,7 +725,7 @@ struct ChatView: View {
     }
     
     // MARK: - AppStorage for Models
-    @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-3-4b-it-4bit"
+    @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-4-e2b-it-4bit"
     @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-4o"
     @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4"
     @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-4-20250514"
@@ -2402,11 +2402,11 @@ struct ChatView: View {
             Menu {
                 // Bundled model (always available, cannot be deleted)
                 Button(action: {
-                    switchToModel(provider: .local, model: "gemma-3-4b-it-4bit")
+                    switchToModel(provider: .local, model: "gemma-4-e2b-it-4bit")
                 }) {
                     HStack {
                         Text("Gemma 3 4B (Bundled)")
-                        if !useSelectedModel && selectedLocalModel == "gemma-3-4b-it-4bit" {
+                        if !useSelectedModel && selectedLocalModel == "gemma-4-e2b-it-4bit" {
                             Image(systemName: "checkmark")
                         }
                     }
@@ -5286,8 +5286,8 @@ struct ChatView: View {
     // MARK: - Helper Methods
     private func getModelPath(for modelName: String) -> String {
         // First check if it's the bundled default model
-        if modelName == "gemma-3-4b-it-4bit" {
-            if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-4bit", ofType: nil) {
+        if modelName == "gemma-4-e2b-it-4bit" {
+            if let bundlePath = Bundle.main.path(forResource: "gemma-4-e2b-it-4bit", ofType: nil) {
                 return bundlePath
             }
         }
@@ -5298,8 +5298,8 @@ struct ChatView: View {
         }
 
         // If model not found, fallback to bundled model (but avoid infinite recursion)
-        if modelName != "gemma-3-4b-it-4bit" {
-            return getModelPath(for: "gemma-3-4b-it-4bit")
+        if modelName != "gemma-4-e2b-it-4bit" {
+            return getModelPath(for: "gemma-4-e2b-it-4bit")
         }
 
         return ""
@@ -5450,6 +5450,7 @@ struct ChatView: View {
                            mn.contains("qwen2-vl") ||
                            mn.contains("qwen3.5") || mn.contains("qwen3_5") ||
                            (!isGemma3n && (mn.contains("gemma-3") || mn.contains("gemma3"))) ||
+                           mn.contains("gemma-4") || mn.contains("gemma4") ||
                            mn.contains("paligemma")
             if isMLXVLM { return true }
             // Also check the model registry's isVLM flag
@@ -8126,7 +8127,7 @@ struct ChatView: View {
 
         // CRITICAL: Check if switching to a different local model while another conversation is using a local model
         if provider == .local && !chatModel.conversationsUsingLocalModel.isEmpty {
-            let currentLocalModel = UserDefaults.standard.string(forKey: "SelectedLocalModel") ?? "gemma-3-4b-it-4bit"
+            let currentLocalModel = UserDefaults.standard.string(forKey: "SelectedLocalModel") ?? "gemma-4-e2b-it-4bit"
 
             // Only show warning if switching to a DIFFERENT model
             if model != currentLocalModel {
@@ -11228,7 +11229,7 @@ struct ChatView: View {
 
     private func getLocalModelDisplayName(_ modelFilename: String) -> String {
         // Special case for bundled model
-        if modelFilename == "gemma-3-4b-it-4bit" {
+        if modelFilename == "gemma-4-e2b-it-4bit" {
             return "Gemma 3 4B (Bundled)"
         }
         // For other models, clean up display name

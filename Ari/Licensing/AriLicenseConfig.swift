@@ -29,7 +29,7 @@ enum AriLicense {
     static let purchaseURL = URL(string: "https://wemiller.com/apps/ari-helper/")!
 
     /// Trial duration in days. Set to 0 to require a license immediately (no free trial).
-    static let trialDays = 7
+    static let trialDays = 3
 
     /// Load the trial registry secret from Keychain (never hardcode secrets in source).
     /// Set this value in Keychain during first-run provisioning or via server-side config.

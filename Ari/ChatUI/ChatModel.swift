@@ -24,7 +24,7 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
     // Store model configuration for this conversation (ISOLATED STATE)
     // These settings are SPECIFIC to this conversation and won't affect others
     var selectedProvider: ModelProvider = .local  // Provider for this conversation
-    var selectedModel: String = "gemma-3-4b-it-4bit"  // Model for this conversation
+    var selectedModel: String = "gemma-4-e2b-it-4bit"  // Model for this conversation
 
     // Legacy fields for migration (DEPRECATED - use above fields instead)
     var lastUsedProvider: ModelProvider?
@@ -70,7 +70,7 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         messages: [Message] = [defaultMessage],
         history: [Chat] = [],
         selectedProvider: ModelProvider = .local,
-        selectedModel: String = "gemma-3-4b-it-4bit",
+        selectedModel: String = "gemma-4-e2b-it-4bit",
         lastUsedProvider: ModelProvider? = nil,
         lastUsedModel: String? = nil,
         isPrivate: Bool = false,
@@ -128,7 +128,7 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         messages = try container.decodeIfPresent([Message].self, forKey: .messages) ?? [defaultMessage]
         history = try container.decodeIfPresent([Chat].self, forKey: .history) ?? []
         selectedProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .selectedProvider) ?? .local
-        selectedModel = try container.decodeIfPresent(String.self, forKey: .selectedModel) ?? "gemma-3-4b-it-4bit"
+        selectedModel = try container.decodeIfPresent(String.self, forKey: .selectedModel) ?? "gemma-4-e2b-it-4bit"
         lastUsedProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .lastUsedProvider)
         lastUsedModel = try container.decodeIfPresent(String.self, forKey: .lastUsedModel)
         isPrivate = try container.decodeIfPresent(Bool.self, forKey: .isPrivate) ?? false

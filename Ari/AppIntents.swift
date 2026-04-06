@@ -12,8 +12,8 @@ import AppIntents
 
 /// Get the model path for an MLX model directory
 private func getLocalModelPath(for modelName: String) -> String {
-    if modelName == "gemma-3-4b-it-4bit" {
-        if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-4bit", ofType: nil) {
+    if modelName == "gemma-4-e2b-it-4bit" {
+        if let bundlePath = Bundle.main.path(forResource: "gemma-4-e2b-it-4bit", ofType: nil) {
             return bundlePath
         }
     }
@@ -24,8 +24,8 @@ private func getLocalModelPath(for modelName: String) -> String {
     }
 
     // Fallback to bundled model (avoid infinite recursion)
-    if modelName != "gemma-3-4b-it-4bit" {
-        return getLocalModelPath(for: "gemma-3-4b-it-4bit")
+    if modelName != "gemma-4-e2b-it-4bit" {
+        return getLocalModelPath(for: "gemma-4-e2b-it-4bit")
     }
 
     return ""
@@ -316,12 +316,12 @@ struct AskAri: AppIntent {
 
                 case .drawThings:
                     // Draw Things is image generation only, fallback to App Intents model
-                    let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-4bit"
+                    let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-4-e2b-it-4bit"
 
                     // Get model path using helper that handles iOS mmap issue
                     let modelPath = getLocalModelPath(for: appIntentsModel)
 
-                    if appIntentsModel == "gemma-3-4b-it-4bit" {
+                    if appIntentsModel == "gemma-4-e2b-it-4bit" {
                         modelDisplayName = "Gemma 3 4B (Fallback from Draw Things)"
                     } else {
                         let cleanName = appIntentsModel
@@ -345,12 +345,12 @@ struct AskAri: AppIntent {
             }
         } else {
             // Local model - always use the App Intents model for Siri/Shortcuts
-            let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-3-4b-it-4bit"
+            let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-4-e2b-it-4bit"
 
             // Get model path using helper that handles iOS mmap issue
             let modelPath = getLocalModelPath(for: appIntentsModel)
 
-            if appIntentsModel == "gemma-3-4b-it-4bit" {
+            if appIntentsModel == "gemma-4-e2b-it-4bit" {
                 modelDisplayName = "Gemma 3 4B"
             } else {
                 modelDisplayName = appIntentsModel

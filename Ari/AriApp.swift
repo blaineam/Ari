@@ -212,10 +212,11 @@ struct AriApp: App {
 
     init() {
         // Migrate old model name references in UserDefaults
-        let oldModelName = "gemma-3-4b-it-qat-4bit"
-        let newModelName = "gemma-3-4b-it-4bit"
+        let legacyNames = ["gemma-3-4b-it-qat-4bit", "gemma-3-4b-it-4bit"]
+        let newModelName = "gemma-4-e2b-it-4bit"
         for key in ["SelectedLocalModel", "AppIntentsModel"] {
-            if UserDefaults.standard.string(forKey: key) == oldModelName {
+            if let current = UserDefaults.standard.string(forKey: key),
+               legacyNames.contains(current) {
                 UserDefaults.standard.set(newModelName, forKey: key)
             }
         }

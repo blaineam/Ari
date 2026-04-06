@@ -33,7 +33,7 @@ public struct MLXModelRegistry {
     public static let availableModels: [(name: String, repoID: String, isVLM: Bool)] = {
         var models: [(name: String, repoID: String, isVLM: Bool)] = [
             // Bundled VLM model (ships with the app, supports text + vision)
-            ("gemma-3-4b-it-4bit", "mlx-community/gemma-3-4b-it-4bit", true),
+            ("gemma-4-e2b-it-4bit", "mlx-community/gemma-4-e2b-it-4bit", true),
             // Text-only models
             ("Qwen3-4B-4bit", "mlx-community/Qwen3-4B-4bit", false),
             ("Qwen3.5-4B-4bit", "mlx-community/Qwen3.5-4B-4bit", true),
@@ -45,22 +45,23 @@ public struct MLXModelRegistry {
             ("Qwen3.5-9B-4bit", "mlx-community/Qwen3.5-9B-4bit", true),
             ("Qwen2.5-7B-Instruct-4bit", "mlx-community/Qwen2.5-7B-Instruct-4bit", false),
             // Vision Language Models (VLM)
+            ("gemma-4-e4b-it-4bit", "mlx-community/gemma-4-e4b-it-4bit", true),
             ("Qwen2.5-VL-3B-Instruct-4bit", "mlx-community/Qwen2.5-VL-3B-Instruct-4bit", true),
             ("SmolVLM-500M-Instruct-bf16", "mlx-community/SmolVLM-500M-Instruct-bf16", true),
         ]
         #if os(macOS)
         // Large models (macOS only - need 16GB+ RAM)
-        models.append(("gemma-3-12b-it-4bit", "mlx-community/gemma-3-12b-it-4bit", true))
+        models.append(("gemma-4-26b-a4b-it-4bit", "mlx-community/gemma-4-26b-a4b-it-4bit", true))
+        models.append(("gemma-4-31b-it-4bit", "mlx-community/gemma-4-31b-it-4bit", true))
         models.append(("Qwen3.5-27B-4bit", "mlx-community/Qwen3.5-27B-4bit", true))
         models.append(("Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit", "mlx-community/Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit", true))
-        models.append(("gemma-3-27b-it-4bit", "mlx-community/gemma-3-27b-it-4bit", true))
         #endif
         return models
     }()
 
     /// Default bundled model (ships with the app)
-    public static let bundledModelName = "gemma-3-4b-it-4bit"
-    public static let bundledModelRepo = "mlx-community/gemma-3-4b-it-4bit"
+    public static let bundledModelName = "gemma-4-e2b-it-4bit"
+    public static let bundledModelRepo = "mlx-community/gemma-4-e2b-it-4bit"
 }
 
 // MARK: - MLX Inference Engine

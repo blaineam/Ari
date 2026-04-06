@@ -10,7 +10,7 @@ import Tessera
 
 struct ContentView: View {
     @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = false
-    @AppStorage("SelectedLocalModel") private var selectedLocalModel: String = "gemma-3-4b-it-4bit"
+    @AppStorage("SelectedLocalModel") private var selectedLocalModel: String = "gemma-4-e2b-it-4bit"
     @State private var bot: Bot? = nil
     @State private var previousLocalModel: String = ""
     @State private var isReloadingModel: Bool = false
@@ -51,8 +51,8 @@ struct ContentView: View {
 
     private func getModelPath(for modelName: String) -> String {
         // First check if it's the bundled default model
-        if modelName == "gemma-3-4b-it-4bit" {
-            if let bundlePath = Bundle.main.path(forResource: "gemma-3-4b-it-4bit", ofType: nil) {
+        if modelName == "gemma-4-e2b-it-4bit" {
+            if let bundlePath = Bundle.main.path(forResource: "gemma-4-e2b-it-4bit", ofType: nil) {
                 return bundlePath
             }
         }
@@ -63,8 +63,8 @@ struct ContentView: View {
         }
 
         // If model not found, fallback to bundled model (but avoid infinite recursion)
-        if modelName != "gemma-3-4b-it-4bit" {
-            return getModelPath(for: "gemma-3-4b-it-4bit")
+        if modelName != "gemma-4-e2b-it-4bit" {
+            return getModelPath(for: "gemma-4-e2b-it-4bit")
         }
 
         // No model available at all — return empty string so LLM.init handles gracefully

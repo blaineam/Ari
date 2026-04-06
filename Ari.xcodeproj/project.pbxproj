@@ -54,7 +54,7 @@
 		0D85A6772EA00C13004AD636 /* BiometricAuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A6722EA00C13004AD636 /* BiometricAuthManager.swift */; };
 		0D85A6792EA020EB004AD636 /* template.html in Resources */ = {isa = PBXBuildFile; fileRef = 0D85A6782EA020EB004AD636 /* template.html */; };
 		0D85A67D2EA03671004AD636 /* ExportFolderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A67C2EA03671004AD636 /* ExportFolderPicker.swift */; };
-		0D87EAE62F829B0900CB7A5C /* gemma-3-4b-it-4bit in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD92F829B0900CB7A5C /* gemma-3-4b-it-4bit */; };
+		0D87EAE62F829B0900CB7A5C /* gemma-4-e2b-it-4bit in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD92F829B0900CB7A5C /* gemma-4-e2b-it-4bit */; };
 		0D94C8662E5E25E30029A9C6 /* ImageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8612E5E25E30029A9C6 /* ImageViews.swift */; };
 		0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8622E5E25E30029A9C6 /* ModelClients.swift */; };
 		0D94C8682E5E25E30029A9C6 /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8652E5E25E30029A9C6 /* VoiceManager.swift */; };
@@ -177,7 +177,7 @@
 		0D85A6742EA00C13004AD636 /* ImageEncryptionHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageEncryptionHelper.swift; sourceTree = "<group>"; };
 		0D85A6782EA020EB004AD636 /* template.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = template.html; sourceTree = "<group>"; };
 		0D85A67C2EA03671004AD636 /* ExportFolderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportFolderPicker.swift; sourceTree = "<group>"; };
-		0D87EAD92F829B0900CB7A5C /* gemma-3-4b-it-4bit */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "gemma-3-4b-it-4bit"; sourceTree = "<group>"; };
+		0D87EAD92F829B0900CB7A5C /* gemma-4-e2b-it-4bit */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "gemma-4-e2b-it-4bit"; sourceTree = "<group>"; };
 		0D94C85E2E5E25E30029A9C6 /* APISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APISettingsView.swift; sourceTree = "<group>"; };
 		0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntents.swift; sourceTree = "<group>"; };
 		0D94C8602E5E25E30029A9C6 /* Bot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bot.swift; sourceTree = "<group>"; };
@@ -359,7 +359,7 @@
 		0D685C0A2E6169420073E9B5 /* Local */ = {
 			isa = PBXGroup;
 			children = (
-				0D87EAD92F829B0900CB7A5C /* gemma-3-4b-it-4bit */,
+				0D87EAD92F829B0900CB7A5C /* gemma-4-e2b-it-4bit */,
 				0D685C062E6113420073E9B5 /* LLM.swift */,
 				0DMLX00010000000000000002 /* MLXInference.swift */,
 				0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */,
@@ -621,7 +621,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				0DA924252E78C5B000912461 /* Ari.icon in Resources */,
-				0D87EAE62F829B0900CB7A5C /* gemma-3-4b-it-4bit in Resources */,
+				0D87EAE62F829B0900CB7A5C /* gemma-4-e2b-it-4bit in Resources */,
 				0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */,
 				0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */,
 				0D85A6792EA020EB004AD636 /* template.html in Resources */,
@@ -1226,9 +1226,9 @@
 		};
 		0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/ml-explore/mlx-swift-lm.git";
+			repositoryURL = "https://github.com/blaineam/mlx-swift-lm.git";
 			requirement = {
-				branch = main;
+				branch = "port/gemma-4-model";
 				kind = branch;
 			};
 		};

@@ -23,7 +23,7 @@ struct ModelManagementView: View {
     @State private var paramTuningModelName = ""
     @State private var showingMmprojPicker = false
     @State private var modelForMmprojAssociation = ""
-    @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-3-4b-it-4bit"
+    @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-4-e2b-it-4bit"
     @ObservedObject private var mmprojManager = LlamaMultimodalManager.shared
     // MLX models from mlx-community on HuggingFace (all repo IDs verified)
     // estimatedMB = approximate weight file size on disk (≈ GPU memory needed at 4-bit)
@@ -36,7 +36,7 @@ struct ModelManagementView: View {
 
     let allAvailableModels: [AvailableModel] = [
         // Bundled — already in app bundle, never needs downloading
-        AvailableModel(name: "gemma-3-4b-it-4bit",                                   repoID: "mlx-community/gemma-3-4b-it-4bit",                                   estimatedMB: 2500, isBundled: true),
+        AvailableModel(name: "gemma-4-e2b-it-4bit",                                   repoID: "mlx-community/gemma-4-e2b-it-4bit",                                   estimatedMB: 3600, isBundled: true),
         // Small (fits any modern device)
         AvailableModel(name: "SmolVLM-500M-Instruct-bf16",                            repoID: "mlx-community/SmolVLM-500M-Instruct-bf16",                            estimatedMB: 500,  isBundled: false),
         AvailableModel(name: "DeepSeek-R1-Distill-Qwen-1.5B-4bit",                   repoID: "mlx-community/DeepSeek-R1-Distill-Qwen-1.5B-4bit",                   estimatedMB: 900,  isBundled: false),
@@ -45,12 +45,13 @@ struct ModelManagementView: View {
         AvailableModel(name: "Qwen3.5-4B-4bit",                                       repoID: "mlx-community/Qwen3.5-4B-4bit",                                       estimatedMB: 2400, isBundled: false),
         AvailableModel(name: "Qwen2.5-VL-3B-Instruct-4bit",                          repoID: "mlx-community/Qwen2.5-VL-3B-Instruct-4bit",                          estimatedMB: 2000, isBundled: false),
         // Medium (need 6GB+ device RAM)
+        AvailableModel(name: "gemma-4-e4b-it-4bit",                                   repoID: "mlx-community/gemma-4-e4b-it-4bit",                                   estimatedMB: 5200, isBundled: false),
         AvailableModel(name: "Qwen2.5-7B-Instruct-4bit",                             repoID: "mlx-community/Qwen2.5-7B-Instruct-4bit",                             estimatedMB: 4200, isBundled: false),
         AvailableModel(name: "Qwen3-8B-4bit",                                         repoID: "mlx-community/Qwen3-8B-4bit",                                         estimatedMB: 4800, isBundled: false),
         AvailableModel(name: "Qwen3.5-9B-4bit",                                       repoID: "mlx-community/Qwen3.5-9B-4bit",                                       estimatedMB: 5400, isBundled: false),
-        // Large (need 16GB+ RAM — macOS or future high-RAM iPhone)
-        AvailableModel(name: "gemma-3-12b-it-4bit",                                   repoID: "mlx-community/gemma-3-12b-it-4bit",                                   estimatedMB: 7500, isBundled: false),
-        AvailableModel(name: "gemma-3-27b-it-4bit",                                   repoID: "mlx-community/gemma-3-27b-it-4bit",                                   estimatedMB: 16000, isBundled: false),
+        // Large (need 16GB+ RAM — macOS only)
+        AvailableModel(name: "gemma-4-26b-a4b-it-4bit",                               repoID: "mlx-community/gemma-4-26b-a4b-it-4bit",                               estimatedMB: 5000, isBundled: false),
+        AvailableModel(name: "gemma-4-31b-it-4bit",                                   repoID: "mlx-community/gemma-4-31b-it-4bit",                                   estimatedMB: 5000, isBundled: false),
         AvailableModel(name: "Qwen3.5-27B-4bit",                                      repoID: "mlx-community/Qwen3.5-27B-4bit",                                      estimatedMB: 16000, isBundled: false),
         AvailableModel(name: "Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       repoID: "mlx-community/Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       estimatedMB: 16000, isBundled: false),
     ]
@@ -143,12 +144,12 @@ struct ModelManagementView: View {
                             HStack {
                                 Text("Gemma 3 4B")
                                     .font(.headline)
-                                if appIntentsModel == "gemma-3-4b-it-4bit" {
+                                if appIntentsModel == "gemma-4-e2b-it-4bit" {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundColor(.purple)
                                         .font(.caption)
                                 }
-                                if isLocalVisionEnabled && mmprojManager.modelHasVisionSupport("gemma-3-4b-it-4bit") {
+                                if isLocalVisionEnabled && mmprojManager.modelHasVisionSupport("gemma-4-e2b-it-4bit") {
                                     Image(systemName: "eye.circle.fill")
                                         .foregroundColor(.blue)
                                         .font(.caption)
@@ -158,7 +159,7 @@ struct ModelManagementView: View {
                                 Text("~2.5 GB • Bundled (MLX)")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
-                                if isLocalVisionEnabled, let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") {
+                                if isLocalVisionEnabled, let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") {
                                     Text("• \(mmprojName)")
                                         .font(.caption)
                                         .foregroundColor(.blue)
@@ -181,9 +182,9 @@ struct ModelManagementView: View {
                                 Menu {
                                     ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
                                         Button {
-                                            mmprojManager.setMmproj(mmprojName, forModel: "gemma-3-4b-it-4bit")
+                                            mmprojManager.setMmproj(mmprojName, forModel: "gemma-4-e2b-it-4bit")
                                         } label: {
-                                            if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") == mmprojName {
+                                            if mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") == mmprojName {
                                                 Label(mmprojName, systemImage: "checkmark")
                                             } else {
                                                 Text(mmprojName)
@@ -191,16 +192,16 @@ struct ModelManagementView: View {
                                         }
                                     }
 
-                                    if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") != nil {
+                                    if mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") != nil {
                                         Divider()
                                         Button(role: .destructive) {
-                                            mmprojManager.removeMmprojAssociation(forModel: "gemma-3-4b-it-4bit")
+                                            mmprojManager.removeMmprojAssociation(forModel: "gemma-4-e2b-it-4bit")
                                         } label: {
                                             Label("Remove Vision", systemImage: "eye.slash")
                                         }
                                     }
                                 } label: {
-                                    if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") {
+                                    if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") {
                                         Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
                                     } else {
                                         Label("Set Vision Model", systemImage: "eye.circle")
@@ -211,10 +212,10 @@ struct ModelManagementView: View {
                             Divider()
                         }
                         Button {
-                            appIntentsModel = "gemma-3-4b-it-4bit"
-                            UserDefaults.standard.set("gemma-3-4b-it-4bit", forKey: "AppIntentsModel")
+                            appIntentsModel = "gemma-4-e2b-it-4bit"
+                            UserDefaults.standard.set("gemma-4-e2b-it-4bit", forKey: "AppIntentsModel")
                         } label: {
-                            if appIntentsModel == "gemma-3-4b-it-4bit" {
+                            if appIntentsModel == "gemma-4-e2b-it-4bit" {
                                 Label("Using for Siri & Shortcuts", systemImage: "checkmark")
                             } else {
                                 Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
@@ -564,12 +565,12 @@ struct ModelManagementView: View {
                         Text("Gemma 3 4B")
                             .font(.system(.body, design: .default))
                             .fontWeight(.medium)
-                        if appIntentsModel == "gemma-3-4b-it-4bit" {
+                        if appIntentsModel == "gemma-4-e2b-it-4bit" {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.purple)
                                 .font(.caption)
                         }
-                        if mmprojManager.modelHasVisionSupport("gemma-3-4b-it-4bit") {
+                        if mmprojManager.modelHasVisionSupport("gemma-4-e2b-it-4bit") {
                             Image(systemName: "eye.circle.fill")
                                 .foregroundColor(.blue)
                                 .font(.caption)
@@ -579,7 +580,7 @@ struct ModelManagementView: View {
                         Text("~2.5 GB • Bundled (MLX)")
                             .font(.caption)
                             .foregroundColor(.secondary)
-                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") {
+                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") {
                             Text("• \(mmprojName)")
                                 .font(.caption)
                                 .foregroundColor(.blue)
@@ -603,25 +604,25 @@ struct ModelManagementView: View {
                     Menu {
                         ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
                             Button {
-                                mmprojManager.setMmproj(mmprojName, forModel: "gemma-3-4b-it-4bit")
+                                mmprojManager.setMmproj(mmprojName, forModel: "gemma-4-e2b-it-4bit")
                             } label: {
-                                if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") == mmprojName {
+                                if mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") == mmprojName {
                                     Label(mmprojName, systemImage: "checkmark")
                                 } else {
                                     Text(mmprojName)
                                 }
                             }
                         }
-                        if mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") != nil {
+                        if mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") != nil {
                             Divider()
                             Button(role: .destructive) {
-                                mmprojManager.removeMmprojAssociation(forModel: "gemma-3-4b-it-4bit")
+                                mmprojManager.removeMmprojAssociation(forModel: "gemma-4-e2b-it-4bit")
                             } label: {
                                 Label("Remove Vision", systemImage: "eye.slash")
                             }
                         }
                     } label: {
-                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-3-4b-it-4bit") {
+                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") {
                             Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
                         } else {
                             Label("Set Vision Model", systemImage: "eye.circle")
@@ -630,10 +631,10 @@ struct ModelManagementView: View {
                 }
                 Divider()
                 Button {
-                    appIntentsModel = "gemma-3-4b-it-4bit"
-                    UserDefaults.standard.set("gemma-3-4b-it-4bit", forKey: "AppIntentsModel")
+                    appIntentsModel = "gemma-4-e2b-it-4bit"
+                    UserDefaults.standard.set("gemma-4-e2b-it-4bit", forKey: "AppIntentsModel")
                 } label: {
-                    if appIntentsModel == "gemma-3-4b-it-4bit" {
+                    if appIntentsModel == "gemma-4-e2b-it-4bit" {
                         Label("Using for Siri & Shortcuts", systemImage: "checkmark")
                     } else {
                         Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
@@ -1031,7 +1032,7 @@ struct ModelManagementView: View {
     }
     
     private func downloadModel(name: String, url: String) async {
-        // For MLX models, 'url' is actually a HuggingFace repo ID (e.g., "mlx-community/gemma-3-4b-it-4bit")
+        // For MLX models, 'url' is actually a HuggingFace repo ID (e.g., "mlx-community/gemma-4-e2b-it-4bit")
         let modelName = name
 
         // Check if already downloading

@@ -70,27 +70,27 @@ final class LLMTests: XCTestCase {
 
     // MARK: - Model Path Tests
 
-    func testModelFileExtension() {
-        let modelName = "gemma-3-4b-it-Q4_K_M.gguf"
+    func testModelDirectoryName() {
+        let modelName = "gemma-4-e2b-it-4bit"
 
-        XCTAssertTrue(modelName.hasSuffix(".gguf"))
+        XCTAssertTrue(modelName.contains("gemma"))
     }
 
     func testExtractModelNameFromPath() {
-        let fullPath = "/path/to/models/gemma-3-4b-it-Q4_K_M.gguf"
+        let fullPath = "/path/to/models/gemma-4-e2b-it-4bit"
         let url = URL(fileURLWithPath: fullPath)
         let filename = url.lastPathComponent
 
-        XCTAssertEqual(filename, "gemma-3-4b-it-Q4_K_M.gguf")
+        XCTAssertEqual(filename, "gemma-4-e2b-it-4bit")
     }
 
     // MARK: - Model Configuration Tests
 
     func testDefaultModelName() {
-        let defaultModel = "gemma-3-4b-it-Q4_K_M.gguf"
+        let defaultModel = "gemma-4-e2b-it-4bit"
 
         XCTAssertTrue(defaultModel.contains("gemma"))
-        XCTAssertTrue(defaultModel.hasSuffix(".gguf"))
+        XCTAssertTrue(defaultModel.contains("4bit"))
     }
 
     func testModelQuantizationTypes() {

@@ -318,7 +318,7 @@ open class LLM: ObservableObject {
         let modelName = path.lowercased()
 
         // Detect if this is a VLM model directory
-        // Note: Gemma 3 models are multimodal (vision+text) in MLX and must use VLMModelFactory
+        // Note: Gemma 3/4 models are multimodal (vision+text) in MLX and must use VLMModelFactory
         // Gemma 3n is text-only in mlx-swift-lm (no VLM support yet) — must NOT match as VLM
         let isGemma3n = modelName.contains("gemma-3n") || modelName.contains("gemma3n")
         self.isVLM = modelName.contains("-vlm") || modelName.contains("vlm-") ||
@@ -327,10 +327,11 @@ open class LLM: ObservableObject {
                      modelName.contains("qwen2-vl") ||
                      modelName.contains("qwen3.5") || modelName.contains("qwen3_5") ||
                      (!isGemma3n && (modelName.contains("gemma-3") || modelName.contains("gemma3"))) ||
+                     modelName.contains("gemma-4") || modelName.contains("gemma4") ||
                      modelName.contains("paligemma")
 
         // Auto-select template based on model name
-        if modelName.contains("gemma-3") || modelName.contains("gemma3") || modelName.contains("gemma-2") || modelName.contains("gemma2") {
+        if modelName.contains("gemma-4") || modelName.contains("gemma4") || modelName.contains("gemma-3") || modelName.contains("gemma3") || modelName.contains("gemma-2") || modelName.contains("gemma2") {
             print("🔍 [INIT] Detected Gemma model: \(modelName)")
             let t = Template.gemma()
             self.template = t
