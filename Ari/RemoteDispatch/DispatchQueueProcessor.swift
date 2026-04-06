@@ -313,6 +313,12 @@ class DispatchQueueProcessor: ObservableObject {
             print("⚠️ [Queue] Rejected prompt with no sourceDeviceID")
             return false
         }
+        // Validate deviceID format to prevent path traversal (must be alphanumeric/hyphens only)
+        let allowedCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        guard deviceID.unicodeScalars.allSatisfy({ allowedCharacters.contains($0) }) else {
+            print("⚠️ [Queue] Rejected prompt with invalid deviceID format")
+            return false
+        }
         // Always trust prompts from this device
         if deviceID == DeviceIdentification.deviceID {
             return true

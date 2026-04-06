@@ -91,7 +91,7 @@ class EncryptionManager {
         let directory = destinationURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        try encryptedData.write(to: destinationURL)
+        try encryptedData.write(to: destinationURL, options: [.atomic, .completeFileProtection])
     }
 
     /// Decrypts a file and returns the data

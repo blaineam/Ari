@@ -3037,10 +3037,18 @@ extension CloudModelClient {
         )
     }
 
-    /// Downloads video from URL
+    /// Downloads video from URL (validated against trusted Grok/xAI domains)
     func downloadGrokVideo(from urlString: String) async throws -> Data {
-        guard let url = URL(string: urlString) else {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased() else {
             throw ModelError.invalidURL
+        }
+
+        // Only allow HTTPS to trusted xAI domains to prevent SSRF
+        guard scheme == "https",
+              host == "api.x.ai" || host.hasSuffix(".x.ai") || host.hasSuffix(".grok.com") else {
+            throw ModelError.apiError("Video download URL is not from a trusted xAI domain")
         }
 
         let (data, response) = try await PinnedSession.shared.data(from: url)
@@ -3298,7 +3306,7 @@ extension CloudModelClient {
                    let video = firstSample["video"] as? [String: Any],
                    let videoUri = video["uri"] as? String {
 
-                    print("✅ Veo 3.1 video generation complete, downloading from URI: \(videoUri)")
+                    print("✅ Veo 3.1 video generation complete, downloading video")
                     onProgress?("downloading")
 
                     // Download the video from the URI
