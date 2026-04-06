@@ -35,11 +35,7 @@ struct LSPServerConfig {
         if let found = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) {
             return found
         }
-        // Try `which` as last resort
-        let result = try? Process.execute("/usr/bin/which", arguments: [command])
-        if let data = result, let path = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty {
-            return path
-        }
+        // Do not fall back to `which` — it trusts PATH which may be compromised
         return nil
     }
 

@@ -227,7 +227,7 @@ class iCloudManager {
             let directory = iCloudURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-            try jsonData.write(to: iCloudURL)
+            try jsonData.write(to: iCloudURL, options: [.atomic, .completeFileProtection])
             print("✅ Migrated conversations to iCloud")
 
         } catch {
@@ -303,7 +303,7 @@ class iCloudManager {
             let directory = iCloudURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-            try encryptedData.write(to: iCloudURL)
+            try encryptedData.write(to: iCloudURL, options: [.atomic, .completeFileProtection])
             print("✅ Migrated private conversations to iCloud")
 
         } catch {

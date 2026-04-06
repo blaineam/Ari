@@ -536,7 +536,15 @@ class MCPClient: ObservableObject {
         }
 
         if let custom = config.customHeaders {
+            // Block security-sensitive headers that could enable request smuggling
+            let forbidden: Set<String> = ["host", "transfer-encoding", "content-length",
+                                          "content-encoding", "connection", "upgrade",
+                                          "authorization", "mcp-protocol-version", "mcp-session-id"]
             for (key, value) in custom {
+                guard !forbidden.contains(key.lowercased()) else {
+                    print("[MCP] Blocked forbidden custom header: \(key)")
+                    continue
+                }
                 request.setValue(value, forHTTPHeaderField: key)
             }
         }

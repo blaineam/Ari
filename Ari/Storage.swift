@@ -61,7 +61,7 @@ public class Storage {
             }
 
             // Write data using FileHandle to ensure proper synchronization
-            FileManager.default.createFile(atPath: url.path, contents: nil, attributes: nil)
+            FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
             let fileHandle = try FileHandle(forWritingTo: url)
             defer {
                 try? fileHandle.close()

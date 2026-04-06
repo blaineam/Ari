@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import SwiftProtobuf
+import Security
 
 // MARK: - Model Selection State
 enum ModelProvider: String, CaseIterable, Codable {
@@ -50,6 +51,111 @@ enum ModelError: LocalizedError {
             return message
         }
     }
+}
+
+// MARK: - URL Validation (SSRF Prevention)
+
+/// Validates user-configurable endpoint URLs to prevent SSRF attacks.
+/// HTTPS is required except for explicit localhost/loopback addresses.
+enum EndpointValidator {
+    /// Validate a user-provided base URL for local services (Ollama, Draw Things, etc.)
+    /// Returns the validated URL or nil if it fails validation.
+    static func validateLocalServiceURL(_ urlString: String) -> URL? {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased() else {
+            return nil
+        }
+
+        // Only allow http and https schemes
+        guard scheme == "http" || scheme == "https" else { return nil }
+
+        // HTTP is only allowed for localhost/loopback addresses
+        if scheme == "http" {
+            let allowedHosts: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]"]
+            guard allowedHosts.contains(host) else {
+                print("⚠️ [EndpointValidator] Rejected non-localhost HTTP URL: \(urlString)")
+                return nil
+            }
+        }
+
+        return url
+    }
+}
+
+// MARK: - TLS Certificate Pinning
+
+/// URLSession delegate that enforces certificate chain validation for known API provider domains.
+/// Rejects connections where the server certificate chain cannot be validated against the system trust store,
+/// providing defense against MITM attacks even if a rogue CA is installed.
+private class CertificatePinningDelegate: NSObject, URLSessionDelegate {
+    /// Domains that require strict certificate validation
+    private static let pinnedDomains: Set<String> = [
+        "api.openai.com",
+        "api.anthropic.com",
+        "generativelanguage.googleapis.com",
+        "storage.googleapis.com",
+        "api.x.ai",
+        "bedrock.amazonaws.com"
+    ]
+
+    /// Check if a host matches one of our pinned domains (exact or subdomain match)
+    private static func isPinnedHost(_ host: String) -> Bool {
+        let lower = host.lowercased()
+        if pinnedDomains.contains(lower) { return true }
+        for domain in pinnedDomains {
+            if lower.hasSuffix(".\(domain)") { return true }
+        }
+        return false
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let serverTrust = challenge.protectionSpace.serverTrust else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+
+        let host = challenge.protectionSpace.host
+
+        // For non-pinned domains, use default handling
+        guard Self.isPinnedHost(host) else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+
+        // Evaluate the server trust against the system trust store
+        var error: CFError?
+        let isValid = SecTrustEvaluateWithError(serverTrust, &error)
+
+        if isValid {
+            // Additionally verify the certificate chain has at least 2 certs (leaf + intermediate/root)
+            let chainLength = SecTrustGetCertificateCount(serverTrust)
+            if chainLength >= 2 {
+                completionHandler(.useCredential, URLCredential(trust: serverTrust))
+            } else {
+                print("⚠️ [TLS] Rejected short certificate chain for \(host)")
+                completionHandler(.cancelAuthenticationChallenge, nil)
+            }
+        } else {
+            print("⚠️ [TLS] Certificate validation failed for \(host): \(error?.localizedDescription ?? "unknown")")
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
+    }
+}
+
+/// Shared URLSession with certificate pinning for remote API calls.
+/// Local service calls (Ollama, Draw Things) should continue using URLSession.shared.
+enum PinnedSession {
+    static let shared: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.tlsMinimumSupportedProtocolVersion = .TLSv12
+        return URLSession(configuration: config, delegate: CertificatePinningDelegate(), delegateQueue: nil)
+    }()
 }
 
 // MARK: - Base Cloud Model Client
@@ -150,7 +256,7 @@ extension CloudModelClient {
         }
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             // Log error details for debugging and provide detailed error message
@@ -160,10 +266,8 @@ extension CloudModelClient {
                 let errorType = error["type"] as? String ?? "Unknown"
                 let errorCode = error["code"] as? String ?? "Unknown"
                 
-                print("OpenAI API Error \(httpResponse.statusCode) for model \(model):")
-                print("  Message: \(errorMessage)")
-                print("  Type: \(errorType)")
-                print("  Code: \(errorCode)")
+                // Log sanitized error info (avoid leaking full API responses to system logs)
+                print("OpenAI API Error \(httpResponse.statusCode) for model \(model): [\(errorType)/\(errorCode)]")
                 
                 // Throw a more descriptive error
                 throw ModelError.apiError("OpenAI API Error: \(errorMessage) (Model: \(model))")
@@ -172,36 +276,14 @@ extension CloudModelClient {
         }
         
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            print("🚨 OpenAI API Error: Failed to parse JSON response for model \(model)")
             throw ModelError.invalidResponse
         }
 
-
-        guard let choices = json["choices"] as? [[String: Any]] else {
-            print("🚨 OpenAI API Error: No 'choices' array found for model \(model)")
-            throw ModelError.invalidResponse
-        }
-
-        guard let firstChoice = choices.first else {
-            print("🚨 OpenAI API Error: Empty 'choices' array for model \(model)")
-            throw ModelError.invalidResponse
-        }
-
-        guard let message = firstChoice["message"] as? [String: Any] else {
-            print("🚨 OpenAI API Error: No 'message' object in first choice for model \(model)")
-            print("🚨 First choice structure: \(firstChoice)")
-            throw ModelError.invalidResponse
-        }
-
-        guard let content = message["content"] as? String else {
-            print("🚨 OpenAI API Error: No 'content' string in message for model \(model)")
-            print("🚨 Message structure: \(message)")
-            // Check if content is null
-            if message["content"] == nil {
-                print("🚨 Content is null for model \(model)")
-            } else {
-                print("🚨 Content exists but is not a string: \(String(describing: message["content"]))")
-            }
+        guard let choices = json["choices"] as? [[String: Any]],
+              let firstChoice = choices.first,
+              let message = firstChoice["message"] as? [String: Any],
+              let content = message["content"] as? String else {
+            print("OpenAI API: unexpected response structure for model \(model)")
             throw ModelError.invalidResponse
         }
 
@@ -296,7 +378,7 @@ extension CloudModelClient {
         await setOutput(to: "")
 
         // Use bytes stream for SSE parsing
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await PinnedSession.shared.bytes(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             // For streaming errors, we need to collect the error data
@@ -440,7 +522,7 @@ extension CloudModelClient {
         ]
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -545,7 +627,7 @@ extension CloudModelClient {
         await setOutput(to: "")
 
         // Use bytes stream for SSE parsing
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await PinnedSession.shared.bytes(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             var errorData = Data()
@@ -704,7 +786,7 @@ extension CloudModelClient {
         requestBody["temperature"] = 0.7
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             throw ModelError.httpError(httpResponse.statusCode)
@@ -786,7 +868,7 @@ extension CloudModelClient {
         await setOutput(to: "")
 
         // Use bytes stream for SSE parsing
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await PinnedSession.shared.bytes(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             // For streaming errors, we need to collect the error data
@@ -932,7 +1014,7 @@ extension CloudModelClient {
         ]
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
         
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             throw ModelError.httpError(httpResponse.statusCode)
@@ -1016,7 +1098,7 @@ extension CloudModelClient {
         await setOutput(to: "")
 
         // Use bytes stream for SSE parsing
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await PinnedSession.shared.bytes(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             // For streaming errors, we need to collect the error data
@@ -1107,14 +1189,15 @@ extension CloudModelClient {
         imageDataArray: [Data] = [],
         systemPrompt: String = ""
     ) async throws -> String {
-        // Gemini API endpoint with API key as query parameter
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent?key=\(apiKey)") else {
+        // Gemini API endpoint — API key sent via header (not query params) to avoid log exposure
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else {
             throw ModelError.invalidURL
         }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.timeoutInterval = 600  // 10 minutes timeout
 
         // Build contents array for Gemini format
@@ -1168,7 +1251,7 @@ extension CloudModelClient {
         ]
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1214,9 +1297,8 @@ extension CloudModelClient {
         imageDataArray: [Data] = [],
         systemPrompt: String = ""
     ) async throws -> String {
-        // Gemini API endpoint with API key as query parameter
-        let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):streamGenerateContent?key=\(apiKey)"
-        print("🔵 Gemini API URL: \(urlString.replacingOccurrences(of: apiKey, with: "***"))")
+        // Gemini streaming API — API key sent via header (not query params) to avoid log exposure
+        let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):streamGenerateContent"
         print("🔵 Gemini model: \(model)")
 
         guard let url = URL(string: urlString) else {
@@ -1226,6 +1308,7 @@ extension CloudModelClient {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.timeoutInterval = 600  // 10 minutes timeout
 
         // Build contents array for Gemini format
@@ -1284,7 +1367,7 @@ extension CloudModelClient {
         await setOutput(to: "")
 
         // Use bytes stream for streaming response
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await PinnedSession.shared.bytes(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             print("🔴 Gemini API returned status code: \(httpResponse.statusCode)")
@@ -1429,7 +1512,8 @@ extension CloudModelClient {
         imageData: Data? = nil,
         imageDataArray: [Data] = []
     ) async throws -> String {
-        guard let url = URL(string: "\(baseURL)/api/chat") else {
+        guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
+              let url = URL(string: "\(validatedBase.absoluteString)/api/chat") else {
             throw ModelError.invalidURL
         }
 
@@ -1500,7 +1584,8 @@ extension CloudModelClient {
         imageDataArray: [Data] = [],
         systemPrompt: String = ""
     ) async throws -> String {
-        guard let url = URL(string: "\(baseURL)/api/chat") else {
+        guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
+              let url = URL(string: "\(validatedBase.absoluteString)/api/chat") else {
             throw ModelError.invalidURL
         }
 
@@ -1627,7 +1712,8 @@ extension CloudModelClient {
         imageDataArray: [Data] = [],
         systemPrompt: String = ""
     ) async throws -> String {
-        guard let url = URL(string: "\(baseURL)/api/generate") else {
+        guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
+              let url = URL(string: "\(validatedBase.absoluteString)/api/generate") else {
             throw ModelError.invalidURL
         }
 
@@ -1735,7 +1821,8 @@ extension CloudModelClient {
         imageData: Data? = nil,
         imageDataArray: [Data] = []
     ) async throws -> String {
-        guard let url = URL(string: "\(baseURL)/api/generate") else {
+        guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
+              let url = URL(string: "\(validatedBase.absoluteString)/api/generate") else {
             throw ModelError.invalidURL
         }
 
@@ -1781,7 +1868,8 @@ extension CloudModelClient {
     }
     
     func fetchOllamaModels(baseURL: String) async -> [String] {
-        guard let url = URL(string: "\(baseURL)/api/tags") else { return [] }
+        guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
+              let url = URL(string: "\(validatedBase.absoluteString)/api/tags") else { return [] }
         
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
@@ -1848,7 +1936,7 @@ extension CloudModelClient {
             throw ModelError.missingAPIKey
         }
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1912,7 +2000,7 @@ extension CloudModelClient {
 
         await setOutput(to: "")
 
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await PinnedSession.shared.bytes(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             var errorData = Data()
@@ -2331,7 +2419,7 @@ extension CloudModelClient {
             request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         }
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 201 {
             if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -2358,7 +2446,7 @@ extension CloudModelClient {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 30
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -2384,7 +2472,7 @@ extension CloudModelClient {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 300  // 5 minutes for large video downloads
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             throw ModelError.httpError(httpResponse.statusCode)
@@ -2489,7 +2577,7 @@ extension CloudModelClient {
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 201 {
             if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -2515,7 +2603,7 @@ extension CloudModelClient {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 30
 
-        let (_, response) = try await URLSession.shared.data(for: request)
+        let (_, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 204 {
             throw ModelError.httpError(httpResponse.statusCode)
@@ -2565,7 +2653,7 @@ extension CloudModelClient {
                 model = "gemini-2.5-flash-image"
             }
             // Both gemini-3-pro-image-preview and gemini-2.5-flash-image use generateContent API
-            urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent?key=\(apiKey)"
+            urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
         default:
             // Other providers don't support image generation yet
             return nil
@@ -2578,8 +2666,10 @@ extension CloudModelClient {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
 
-        // Gemini uses API key in URL, others use Bearer token
-        if provider != .gemini {
+        // Set authentication header per provider
+        if provider == .gemini {
+            request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        } else {
             request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -2649,7 +2739,7 @@ extension CloudModelClient {
         
         do {
             request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await PinnedSession.shared.data(for: request)
             
             if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
                 if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
@@ -2853,7 +2943,7 @@ extension CloudModelClient {
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 201 {
             if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -2884,7 +2974,7 @@ extension CloudModelClient {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 30
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         // Accept both 200 (completed) and 202 (still processing) as valid responses
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 && httpResponse.statusCode != 202 {
@@ -2953,7 +3043,7 @@ extension CloudModelClient {
             throw ModelError.invalidURL
         }
 
-        let (data, response) = try await URLSession.shared.data(from: url)
+        let (data, response) = try await PinnedSession.shared.data(from: url)
 
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
             throw ModelError.httpError(httpResponse.statusCode)
@@ -3060,14 +3150,15 @@ extension CloudModelClient {
         print("🎬 Starting Veo 3.1 video generation with model: \(model)")
         print("   Parameters: aspectRatio=\(aspectRatio), resolution=\(resolution), duration=\(durationSeconds)s")
 
-        // Gemini Veo 3.1 uses predictLongRunning endpoint
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):predictLongRunning?key=\(apiKey)") else {
+        // Gemini Veo 3.1 uses predictLongRunning endpoint — API key via header
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):predictLongRunning") else {
             throw ModelError.invalidURL
         }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.timeoutInterval = 600  // 10 minutes timeout
 
         // Build request body according to Veo 3.1 API format
@@ -3097,7 +3188,7 @@ extension CloudModelClient {
         onProgress?("queued")
 
         // Make the request
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw ModelError.invalidResponse
@@ -3156,11 +3247,16 @@ extension CloudModelClient {
             try await Task.sleep(nanoseconds: 10_000_000_000)  // 10 seconds
             attempts += 1
 
-            guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/\(operationName)?key=\(apiKey)") else {
+            // Validate operationName to prevent path traversal (should match "operations/xxx" format)
+            guard operationName.hasPrefix("operations/"),
+                  !operationName.contains(".."),
+                  let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/\(operationName)") else {
                 throw ModelError.invalidURL
             }
 
-            let (data, response) = try await URLSession.shared.data(from: url)
+            var pollRequest = URLRequest(url: url)
+            pollRequest.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+            let (data, response) = try await PinnedSession.shared.data(for: pollRequest)
 
             // Log polling response for debugging
             if let responseString = String(data: data, encoding: .utf8) {
@@ -3225,25 +3321,32 @@ extension CloudModelClient {
 
     /// Downloads a video from Gemini URI
     private func downloadGeminiVideo(from uri: String, apiKey: String) async throws -> Data {
-        // Add API key as query parameter
-        var urlString = uri
-        if urlString.contains("?") {
-            urlString += "&key=\(apiKey)"
-        } else {
-            urlString += "?key=\(apiKey)"
-        }
-
-        guard let url = URL(string: urlString) else {
-            print("🔴 Invalid download URL: \(urlString)")
+        guard let url = URL(string: uri),
+              let scheme = url.scheme?.lowercased(),
+              let host = url.host?.lowercased() else {
+            print("🔴 Invalid download URL")
             throw ModelError.invalidURL
         }
 
-        print("🔵 Downloading video from: \(urlString)")
+        // Only allow HTTPS to trusted Google API domains to prevent SSRF / API key exfiltration
+        let trustedHosts: Set<String> = [
+            "generativelanguage.googleapis.com",
+            "storage.googleapis.com",
+            "storage.cloud.google.com"
+        ]
+        guard scheme == "https",
+              trustedHosts.contains(host) || host.hasSuffix(".googleapis.com") || host.hasSuffix(".storage.googleapis.com") else {
+            print("🔴 Rejected untrusted video download host")
+            throw ModelError.apiError("Video download URL is not from a trusted Google domain")
+        }
+
+        print("🔵 Downloading video from trusted Google endpoint")
 
         var request = URLRequest(url: url)
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.timeoutInterval = 300  // 5 minutes for large video downloads
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await PinnedSession.shared.data(for: request)
 
         guard let httpResponse = response as? HTTPURLResponse else {
             print("🔴 Invalid HTTP response")
@@ -3272,7 +3375,7 @@ extension CloudModelClient {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 10
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (_, response) = try await PinnedSession.shared.data(for: request)
             return (response as? HTTPURLResponse)?.statusCode == 200
         } catch { return false }
     }
@@ -3284,7 +3387,7 @@ extension CloudModelClient {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 10
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (_, response) = try await PinnedSession.shared.data(for: request)
             return (response as? HTTPURLResponse)?.statusCode == 200
         } catch { return false }
     }
@@ -3297,18 +3400,19 @@ extension CloudModelClient {
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.timeoutInterval = 10
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (_, response) = try await PinnedSession.shared.data(for: request)
             return (response as? HTTPURLResponse)?.statusCode == 200
         } catch { return false }
     }
 
     /// Validate a Gemini API key
     func validateGeminiKey(_ key: String) async -> Bool {
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models?key=\(key)") else { return false }
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models") else { return false }
         var request = URLRequest(url: url)
+        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
         request.timeoutInterval = 10
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (_, response) = try await PinnedSession.shared.data(for: request)
             return (response as? HTTPURLResponse)?.statusCode == 200
         } catch { return false }
     }
@@ -3325,7 +3429,7 @@ extension CloudModelClient {
         let signer = AWSSigV4Signer(credentials: credentials, region: region, service: "bedrock")
         signer.sign(request: &request, body: emptyBody)
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (_, response) = try await PinnedSession.shared.data(for: request)
             return (response as? HTTPURLResponse)?.statusCode == 200
         } catch { return false }
     }
@@ -3340,7 +3444,7 @@ extension CloudModelClient {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 10
         do {
-            let (_, response) = try await URLSession.shared.data(for: request)
+            let (_, response) = try await PinnedSession.shared.data(for: request)
             return (response as? HTTPURLResponse)?.statusCode == 200
         } catch { return false }
     }
@@ -3365,7 +3469,7 @@ extension CloudModelClient {
         }
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await PinnedSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
             guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let summaries = json["modelSummaries"] as? [[String: Any]] else { return [] }

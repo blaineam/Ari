@@ -263,10 +263,21 @@ struct PassphraseManagementView: View {
 
     private func copyToClipboard() {
         #if os(iOS)
-        UIPasteboard.general.string = currentPassphrase
+        // Use expiring pasteboard item — auto-clears after 60 seconds
+        UIPasteboard.general.setItems(
+            [[UIPasteboard.typeAutomatic: currentPassphrase]],
+            options: [.expirationDate: Date().addingTimeInterval(60)]
+        )
         #elseif os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(currentPassphrase, forType: .string)
+        // Auto-clear clipboard after 60 seconds (macOS has no native expiration API)
+        let changeCount = NSPasteboard.general.changeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+            if NSPasteboard.general.changeCount == changeCount {
+                NSPasteboard.general.clearContents()
+            }
+        }
         #endif
         showCopiedAlert = true
     }
