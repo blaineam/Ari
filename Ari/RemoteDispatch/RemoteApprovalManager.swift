@@ -130,7 +130,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             let encoder = JSONEncoder()
             encoder.outputFormatting = .prettyPrinted  // Easier to debug iCloud sync issues
             let data = try encoder.encode(request)
-            try data.write(to: url, options: .atomic)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
             print("🔔 [RemoteApproval] Posted approval request \(request.id) with \(remoteToolCalls.count) tool call(s):")
             for (i, tc) in remoteToolCalls.enumerated() {
                 print("  [\(i)] \(tc.tool): \(tc.description) | cmd=\(tc.command ?? "nil") path=\(tc.path ?? "nil")")
@@ -221,7 +221,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
                 // Write to local file so checkForResponse() picks it up on next poll
                 let url = approvalFileURL(for: request.id)
                 if let responseData = try? JSONEncoder().encode(request) {
-                    try? responseData.write(to: url, options: .atomic)
+                    try? responseData.write(to: url, options: [.atomic, .completeFileProtection])
                 }
                 return
             }
@@ -307,7 +307,7 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
         do {
             let data = try JSONEncoder().encode(request)
-            try data.write(to: url, options: .atomic)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
             print("🔔 [RemoteApproval] Responded to \(requestID): \(response.rawValue)")
             // Signal executor device via CloudKit push with embedded payload for instant delivery
             CloudKitSignalService.shared.sendSignal(type: "approval", contextID: requestID.uuidString, payloadJSON: data)

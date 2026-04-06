@@ -9958,10 +9958,7 @@ struct ChatView: View {
         print("🖼️ Conversation provider: \(conversationProvider.rawValue)")
         print("🖼️ Conversation model: \(conversationModel)")
         print("🖼️ Global useSelectedModel: \(useSelectedModel)")
-        print("🖼️ Global selectedCloudProvider: \(selectedCloudProvider.rawValue)")
-        print("🖼️ Global selectedGrokModel: \(selectedGrokModel)")
-        print("🖼️ Grok API Key configured: \(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) != nil && !(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) ?? "").isEmpty)")
-        print("🖼️ ========================================")
+        print("🖼️ Image generation: provider=\(selectedCloudProvider.rawValue) model=\(selectedGrokModel)")
 
         // Determine which provider to use for image generation
         var imageProvider: ModelProvider = .openai
@@ -10055,11 +10052,7 @@ struct ChatView: View {
             }
         }
 
-        print("🖼️ ======== FINAL IMAGE GENERATION DECISION ========")
-        print("🖼️ Will use provider: \(imageProvider.rawValue)")
-        print("🖼️ Will use model: \(imageModel)")
-        print("🖼️ API key exists: \(apiKey != nil && !(apiKey ?? "").isEmpty)")
-        print("🖼️ Provider explicitly selected: \(providerExplicitlySelected)")
+        print("🖼️ Image generation: provider=\(imageProvider.rawValue) model=\(imageModel)")
         print("🖼️ ==================================================")
 
         // Check if we have a valid API key or local service
