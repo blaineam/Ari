@@ -1176,7 +1176,7 @@ struct QuickLookImageView: UIViewControllerRepresentable {
                 do {
                     let (data, _) = try await PinnedSession.shared.data(from: url)
                     let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
-                    try data.write(to: tempURL)
+                    try data.write(to: tempURL, options: [.atomic, .completeFileProtection])
                     await MainActor.run {
                         context.coordinator.localURL = tempURL
                         controller.reloadData()
