@@ -295,7 +295,7 @@ struct LocalVideoView: View {
 
                 let tempURL = FileManager.default.temporaryDirectory
                     .appendingPathComponent("video_\(UUID().uuidString).mp4")
-                try decryptedData.write(to: tempURL)
+                try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
 
                 DispatchQueue.main.async {
                     self.player = AVPlayer(url: tempURL)
@@ -419,7 +419,7 @@ struct VideoThumbnailView: View {
                 let decryptedData = try EncryptionManager.shared.decrypt(encryptedData)
                 let tempURL = FileManager.default.temporaryDirectory
                     .appendingPathComponent("thumb_\(UUID().uuidString).mp4")
-                try decryptedData.write(to: tempURL)
+                try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
                 videoURL = tempURL
             } catch {
                 await MainActor.run {
@@ -545,7 +545,7 @@ struct MessageView: View {
                                    let decryptedData = try? EncryptionManager.shared.decrypt(encryptedData) {
                                     let tempURL = FileManager.default.temporaryDirectory
                                         .appendingPathComponent("drag_\(UUID().uuidString).png")
-                                    try? decryptedData.write(to: tempURL)
+                                    try? decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
                                     return NSItemProvider(object: tempURL as NSURL)
                                 }
                                 return NSItemProvider()
@@ -608,7 +608,7 @@ struct MessageView: View {
                                                let decryptedData = try? EncryptionManager.shared.decrypt(encryptedData) {
                                                 let tempURL = FileManager.default.temporaryDirectory
                                                     .appendingPathComponent("drag_\(UUID().uuidString).png")
-                                                try? decryptedData.write(to: tempURL)
+                                                try? decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
                                                 return NSItemProvider(object: tempURL as NSURL)
                                             }
                                             return NSItemProvider()
@@ -706,7 +706,7 @@ struct MessageView: View {
                                    let decryptedData = try? EncryptionManager.shared.decrypt(encryptedData) {
                                     let tempURL = FileManager.default.temporaryDirectory
                                         .appendingPathComponent("drag_\(UUID().uuidString).png")
-                                    try? decryptedData.write(to: tempURL)
+                                    try? decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
                                     return NSItemProvider(object: tempURL as NSURL)
                                 }
                                 return NSItemProvider()
@@ -966,7 +966,7 @@ struct MessageView: View {
                 // Save to temporary file
                 let tempDir = FileManager.default.temporaryDirectory
                 let tempURL = tempDir.appendingPathComponent("share_\(UUID().uuidString).png")
-                try decryptedData.write(to: tempURL)
+                try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
 
                 shareItem = tempURL
                 showShareSheet = true
@@ -1011,7 +1011,7 @@ struct MessageView: View {
                 // Save to temporary file
                 let tempDir = FileManager.default.temporaryDirectory
                 let tempURL = tempDir.appendingPathComponent("share_\(UUID().uuidString).mp4")
-                try decryptedData.write(to: tempURL)
+                try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
 
                 shareItem = tempURL
                 showShareSheet = true
@@ -1041,7 +1041,7 @@ struct MessageView: View {
                 // Save to temporary file
                 let tempDir = FileManager.default.temporaryDirectory
                 let tempURL = tempDir.appendingPathComponent("preview_\(UUID().uuidString).png")
-                try decryptedData.write(to: tempURL)
+                try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
 
                 #if os(iOS)
                 print("📸 Setting previewURL (private) to show QuickLook sheet")
@@ -1174,9 +1174,9 @@ struct QuickLookImageView: UIViewControllerRepresentable {
             // Download remote image
             Task {
                 do {
-                    let (data, _) = try await URLSession.shared.data(from: url)
+                    let (data, _) = try await PinnedSession.shared.data(from: url)
                     let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
-                    try data.write(to: tempURL)
+                    try data.write(to: tempURL, options: [.atomic, .completeFileProtection])
                     await MainActor.run {
                         context.coordinator.localURL = tempURL
                         controller.reloadData()

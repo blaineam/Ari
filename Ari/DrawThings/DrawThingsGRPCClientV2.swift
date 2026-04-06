@@ -25,9 +25,21 @@ class DrawThingsGRPCClientV2 {
     // No hardcoded model - build config dynamically
     
     init(baseURL: String = "http://127.0.0.1:7888", sharedSecret: String? = nil) {
+        // Validate URL: only allow localhost/loopback for HTTP
+        if let url = URL(string: baseURL),
+           let scheme = url.scheme?.lowercased(),
+           scheme == "http" {
+            let host = url.host?.lowercased() ?? ""
+            let allowed: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]"]
+            if !allowed.contains(host) {
+                print("⚠️ [DrawThings] Rejected non-localhost HTTP URL, using default")
+                self.baseURL = "http://127.0.0.1:7888"
+                self.sharedSecret = sharedSecret
+                return
+            }
+        }
         self.baseURL = baseURL
         self.sharedSecret = sharedSecret
-       // print("DrawThingsGRPCClientV2: Initialized with baseURL: '\(baseURL)'")
     }
     
     /// Fetch available models using the Echo endpoint

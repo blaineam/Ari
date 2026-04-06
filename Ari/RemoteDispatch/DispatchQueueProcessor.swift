@@ -183,7 +183,7 @@ class DispatchQueueProcessor: ObservableObject {
             // This ensures ALL write paths are safe, not just enqueue/updatePrompt
             let encryptedQueue = queue.map { encryptIfPrivate($0) }
             let data = try encoder.encode(encryptedQueue)
-            try data.write(to: url, options: .atomic)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
             // Signal other devices via CloudKit push with embedded payload for instant delivery
             // (skip payload for large queues with image data to stay under CKRecord limits)
             CloudKitSignalService.shared.sendSignal(type: "queue", payloadJSON: data.count < 90_000 ? data : nil)
@@ -304,6 +304,58 @@ class DispatchQueueProcessor: ObservableObject {
         saveQueue(queue)
     }
 
+    // MARK: - Device Authorization
+
+    /// Verify that a prompt's source device is a known registered device in the AriHelpers registry.
+    /// This prevents unauthorized devices (e.g. an attacker with iCloud container access) from injecting commands.
+    private func isAuthorizedDevice(_ deviceID: String?) -> Bool {
+        guard let deviceID = deviceID, !deviceID.isEmpty else {
+            print("⚠️ [Queue] Rejected prompt with no sourceDeviceID")
+            return false
+        }
+        // Validate deviceID format to prevent path traversal (must be alphanumeric/hyphens only)
+        let allowedCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        guard deviceID.unicodeScalars.allSatisfy({ allowedCharacters.contains($0) }) else {
+            print("⚠️ [Queue] Rejected prompt with invalid deviceID format")
+            return false
+        }
+        // Always trust prompts from this device
+        if deviceID == DeviceIdentification.deviceID {
+            return true
+        }
+        // Check if the device has a heartbeat file in the AriHelpers registry directory
+        // (only devices running the app under this iCloud account create heartbeat files)
+        guard let containerURL = iCloudManager.shared.getICloudContainerURL() else {
+            return false
+        }
+        let heartbeatFile = containerURL
+            .appendingPathComponent("AriHelpers")
+            .appendingPathComponent("AriHelper_\(deviceID).json")
+        let exists = FileManager.default.fileExists(atPath: heartbeatFile.path)
+        if !exists {
+            print("⚠️ [Queue] Rejected prompt from unregistered device: \(deviceID)")
+        }
+        return exists
+    }
+
+    /// Stricter authorization for code session control commands — device must be online (heartbeat < 5 min)
+    private func isAuthorizedForControl(_ deviceID: String?) -> Bool {
+        guard isAuthorizedDevice(deviceID) else { return false }
+        guard let deviceID = deviceID else { return false }
+        if deviceID == DeviceIdentification.deviceID { return true }
+        // Verify the device is actively online (not a stale heartbeat from a stolen/compromised device)
+        let registeredDevices = AriHelpersRegistry.shared.registeredDevices
+        guard let device = registeredDevices.first(where: { $0.id == deviceID }) else {
+            print("⚠️ [Queue] Rejected control command from offline device: \(deviceID)")
+            return false
+        }
+        guard device.isOnline else {
+            print("⚠️ [Queue] Rejected control command from stale device: \(deviceID) (last heartbeat: \(device.lastHeartbeat))")
+            return false
+        }
+        return true
+    }
+
     // MARK: - Processing
 
     // MARK: - CloudKit Signal Fast Path
@@ -406,6 +458,16 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     private func processPrompt(_ prompt: QueuedPrompt) async {
+        // Verify the prompt comes from an authorized (registered) device
+        guard isAuthorizedDevice(prompt.sourceDeviceID) else {
+            var rejected = prompt
+            rejected.status = .failed
+            rejected.error = "Rejected: source device not authorized"
+            rejected.completedAt = Date()
+            updatePrompt(rejected)
+            return
+        }
+
         // Force iCloud to give us the latest queue file before checking cancel status
         // This is critical: the sender (iOS) may have cancelled while we were processing the previous prompt
         await forceRefreshQueueFile()
@@ -657,6 +719,16 @@ class DispatchQueueProcessor: ObservableObject {
     /// Process a remote code session control command sent from another device (e.g. iOS → macOS).
     #if os(macOS)
     private func processCodeSessionControl(_ control: QueuedPrompt.CodeSessionControl, prompt: inout QueuedPrompt) async {
+        // Code session controls require stricter authorization — device must be online
+        guard isAuthorizedForControl(prompt.sourceDeviceID) else {
+            prompt.status = .failed
+            prompt.error = "Rejected: device not authorized for code session control"
+            prompt.completedAt = Date()
+            updatePrompt(prompt)
+            print("🛑 [Queue] Blocked unauthorized code session control: \(control.action.rawValue) from \(prompt.sourceDeviceID ?? "unknown")")
+            return
+        }
+
         let session = CodeSessionManager.shared
         switch control.action {
         case .setMode:

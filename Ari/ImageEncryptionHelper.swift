@@ -43,10 +43,10 @@ class ImageEncryptionHelper {
         if isPrivate {
             // Encrypt the image data
             let encryptedData = try EncryptionManager.shared.encrypt(imageData)
-            try encryptedData.write(to: fileURL)
+            try encryptedData.write(to: fileURL, options: [.atomic, .completeFileProtection])
         } else {
             // Save normally
-            try imageData.write(to: fileURL)
+            try imageData.write(to: fileURL, options: [.atomic, .completeFileProtection])
         }
 
         return fileName
@@ -115,10 +115,10 @@ class ImageEncryptionHelper {
         if isPrivate {
             // Encrypt the image data
             let encryptedData = try EncryptionManager.shared.encrypt(imageData)
-            try encryptedData.write(to: fileURL)
+            try encryptedData.write(to: fileURL, options: [.atomic, .completeFileProtection])
         } else {
             // Save normally
-            try imageData.write(to: fileURL)
+            try imageData.write(to: fileURL, options: [.atomic, .completeFileProtection])
         }
 
         return fileName
@@ -189,10 +189,10 @@ class ImageEncryptionHelper {
         if isPrivate {
             // Encrypt the image data (with metadata)
             let encryptedData = try EncryptionManager.shared.encrypt(imageDataWithMetadata)
-            try encryptedData.write(to: fileURL)
+            try encryptedData.write(to: fileURL, options: [.atomic, .completeFileProtection])
         } else {
             // Save normally
-            try imageDataWithMetadata.write(to: fileURL)
+            try imageDataWithMetadata.write(to: fileURL, options: [.atomic, .completeFileProtection])
         }
 
         return filename
@@ -290,10 +290,10 @@ class ImageEncryptionHelper {
         if isPrivate {
             // Encrypt the document data
             let encryptedData = try EncryptionManager.shared.encrypt(contentData)
-            try encryptedData.write(to: fileURL)
+            try encryptedData.write(to: fileURL, options: [.atomic, .completeFileProtection])
         } else {
             // Save normally
-            try contentData.write(to: fileURL)
+            try contentData.write(to: fileURL, options: [.atomic, .completeFileProtection])
         }
 
         return fileName
@@ -343,10 +343,10 @@ class ImageEncryptionHelper {
         if isPrivate {
             // Encrypt the video data
             let encryptedData = try EncryptionManager.shared.encrypt(data)
-            try encryptedData.write(to: fileURL)
+            try encryptedData.write(to: fileURL, options: [.atomic, .completeFileProtection])
         } else {
             // Save normally
-            try data.write(to: fileURL)
+            try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
         }
 
         print("🎬 Saved video: \(filename) (encrypted: \(isPrivate))")
@@ -370,10 +370,10 @@ class ImageEncryptionHelper {
         if isPrivate {
             // Encrypt the thumbnail data
             let encryptedData = try EncryptionManager.shared.encrypt(data)
-            try encryptedData.write(to: fileURL)
+            try encryptedData.write(to: fileURL, options: [.atomic, .completeFileProtection])
         } else {
             // Save normally
-            try data.write(to: fileURL)
+            try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
         }
 
         print("🎬 Saved video thumbnail: \(filename) (encrypted: \(isPrivate))")
@@ -434,7 +434,7 @@ class ImageEncryptionHelper {
 
         // Write to a temporary file
         let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("temp_video_\(UUID().uuidString).mp4")
-        try decryptedData.write(to: tempURL)
+        try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
 
         return tempURL
     }

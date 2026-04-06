@@ -122,7 +122,7 @@ struct AriVideoMediaItem: MediaItem, AriMediaItemWithFilename {
 
                 let tempURL = FileManager.default.temporaryDirectory
                     .appendingPathComponent("gallery_video_\(UUID().uuidString).mp4")
-                try decryptedData.write(to: tempURL)
+                try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
                 return tempURL
             } catch {
                 print("⚠️ Failed to prepare video for gallery: \(error)")
@@ -422,7 +422,7 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
             // For non-private images, copy to temp and share the file
             if !isPrivate {
                 let data = try Data(contentsOf: fileURL)
-                try data.write(to: tempURL, options: [.atomic])
+                try data.write(to: tempURL, options: [.atomic, .completeFileProtection])
 
                 // Verify the file was written
                 guard FileManager.default.fileExists(atPath: tempURL.path) else {
@@ -443,7 +443,7 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
             }
 
             // Write the decrypted data to temporary file
-            try decryptedData.write(to: tempURL, options: [.atomic])
+            try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
 
             // Verify the file was written
             guard FileManager.default.fileExists(atPath: tempURL.path) else {
@@ -480,7 +480,7 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
                 // For private images, decrypt first then read EXIF
                 if let decryptedData = try? ImageEncryptionHelper.shared.loadGeneratedImage(filename: filename, isPrivate: true) {
                     let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-                    try? decryptedData.write(to: tempURL)
+                    try? decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
                     prompt = ImageEncryptionHelper.shared.readUserPromptFromEXIF(imageURL: tempURL)
                     model = ImageEncryptionHelper.shared.readModelNameFromEXIF(imageURL: tempURL)
                     try? FileManager.default.removeItem(at: tempURL)
@@ -531,7 +531,7 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
             let tempURL = FileManager.default.temporaryDirectory
                 .appendingPathComponent("gallery_img_\(UUID().uuidString).\(ext)")
             do {
-                try decryptedData.write(to: tempURL)
+                try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
                 return tempURL
             } catch {
                 return nil

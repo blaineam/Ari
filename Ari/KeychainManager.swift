@@ -41,6 +41,14 @@ public final class KeychainManager {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Keys that hold highly sensitive material and should use stricter access control
+    /// (device-passcode-protected, non-syncable) when stored locally
+    private static let highSensitivityKeys: Set<String> = [
+        encryptionPassphraseKey,
+        encryptionPassphraseHistoryKey,
+        trialRegistrySecretKey
+    ]
+
     /// Store data in iCloud Keychain
     /// - Parameters:
     ///   - data: The data to store
@@ -60,6 +68,26 @@ public final class KeychainManager {
             // Enable iCloud Keychain sync
             kSecAttrSynchronizable as String: true
         ]
+
+        // For high-sensitivity keys, use access control that requires device passcode.
+        // kSecAttrAccessControl cannot be combined with kSecAttrSynchronizable, so these
+        // are stored locally only with stricter protection.
+        if Self.highSensitivityKeys.contains(key) {
+            query.removeValue(forKey: kSecAttrSynchronizable as String)
+            query.removeValue(forKey: kSecAttrAccessible as String)
+            var error: Unmanaged<CFError>?
+            if let accessControl = SecAccessControlCreateWithFlags(
+                kCFAllocatorDefault,
+                kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+                [],  // No biometric required (that would block background decryption)
+                &error
+            ) {
+                query[kSecAttrAccessControl as String] = accessControl
+            } else {
+                // Fall back to standard protection if access control creation fails
+                query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            }
+        }
 
         var status = SecItemAdd(query as CFDictionary, nil)
 
@@ -161,6 +189,12 @@ extension KeychainManager {
     // Encryption
     public static let encryptionPassphraseKey = "ari-encryption-passphrase"
     public static let encryptionPassphraseHistoryKey = "ari-encryption-passphrase-history"
+
+    // Licensing
+    public static let trialRegistrySecretKey = "ari-trial-registry-secret"
+
+    // MCP auth tokens (prefix — actual key is prefix + server UUID)
+    public static let mcpAuthTokenPrefix = "ari-mcp-auth-"
 
     // Migration flag
     public static let migrationCompletedKey = "ari-keychain-migration-v1"

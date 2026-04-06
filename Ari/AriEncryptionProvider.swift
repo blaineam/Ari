@@ -16,8 +16,19 @@ public final class AriEncryptionProvider: MediaStreamEncryptionProvider, @unchec
     /// Singleton instance
     public static let shared = AriEncryptionProvider()
 
-    /// Salt for deriving cache encryption key from passphrase
-    private let cacheSalt = "ari-mediastream-cache-v1"
+    /// Keychain key for the per-device random cache salt
+    private static let cacheSaltKeychainKey = "ari-mediastream-cache-salt"
+
+    /// Per-device random salt (generated once, stored in Keychain)
+    private lazy var cacheSalt: Data = {
+        if let existing = KeychainManager.shared.getData(forKey: Self.cacheSaltKeychainKey) {
+            return existing
+        }
+        var salt = Data(count: 16)
+        _ = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
+        KeychainManager.shared.setData(salt, forKey: Self.cacheSaltKeychainKey)
+        return salt
+    }()
 
     private init() {}
 
@@ -29,12 +40,14 @@ public final class AriEncryptionProvider: MediaStreamEncryptionProvider, @unchec
             throw AriEncryptionError.noPassphrase
         }
 
-        // Derive a cache-specific key using SHA256 of the passphrase + salt
-        // This way the cache key is different from the conversation encryption key
-        let passphraseData = passphrase.withUnsafeBytes { Data($0) }
-        let combined = passphraseData + Data(cacheSalt.utf8)
-        let hash = SHA256.hash(data: combined)
-        return SymmetricKey(data: hash)
+        // Derive a cache-specific key from the passphrase using HKDF with a per-device random salt.
+        // The passphrase is a 256-bit random key (not user-chosen), so a single HKDF expand is sufficient.
+        return HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: passphrase,
+            salt: cacheSalt,
+            info: Data("ari-cache-v2".utf8),
+            outputByteCount: 32
+        )
     }
 
     // MARK: - MediaStreamEncryptionProvider
@@ -79,14 +92,11 @@ public final class AriEncryptionProvider: MediaStreamEncryptionProvider, @unchec
     public func reencryptAllCaches(oldPassphrase: SymmetricKey, newPassphrase: SymmetricKey) async {
         print("[AriEncryptionProvider] Starting cache re-encryption...")
 
-        // Derive old and new keys using the same salt
-        let oldPassphraseData = oldPassphrase.withUnsafeBytes { Data($0) }
-        let oldCombined = oldPassphraseData + Data(cacheSalt.utf8)
-        let oldKey = SymmetricKey(data: SHA256.hash(data: oldCombined))
-
-        let newPassphraseData = newPassphrase.withUnsafeBytes { Data($0) }
-        let newCombined = newPassphraseData + Data(cacheSalt.utf8)
-        let newKey = SymmetricKey(data: SHA256.hash(data: newCombined))
+        // Derive old and new cache keys using HKDF with per-device salt
+        let salt = cacheSalt
+        let info = Data("ari-cache-v2".utf8)
+        let oldKey = HKDF<SHA256>.deriveKey(inputKeyMaterial: oldPassphrase, salt: salt, info: info, outputByteCount: 32)
+        let newKey = HKDF<SHA256>.deriveKey(inputKeyMaterial: newPassphrase, salt: salt, info: info, outputByteCount: 32)
 
         // Get MediaStream cache directories + downloaded media directory
         let cacheDirectories = DiskThumbnailCache.shared.cacheDirectories
@@ -126,7 +136,7 @@ public final class AriEncryptionProvider: MediaStreamEncryptionProvider, @unchec
                     }
 
                     // Write back
-                    try newEncryptedData.write(to: fileURL, options: .atomic)
+                    try newEncryptedData.write(to: fileURL, options: [.atomic, .completeFileProtection])
                     reencryptedCount += 1
 
                 } catch {

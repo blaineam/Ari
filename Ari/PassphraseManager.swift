@@ -8,12 +8,22 @@
 import Foundation
 import CryptoKit
 import Security
+import CommonCrypto
 
 class PassphraseManager {
     static let shared = PassphraseManager()
 
     private init() {
         print("[PassphraseManager] Initialized")
+    }
+
+    /// Zero-out sensitive Data in memory to prevent key material from lingering after use
+    private func zeroData(_ data: inout Data) {
+        data.withUnsafeMutableBytes { buffer in
+            if let base = buffer.baseAddress {
+                memset(base, 0, buffer.count)
+            }
+        }
     }
 
     // MARK: - Passphrase History
@@ -43,16 +53,18 @@ class PassphraseManager {
 
     /// Saves passphrase history to iCloud Keychain
     private func savePassphraseHistory(_ history: [PassphraseEntry]) {
-        guard let data = try? JSONEncoder().encode(history) else { return }
+        guard var data = try? JSONEncoder().encode(history) else { return }
         KeychainManager.shared.setData(data, forKey: KeychainManager.encryptionPassphraseHistoryKey)
+        zeroData(&data)
     }
 
     /// Adds a new passphrase to history
     private func addToHistory(_ key: SymmetricKey, isActive: Bool = true) {
         var history = getPassphraseHistory()
 
-        let keyData = key.withUnsafeBytes { Data($0) }
+        var keyData = key.withUnsafeBytes { Data($0) }
         let base64String = keyData.base64EncodedString()
+        zeroData(&keyData)
 
         // Check if this passphrase already exists in history
         if let index = history.firstIndex(where: { $0.passphraseBase64 == base64String }) {
@@ -159,8 +171,9 @@ class PassphraseManager {
 
         // Try to load from iCloud Keychain
         if let passphraseString = KeychainManager.shared.getString(forKey: KeychainManager.encryptionPassphraseKey),
-           let passphraseData = Data(base64Encoded: passphraseString) {
+           var passphraseData = Data(base64Encoded: passphraseString) {
             let key = SymmetricKey(data: passphraseData)
+            zeroData(&passphraseData)
             addToHistory(key, isActive: true)
             return key
         }
@@ -177,8 +190,10 @@ class PassphraseManager {
     func getCurrentPassphrase() -> SymmetricKey? {
         // Try to load from iCloud Keychain
         if let passphraseString = KeychainManager.shared.getString(forKey: KeychainManager.encryptionPassphraseKey),
-           let passphraseData = Data(base64Encoded: passphraseString) {
-            return SymmetricKey(data: passphraseData)
+           var passphraseData = Data(base64Encoded: passphraseString) {
+            let key = SymmetricKey(data: passphraseData)
+            zeroData(&passphraseData)
+            return key
         }
 
         return nil
@@ -195,8 +210,9 @@ class PassphraseManager {
             print("[PassphraseManager] Saved current passphrase to history")
         }
 
-        let keyData = key.withUnsafeBytes { Data($0) }
+        var keyData = key.withUnsafeBytes { Data($0) }
         let base64String = keyData.base64EncodedString()
+        zeroData(&keyData)
 
         // Save to iCloud Keychain
         KeychainManager.shared.setString(base64String, forKey: KeychainManager.encryptionPassphraseKey)
@@ -204,21 +220,19 @@ class PassphraseManager {
         // Add new passphrase to history as active
         addToHistory(key, isActive: true)
 
-        // Post appropriate notification
+        // Post appropriate notification (without sensitive key material)
         if isNewCreation {
             // First time passphrase creation
             NotificationCenter.default.post(
                 name: Notification.Name("AriPassphraseCreated"),
-                object: nil,
-                userInfo: ["passphrase": base64String]
+                object: nil
             )
             print("[PassphraseManager] New passphrase created and saved to iCloud Keychain")
         } else {
             // Passphrase change (existing passphrase being replaced)
             NotificationCenter.default.post(
                 name: Notification.Name("AriPassphraseChanged"),
-                object: nil,
-                userInfo: ["newPassphrase": base64String]
+                object: nil
             )
             print("[PassphraseManager] Passphrase changed and saved to iCloud Keychain")
         }
@@ -226,17 +240,19 @@ class PassphraseManager {
 
     /// Restores a previous passphrase from history (makes it active again)
     func restorePassphrase(_ entry: PassphraseEntry) {
-        guard let keyData = Data(base64Encoded: entry.passphraseBase64) else {
+        guard var keyData = Data(base64Encoded: entry.passphraseBase64) else {
             print("[PassphraseManager] Failed to decode passphrase from history")
             return
         }
 
         let key = SymmetricKey(data: keyData)
+        zeroData(&keyData)
 
         // Save current passphrase to history as inactive BEFORE changing
         if let currentKey = getCurrentPassphrase() {
-            let currentKeyData = currentKey.withUnsafeBytes { Data($0) }
+            var currentKeyData = currentKey.withUnsafeBytes { Data($0) }
             let currentBase64 = currentKeyData.base64EncodedString()
+            zeroData(&currentKeyData)
 
             // Only save if it's different from the one we're restoring
             if currentBase64 != entry.passphraseBase64 {
@@ -255,20 +271,59 @@ class PassphraseManager {
         print("[PassphraseManager] Restored passphrase from \(entry.displayDate)")
     }
 
-    /// Creates a passphrase from a user-provided string
+    /// Keychain key for the PBKDF2 salt used in user-provided passphrase derivation
+    private static let userPassphraseSaltKey = "ari-user-passphrase-salt"
+
+    /// Creates a passphrase from a user-provided string using PBKDF2 with a per-device random salt.
+    /// The salt is stored in Keychain so the same input always produces the same key on this device.
     func createPassphraseFromString(_ string: String) -> SymmetricKey? {
         guard let data = string.data(using: .utf8) else { return nil }
 
-        // Use SHA-256 to create a 256-bit key from the string
-        let hashed = SHA256.hash(data: data)
-        return SymmetricKey(data: Data(hashed))
+        // Get or create a per-device salt
+        let salt: Data
+        if let existing = KeychainManager.shared.getData(forKey: Self.userPassphraseSaltKey) {
+            salt = existing
+        } else {
+            var newSalt = Data(count: 16)
+            _ = newSalt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
+            KeychainManager.shared.setData(newSalt, forKey: Self.userPassphraseSaltKey)
+            salt = newSalt
+        }
+
+        // PBKDF2 derivation: 600,000 iterations per OWASP 2023 recommendation
+        // CryptoKit doesn't expose PBKDF2 directly, so use HKDF on the user input.
+        // Since HKDF is not a password-based KDF, we use CommonCrypto's PBKDF2 via Security framework.
+        var derivedKey = Data(count: 32)
+        let result = derivedKey.withUnsafeMutableBytes { derivedBytes in
+            data.withUnsafeBytes { passwordBytes in
+                salt.withUnsafeBytes { saltBytes in
+                    CCKeyDerivationPBKDF(
+                        CCPBKDFAlgorithm(kCCPBKDF2),
+                        passwordBytes.baseAddress?.assumingMemoryBound(to: Int8.self),
+                        data.count,
+                        saltBytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                        salt.count,
+                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                        600_000,
+                        derivedBytes.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                        32
+                    )
+                }
+            }
+        }
+        guard result == kCCSuccess else { return nil }
+        let key = SymmetricKey(data: derivedKey)
+        zeroData(&derivedKey)
+        return key
     }
 
     /// Gets the current passphrase as a displayable string
     func getCurrentPassphraseString() -> String? {
         guard let key = getCurrentPassphrase() else { return nil }
-        let keyData = key.withUnsafeBytes { Data($0) }
-        return keyData.base64EncodedString()
+        var keyData = key.withUnsafeBytes { Data($0) }
+        let result = keyData.base64EncodedString()
+        zeroData(&keyData)
+        return result
     }
 
     /// Tries to decrypt data with all passphrases in history (for migration)
@@ -285,8 +340,9 @@ class PassphraseManager {
 
         // Try all historical passphrases
         for entry in history {
-            guard let keyData = Data(base64Encoded: entry.passphraseBase64) else { continue }
+            guard var keyData = Data(base64Encoded: entry.passphraseBase64) else { continue }
             let key = SymmetricKey(data: keyData)
+            zeroData(&keyData)
 
             if let decrypted = try? AES.GCM.SealedBox(combined: data),
                let result = try? AES.GCM.open(decrypted, using: key) {

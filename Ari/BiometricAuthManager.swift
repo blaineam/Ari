@@ -23,16 +23,19 @@ class BiometricAuthManager {
         let context = LAContext()
         var error: NSError?
 
-        // Check if biometric authentication is available
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
-            print("❌ Biometrics not available: \(error?.localizedDescription ?? "unknown")")
-            // Don't fall back to passcode - fail immediately
+        // Prefer biometric-only auth; fall back to device owner (passcode) only when biometrics are unavailable
+        let biometricOnly: LAPolicy = .deviceOwnerAuthenticationWithBiometrics
+        let hasBiometrics = context.canEvaluatePolicy(biometricOnly, error: nil)
+        let policy: LAPolicy = hasBiometrics ? biometricOnly : .deviceOwnerAuthentication
+
+        guard context.canEvaluatePolicy(policy, error: &error) else {
+            print("❌ Authentication not available: \(error?.localizedDescription ?? "unknown")")
             return false
         }
 
         do {
             let success = try await context.evaluatePolicy(
-                .deviceOwnerAuthentication,
+                policy,
                 localizedReason: reason
             )
             return success

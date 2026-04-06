@@ -452,6 +452,12 @@ class MCPClient: ObservableObject {
         let encoder = JSONEncoder()
         let body = try encoder.encode(rpcRequest)
 
+        // Validate endpoint scheme to prevent file:// or other dangerous URL schemes
+        guard let scheme = config.endpoint.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            throw MCPError.invalidResponse
+        }
+
         var request = URLRequest(url: config.endpoint)
         request.httpMethod = "POST"
         request.httpBody = body
@@ -465,8 +471,9 @@ class MCPClient: ObservableObject {
             throw MCPError.invalidResponse
         }
 
-        // Extract session ID from response headers
-        if let sid = httpResponse.value(forHTTPHeaderField: "Mcp-Session-Id") {
+        // Extract session ID from response headers (validate for header injection)
+        if let sid = httpResponse.value(forHTTPHeaderField: "Mcp-Session-Id"),
+           !sid.contains("\r"), !sid.contains("\n"), !sid.contains("\0") {
             sessionID = sid
         }
 
@@ -536,7 +543,21 @@ class MCPClient: ObservableObject {
         }
 
         if let custom = config.customHeaders {
+            // Block security-sensitive headers that could enable request smuggling
+            let forbidden: Set<String> = ["host", "transfer-encoding", "content-length",
+                                          "content-encoding", "connection", "upgrade",
+                                          "authorization", "mcp-protocol-version", "mcp-session-id"]
             for (key, value) in custom {
+                guard !forbidden.contains(key.lowercased()) else {
+                    print("[MCP] Blocked forbidden custom header: \(key)")
+                    continue
+                }
+                // Reject header names or values containing CRLF to prevent header injection
+                guard !key.contains("\r"), !key.contains("\n"),
+                      !value.contains("\r"), !value.contains("\n") else {
+                    print("[MCP] Blocked header with CRLF characters: \(key)")
+                    continue
+                }
                 request.setValue(value, forHTTPHeaderField: key)
             }
         }

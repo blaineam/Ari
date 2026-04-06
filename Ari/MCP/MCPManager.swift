@@ -43,6 +43,8 @@ class MCPManager: ObservableObject {
                 Task { await client.disconnect() }
                 clients.removeValue(forKey: config.id)
             }
+            // Remove auth token from Keychain
+            KeychainManager.shared.delete(forKey: KeychainManager.mcpAuthTokenPrefix + config.id.uuidString)
         }
         servers.remove(atOffsets: offsets)
         saveServers()
@@ -54,6 +56,8 @@ class MCPManager: ObservableObject {
             Task { await client.disconnect() }
             clients.removeValue(forKey: config.id)
         }
+        // Remove auth token from Keychain
+        KeychainManager.shared.delete(forKey: KeychainManager.mcpAuthTokenPrefix + config.id.uuidString)
         servers.removeAll { $0.id == config.id }
         saveServers()
         refreshAllTools()
@@ -167,8 +171,23 @@ class MCPManager: ObservableObject {
     // MARK: - Persistence
 
     private func saveServers() {
+        // Save auth tokens to Keychain separately — never persist them in UserDefaults
+        for server in servers {
+            let keychainKey = KeychainManager.mcpAuthTokenPrefix + server.id.uuidString
+            if let token = server.authToken, !token.isEmpty {
+                KeychainManager.shared.setString(token, forKey: keychainKey)
+            } else {
+                KeychainManager.shared.delete(forKey: keychainKey)
+            }
+        }
+
+        // Strip auth tokens before writing to UserDefaults
         let encoder = JSONEncoder()
-        if let data = try? encoder.encode(servers) {
+        var stripped = servers
+        for i in stripped.indices {
+            stripped[i].authToken = nil
+        }
+        if let data = try? encoder.encode(stripped) {
             UserDefaults.standard.set(data, forKey: storageKey)
         }
     }
@@ -176,7 +195,12 @@ class MCPManager: ObservableObject {
     private func loadServers() {
         guard let data = UserDefaults.standard.data(forKey: storageKey) else { return }
         let decoder = JSONDecoder()
-        if let loaded = try? decoder.decode([MCPServerConfig].self, from: data) {
+        if var loaded = try? decoder.decode([MCPServerConfig].self, from: data) {
+            // Restore auth tokens from Keychain
+            for i in loaded.indices {
+                let keychainKey = KeychainManager.mcpAuthTokenPrefix + loaded[i].id.uuidString
+                loaded[i].authToken = KeychainManager.shared.getString(forKey: keychainKey)
+            }
             servers = loaded
         }
     }
