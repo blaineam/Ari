@@ -422,7 +422,7 @@ struct AriMessageMediaItem: MediaItem, AriMediaItemWithFilename {
             // For non-private images, copy to temp and share the file
             if !isPrivate {
                 let data = try Data(contentsOf: fileURL)
-                try data.write(to: tempURL, options: [.atomic])
+                try data.write(to: tempURL, options: [.atomic, .completeFileProtection])
 
                 // Verify the file was written
                 guard FileManager.default.fileExists(atPath: tempURL.path) else {

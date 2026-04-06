@@ -427,7 +427,7 @@ struct AriMessageMediaItem: MediaItem {
             // For non-private images, copy to temp and share the file
             if !isPrivate {
                 let data = try Data(contentsOf: fileURL)
-                try data.write(to: tempURL)
+                try data.write(to: tempURL, options: [.atomic, .completeFileProtection])
 
                 // Verify the file was written
                 guard FileManager.default.fileExists(atPath: tempURL.path) else {
@@ -10433,7 +10433,7 @@ struct ChatView: View {
             } else {
                 finalVideoData = videoData
             }
-            try finalVideoData.write(to: videoURL, options: isPrivate ? [.atomic, .completeFileProtection] : [.atomic])
+            try finalVideoData.write(to: videoURL, options: [.atomic, .completeFileProtection])
 
             // Save thumbnail if available
             var thumbnailFilename: String? = nil
@@ -10446,7 +10446,7 @@ struct ChatView: View {
                 } else {
                     finalThumbData = thumbData
                 }
-                try finalThumbData.write(to: thumbnailURL, options: isPrivate ? [.atomic, .completeFileProtection] : [.atomic])
+                try finalThumbData.write(to: thumbnailURL, options: [.atomic, .completeFileProtection])
             }
 
             // Update message with video info
@@ -10607,7 +10607,7 @@ struct ChatView: View {
             } else {
                 finalVideoData = videoData
             }
-            try finalVideoData.write(to: videoURL, options: isPrivate ? [.atomic, .completeFileProtection] : [.atomic])
+            try finalVideoData.write(to: videoURL, options: [.atomic, .completeFileProtection])
 
             // Update message with video info
             if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
@@ -10770,7 +10770,7 @@ struct ChatView: View {
             } else {
                 finalVideoData = videoData
             }
-            try finalVideoData.write(to: videoURL, options: isPrivate ? [.atomic, .completeFileProtection] : [.atomic])
+            try finalVideoData.write(to: videoURL, options: [.atomic, .completeFileProtection])
 
             // Update message with video info
             if let lastMessage = targetConv.messages.last, !lastMessage.isCurrentUser {
