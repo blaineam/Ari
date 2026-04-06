@@ -1,0 +1,175 @@
+# Security Audit Report — Ari iOS/macOS App
+
+**Date:** 2026-04-06  
+**Scope:** Full codebase review for high and critical attack vectors  
+
+---
+
+## Summary
+
+| Severity | Count |
+|----------|-------|
+| CRITICAL | 14    |
+| HIGH     | 12    |
+
+---
+
+## CRITICAL Findings
+
+### C1. Shell Command Injection via `eval`
+- **File:** `Ari/CodeSession/ShellExecutor.swift:257-271, 432`
+- **Description:** The helper script uses `eval "$@"` to execute commands. Shell metacharacters in user-supplied command strings are interpreted by the shell, enabling arbitrary command execution (e.g., `ls; rm -rf ~`). The approval/whitelist checks only inspect the initial binary name and cannot prevent chained commands.
+- **Fix:** Replace `eval "$@"` with `exec "$@"` to avoid shell interpretation of arguments.
+
+### C2. Gemini API Key Exposed in URL Query Parameters
+- **File:** `Ari/Cloud/ModelClients.swift:1111, 1218, 2568`
+- **Description:** API keys are embedded in URLs as `?key=<apiKey>`. This exposes credentials in URL logs, proxy logs, HTTP referer headers, and browser/system history.
+- **Fix:** Use `Authorization: Bearer <apiKey>` HTTP header instead of query parameters.
+
+### C3. NSAllowsArbitraryLoads Disables App Transport Security
+- **File:** `Ari/Info.plist:19-23`
+- **Description:** ATS is completely disabled, allowing plaintext HTTP connections to any host. This enables man-in-the-middle attacks on all network traffic, including API key transmission.
+- **Fix:** Remove `NSAllowsArbitraryLoads`. Add domain-specific exceptions only for localhost services that require HTTP.
+
+### C4. MCP Auth Tokens Stored Unencrypted in UserDefaults
+- **File:** `Ari/MCP/MCPClient.swift:126-127, 534-536`
+- **Description:** `MCPServerConfig.authToken` is JSON-encoded and persisted to UserDefaults. UserDefaults is a plaintext plist file readable by backup extraction or other apps in shared containers.
+- **Fix:** Store auth tokens in Keychain. Serialize server configs without tokens to UserDefaults, and load tokens from Keychain separately.
+
+### C5. Hardcoded Licensing Secret in Source Code
+- **File:** `Ari/Licensing/AriLicenseConfig.swift:49`
+- **Description:** `trialRegistrySecret: "UCuyrzNZC4XnNIX"` is hardcoded. Attackers can extract it from the binary to forge trial licenses or bypass licensing.
+- **Fix:** Rotate the secret immediately. Move trial validation to a server-side endpoint.
+
+### C6. Missing Keychain Access Control (kSecAttrAccessControl)
+- **File:** `Ari/KeychainManager.swift:54-62`
+- **Description:** Keychain items use only `kSecAttrAccessibleAfterFirstUnlock` without biometric/passcode access control. Any process on the device can read encryption passphrases and API keys once the device has been unlocked once.
+- **Fix:** Add `SecAccessControlCreateWithFlags` with `.biometryAny` or `.devicePasscode` to Keychain queries for sensitive items.
+
+### C7. Remote Command Execution Without Device Authorization
+- **File:** `Ari/RemoteDispatch/DispatchQueueProcessor.swift:100-102, 315-324, 549`
+- **Description:** Remote prompts from CloudKit are decoded and executed without verifying the source device identity. Any account with access to the shared iCloud container can inject commands that execute with full code session privileges (file write, shell execution, workspace edits).
+- **Fix:** Implement device pairing with cryptographic key exchange. Verify `sourceDeviceID` against an authorized device list before processing any remote prompt.
+
+### C8. Remote Code Session Control Without Authorization
+- **File:** `Ari/RemoteDispatch/DispatchQueueProcessor.swift:659-699`
+- **Description:** Remote control commands (`.setAutoApproveCommands`, `.addToWhitelist`) are processed without device verification. An attacker can disable approval requirements and whitelist dangerous commands remotely.
+- **Fix:** Require device authorization for all control commands. Log all remote control changes for audit.
+
+### C9. Path Traversal via Unsanitized `pwd` Output
+- **File:** `Ari/CodeSession/ShellExecutor.swift:398-405`
+- **Description:** The working directory is updated from unvalidated `pwd` output. A crafted command can output an arbitrary path, causing subsequent file operations to target system directories outside the workspace.
+- **Fix:** Validate that the `pwd` result is within the workspace root before accepting it.
+
+### C10. Working Directory Escape via Naive `cd` Detection
+- **File:** `Ari/CodeSession/ShellExecutor.swift:381-383`
+- **Description:** `command.contains("cd ")` is used to detect directory changes. Any command containing "cd " as a substring (even in strings or arguments) triggers a directory update, which combined with C9 enables workspace escape.
+- **Fix:** Parse the command properly — check only the first token, not substring matching.
+
+### C11. Missing URL Validation Enables SSRF
+- **File:** `Ari/Cloud/Bot.swift:571, 805, 1035` / `Ari/Cloud/APISettingsView.swift:31, 448`
+- **Description:** User-configurable endpoint URLs from UserDefaults are used directly in network requests without validation. An attacker (or malicious MDM profile) can redirect requests to internal network services or cloud metadata endpoints.
+- **Fix:** Validate URL scheme (HTTPS required, HTTP only for localhost) and block private IP ranges for non-local endpoints.
+
+### C12. No TLS Certificate Pinning
+- **File:** `Ari/Cloud/ModelClients.swift`, `Ari/MCP/MCPClient.swift` (all URLSession usage)
+- **Description:** Default `URLSession` configuration accepts any valid certificate. Combined with C3 (ATS disabled), this enables trivial MITM interception of API keys and conversation data.
+- **Fix:** Implement certificate pinning for all API provider domains (OpenAI, Anthropic, Google, AWS, etc.).
+
+### C13. Insecure Passphrase Storage as Base64
+- **File:** `Ari/PassphraseManager.swift:54-55, 198-199, 238-239`
+- **Description:** `SymmetricKey` bytes are extracted, Base64-encoded, and stored in Keychain. Base64 is trivially reversible. Combined with C6 (missing access control), the raw encryption key can be recovered by any process. Passphrase history (all previous keys) is stored the same way.
+- **Fix:** Use Secure Enclave-backed keys or at minimum add `kSecAttrAccessControl` with biometric protection. Delete historical passphrases after successful re-encryption.
+
+### C14. API Keys Injected into Shell Commands Without Escaping
+- **File:** `Ari/OpenCodeManager.swift:87-124`
+- **Description:** API keys from user input are string-interpolated into shell heredoc commands without JSON escaping. A key containing `"` or `$(...)` can break the JSON structure or inject shell commands.
+- **Fix:** Use `JSONEncoder` for proper serialization instead of string interpolation.
+
+---
+
+## HIGH Findings
+
+### H1. Single SHA256 for Key Derivation (No PBKDF2)
+- **File:** `Ari/AriEncryptionProvider.swift:32-37` / `Ari/PassphraseManager.swift:262-264`
+- **Description:** User passphrases are hashed with a single round of SHA256. No salt, no iteration count. Modern GPUs can brute-force billions of SHA256 hashes per second.
+- **Fix:** Use PBKDF2 with >= 600,000 iterations (OWASP 2023 recommendation) and a random per-user salt stored in Keychain.
+
+### H2. Hardcoded Salt for Cache Key Derivation
+- **File:** `Ari/AriEncryptionProvider.swift:20`
+- **Description:** Cache encryption key derived using `"ari-mediastream-cache-v1"` — a static salt compiled into the binary. Same for all users and devices.
+- **Fix:** Generate a random salt per device, stored in Keychain.
+
+### H3. No Memory Zeroing of Key Material
+- **File:** `Ari/PassphraseManager.swift:54, 198, 238` / `Ari/AriEncryptionProvider.swift:34, 83, 87`
+- **Description:** After extracting `SymmetricKey` bytes via `withUnsafeBytes { Data($0) }`, the `Data` objects are never zeroed. Key material persists in memory until garbage collected.
+- **Fix:** Use `memset` to zero key data in `defer` blocks immediately after use.
+
+### H4. Biometric Auth Allows Passcode Fallback
+- **File:** `Ari/BiometricAuthManager.swift:35`
+- **Description:** Uses `.deviceOwnerAuthentication` which silently falls back to device passcode. The code comments say "don't fall back" but the policy allows it.
+- **Fix:** Use `.deviceOwnerAuthenticationWithBiometrics` when biometric security is explicitly required.
+
+### H5. iCloud Documents Publicly Scoped
+- **File:** `Ari/Info.plist:28-29`
+- **Description:** `NSUbiquitousContainerIsDocumentScopePublic` is `true`, making all iCloud-synced files browsable by any app on the device.
+- **Fix:** Set to `false`. Encrypt all files before iCloud upload.
+
+### H6. Files Created Without Data Protection
+- **File:** `Ari/Storage.swift:64-65` / `Ari/ChatUI/ChatModel.swift:1689, 1804`
+- **Description:** `FileManager.createFile(atPath:contents:attributes: nil)` creates files without `NSFileProtectionComplete`. Files are accessible on locked devices and in unencrypted backups.
+- **Fix:** Set `.protectionKey: FileProtectionType.complete` on all file creation calls.
+
+### H7. Sensitive Data on Clipboard Without Expiration
+- **File:** `Ari/ChatUI/ChatView.swift:2823-2839` / `Ari/PassphraseManagementView.swift:266-269`
+- **Description:** Messages, code blocks, and passphrases are copied to the system pasteboard indefinitely. Any app can read the pasteboard.
+- **Fix:** Clear pasteboard after 30-60 seconds. Never copy passphrases to clipboard.
+
+### H8. MCP Custom Header Injection
+- **File:** `Ari/MCP/MCPClient.swift:538-541`
+- **Description:** User-configured custom headers are applied to HTTP requests without filtering. Headers like `Transfer-Encoding`, `Content-Length`, or `Host` can be injected, enabling request smuggling.
+- **Fix:** Maintain a blocklist of forbidden headers (`Host`, `Transfer-Encoding`, `Content-Length`, etc.) and reject them.
+
+### H9. TOCTOU Race in File Write Operations
+- **File:** `Ari/CodeSession/WorkspaceManager.swift:319-331`
+- **Description:** File path validation and write are non-atomic. Between validation and `content.write(to:)`, a symlink can be substituted pointing outside the workspace. Post-write verification catches it, but the data is already written.
+- **Fix:** Use `O_EXCL` flag or write to a temp file within the workspace, then atomically move after verification.
+
+### H10. LSP Server Path Trusts `which` Output
+- **File:** `Ari/CodeSession/LSPManager.swift:22-44`
+- **Description:** Falls back to `/usr/bin/which` to locate LSP server binaries. A compromised `PATH` can return a trojanized binary.
+- **Fix:** Only use explicitly known paths. Validate file ownership (root or current user). Remove `which` fallback.
+
+### H11. Error Messages Leak API Details
+- **File:** `Ari/Cloud/ModelClients.swift:163-203, 1290-1298`
+- **Description:** Detailed API error responses (status codes, error types, messages) are logged via `print()`. These appear in system console logs and crash reports.
+- **Fix:** Log sanitized errors. Use `os_log(.private)` for sensitive fields.
+
+### H12. iCloud Files Written Without Protection Attributes
+- **File:** `Ari/iCloudManager.swift:161, 230, 306`
+- **Description:** `try jsonData.write(to: iCloudURL)` and `try encryptedData.write(to: iCloudURL)` without `.completeFileProtection` option. Files synced to iCloud lack on-device protection.
+- **Fix:** Use `.write(to:options:[.atomic, .completeFileProtection])`.
+
+---
+
+## Recommended Prioritization
+
+**Immediate (this week):**
+1. C1 — Shell injection via `eval` (trivially exploitable)
+2. C3 — Re-enable ATS (one-line fix, massive impact)
+3. C5 — Rotate hardcoded licensing secret
+4. C7/C8 — Add device authorization to remote dispatch
+5. C4 — Move MCP tokens to Keychain
+
+**Short-term (this sprint):**
+6. C2 — Move Gemini API key to header
+7. C6/C13 — Add Keychain access controls
+8. C9/C10 — Fix working directory validation
+9. H1/H2 — Implement PBKDF2 with proper salting
+10. H5/H6 — Enable file protection and private iCloud scope
+
+**Medium-term:**
+11. C11/C12 — URL validation and certificate pinning
+12. C14 — Escape API keys in shell commands
+13. H7 — Clipboard expiration
+14. H8/H9/H10 — Header injection, TOCTOU, LSP validation
