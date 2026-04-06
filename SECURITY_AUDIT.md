@@ -189,3 +189,13 @@
 - **Operation name validation**: Gemini video polling validates `operationName` format to prevent path traversal
 - **Shell path escaping**: `launchOpenCode` properly escapes single quotes in folder paths
 - **Draw Things URL validation**: gRPC client rejects non-localhost HTTP URLs
+
+### Re-audit fixes (second pass):
+- **CRITICAL: Path traversal via deviceID**: `isAuthorizedDevice` now validates deviceID is alphanumeric/hyphens only, preventing `../` path traversal attacks
+- **CRITICAL: SSRF in Grok video download**: `downloadGrokVideo` now validates URLs against trusted xAI domains before downloading
+- **HIGH: Missing file protection on encrypted files**: Added `[.atomic, .completeFileProtection]` to all encrypted file writes in EncryptionManager, ImageEncryptionHelper, ChatModel, and PassphraseManagementView
+- **HIGH: Unzeroed key material**: Added `zeroData()` to all remaining paths in PassphraseManager (`getOrCreatePassphrase`, `getCurrentPassphrase`, `restorePassphrase`, `createPassphraseFromString`, `decryptWithHistory`, `savePassphraseHistory`)
+- **MEDIUM: MCP session ID header injection**: Validate `Mcp-Session-Id` response header for CRLF characters before storing
+- **MEDIUM: MCP custom header value injection**: Reject custom header values containing CRLF characters
+- **MEDIUM: MCP endpoint URL scheme**: Validate endpoint is `http://` or `https://` only, blocking `file://` and other schemes
+- **LOW: Sensitive URI in logs**: Removed full video URI from Veo debug log output
