@@ -1174,7 +1174,7 @@ struct QuickLookImageView: UIViewControllerRepresentable {
             // Download remote image
             Task {
                 do {
-                    let (data, _) = try await URLSession.shared.data(from: url)
+                    let (data, _) = try await PinnedSession.shared.data(from: url)
                     let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
                     try data.write(to: tempURL)
                     await MainActor.run {

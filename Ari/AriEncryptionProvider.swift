@@ -136,7 +136,7 @@ public final class AriEncryptionProvider: MediaStreamEncryptionProvider, @unchec
                     }
 
                     // Write back
-                    try newEncryptedData.write(to: fileURL, options: .atomic)
+                    try newEncryptedData.write(to: fileURL, options: [.atomic, .completeFileProtection])
                     reencryptedCount += 1
 
                 } catch {

@@ -839,7 +839,7 @@ class ChatModel: ObservableObject {
             if conversation.isPrivate {
                 // Encrypt before writing
                 let encrypted = try EncryptionManager.shared.encrypt(data)
-                try encrypted.write(to: url, options: .atomic)
+                try encrypted.write(to: url, options: [.atomic, .completeFileProtection])
             } else {
                 try data.write(to: url, options: .atomic)
             }
@@ -1649,7 +1649,7 @@ if let contents = contents {
                     print("💾 Saving \(migratedConversations.count) private conversations in new format")
                     let jsonData = try JSONEncoder().encode(migratedConversations)
                     let encryptedData = try EncryptionManager.shared.encrypt(jsonData)
-                    try encryptedData.write(to: privateConversationsURL)
+                    try encryptedData.write(to: privateConversationsURL, options: [.atomic, .completeFileProtection])
 
                     // Sort by lastAccessed (most recent first)
                     return migratedConversations.sorted { $0.lastAccessed > $1.lastAccessed }
