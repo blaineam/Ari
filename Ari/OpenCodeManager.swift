@@ -32,11 +32,18 @@ class OpenCodeManager: ObservableObject {
         NSWorkspace.shared.openApplication(at: terminalURL, configuration: NSWorkspace.OpenConfiguration())
     }
 
-    /// Copy text to clipboard
+    /// Copy text to clipboard with auto-clear after 120 seconds (contains API keys)
     private func copyToClipboard(_ text: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+        // Auto-clear after 120 seconds since clipboard may contain API keys
+        let changeCount = pasteboard.changeCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) {
+            if NSPasteboard.general.changeCount == changeCount {
+                NSPasteboard.general.clearContents()
+            }
+        }
     }
 
     func checkOpenCodeInstallation() async {
@@ -105,21 +112,18 @@ class OpenCodeManager: ObservableObject {
         if !authDict.isEmpty {
             installCommands.append("mkdir -p ~/.local/share/opencode")
 
-            // Build JSON string for auth using cat with heredoc
-            // Each provider needs to be an object with "type": "api" and "key": "..."
-            installCommands.append("cat > ~/.local/share/opencode/auth.json << 'EOFAUTH'")
-            installCommands.append("{")
-            var authIndex = 0
+            // Build JSON using proper serialization to prevent injection via special characters in keys
+            var authJSON: [String: [String: String]] = [:]
             for (provider, key) in authDict {
-                let comma = authIndex < authDict.count - 1 ? "," : ""
-                installCommands.append("  \"\(provider)\": {")
-                installCommands.append("    \"type\": \"api\",")
-                installCommands.append("    \"key\": \"\(key)\"")
-                installCommands.append("  }\(comma)")
-                authIndex += 1
+                authJSON[provider] = ["type": "api", "key": key]
             }
-            installCommands.append("}")
-            installCommands.append("EOFAUTH")
+            if let jsonData = try? JSONSerialization.data(withJSONObject: authJSON, options: [.prettyPrinted, .sortedKeys]),
+               let jsonString = String(data: jsonData, encoding: .utf8) {
+                // Use single-quoted heredoc (EOFAUTH) to prevent shell expansion
+                installCommands.append("cat > ~/.local/share/opencode/auth.json << 'EOFAUTH'")
+                installCommands.append(jsonString)
+                installCommands.append("EOFAUTH")
+            }
             installCommands.append("echo 'API keys configured in ~/.local/share/opencode/auth.json'")
         }
 
@@ -127,33 +131,30 @@ class OpenCodeManager: ObservableObject {
         if !ollamaModels.isEmpty {
             installCommands.append("mkdir -p ~/.config/opencode")
 
-            // Build JSON for Ollama models using cat with heredoc
-            installCommands.append("cat > ~/.config/opencode/opencode.json << 'EOFCONFIG'")
-            installCommands.append("{")
-            installCommands.append("  \"$schema\": \"https://opencode.ai/config.json\",")
-            installCommands.append("  \"provider\": {")
-            installCommands.append("    \"ollama\": {")
-            installCommands.append("      \"npm\": \"@ai-sdk/openai-compatible\",")
-            installCommands.append("      \"name\": \"Ollama (local)\",")
-            installCommands.append("      \"options\": {")
-            installCommands.append("        \"baseURL\": \"http://localhost:11434/v1\"")
-            installCommands.append("      },")
-            installCommands.append("      \"models\": {")
-
-            for (index, model) in ollamaModels.enumerated() {
-                let comma = index < ollamaModels.count - 1 ? "," : ""
-                // Capitalize first letter of model name for display
+            // Build config JSON using proper serialization to prevent injection via model names
+            var modelsDict: [String: [String: String]] = [:]
+            for model in ollamaModels {
                 let displayName = model.prefix(1).uppercased() + model.dropFirst()
-                installCommands.append("        \"\(model)\": {")
-                installCommands.append("          \"name\": \"\(displayName)\"")
-                installCommands.append("        }\(comma)")
+                modelsDict[model] = ["name": String(displayName)]
             }
-
-            installCommands.append("      }")
-            installCommands.append("    }")
-            installCommands.append("  }")
-            installCommands.append("}")
-            installCommands.append("EOFCONFIG")
+            let configDict: [String: Any] = [
+                "$schema": "https://opencode.ai/config.json",
+                "provider": [
+                    "ollama": [
+                        "npm": "@ai-sdk/openai-compatible",
+                        "name": "Ollama (local)",
+                        "options": ["baseURL": "http://localhost:11434/v1"],
+                        "models": modelsDict
+                    ]
+                ]
+            ]
+            if let jsonData = try? JSONSerialization.data(withJSONObject: configDict, options: [.prettyPrinted, .sortedKeys]),
+               let jsonString = String(data: jsonData, encoding: .utf8) {
+                // Use single-quoted heredoc to prevent shell expansion
+                installCommands.append("cat > ~/.config/opencode/opencode.json << 'EOFCONFIG'")
+                installCommands.append(jsonString)
+                installCommands.append("EOFCONFIG")
+            }
             installCommands.append("echo 'Ollama models configured in ~/.config/opencode/opencode.json'")
         }
 
@@ -204,7 +205,7 @@ class OpenCodeManager: ObservableObject {
         // Build launch commands
         let launchCommands = [
             "export PATH=\"/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin:$PATH\"",
-            "cd '\(folderURL.path)'",
+            "cd '\(folderURL.path.replacingOccurrences(of: "'", with: "'\\''"))'",
             "opencode"
         ]
 

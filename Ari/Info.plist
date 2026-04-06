@@ -26,7 +26,7 @@
 		<key>iCloud.Ari</key>
 		<dict>
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
-			<true/>
+			<false/>
 			<key>NSUbiquitousContainerName</key>
 			<string>Ari</string>
 			<key>NSUbiquitousContainerSupportedFolderLevels</key>

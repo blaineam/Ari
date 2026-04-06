@@ -323,10 +323,26 @@ class WorkspaceManager {
         let parent = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
 
-        try content.write(to: url, atomically: true, encoding: .utf8)
+        // Write to a temp file inside the workspace first, then atomically move.
+        // This prevents TOCTOU: if a symlink replaces url between validation and write,
+        // only the move (rename) targets the final path, and we verify after.
+        let tempName = ".\(UUID().uuidString).tmp"
+        let tempURL = parent.appendingPathComponent(tempName)
+        try content.write(to: tempURL, atomically: false, encoding: .utf8)
 
-        // Post-write verification: confirm the file we just wrote is still
-        // inside the workspace (guards against TOCTOU race with symlinks)
+        // Verify the target path is still confined BEFORE moving the temp file into place
+        // Re-resolve to catch any symlink substitution that occurred after initial validation
+        let resolvedTarget = url.resolvingSymlinksInPath().path
+        guard resolvedTarget == resolvedWorkspacePath || resolvedTarget.hasPrefix(resolvedWorkspacePath + "/") else {
+            try? FileManager.default.removeItem(at: tempURL)
+            throw WorkspaceError.symlinkOutsideWorkspace(relativePath)
+        }
+
+        // Atomic move from temp to target
+        _ = try? FileManager.default.removeItem(at: url)
+        try FileManager.default.moveItem(at: tempURL, to: url)
+
+        // Post-write verification
         try verifyResolvedPath(url, relativePath: relativePath)
     }
 
