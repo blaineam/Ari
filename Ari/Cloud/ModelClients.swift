@@ -2786,7 +2786,7 @@ extension CloudModelClient {
                         }
                         let ext = mimeType == "image/jpeg" ? "jpg" : "png"
                         let tempURL = TempFileManager.shared.createTempURL(filename: "gemini_generated", ext: ext)
-                        try imageData.write(to: tempURL)
+                        try imageData.write(to: tempURL, options: [.atomic, .completeFileProtection])
                         return tempURL
                     }
                 }
@@ -2817,7 +2817,7 @@ extension CloudModelClient {
                 }
                 // Save base64 image to temporary file (with tracking prefix for cleanup)
                 let tempURL = TempFileManager.shared.createTempURL(filename: "generated_image", ext: "png")
-                try imageData.write(to: tempURL)
+                try imageData.write(to: tempURL, options: [.atomic, .completeFileProtection])
                 return tempURL
             } else {
                 print("No valid image URL or base64 data in response for model \(model)")
@@ -2833,7 +2833,7 @@ extension CloudModelClient {
     // MARK: - Draw Things Support
     func fetchDrawThingsModels() async -> [String:String] {
         let serverURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888"
-        let sharedSecret = UserDefaults.standard.string(forKey: "DrawThings_SharedSecret")
+        let sharedSecret = KeychainManager.shared.getString(forKey: KeychainManager.drawThingsSharedSecret)
         
         // print("ModelClients: Fetching Draw Things models from \(serverURL)")
         let client = DrawThingsGRPCClientV2(baseURL: serverURL, sharedSecret: sharedSecret)
@@ -2846,7 +2846,7 @@ extension CloudModelClient {
     private func generateDrawThingsImage(from prompt: String, model: String? = nil) async -> URL? {
         // Get Draw Things server URL from UserDefaults
         let serverURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888"
-        let sharedSecret = UserDefaults.standard.string(forKey: "DrawThings_SharedSecret")
+        let sharedSecret = KeychainManager.shared.getString(forKey: KeychainManager.drawThingsSharedSecret)
 
         // Read overridable settings from UserDefaults (set by remote dispatch, defaults to hardcoded values)
         let steps = UserDefaults.standard.object(forKey: "DrawThings_Steps") as? Int ?? 20
@@ -2884,7 +2884,7 @@ extension CloudModelClient {
 
             // Save the PNG to a temporary file (with tracking prefix for cleanup)
             let tempURL = TempFileManager.shared.createTempURL(filename: "drawthings_image", ext: "png")
-            try pngData.write(to: tempURL)
+            try pngData.write(to: tempURL, options: [.atomic, .completeFileProtection])
             return tempURL
         } catch {
             print("Draw Things generation error: \(error)")
