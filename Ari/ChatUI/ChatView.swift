@@ -52,7 +52,7 @@ struct ChatViewVideoMediaItem: MediaItem {
             if let data = try? Data(contentsOf: videoURL),
                let decrypted = try? EncryptionManager.shared.decrypt(data) {
                 let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("thumb_\(UUID().uuidString).mp4")
-                try? decrypted.write(to: tempURL)
+                try? decrypted.write(to: tempURL, options: [.atomic, .completeFileProtection])
                 urlToUse = tempURL
             } else {
                 return nil
@@ -83,7 +83,7 @@ struct ChatViewVideoMediaItem: MediaItem {
             if let data = try? Data(contentsOf: videoURL),
                let decrypted = try? EncryptionManager.shared.decrypt(data) {
                 let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("video_\(UUID().uuidString).mp4")
-                try? decrypted.write(to: tempURL)
+                try? decrypted.write(to: tempURL, options: [.atomic, .completeFileProtection])
                 return tempURL
             }
             return nil
@@ -448,7 +448,7 @@ struct AriMessageMediaItem: MediaItem {
             }
 
             // Write the decrypted data to temporary file
-            try decryptedData.write(to: tempURL)
+            try decryptedData.write(to: tempURL, options: [.atomic, .completeFileProtection])
 
             // Verify the file was written
             guard FileManager.default.fileExists(atPath: tempURL.path) else {
