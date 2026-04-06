@@ -54,6 +54,18 @@
 		0D85A6772EA00C13004AD636 /* BiometricAuthManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A6722EA00C13004AD636 /* BiometricAuthManager.swift */; };
 		0D85A6792EA020EB004AD636 /* template.html in Resources */ = {isa = PBXBuildFile; fileRef = 0D85A6782EA020EB004AD636 /* template.html */; };
 		0D85A67D2EA03671004AD636 /* ExportFolderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A67C2EA03671004AD636 /* ExportFolderPicker.swift */; };
+		0D87EADA2F829B0900CB7A5C /* tokenizer_config.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD82F829B0900CB7A5C /* tokenizer_config.json */; };
+		0D87EADB2F829B0900CB7A5C /* special_tokens_map.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD52F829B0900CB7A5C /* special_tokens_map.json */; };
+		0D87EADC2F829B0900CB7A5C /* config.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EACF2F829B0900CB7A5C /* config.json */; };
+		0D87EADD2F829B0900CB7A5C /* tokenizer.model in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD72F829B0900CB7A5C /* tokenizer.model */; };
+		0D87EADE2F829B0900CB7A5C /* chat_template.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EACE2F829B0900CB7A5C /* chat_template.json */; };
+		0D87EADF2F829B0900CB7A5C /* model.safetensors.index.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD22F829B0900CB7A5C /* model.safetensors.index.json */; };
+		0D87EAE02F829B0900CB7A5C /* added_tokens.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EACD2F829B0900CB7A5C /* added_tokens.json */; };
+		0D87EAE12F829B0900CB7A5C /* processor_config.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD42F829B0900CB7A5C /* processor_config.json */; };
+		0D87EAE22F829B0900CB7A5C /* generation_config.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD02F829B0900CB7A5C /* generation_config.json */; };
+		0D87EAE32F829B0900CB7A5C /* tokenizer.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD62F829B0900CB7A5C /* tokenizer.json */; };
+		0D87EAE42F829B0900CB7A5C /* preprocessor_config.json in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD32F829B0900CB7A5C /* preprocessor_config.json */; };
+		0D87EAE52F829B0900CB7A5C /* model.safetensors in Resources */ = {isa = PBXBuildFile; fileRef = 0D87EAD12F829B0900CB7A5C /* model.safetensors */; };
 		0D94C8662E5E25E30029A9C6 /* ImageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8612E5E25E30029A9C6 /* ImageViews.swift */; };
 		0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8622E5E25E30029A9C6 /* ModelClients.swift */; };
 		0D94C8682E5E25E30029A9C6 /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8652E5E25E30029A9C6 /* VoiceManager.swift */; };
@@ -176,6 +188,18 @@
 		0D85A6742EA00C13004AD636 /* ImageEncryptionHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageEncryptionHelper.swift; sourceTree = "<group>"; };
 		0D85A6782EA020EB004AD636 /* template.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = template.html; sourceTree = "<group>"; };
 		0D85A67C2EA03671004AD636 /* ExportFolderPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportFolderPicker.swift; sourceTree = "<group>"; };
+		0D87EACD2F829B0900CB7A5C /* added_tokens.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = added_tokens.json; sourceTree = "<group>"; };
+		0D87EACE2F829B0900CB7A5C /* chat_template.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = chat_template.json; sourceTree = "<group>"; };
+		0D87EACF2F829B0900CB7A5C /* config.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = config.json; sourceTree = "<group>"; };
+		0D87EAD02F829B0900CB7A5C /* generation_config.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = generation_config.json; sourceTree = "<group>"; };
+		0D87EAD12F829B0900CB7A5C /* model.safetensors */ = {isa = PBXFileReference; lastKnownFileType = file; path = model.safetensors; sourceTree = "<group>"; };
+		0D87EAD22F829B0900CB7A5C /* model.safetensors.index.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = model.safetensors.index.json; sourceTree = "<group>"; };
+		0D87EAD32F829B0900CB7A5C /* preprocessor_config.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = preprocessor_config.json; sourceTree = "<group>"; };
+		0D87EAD42F829B0900CB7A5C /* processor_config.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = processor_config.json; sourceTree = "<group>"; };
+		0D87EAD52F829B0900CB7A5C /* special_tokens_map.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = special_tokens_map.json; sourceTree = "<group>"; };
+		0D87EAD62F829B0900CB7A5C /* tokenizer.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = tokenizer.json; sourceTree = "<group>"; };
+		0D87EAD72F829B0900CB7A5C /* tokenizer.model */ = {isa = PBXFileReference; lastKnownFileType = file; path = tokenizer.model; sourceTree = "<group>"; };
+		0D87EAD82F829B0900CB7A5C /* tokenizer_config.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = tokenizer_config.json; sourceTree = "<group>"; };
 		0D94C85E2E5E25E30029A9C6 /* APISettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APISettingsView.swift; sourceTree = "<group>"; };
 		0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIntents.swift; sourceTree = "<group>"; };
 		0D94C8602E5E25E30029A9C6 /* Bot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bot.swift; sourceTree = "<group>"; };
@@ -357,6 +381,7 @@
 		0D685C0A2E6169420073E9B5 /* Local */ = {
 			isa = PBXGroup;
 			children = (
+				0D87EAD92F829B0900CB7A5C /* gemma-3-4b-it-4bit */,
 				0D685C062E6113420073E9B5 /* LLM.swift */,
 				0DMLX00010000000000000002 /* MLXInference.swift */,
 				0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */,
@@ -450,6 +475,25 @@
 				A1B2C3D4E5F60001AAAA0002 /* iCloudRetry.swift */,
 			);
 			path = RemoteDispatch;
+			sourceTree = "<group>";
+		};
+		0D87EAD92F829B0900CB7A5C /* gemma-3-4b-it-4bit */ = {
+			isa = PBXGroup;
+			children = (
+				0D87EACD2F829B0900CB7A5C /* added_tokens.json */,
+				0D87EACE2F829B0900CB7A5C /* chat_template.json */,
+				0D87EACF2F829B0900CB7A5C /* config.json */,
+				0D87EAD02F829B0900CB7A5C /* generation_config.json */,
+				0D87EAD12F829B0900CB7A5C /* model.safetensors */,
+				0D87EAD22F829B0900CB7A5C /* model.safetensors.index.json */,
+				0D87EAD32F829B0900CB7A5C /* preprocessor_config.json */,
+				0D87EAD42F829B0900CB7A5C /* processor_config.json */,
+				0D87EAD52F829B0900CB7A5C /* special_tokens_map.json */,
+				0D87EAD62F829B0900CB7A5C /* tokenizer.json */,
+				0D87EAD72F829B0900CB7A5C /* tokenizer.model */,
+				0D87EAD82F829B0900CB7A5C /* tokenizer_config.json */,
+			);
+			path = "gemma-3-4b-it-4bit";
 			sourceTree = "<group>";
 		};
 		0DMCP000000000000000001 /* MCP */ = {
@@ -618,6 +662,18 @@
 			buildActionMask = 2147483647;
 			files = (
 				0DA924252E78C5B000912461 /* Ari.icon in Resources */,
+				0D87EADA2F829B0900CB7A5C /* tokenizer_config.json in Resources */,
+				0D87EADB2F829B0900CB7A5C /* special_tokens_map.json in Resources */,
+				0D87EADC2F829B0900CB7A5C /* config.json in Resources */,
+				0D87EADD2F829B0900CB7A5C /* tokenizer.model in Resources */,
+				0D87EADE2F829B0900CB7A5C /* chat_template.json in Resources */,
+				0D87EADF2F829B0900CB7A5C /* model.safetensors.index.json in Resources */,
+				0D87EAE02F829B0900CB7A5C /* added_tokens.json in Resources */,
+				0D87EAE12F829B0900CB7A5C /* processor_config.json in Resources */,
+				0D87EAE22F829B0900CB7A5C /* generation_config.json in Resources */,
+				0D87EAE32F829B0900CB7A5C /* tokenizer.json in Resources */,
+				0D87EAE42F829B0900CB7A5C /* preprocessor_config.json in Resources */,
+				0D87EAE52F829B0900CB7A5C /* model.safetensors in Resources */,
 				0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */,
 				0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */,
 				0D85A6792EA020EB004AD636 /* template.html in Resources */,
@@ -879,7 +935,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 500;
+				CURRENT_PROJECT_VERSION = 503;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -955,7 +1011,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 500;
+				CURRENT_PROJECT_VERSION = 503;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
