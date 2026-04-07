@@ -1,0 +1,84 @@
+name: Cache MLX model
+
+on:
+  workflow_dispatch:
+
+  # Re-cache if the CI script or this workflow changes
+  push:
+    branches: [main]
+    paths:
+      - 'ci_scripts/ci_post_clone.sh'
+      - '.github/workflows/cache-mlx-model.yml'
+
+jobs:
+  cache-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      MODEL_REPO: mlx-community/gemma-4-e2b-it-4bit
+      MODEL_NAME: gemma-4-e2b-it-4bit
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute cache key
+        id: cache-key
+        run: |
+          # Key on model name — bump the tag when switching models
+          CACHE_TAG="model-${MODEL_NAME}"
+          echo "cache_tag=$CACHE_TAG" >> "$GITHUB_OUTPUT"
+          echo "Cache tag: $CACHE_TAG"
+
+      - name: Check if already cached
+        id: check-cache
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.cache-key.outputs.cache_tag }}"
+          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -q "${MODEL_NAME}.tar.gz"; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "Cache already exists for $TAG — skipping"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            echo "Cache miss for $TAG — will download and package"
+          fi
+
+      - name: Download model from HuggingFace
+        if: steps.check-cache.outputs.hit != 'true'
+        run: |
+          mkdir -p "$MODEL_NAME"
+          HF_BASE="https://huggingface.co/${MODEL_REPO}/resolve/main"
+          for f in config.json generation_config.json model.safetensors model.safetensors.index.json \
+                   processor_config.json tokenizer.json tokenizer_config.json chat_template.jinja; do
+            echo "Downloading $f..."
+            curl -L --fail --progress-bar "$HF_BASE/$f" -o "$MODEL_NAME/$f"
+          done
+          echo "Model size: $(du -sh "$MODEL_NAME" | cut -f1)"
+
+      - name: Package model
+        if: steps.check-cache.outputs.hit != 'true'
+        run: |
+          tar -czf "${MODEL_NAME}.tar.gz" "$MODEL_NAME"
+          echo "Archive size: $(du -sh "${MODEL_NAME}.tar.gz" | cut -f1)"
+
+      - name: Upload to GitHub Releases
+        if: steps.check-cache.outputs.hit != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.cache-key.outputs.cache_tag }}"
+
+          # Delete existing release if present (model changed)
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          git tag -d "$TAG" 2>/dev/null || true
+          git push origin ":refs/tags/$TAG" 2>/dev/null || true
+
+          gh release create "$TAG" \
+            --title "MLX model cache: ${MODEL_NAME}" \
+            --notes "Cached model from huggingface.co/${MODEL_REPO}" \
+            --prerelease \
+            "${MODEL_NAME}.tar.gz"
+
+          echo "Uploaded ${MODEL_NAME}.tar.gz to release $TAG"
