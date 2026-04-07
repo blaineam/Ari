@@ -221,17 +221,13 @@ PKGSWIFT
             cp -R "$bundle" "$STAGE/$(basename "$bundle")"
         done
 
-        # Cmlx headers (search both SPM checkout locations)
-        CMLX_HEADERS=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" "$PLAT_DD/SourcePackages/checkouts/mlx-swift" -type d -name "include" -path "*/Cmlx/*" 2>/dev/null | head -1)
-        if [ -n "$CMLX_HEADERS" ]; then
-            mkdir -p "$STAGE/CmlxHeaders"
-            cp -R "$CMLX_HEADERS" "$STAGE/CmlxHeaders/"
-        fi
-
-        CMLX_MODULEMAP=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" "$PLAT_DD/SourcePackages/checkouts/mlx-swift" -name "module.modulemap" -path "*/Cmlx/*" 2>/dev/null | head -1)
-        if [ -f "$STAGE/libCmlx.a" ] && [ -n "$CMLX_MODULEMAP" ]; then
+        # Cmlx C headers — find Source/Cmlx/include (contains mlx.h + module.modulemap)
+        # Must avoid Source/Cmlx/fmt/include which only has fmt headers
+        CMLX_HEADERS=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" "$PLAT_DD/SourcePackages/checkouts/mlx-swift" \
+            -type d -path "*/Source/Cmlx/include" 2>/dev/null | head -1)
+        if [ -n "$CMLX_HEADERS" ] && [ -f "$CMLX_HEADERS/mlx.h" ]; then
             mkdir -p "$STAGE/CmlxHeaders/include"
-            cp "$CMLX_MODULEMAP" "$STAGE/CmlxHeaders/include/module.modulemap"
+            cp -R "$CMLX_HEADERS"/* "$STAGE/CmlxHeaders/include/"
         fi
 
         echo "  $PLAT_NAME: $(ls "$STAGE"/lib*.a 2>/dev/null | wc -l | tr -d ' ') libraries staged"
