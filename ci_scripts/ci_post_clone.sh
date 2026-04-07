@@ -237,7 +237,26 @@ PKGSWIFT
         echo "  $PLAT_NAME: $(ls "$STAGE"/lib*.a 2>/dev/null | wc -l | tr -d ' ') libraries staged"
     done
 
+    # Copy Cmlx C headers to all platforms (they're platform-independent)
+    CMLX_SRC=""
+    for PLAT in macos ios sim; do
+        [ -d "${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include" ] && CMLX_SRC="${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include" && break
+    done
+    if [ -n "$CMLX_SRC" ]; then
+        for PLAT in macos ios sim; do
+            if [ ! -d "${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include" ]; then
+                mkdir -p "${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include"
+                cp -R "$CMLX_SRC"/* "${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include/"
+            fi
+        done
+    fi
+
     # Create xcframeworks
+    # xcodebuild -create-xcframework auto-creates .swiftmodule dirs with
+    # .swiftdoc/.abi.json but STRIPS binary .swiftmodule files (since there
+    # are no .swiftinterface files without BUILD_LIBRARY_FOR_DISTRIBUTION).
+    # We inject the binary .swiftmodule files after creation.
+    # Only Cmlx needs -headers for its C header files.
     echo "  Creating xcframeworks..."
     XCF_DIR="${TMPDIR:-/tmp}/mlx-xcframeworks"
     mkdir -p "$XCF_DIR"
@@ -246,16 +265,12 @@ PKGSWIFT
 
     for NAME in $LIBS; do
         ARGS=""
-        for PLAT_INFO in "macos|macos-arm64" "ios|ios-arm64" "sim|ios-arm64_x86_64-simulator"; do
-            PLAT=$(echo "$PLAT_INFO" | cut -d'|' -f1)
-            XCF_PLAT=$(echo "$PLAT_INFO" | cut -d'|' -f2)
+        for PLAT in macos ios sim; do
             LIB="${TMPDIR:-/tmp}/mlx-staged-$PLAT/lib${NAME}.a"
             [ ! -f "$LIB" ] && continue
-
             ARGS="$ARGS -library $LIB"
 
-            # Only Cmlx (C module) needs -headers; Swift modules get their
-            # .swiftmodule files injected after xcframework creation
+            # Only Cmlx needs C headers
             if [ "$NAME" = "Cmlx" ] && [ -d "${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include" ]; then
                 ARGS="$ARGS -headers ${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include"
             fi
@@ -268,29 +283,37 @@ PKGSWIFT
         }
     done
 
-    # Inject .swiftmodule binary files (stripped by -create-xcframework).
-    # Find the actual platform directories inside each xcframework since
-    # the names vary (macos-arm64_x86_64 for universal, ios-arm64, etc.)
+    # Inject binary .swiftmodule files into the auto-created .swiftmodule dirs.
+    # xcodebuild creates the directory structure but strips the binary files.
+    INJECTED=0
     for NAME in $LIBS; do
         XCF="$XCF_DIR/${NAME}.xcframework"
         [ ! -d "$XCF" ] && continue
 
-        for PLAT_INFO in "macos|macos-" "ios|ios-arm64/" "sim|ios-*simulator"; do
-            PLAT=$(echo "$PLAT_INFO" | cut -d'|' -f1)
-            PLAT_GLOB=$(echo "$PLAT_INFO" | cut -d'|' -f2)
+        for PLAT in macos ios sim; do
             SWIFTMOD="${TMPDIR:-/tmp}/mlx-staged-$PLAT/${NAME}.swiftmodule"
             [ ! -d "$SWIFTMOD" ] && continue
 
-            # Find the matching xcframework platform directory
-            XCF_PLAT_DIR=$(find "$XCF" -maxdepth 1 -type d -name "${PLAT_GLOB}*" | grep -v simulator | head -1)
-            [ "$PLAT" = "sim" ] && XCF_PLAT_DIR=$(find "$XCF" -maxdepth 1 -type d -name "*simulator" | head -1)
-            [ -z "$XCF_PLAT_DIR" ] && continue
-
-            XCF_MOD="$XCF_PLAT_DIR/${NAME}.swiftmodule"
-            mkdir -p "$XCF_MOD"
-            cp -R "$SWIFTMOD"/* "$XCF_MOD/" 2>/dev/null || true
+            # Find binary .swiftmodule files and copy into matching xcframework dirs
+            find "$SWIFTMOD" -name "*.swiftmodule" -type f | while read -r MODFILE; do
+                MODNAME=$(basename "$MODFILE")
+                # Find the matching file location in the xcframework
+                DEST=$(find "$XCF" -path "*/${NAME}.swiftmodule" -type d | while read -r XCFMOD; do
+                    # Check this is the right platform by looking for matching .swiftdoc
+                    DOCNAME=$(echo "$MODNAME" | sed 's/\.swiftmodule$/.swiftdoc/')
+                    if [ -f "$XCFMOD/$DOCNAME" ]; then
+                        echo "$XCFMOD"
+                        break
+                    fi
+                done)
+                if [ -n "$DEST" ]; then
+                    cp "$MODFILE" "$DEST/$MODNAME"
+                    INJECTED=$((INJECTED + 1))
+                fi
+            done
         done
     done
+    echo "  Injected $INJECTED binary .swiftmodule file(s)"
 
     echo "  XCFrameworks created: $(ls "$XCF_DIR"/*.xcframework 2>/dev/null | wc -l | tr -d ' ') modules"
 
