@@ -88,7 +88,7 @@ for asset in release.get('assets', []):
 " 2>/dev/null || true)
 
         if [ -n "$DOWNLOAD_URL" ]; then
-            CACHE_DIR="$RUNNER_TEMP/mlx-cache"
+            CACHE_DIR="${TMPDIR:-/tmp}/mlx-cache"
             mkdir -p "$CACHE_DIR"
             echo "  Downloading $TARBALL..."
             if curl -sfL -H "Authorization: token $GITHUB_TOKEN" \
