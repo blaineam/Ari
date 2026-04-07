@@ -35,9 +35,9 @@ jobs:
       - name: Check if release already exists
         id: check
         run: |
-          if gh release view "${{ steps.tag.outputs.tag }}" --json assets --jq '.assets | length' 2>/dev/null | grep -q '^3$'; then
+          if gh release view "${{ steps.tag.outputs.tag }}" --json assets --jq '.assets | length' 2>/dev/null | grep -q '^4$'; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "Release ${{ steps.tag.outputs.tag }} exists with all 3 assets, skipping."
+            echo "Release ${{ steps.tag.outputs.tag }} exists with all 4 assets, skipping."
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
             echo "Will build (release missing or incomplete)."
@@ -57,10 +57,13 @@ jobs:
         include:
           - platform: macos
             destination: "platform=macOS"
+            sdk: macosx
           - platform: ios
             destination: "generic/platform=iOS"
+            sdk: iphoneos
           - platform: sim
             destination: "generic/platform=iOS Simulator"
+            sdk: iphonesimulator
 
     steps:
       - name: Create SPM package
@@ -113,6 +116,7 @@ jobs:
             -destination "${{ matrix.destination }}" \
             -configuration Release \
             -derivedDataPath "$RUNNER_TEMP/dd" \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
             -skipPackagePluginValidation \
             -skipMacroValidation \
             2>&1 | tee /tmp/build.log | tail -50
@@ -125,16 +129,62 @@ jobs:
 
       - name: Package products
         run: |
-          PRODUCTS_DIR="$RUNNER_TEMP/dd/Build/Products"
-          if [ ! -d "$PRODUCTS_DIR" ]; then
-            echo "ERROR: No Build/Products directory"
-            find "$RUNNER_TEMP/dd" -type d -name Products 2>/dev/null
+          # Find the products directory (Release, Release-iphoneos, or Release-iphonesimulator)
+          PRODUCTS_DIR=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 1 -type d -name "Release*" | head -1)
+          if [ -z "$PRODUCTS_DIR" ]; then
+            echo "ERROR: No Release products directory found"
+            ls -la "$RUNNER_TEMP/dd/Build/Products/" 2>/dev/null
             exit 1
           fi
-          echo "Products dir contents:"
-          ls -la "$PRODUCTS_DIR/"
-          tar -czf "$RUNNER_TEMP/mlx-products-${{ matrix.platform }}.tar.gz" -C "$PRODUCTS_DIR" .
+          echo "Products dir: $PRODUCTS_DIR"
+
+          # Convert .o files to .a static libraries
+          STAGE="$RUNNER_TEMP/staged-${{ matrix.platform }}"
+          mkdir -p "$STAGE"
+
+          for obj in "$PRODUCTS_DIR"/*.o; do
+            NAME=$(basename "$obj" .o)
+            [ "$NAME" = "Dummy" ] && continue
+            echo "  Creating lib${NAME}.a"
+            libtool -static -o "$STAGE/lib${NAME}.a" "$obj" 2>/dev/null
+          done
+
+          # Copy swiftmodule directories
+          for mod in "$PRODUCTS_DIR"/*.swiftmodule; do
+            [ ! -d "$mod" ] && continue
+            NAME=$(basename "$mod")
+            [ "$NAME" = "Dummy.swiftmodule" ] && continue
+            cp -R "$mod" "$STAGE/$NAME"
+          done
+
+          # Copy resource bundles
+          for bundle in "$PRODUCTS_DIR"/*.bundle; do
+            [ ! -d "$bundle" ] && continue
+            cp -R "$bundle" "$STAGE/$(basename "$bundle")"
+          done
+
+          # Include Cmlx headers from SPM checkout
+          CMLX_HEADERS=$(find "$RUNNER_TEMP/mlx-build/.build/checkouts/mlx-swift" -type d -name "include" -path "*/Cmlx/*" | head -1)
+          if [ -n "$CMLX_HEADERS" ]; then
+            mkdir -p "$STAGE/CmlxHeaders"
+            cp -R "$CMLX_HEADERS" "$STAGE/CmlxHeaders/"
+            echo "  Copied Cmlx headers from $CMLX_HEADERS"
+          fi
+
+          # Create modulemap for Cmlx
+          if [ -f "$STAGE/libCmlx.a" ]; then
+            mkdir -p "$STAGE/CmlxHeaders/include"
+            # Find and copy the actual module map
+            CMLX_MODULEMAP=$(find "$RUNNER_TEMP/mlx-build/.build/checkouts/mlx-swift" -name "module.modulemap" -path "*/Cmlx/*" | head -1)
+            if [ -n "$CMLX_MODULEMAP" ]; then
+              cp "$CMLX_MODULEMAP" "$STAGE/CmlxHeaders/include/module.modulemap"
+            fi
+          fi
+
+          tar -czf "$RUNNER_TEMP/mlx-products-${{ matrix.platform }}.tar.gz" -C "$STAGE" .
           echo "Archive size: $(du -h "$RUNNER_TEMP/mlx-products-${{ matrix.platform }}.tar.gz" | cut -f1)"
+          echo "Contents:"
+          ls -la "$STAGE/" | head -20
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
@@ -143,15 +193,165 @@ jobs:
           path: ${{ runner.temp }}/mlx-products-${{ matrix.platform }}.tar.gz
           retention-days: 1
 
-  release:
+  xcframeworks:
     needs: [check, build]
     if: needs.check.outputs.exists == 'false'
-    runs-on: ubuntu-latest
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
+
+      - name: Extract platform builds
+        run: |
+          for platform in macos ios sim; do
+            mkdir -p "builds/$platform"
+            tar xzf "artifacts/mlx-products-$platform/mlx-products-$platform.tar.gz" -C "builds/$platform"
+            echo "=== $platform products ==="
+            ls "builds/$platform/" | head -20
+          done
+
+      - name: Create XCFrameworks
+        run: |
+          set -e
+          mkdir -p xcframeworks
+
+          # Map platform dirs to xcodebuild -library paths
+          # macos .a files, ios .a files, sim .a files
+
+          # Get list of all static libraries (from macos as reference)
+          LIBS=$(ls builds/macos/lib*.a 2>/dev/null | xargs -I{} basename {} .a | sed 's/^lib//')
+
+          echo "Creating XCFrameworks for: $LIBS"
+
+          for NAME in $LIBS; do
+            echo "--- $NAME ---"
+            ARGS=""
+
+            # Add each platform's static library
+            for platform in macos ios sim; do
+              LIB="builds/$platform/lib${NAME}.a"
+              if [ ! -f "$LIB" ]; then
+                echo "  SKIP: No $platform build for $NAME"
+                continue
+              fi
+
+              ARGS="$ARGS -library $LIB"
+
+              # Add swiftmodule if exists
+              SWIFTMOD="builds/$platform/${NAME}.swiftmodule"
+              if [ -d "$SWIFTMOD" ]; then
+                # Create a headers dir with the swiftmodule inside
+                HDIR="builds/$platform/${NAME}-headers"
+                mkdir -p "$HDIR"
+                cp -R "$SWIFTMOD" "$HDIR/"
+                ARGS="$ARGS -headers $HDIR"
+              fi
+
+              # For Cmlx, add C headers
+              if [ "$NAME" = "Cmlx" ] && [ -d "builds/$platform/CmlxHeaders/include" ]; then
+                ARGS="$ARGS -headers builds/$platform/CmlxHeaders/include"
+              fi
+            done
+
+            if [ -z "$ARGS" ]; then
+              echo "  SKIP: No libraries found for $NAME"
+              continue
+            fi
+
+            xcodebuild -create-xcframework \
+              $ARGS \
+              -output "xcframeworks/${NAME}.xcframework" 2>&1 || {
+              echo "  WARNING: Failed to create ${NAME}.xcframework, trying without headers"
+              # Retry without headers (some modules don't need them)
+              ARGS_NOHEADERS=""
+              for platform in macos ios sim; do
+                LIB="builds/$platform/lib${NAME}.a"
+                [ -f "$LIB" ] && ARGS_NOHEADERS="$ARGS_NOHEADERS -library $LIB"
+              done
+              xcodebuild -create-xcframework $ARGS_NOHEADERS -output "xcframeworks/${NAME}.xcframework" || {
+                echo "  ERROR: Could not create ${NAME}.xcframework at all"
+              }
+            }
+          done
+
+          # Copy resource bundles into xcframeworks directory
+          for bundle in builds/macos/*.bundle; do
+            [ ! -d "$bundle" ] && continue
+            BNAME=$(basename "$bundle")
+            echo "Copying resource bundle: $BNAME"
+            # Copy platform-specific bundles
+            mkdir -p "xcframeworks/Resources"
+            cp -R "$bundle" "xcframeworks/Resources/$BNAME"
+          done
+
+          echo "=== XCFrameworks created ==="
+          ls -la xcframeworks/
+          echo "=== Total size ==="
+          du -sh xcframeworks/
+
+      - name: Generate Package.swift
+        run: |
+          # Generate the local Package.swift for Ari to consume
+          cat > xcframeworks/Package.swift << 'PKGEOF'
+          // swift-tools-version: 5.10
+          import PackageDescription
+
+          // Auto-generated by build-mlx-xcframeworks workflow
+          // Do not edit manually — regenerated on each MLX cache rebuild
+
+          let package = Package(
+              name: "MLXPrebuilt",
+              platforms: [.iOS(.v17), .macOS(.v14)],
+              products: [
+                  .library(name: "MLXPrebuilt", targets: ["MLXPrebuiltBridge"]),
+              ],
+              targets: [
+                  .target(
+                      name: "MLXPrebuiltBridge",
+                      dependencies: [
+          PKGEOF
+
+          # Add all xcframework names as dependencies
+          for xcfw in xcframeworks/*.xcframework; do
+            NAME=$(basename "$xcfw" .xcframework)
+            echo "                \"$NAME\"," >> xcframeworks/Package.swift
+          done
+
+          cat >> xcframeworks/Package.swift << 'PKGEOF'
+                      ],
+                      path: "Sources",
+                      sources: ["Bridge.swift"]
+                  ),
+          PKGEOF
+
+          # Add binary target declarations
+          for xcfw in xcframeworks/*.xcframework; do
+            NAME=$(basename "$xcfw" .xcframework)
+            echo "            .binaryTarget(name: \"$NAME\", path: \"$NAME.xcframework\")," >> xcframeworks/Package.swift
+          done
+
+          cat >> xcframeworks/Package.swift << 'PKGEOF'
+              ]
+          )
+          PKGEOF
+
+          # Create bridge source
+          mkdir -p xcframeworks/Sources
+          echo '// Bridge target for MLXPrebuilt binary package' > xcframeworks/Sources/Bridge.swift
+          echo 'import Foundation' >> xcframeworks/Sources/Bridge.swift
+
+          echo "=== Generated Package.swift ==="
+          cat xcframeworks/Package.swift
+
+      - name: Create archive
+        run: |
+          cd xcframeworks
+          zip -r -q "$RUNNER_TEMP/mlx-xcframeworks.zip" . \
+            -x "*.DS_Store"
+          echo "XCFrameworks archive: $(du -h "$RUNNER_TEMP/mlx-xcframeworks.zip" | cut -f1)"
 
       - name: Clean up old releases
         run: |
@@ -167,18 +367,16 @@ jobs:
         run: |
           TAG="${{ needs.check.outputs.tag }}"
 
-          echo "Artifacts:"
-          find artifacts -type f -name "*.tar.gz" -exec ls -lh {} \;
-
           gh release create "$TAG" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "MLX build artifacts (mlx@${MLX_SWIFT_REV:0:12}, lm@${MLX_SWIFT_LM_REV:0:12})" \
-            --notes "MLX Swift pre-built products for Xcode Cloud cache.
+            --title "MLX XCFrameworks (mlx@${MLX_SWIFT_REV:0:12}, lm@${MLX_SWIFT_LM_REV:0:12})" \
+            --notes "Pre-built MLX Swift XCFrameworks for Xcode Cloud.
           mlx-swift: ${MLX_SWIFT_REV}
           mlx-swift-lm: ${MLX_SWIFT_LM_REV}
           Xcode: ${{ needs.check.outputs.xcode_build }}
           Built: $(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --prerelease \
+            "$RUNNER_TEMP/mlx-xcframeworks.zip" \
             artifacts/mlx-products-macos/mlx-products-macos.tar.gz \
             artifacts/mlx-products-ios/mlx-products-ios.tar.gz \
             artifacts/mlx-products-sim/mlx-products-sim.tar.gz
