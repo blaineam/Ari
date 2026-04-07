@@ -1,0 +1,206 @@
+name: Build MLX XCFrameworks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  MLX_SWIFT_REV: "2512c5bebfd801c817b5d07828cbfdc44c76fab4"
+  MLX_SWIFT_LM_REV: "804cea34057e5faf89a561f69703321312592505"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute cache tag
+        id: tag
+        run: |
+          XCODE_BUILD=$(xcodebuild -version | tail -1 | awk '{print $3}')
+          MLX_SHORT="${MLX_SWIFT_REV:0:8}"
+          LM_SHORT="${MLX_SWIFT_LM_REV:0:8}"
+          TAG="mlx-xcfw-${MLX_SHORT}-${LM_SHORT}-xc${XCODE_BUILD}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "xcode_build=$XCODE_BUILD" >> "$GITHUB_OUTPUT"
+          echo "Cache tag: $TAG"
+
+      - name: Check if release already exists
+        id: check
+        run: |
+          if gh release view "${{ steps.tag.outputs.tag }}" &>/dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release ${{ steps.tag.outputs.tag }} already exists, skipping build."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create temporary SPM package
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          WORK="$RUNNER_TEMP/mlx-build"
+          mkdir -p "$WORK/Sources/Dummy"
+          echo 'import Foundation' > "$WORK/Sources/Dummy/Dummy.swift"
+
+          # Write Package.swift using printf to avoid heredoc indentation issues
+          printf '%s\n' \
+            '// swift-tools-version: 5.10' \
+            'import PackageDescription' \
+            'let package = Package(' \
+            '    name: "MLXBuild",' \
+            '    platforms: [.iOS(.v16), .macOS(.v14)],' \
+            '    dependencies: [' \
+            '        .package(url: "https://github.com/ml-explore/mlx-swift.git", revision: "'"$MLX_SWIFT_REV"'"),' \
+            '        .package(url: "https://github.com/blaineam/mlx-swift-lm.git", revision: "'"$MLX_SWIFT_LM_REV"'"),' \
+            '    ],' \
+            '    targets: [' \
+            '        .target(name: "Dummy", dependencies: [' \
+            '            .product(name: "MLX", package: "mlx-swift"),' \
+            '            .product(name: "MLXNN", package: "mlx-swift"),' \
+            '            .product(name: "MLXOptimizers", package: "mlx-swift"),' \
+            '            .product(name: "MLXRandom", package: "mlx-swift"),' \
+            '            .product(name: "Cmlx", package: "mlx-swift"),' \
+            '            .product(name: "MLXLLM", package: "mlx-swift-lm"),' \
+            '            .product(name: "MLXVLM", package: "mlx-swift-lm"),' \
+            '            .product(name: "MLXLMCommon", package: "mlx-swift-lm"),' \
+            '        ], path: "Sources/Dummy"),' \
+            '    ]' \
+            ')' \
+            > "$WORK/Package.swift"
+
+          echo "=== Package.swift ==="
+          cat "$WORK/Package.swift"
+          echo "=== end ==="
+
+      - name: Resolve dependencies
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          cd "$RUNNER_TEMP/mlx-build"
+          swift package resolve
+          echo "=== Resolved ==="
+          swift package show-dependencies --format json | head -5
+
+      - name: Build macOS arm64
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          cd "$RUNNER_TEMP/mlx-build"
+          xcodebuild build \
+            -scheme Dummy \
+            -destination "generic/platform=macOS,arch=arm64" \
+            -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/dd-macos" \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            SKIP_INSTALL=NO \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            | tail -20
+          echo "=== macOS arm64 build done ==="
+
+      - name: Build iOS arm64
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          cd "$RUNNER_TEMP/mlx-build"
+          xcodebuild build \
+            -scheme Dummy \
+            -destination "generic/platform=iOS" \
+            -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/dd-ios" \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            SKIP_INSTALL=NO \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            | tail -20
+          echo "=== iOS arm64 build done ==="
+
+      - name: Build iOS Simulator arm64
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          cd "$RUNNER_TEMP/mlx-build"
+          xcodebuild build \
+            -scheme Dummy \
+            -destination "generic/platform=iOS Simulator,arch=arm64" \
+            -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/dd-sim" \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            SKIP_INSTALL=NO \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            | tail -20
+          echo "=== iOS Simulator arm64 build done ==="
+
+      - name: Package build products
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          OUT="$RUNNER_TEMP/artifacts"
+          mkdir -p "$OUT"
+
+          # Each DerivedData has Build/Products/Release[-iphoneos|-iphonesimulator]/
+          # We tar the entire Products directory for each platform
+          for triple in macos:dd-macos ios:dd-ios sim:dd-sim; do
+            PLAT="${triple%%:*}"
+            DD="$RUNNER_TEMP/${triple##*:}"
+            PRODUCTS_DIR="$DD/Build/Products"
+            if [ -d "$PRODUCTS_DIR" ]; then
+              echo "Packaging $PLAT from $PRODUCTS_DIR..."
+              ls -la "$PRODUCTS_DIR/"
+              tar -czf "$OUT/mlx-products-${PLAT}.tar.gz" -C "$PRODUCTS_DIR" .
+              echo "  -> mlx-products-${PLAT}.tar.gz ($(du -h "$OUT/mlx-products-${PLAT}.tar.gz" | cut -f1))"
+            else
+              echo "WARNING: No Products dir at $PRODUCTS_DIR"
+              find "$DD" -name Products -type d 2>/dev/null || true
+            fi
+          done
+
+          # Also include the resolved Package.resolved for reproducibility
+          cp "$RUNNER_TEMP/mlx-build/Package.resolved" "$OUT/" 2>/dev/null || true
+
+          ls -lh "$OUT/"
+
+      - name: Clean up old mlx-xcfw releases
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          echo "Cleaning up old mlx-xcfw-* releases..."
+          OLD_TAGS=$(gh release list --limit 50 --json tagName -q '.[].tagName' | grep '^mlx-xcfw-' || true)
+          for old in $OLD_TAGS; do
+            echo "  Deleting old release: $old"
+            gh release delete "$old" --yes --cleanup-tag || true
+          done
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create GitHub Release
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          TAG="${{ steps.tag.outputs.tag }}"
+          NOTES="MLX Swift build cache
+
+          - mlx-swift: ${MLX_SWIFT_REV}
+          - mlx-swift-lm: ${MLX_SWIFT_LM_REV}
+          - Xcode build: ${{ steps.tag.outputs.xcode_build }}
+          - Built on: $(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          Auto-generated by build-mlx-xcframeworks workflow."
+
+          gh release create "$TAG" \
+            --title "MLX Build Cache ($TAG)" \
+            --notes "$NOTES" \
+            --prerelease \
+            "$RUNNER_TEMP/artifacts/"mlx-products-*.tar.gz \
+            "$RUNNER_TEMP/artifacts/Package.resolved" 2>/dev/null || \
+          gh release create "$TAG" \
+            --title "MLX Build Cache ($TAG)" \
+            --notes "$NOTES" \
+            --prerelease \
+            "$RUNNER_TEMP/artifacts/"mlx-products-*.tar.gz
+
+          echo "Release created: $TAG"
+          gh release view "$TAG"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
