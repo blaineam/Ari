@@ -188,6 +188,10 @@ PKGSWIFT
         PLAT_XCF=$(echo "$PLATFORM_INFO" | cut -d'|' -f3)
 
         echo "  Building $PLAT_NAME ($PLAT_DEST)..."
+        # macOS needs ARCHS=arm64 to avoid universal binary (arm64+x86_64)
+        # which conflicts with simulator x86_64 during xcframework creation
+        ARCH_FLAG=""
+        [ "$PLAT_NAME" = "macos" ] && ARCH_FLAG="ARCHS=arm64"
         xcodebuild build \
             -scheme MLXBuild \
             -destination "$PLAT_DEST" \
@@ -195,6 +199,7 @@ PKGSWIFT
             -derivedDataPath "$DD_DIR" \
             -skipPackagePluginValidation \
             -skipMacroValidation \
+            $ARCH_FLAG \
             2>&1 | tail -5
 
         # Stage products
