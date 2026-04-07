@@ -56,6 +56,9 @@ jobs:
             'let package = Package(' \
             '    name: "MLXBuild",' \
             '    platforms: [.iOS(.v16), .macOS(.v14)],' \
+            '    products: [' \
+            '        .library(name: "Dummy", targets: ["Dummy"]),' \
+            '    ],' \
             '    dependencies: [' \
             '        .package(url: "https://github.com/ml-explore/mlx-swift.git", revision: "'"$MLX_SWIFT_REV"'"),' \
             '        .package(url: "https://github.com/blaineam/mlx-swift-lm.git", revision: "'"$MLX_SWIFT_LM_REV"'"),' \
@@ -87,10 +90,18 @@ jobs:
           echo "=== Resolved ==="
           swift package show-dependencies --format json | head -5
 
+      - name: List available schemes
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          cd "$RUNNER_TEMP/mlx-build"
+          echo "Available schemes:"
+          xcodebuild -list 2>&1 || true
+
       - name: Build macOS arm64
         if: steps.check.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/mlx-build"
+          set -o pipefail
           xcodebuild build \
             -scheme Dummy \
             -destination "generic/platform=macOS,arch=arm64" \
@@ -100,13 +111,14 @@ jobs:
             SKIP_INSTALL=NO \
             -skipPackagePluginValidation \
             -skipMacroValidation \
-            | tail -20
+            2>&1 | tail -30
           echo "=== macOS arm64 build done ==="
 
       - name: Build iOS arm64
         if: steps.check.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/mlx-build"
+          set -o pipefail
           xcodebuild build \
             -scheme Dummy \
             -destination "generic/platform=iOS" \
@@ -116,13 +128,14 @@ jobs:
             SKIP_INSTALL=NO \
             -skipPackagePluginValidation \
             -skipMacroValidation \
-            | tail -20
+            2>&1 | tail -30
           echo "=== iOS arm64 build done ==="
 
       - name: Build iOS Simulator arm64
         if: steps.check.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/mlx-build"
+          set -o pipefail
           xcodebuild build \
             -scheme Dummy \
             -destination "generic/platform=iOS Simulator,arch=arm64" \
@@ -132,7 +145,7 @@ jobs:
             SKIP_INSTALL=NO \
             -skipPackagePluginValidation \
             -skipMacroValidation \
-            | tail -20
+            2>&1 | tail -30
           echo "=== iOS Simulator arm64 build done ==="
 
       - name: Package build products
