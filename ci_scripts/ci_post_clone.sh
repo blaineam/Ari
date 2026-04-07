@@ -143,7 +143,6 @@ if [ "$CACHE_HIT" -eq 0 ]; then
     echo "==> Building MLX xcframeworks from source..."
 
     BUILD_DIR="${TMPDIR:-/tmp}/mlx-build"
-    DD_DIR="${TMPDIR:-/tmp}/mlx-dd"
     mkdir -p "$BUILD_DIR/Sources/Dummy"
 
     echo 'import Foundation' > "$BUILD_DIR/Sources/Dummy/Dummy.swift"
@@ -177,33 +176,30 @@ PKGSWIFT
     echo "  Resolving packages..."
     swift package resolve
 
-    # Build for each platform
+    # Build for each platform (separate DerivedData to avoid cross-contamination)
     for PLATFORM_INFO in \
-        "macos|platform=macOS|macos-arm64" \
-        "ios|generic/platform=iOS|ios-arm64" \
-        "sim|generic/platform=iOS Simulator|ios-arm64_x86_64-simulator"; do
+        "macos|platform=macOS|macos-arm64_x86_64|Release" \
+        "ios|generic/platform=iOS|ios-arm64|Release-iphoneos" \
+        "sim|generic/platform=iOS Simulator|ios-arm64_x86_64-simulator|Release-iphonesimulator"; do
 
         PLAT_NAME=$(echo "$PLATFORM_INFO" | cut -d'|' -f1)
         PLAT_DEST=$(echo "$PLATFORM_INFO" | cut -d'|' -f2)
         PLAT_XCF=$(echo "$PLATFORM_INFO" | cut -d'|' -f3)
+        PLAT_PRODUCTS=$(echo "$PLATFORM_INFO" | cut -d'|' -f4)
 
+        PLAT_DD="${TMPDIR:-/tmp}/mlx-dd-$PLAT_NAME"
         echo "  Building $PLAT_NAME ($PLAT_DEST)..."
-        # macOS needs ARCHS=arm64 to avoid universal binary (arm64+x86_64)
-        # which conflicts with simulator x86_64 during xcframework creation
-        ARCH_FLAG=""
-        [ "$PLAT_NAME" = "macos" ] && ARCH_FLAG="ARCHS=arm64"
         xcodebuild build \
             -scheme MLXBuild \
             -destination "$PLAT_DEST" \
             -configuration Release \
-            -derivedDataPath "$DD_DIR" \
+            -derivedDataPath "$PLAT_DD" \
             -skipPackagePluginValidation \
             -skipMacroValidation \
-            $ARCH_FLAG \
             2>&1 | tail -5
 
-        # Stage products
-        PRODUCTS_DIR=$(find "$DD_DIR/Build/Products" -maxdepth 1 -type d -name "Release*" | head -1)
+        # Stage products from the known products directory
+        PRODUCTS_DIR="$PLAT_DD/Build/Products/$PLAT_PRODUCTS"
         STAGE="${TMPDIR:-/tmp}/mlx-staged-$PLAT_NAME"
         mkdir -p "$STAGE"
 
@@ -225,14 +221,14 @@ PKGSWIFT
             cp -R "$bundle" "$STAGE/$(basename "$bundle")"
         done
 
-        # Cmlx headers
-        CMLX_HEADERS=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" -type d -name "include" -path "*/Cmlx/*" | head -1)
+        # Cmlx headers (search both SPM checkout locations)
+        CMLX_HEADERS=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" "$PLAT_DD/SourcePackages/checkouts/mlx-swift" -type d -name "include" -path "*/Cmlx/*" 2>/dev/null | head -1)
         if [ -n "$CMLX_HEADERS" ]; then
             mkdir -p "$STAGE/CmlxHeaders"
             cp -R "$CMLX_HEADERS" "$STAGE/CmlxHeaders/"
         fi
 
-        CMLX_MODULEMAP=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" -name "module.modulemap" -path "*/Cmlx/*" | head -1)
+        CMLX_MODULEMAP=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" "$PLAT_DD/SourcePackages/checkouts/mlx-swift" -name "module.modulemap" -path "*/Cmlx/*" 2>/dev/null | head -1)
         if [ -f "$STAGE/libCmlx.a" ] && [ -n "$CMLX_MODULEMAP" ]; then
             mkdir -p "$STAGE/CmlxHeaders/include"
             cp "$CMLX_MODULEMAP" "$STAGE/CmlxHeaders/include/module.modulemap"
@@ -345,7 +341,7 @@ PKGSWIFT
     fi
 
     # Clean up build artifacts
-    rm -rf "$BUILD_DIR" "$DD_DIR" "${TMPDIR:-/tmp}"/mlx-staged-* "$XCF_DIR"
+    rm -rf "$BUILD_DIR" "${TMPDIR:-/tmp}"/mlx-dd-* "${TMPDIR:-/tmp}"/mlx-staged-* "$XCF_DIR"
 fi
 
 # ---------------------------------------------------------------------------
