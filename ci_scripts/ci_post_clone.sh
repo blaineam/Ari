@@ -51,6 +51,17 @@ for r in releases:
     if [ -n "$CACHE_TAG" ]; then
         echo "  Found cache release: $CACHE_TAG"
 
+        # Verify Xcode version matches (binary .swiftmodule files are compiler-specific)
+        CURRENT_XC_BUILD=$(xcodebuild -version | tail -1 | awk '{print $3}')
+        TAG_XC_BUILD=$(echo "$CACHE_TAG" | sed 's/.*-xc//')
+        if [ "$CURRENT_XC_BUILD" != "$TAG_XC_BUILD" ]; then
+            echo "  WARNING: Xcode version mismatch — xcframeworks built with $TAG_XC_BUILD, current is $CURRENT_XC_BUILD"
+            echo "  Skipping xcframeworks, will compile from source."
+            CACHE_TAG=""
+        fi
+    fi
+
+    if [ -n "$CACHE_TAG" ]; then
         DOWNLOAD_URL=$(curl -sf -H "Authorization: token $GITHUB_TOKEN" \
             "https://api.github.com/repos/${GH_REPO}/releases/tags/${CACHE_TAG}" \
             | python3 -c "
