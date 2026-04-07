@@ -1,0 +1,235 @@
+name: Build MLX XCFrameworks
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches: [main]
+    paths:
+      - 'Ari.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'
+      - '.github/workflows/build-mlx-xcframeworks.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute cache key
+        id: cache-key
+        run: |
+          MLX_REV=$(python3 -c "
+          import json
+          d = json.load(open('Ari.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'))
+          for p in d['pins']:
+              if p['identity'] == 'mlx-swift':
+                  print(p['state']['revision'][:12])
+          ")
+          LM_REV=$(python3 -c "
+          import json
+          d = json.load(open('Ari.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'))
+          for p in d['pins']:
+              if p['identity'] == 'mlx-swift-lm':
+                  print(p['state']['revision'][:12])
+          ")
+          XCODE_BUILD=$(xcodebuild -version | tail -1 | awk '{print $3}')
+          CACHE_TAG="mlx-xcfw-${MLX_REV}-${LM_REV}-${XCODE_BUILD}"
+          echo "cache_tag=$CACHE_TAG" >> "$GITHUB_OUTPUT"
+          echo "mlx_rev=$MLX_REV" >> "$GITHUB_OUTPUT"
+          echo "lm_rev=$LM_REV" >> "$GITHUB_OUTPUT"
+          echo "Cache tag: $CACHE_TAG"
+
+      - name: Check if already cached
+        id: check-cache
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.cache-key.outputs.cache_tag }}"
+          if gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null | grep -q "mlx-xcframeworks"; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "Cache already exists — skipping build"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            echo "Cache miss — will build"
+          fi
+
+      - name: Create builder SPM package
+        if: steps.check-cache.outputs.hit != 'true'
+        run: |
+          mkdir -p /tmp/mlx-builder/Sources/MLXAll
+          cat > /tmp/mlx-builder/Package.swift << 'EOF'
+          // swift-tools-version: 5.12
+          import PackageDescription
+          let package = Package(
+              name: "MLXBuilder",
+              platforms: [.macOS(.v14), .iOS(.v17)],
+              products: [
+                  .library(name: "MLXAll", targets: ["MLXAll"]),
+              ],
+              dependencies: [
+                  .package(url: "https://github.com/ml-explore/mlx-swift.git", exact: "0.31.2"),
+                  .package(url: "https://github.com/blaineam/mlx-swift-lm.git", branch: "port/gemma-4-model"),
+              ],
+              targets: [
+                  .target(
+                      name: "MLXAll",
+                      dependencies: [
+                          .product(name: "MLX", package: "mlx-swift"),
+                          .product(name: "MLXRandom", package: "mlx-swift"),
+                          .product(name: "MLXNN", package: "mlx-swift"),
+                          .product(name: "MLXOptimizers", package: "mlx-swift"),
+                          .product(name: "MLXFast", package: "mlx-swift"),
+                          .product(name: "MLXFFT", package: "mlx-swift"),
+                          .product(name: "MLXLinalg", package: "mlx-swift"),
+                          .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                          .product(name: "MLXVLM", package: "mlx-swift-lm"),
+                          .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                      ]
+                  ),
+              ]
+          )
+          EOF
+          # Fix heredoc indentation — SPM requires no leading whitespace
+          sed -i '' 's/^          //' /tmp/mlx-builder/Package.swift
+          cat /tmp/mlx-builder/Package.swift
+
+          cat > /tmp/mlx-builder/Sources/MLXAll/Exports.swift << 'EOF'
+          @_exported import MLX
+          @_exported import MLXRandom
+          @_exported import MLXNN
+          @_exported import MLXOptimizers
+          @_exported import MLXFast
+          @_exported import MLXFFT
+          @_exported import MLXLinalg
+          @_exported import MLXLLM
+          @_exported import MLXVLM
+          @_exported import MLXLMCommon
+          EOF
+          sed -i '' 's/^          //' /tmp/mlx-builder/Sources/MLXAll/Exports.swift
+
+      - name: Resolve dependencies
+        if: steps.check-cache.outputs.hit != 'true'
+        run: |
+          cd /tmp/mlx-builder
+          swift package resolve
+          echo "Dependencies resolved"
+
+      - name: Build for macOS (arm64)
+        if: steps.check-cache.outputs.hit != 'true'
+        run: |
+          cd /tmp/mlx-builder
+          xcodebuild build \
+            -scheme MLXAll \
+            -destination 'generic/platform=macOS' \
+            -configuration Release \
+            -derivedDataPath /tmp/mlx-dd-macos \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            SKIP_INSTALL=NO \
+            2>&1 | tail -3
+          echo "macOS build done"
+
+      - name: Build for iOS (arm64)
+        if: steps.check-cache.outputs.hit != 'true'
+        run: |
+          cd /tmp/mlx-builder
+          xcodebuild build \
+            -scheme MLXAll \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            -derivedDataPath /tmp/mlx-dd-ios \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            SKIP_INSTALL=NO \
+            2>&1 | tail -3
+          echo "iOS build done"
+
+      - name: Build for iOS Simulator (arm64)
+        if: steps.check-cache.outputs.hit != 'true'
+        run: |
+          cd /tmp/mlx-builder
+          xcodebuild build \
+            -scheme MLXAll \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Release \
+            -derivedDataPath /tmp/mlx-dd-sim \
+            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+            SKIP_INSTALL=NO \
+            2>&1 | tail -3
+          echo "iOS Simulator build done"
+
+      - name: Package build artifacts
+        if: steps.check-cache.outputs.hit != 'true'
+        run: |
+          mkdir -p /tmp/mlx-artifacts
+
+          for plat in macos ios sim; do
+            dd="/tmp/mlx-dd-${plat}"
+            prod=$(find "$dd" -type d -name "Release*" -path "*/Build/Products/*" | head -1)
+            if [ -n "$prod" ] && [ -d "$prod" ]; then
+              echo "Packaging $plat from $prod ($(du -sh "$prod" | cut -f1))"
+              tar -czf "/tmp/mlx-artifacts/mlx-${plat}.tar.gz" -C "$prod" .
+              echo "  Archive: $(du -sh "/tmp/mlx-artifacts/mlx-${plat}.tar.gz" | cut -f1)"
+            else
+              echo "⚠️  No products for $plat"
+              find "$dd" -type d -name "Build" | head -3
+            fi
+          done
+
+          tar -czf /tmp/mlx-xcframeworks.tar.gz -C /tmp/mlx-artifacts .
+          echo "Total: $(du -sh /tmp/mlx-xcframeworks.tar.gz | cut -f1)"
+
+          # Check size — GH Releases limit is 2GB
+          SIZE=$(stat -f%z /tmp/mlx-xcframeworks.tar.gz 2>/dev/null || stat -c%s /tmp/mlx-xcframeworks.tar.gz)
+          if [ "$SIZE" -gt 2147483648 ]; then
+            echo "Archive exceeds 2GB — splitting"
+            split -b 1900m /tmp/mlx-xcframeworks.tar.gz /tmp/mlx-xcframeworks.tar.gz.part-
+            rm /tmp/mlx-xcframeworks.tar.gz
+            echo "split=true" >> "$GITHUB_ENV"
+          else
+            echo "split=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload to GitHub Releases
+        if: steps.check-cache.outputs.hit != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.cache-key.outputs.cache_tag }}"
+          MLX_REV="${{ steps.cache-key.outputs.mlx_rev }}"
+          LM_REV="${{ steps.cache-key.outputs.lm_rev }}"
+
+          if [ "$split" = "true" ]; then
+            gh release create "$TAG" \
+              --title "MLX build artifacts (mlx@${MLX_REV}, lm@${LM_REV})" \
+              --notes "Pre-built MLX SPM build products. mlx-swift: ${MLX_REV}, mlx-swift-lm: ${LM_REV}" \
+              --prerelease \
+              /tmp/mlx-xcframeworks.tar.gz.part-*
+          else
+            gh release create "$TAG" \
+              --title "MLX build artifacts (mlx@${MLX_REV}, lm@${LM_REV})" \
+              --notes "Pre-built MLX SPM build products. mlx-swift: ${MLX_REV}, mlx-swift-lm: ${LM_REV}" \
+              --prerelease \
+              /tmp/mlx-xcframeworks.tar.gz
+          fi
+
+          echo "✅ Uploaded to release $TAG"
+
+      - name: Clean up old cache releases
+        if: steps.check-cache.outputs.hit != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.cache-key.outputs.cache_tag }}"
+          gh release list --limit 50 --json tagName --jq '.[].tagName' \
+            | grep '^mlx-xcfw-' \
+            | grep -v "^${TAG}$" \
+            | while read -r old_tag; do
+                echo "Deleting old cache: $old_tag"
+                gh release delete "$old_tag" --yes 2>/dev/null || true
+                git push origin ":refs/tags/$old_tag" 2>/dev/null || true
+              done
