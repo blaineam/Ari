@@ -769,7 +769,7 @@ extension CloudModelClient {
             messages.append(["role": "user", "content": prompt])
         }
         
-        // Sonnet 4.5 requires using EITHER temperature OR top_p, not both
+        // Sonnet 4.6 requires using EITHER temperature OR top_p, not both
         // We'll use temperature for all models
         var requestBody: [String: Any] = [
             "model": model,
@@ -781,8 +781,8 @@ extension CloudModelClient {
         let anthropicSystem = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
         requestBody["system"] = anthropicSystem
 
-        // Only add temperature for Sonnet 4.5 and other newer models
-        // Sonnet 4.5 uses temperature, not top_p
+        // Only add temperature for Sonnet 4.6 and other newer models
+        // Sonnet 4.6 uses temperature, not top_p
         requestBody["temperature"] = 0.7
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)

@@ -728,10 +728,10 @@ struct ChatView: View {
     @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-4-e2b-it-4bit"
     @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-4o"
     @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4"
-    @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-4-20250514"
+    @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-4-6"
     @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = "gemini-2.5-flash"
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
-    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel = "anthropic.claude-sonnet-4-20250514-v1:0"
+    @AppStorage("SelectedBedrockModel") private var selectedBedrockModel = "anthropic.claude-sonnet-4-6-v1:0"
     @AppStorage("AutoSelectOpenAI") private var autoSelectOpenAI = false
     @AppStorage("AutoSelectGrok") private var autoSelectGrok = false
     @AppStorage("AutoSelectAnthropic") private var autoSelectAnthropic = false

@@ -160,6 +160,8 @@ struct BedrockModelInfo {
 
     static let availableModels: [BedrockModelInfo] = [
         // Anthropic Claude
+        BedrockModelInfo(modelID: "anthropic.claude-opus-4-6-v1:0", displayName: "Claude Opus 4.6", provider: "Anthropic"),
+        BedrockModelInfo(modelID: "anthropic.claude-sonnet-4-6-v1:0", displayName: "Claude Sonnet 4.6", provider: "Anthropic"),
         BedrockModelInfo(modelID: "anthropic.claude-sonnet-4-20250514-v1:0", displayName: "Claude Sonnet 4", provider: "Anthropic"),
         BedrockModelInfo(modelID: "anthropic.claude-3-5-sonnet-20241022-v2:0", displayName: "Claude 3.5 Sonnet v2", provider: "Anthropic"),
         BedrockModelInfo(modelID: "anthropic.claude-3-5-haiku-20241022-v1:0", displayName: "Claude 3.5 Haiku", provider: "Anthropic"),

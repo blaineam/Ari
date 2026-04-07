@@ -1,5 +1,5 @@
 {
-  "originHash" : "b67f2d61c263bf5cf0b77b7d716be969023690a3b4bc889768fc325263942c6a",
+  "originHash" : "c32d6f5f73ff2a1e8b3ca99fdd011537c5c02eba20947fe36086aca891302634",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -94,10 +94,10 @@
     {
       "identity" : "mlx-swift-lm",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/adrgrondin/mlx-swift-lm.git",
+      "location" : "https://github.com/blaineam/mlx-swift-lm.git",
       "state" : {
         "branch" : "port/gemma-4-model",
-        "revision" : "67b5729e3d47d8709e03417129a1ea9ed4f19ada"
+        "revision" : "804cea34057e5faf89a561f69703321312592505"
       }
     },
     {

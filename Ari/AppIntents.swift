@@ -92,7 +92,8 @@ enum OpenAIModelEnum: String, AppEnum {
 }
 
 enum AnthropicModelEnum: String, AppEnum {
-    case sonnet4_5 = "claude-sonnet-4-5-20250929"
+    case opus4_6 = "claude-opus-4-6"
+    case sonnet4_6 = "claude-sonnet-4-6"
     case opus4_1 = "claude-opus-4-1-20250805"
     case opus4 = "claude-opus-4-20250514"
     case sonnet4 = "claude-sonnet-4-20250514"
@@ -102,7 +103,8 @@ enum AnthropicModelEnum: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Anthropic Model")
     static var caseDisplayRepresentations: [AnthropicModelEnum: DisplayRepresentation] = [
-        .sonnet4_5: "Claude Sonnet 4.5",
+        .opus4_6: "Claude Opus 4.6",
+        .sonnet4_6: "Claude Sonnet 4.6",
         .opus4_1: "Claude Opus 4.1",
         .opus4: "Claude Opus 4",
         .sonnet4: "Claude Sonnet 4",
@@ -248,7 +250,7 @@ struct AskAri: AppIntent {
                     if let override = anthropicModel {
                         modelId = override.rawValue
                     } else {
-                        modelId = UserDefaults.standard.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-4-20250514"
+                        modelId = UserDefaults.standard.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-4-6"
                     }
                     modelDisplayName = getAnthropicDisplayName(modelId)
                     guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !apiKey.isEmpty else {
@@ -295,7 +297,7 @@ struct AskAri: AppIntent {
                     )
                     
                 case .bedrock:
-                    let modelId = UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-20250514-v1:0"
+                    let modelId = UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-6-v1:0"
                     modelDisplayName = BedrockModelInfo.displayName(for: modelId)
                     guard BedrockAuth.hasCredentials else {
                         response = "Please configure your AWS Bedrock credentials in the app settings"
@@ -458,7 +460,8 @@ struct AskAri: AppIntent {
 
     private func getAnthropicDisplayName(_ modelId: String) -> String {
         switch modelId {
-        case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
+        case "claude-opus-4-6": return "Claude Opus 4.6"
+        case "claude-sonnet-4-6": return "Claude Sonnet 4.6"
         case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
         case "claude-opus-4-20250514": return "Claude Opus 4"
         case "claude-sonnet-4-20250514": return "Claude Sonnet 4"

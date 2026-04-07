@@ -46,9 +46,9 @@ struct ModelSelectionHelper {
     
     static let anthropicModels = [
         "claude-opus-4-6",
+        "claude-sonnet-4-6",
         "claude-opus-4-1-20250805",
         "claude-opus-4-20250514",
-        "claude-sonnet-4-5-20250929",
         "claude-sonnet-4-20250514",
         "claude-3-5-sonnet-20241022",
         "claude-3-5-haiku-20241022",
@@ -208,13 +208,13 @@ struct ModelSelectionHelper {
             if (analysis.isReasoning || analysis.isResearch) && isComplex {
                 return "claude-opus-4-6"
             }
-            // Claude Sonnet 4.5 excels at coding with superior performance
+            // Claude Sonnet 4.6 excels at coding with superior performance
             else if analysis.isCoding {
-                return "claude-sonnet-4-5-20250929"
+                return "claude-sonnet-4-6"
             }
-            // Claude Sonnet 4.5 for analysis tasks
+            // Claude Sonnet 4.6 for analysis tasks
             else if analysis.isAnalysis {
-                return "claude-sonnet-4-5-20250929"
+                return "claude-sonnet-4-6"
             }
             // Claude Opus 4 for creative tasks requiring deep analysis
             else if analysis.isCreative || (analysis.isResearch && !isComplex) {
@@ -224,9 +224,9 @@ struct ModelSelectionHelper {
             else if analysis.isQuick || wordCount < 30 {
                 return "claude-3-5-haiku-20241022"
             }
-            // Default to Claude Sonnet 4.5 for general tasks
+            // Default to Claude Sonnet 4.6 for general tasks
             else {
-                return "claude-sonnet-4-5-20250929"
+                return "claude-sonnet-4-6"
             }
 
         case .gemini:
@@ -297,9 +297,9 @@ struct ModelSelectionHelper {
         case .anthropic:
             switch model {
             case "claude-opus-4-6": return "Claude Opus 4.6"
+            case "claude-sonnet-4-6": return "Claude Sonnet 4.6"
             case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
             case "claude-opus-4-20250514": return "Claude Opus 4"
-            case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
             case "claude-sonnet-4-20250514": return "Claude Sonnet 4"
             case "claude-3-5-sonnet-20241022": return "Claude 3.5 Sonnet"
             case "claude-3-5-haiku-20241022": return "Claude 3.5 Haiku"

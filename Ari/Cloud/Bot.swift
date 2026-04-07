@@ -180,14 +180,14 @@ class Bot: LLM {
     @AppStorage("SelectedCloudProvider") private var appStorageSelectedProvider: ModelProvider = .local
     @AppStorage("SelectedOpenAIModel") private var appStorageSelectedOpenAIModel: String = "gpt-4"
     @AppStorage("SelectedGrokModel") private var appStorageSelectedGrokModel: String = "grok-4"
-    @AppStorage("SelectedAnthropicModel") private var appStorageSelectedAnthropicModel: String = "claude-sonnet-4-20250514"
+    @AppStorage("SelectedAnthropicModel") private var appStorageSelectedAnthropicModel: String = "claude-sonnet-4-6"
     @AppStorage("SelectedGeminiModel") private var appStorageSelectedGeminiModel: String = "gemini-2.5-flash"
     @AppStorage("SelectedOllamaModel") private var appStorageSelectedOllamaModel: String = "llama3.2"
     @AppStorage("AutoSelectOpenAI") private var appStorageAutoSelectOpenAI: Bool = false
     @AppStorage("AutoSelectGrok") private var appStorageAutoSelectGrok: Bool = false
     @AppStorage("AutoSelectAnthropic") private var appStorageAutoSelectAnthropic: Bool = false
     @AppStorage("AutoSelectGemini") private var appStorageAutoSelectGemini: Bool = false
-    @AppStorage("SelectedBedrockModel") private var appStorageSelectedBedrockModel: String = "anthropic.claude-sonnet-4-20250514-v1:0"
+    @AppStorage("SelectedBedrockModel") private var appStorageSelectedBedrockModel: String = "anthropic.claude-sonnet-4-6-v1:0"
     @AppStorage("SelectedBedrockRegion") private var appStorageSelectedBedrockRegion: String = "us-east-1"
     @AppStorage("BedrockUseFIPS") private var appStorageBedrockUseFIPS: Bool = false
 
