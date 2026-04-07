@@ -56,11 +56,11 @@ jobs:
       matrix:
         include:
           - platform: macos
-            destination: "generic/platform=macOS,arch=arm64"
+            destination: "platform=macOS"
           - platform: ios
             destination: "generic/platform=iOS"
           - platform: sim
-            destination: "generic/platform=iOS Simulator,arch=arm64"
+            destination: "generic/platform=iOS Simulator"
 
     steps:
       - name: Create SPM package
@@ -74,7 +74,7 @@ jobs:
             'import PackageDescription' \
             'let package = Package(' \
             '    name: "MLXBuild",' \
-            '    platforms: [.iOS(.v16), .macOS(.v14)],' \
+            '    platforms: [.iOS(.v17), .macOS(.v14)],' \
             '    products: [' \
             '        .library(name: "Dummy", targets: ["Dummy"]),' \
             '    ],' \
