@@ -1,10 +1,14 @@
 #!/bin/sh
 # Xcode Cloud post-clone script
 #
-# Downloads the bundled MLX model from HuggingFace.
-# The model directory is git-ignored due to size (~3.6 GB).
+# 1. Downloads the bundled MLX model from HuggingFace (~3.6 GB)
+# 2. Builds or restores from cache the MLX xcframeworks
 #
-# Total added time: ~5 min (model download)
+# Cache strategy: GitHub Releases, keyed by mlx-swift revision + Xcode build
+# version. Set GITHUB_TOKEN (contents: read-write) as a secret environment
+# variable in the Xcode Cloud workflow to enable caching.
+# Without GITHUB_TOKEN the script falls back to building from source every time
+# (via normal SPM resolution — no xcframeworks).
 
 set -e
 
@@ -14,9 +18,8 @@ REPO="$CI_PRIMARY_REPOSITORY_PATH"
 MODEL_DIR="$REPO/Ari/Local/gemma-4-e2b-it-4bit"
 mkdir -p "$MODEL_DIR"
 
-echo "==> [1/1] Downloading Gemma 4 E2B MLX model..."
+echo "==> [1/2] Downloading Gemma 4 E2B MLX model..."
 
-# Download each required file from mlx-community/gemma-4-e2b-it-4bit
 HF_BASE="https://huggingface.co/mlx-community/gemma-4-e2b-it-4bit/resolve/main"
 for f in config.json generation_config.json model.safetensors model.safetensors.index.json \
          processor_config.json tokenizer.json tokenizer_config.json chat_template.jinja; do
@@ -26,45 +29,89 @@ done
 
 echo "==> Model ready  ($(du -sh "$MODEL_DIR" | cut -f1))"
 
-# ── 2. MLX XCFrameworks (optional) ──────────────────────────────────────────
-# If GITHUB_TOKEN is set, download pre-built MLX xcframeworks from the
-# GitHub Release created by build-mlx-xcframeworks workflow.
-# The zip contains xcframeworks + a Package.swift with binary targets.
-# On cache miss, Xcode falls back to compiling from source packages.
+# ── 2. MLX XCFrameworks (build or cache) ──────────────────────────────────────
 
-if [ -n "${GITHUB_TOKEN:-}" ]; then
-    echo "==> [2/2] Checking for MLX XCFrameworks..."
+if [ -z "${GITHUB_TOKEN:-}" ]; then
+    echo "==> [2/2] GITHUB_TOKEN not set — MLX will compile from source via SPM."
+    echo "==> CI setup complete."
+    exit 0
+fi
 
-    GH_REPO="blaineam/Ari"
-    CACHE_TAG=$(curl -sf -H "Authorization: token $GITHUB_TOKEN" \
-        "https://api.github.com/repos/${GH_REPO}/releases" \
-        | python3 -c "
-import sys, json
-releases = json.load(sys.stdin)
-for r in releases:
-    tag = r.get('tag_name', '')
-    if tag.startswith('mlx-xcfw-'):
-        print(tag)
-        break
-" 2>/dev/null || true)
+echo "==> [2/2] Checking for MLX XCFrameworks..."
 
-    if [ -n "$CACHE_TAG" ]; then
-        echo "  Found cache release: $CACHE_TAG"
+# ---------------------------------------------------------------------------
+# Cache key: mlx-swift rev (from Package.resolved) + Xcode build version
+# ---------------------------------------------------------------------------
+XCODE_BUILD=$(xcodebuild -version | tail -1 | awk '{print $3}')
+MLX_SWIFT_REV=$(python3 -c "
+import json, sys
+resolved = json.load(open('$REPO/Ari.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved'))
+for pin in resolved['pins']:
+    if pin['identity'] == 'mlx-swift':
+        rev = pin['state'].get('revision', '')
+        print(rev[:12])
+        sys.exit(0)
+print('unknown')
+" 2>/dev/null || echo "unknown")
 
-        # Verify Xcode version matches (binary .swiftmodule files are compiler-specific)
-        CURRENT_XC_BUILD=$(xcodebuild -version | tail -1 | awk '{print $3}')
-        TAG_XC_BUILD=$(echo "$CACHE_TAG" | sed 's/.*-xc//')
-        if [ "$CURRENT_XC_BUILD" != "$TAG_XC_BUILD" ]; then
-            echo "  WARNING: Xcode version mismatch — xcframeworks built with $TAG_XC_BUILD, current is $CURRENT_XC_BUILD"
-            echo "  Skipping xcframeworks, will compile from source."
-            CACHE_TAG=""
-        fi
+CACHE_TAG="mlx-xcfw-${MLX_SWIFT_REV}-xc${XCODE_BUILD}"
+GH_REPO="blaineam/Ari"
+
+echo "  Cache key: $CACHE_TAG"
+echo "  Xcode: $XCODE_BUILD"
+echo "  mlx-swift: $MLX_SWIFT_REV"
+
+# ---------------------------------------------------------------------------
+# Helper: download a GitHub Release asset by API URL
+# ---------------------------------------------------------------------------
+download_asset() {
+    _URL="$1"; _DEST="$2"
+    echo "  Downloading $(basename "$_DEST")..."
+    curl -fL \
+        -H "Authorization: Bearer $GITHUB_TOKEN" \
+        -H "Accept: application/octet-stream" \
+        "$_URL" -o "$_DEST"
+    echo "  Downloaded: $(du -sh "$_DEST" | cut -f1)"
+}
+
+# ---------------------------------------------------------------------------
+# Helper: upload a file as a GitHub Release asset
+# ---------------------------------------------------------------------------
+upload_asset() {
+    _BASE="$1"; _FILE="$2"; _NAME="$3"
+    _TMP=$(mktemp)
+    echo "  Uploading $(du -sh "$_FILE" | cut -f1) -> $_NAME"
+    _HTTP=$(curl -sS -X POST \
+        -H "Authorization: Bearer $GITHUB_TOKEN" \
+        -H "Content-Type: application/octet-stream" \
+        "${_BASE}?name=${_NAME}" \
+        --data-binary "@${_FILE}" \
+        --max-time 1800 \
+        -w "%{http_code}" \
+        -o "$_TMP")
+    echo "  Upload HTTP $_HTTP"
+    if [ "$_HTTP" -lt 200 ] || [ "$_HTTP" -ge 300 ]; then
+        head -3 "$_TMP" 2>/dev/null || true
+        rm -f "$_TMP"
+        return 1
     fi
+    rm -f "$_TMP"
+}
 
-    if [ -n "$CACHE_TAG" ]; then
-        DOWNLOAD_URL=$(curl -sf -H "Authorization: token $GITHUB_TOKEN" \
-            "https://api.github.com/repos/${GH_REPO}/releases/tags/${CACHE_TAG}" \
-            | python3 -c "
+# ---------------------------------------------------------------------------
+# Try to restore from cache
+# ---------------------------------------------------------------------------
+CACHE_HIT=0
+MLX_PKG="$REPO/Packages/mlx-swift"
+
+RELEASE_JSON=$(curl -fsL \
+    -H "Authorization: Bearer $GITHUB_TOKEN" \
+    -H "Accept: application/vnd.github+json" \
+    "https://api.github.com/repos/$GH_REPO/releases/tags/$CACHE_TAG" \
+    2>/dev/null || echo "")
+
+if [ -n "$RELEASE_JSON" ]; then
+    ASSET_URL=$(echo "$RELEASE_JSON" | python3 -c "
 import sys, json
 release = json.load(sys.stdin)
 for asset in release.get('assets', []):
@@ -73,29 +120,242 @@ for asset in release.get('assets', []):
         break
 " 2>/dev/null || true)
 
-        if [ -n "$DOWNLOAD_URL" ]; then
-            CACHE_DIR="${TMPDIR:-/tmp}/mlx-cache"
-            mkdir -p "$CACHE_DIR"
-            echo "  Downloading mlx-xcframeworks.zip..."
-            if curl -sfL -H "Authorization: token $GITHUB_TOKEN" \
-                    -H "Accept: application/octet-stream" \
-                    "$DOWNLOAD_URL" -o "$CACHE_DIR/mlx-xcframeworks.zip"; then
-                echo "  Downloaded ($(du -h "$CACHE_DIR/mlx-xcframeworks.zip" | cut -f1))"
+    if [ -n "$ASSET_URL" ]; then
+        echo "  Cache hit — downloading xcframeworks"
+        CACHE_DIR="${TMPDIR:-/tmp}/mlx-cache"
+        mkdir -p "$CACHE_DIR" "$MLX_PKG"
+        download_asset "$ASSET_URL" "$CACHE_DIR/mlx-xcframeworks.zip"
+        unzip -o -q "$CACHE_DIR/mlx-xcframeworks.zip" -d "$MLX_PKG"
+        rm -f "$CACHE_DIR/mlx-xcframeworks.zip"
+        CACHE_HIT=1
+        echo "  XCFrameworks restored from cache"
+    else
+        echo "  Cache release exists but mlx-xcframeworks.zip missing — will build"
+    fi
+else
+    echo "  No cache entry for $CACHE_TAG — will build"
+fi
 
-                # Extract into Packages/mlx-swift — overrides remote mlx-swift with binaries
-                MLX_PKG="$REPO/Packages/mlx-swift"
-                mkdir -p "$MLX_PKG/Sources"
-                unzip -o -q "$CACHE_DIR/mlx-xcframeworks.zip" -d "$MLX_PKG"
-                rm -f "$CACHE_DIR/mlx-xcframeworks.zip"
-                echo "  Extracted xcframeworks to $MLX_PKG"
-                echo "  XCFrameworks: $(ls "$MLX_PKG"/*.xcframework 2>/dev/null | wc -l | tr -d ' ') modules"
+# ---------------------------------------------------------------------------
+# Build xcframeworks if cache missed
+# ---------------------------------------------------------------------------
+if [ "$CACHE_HIT" -eq 0 ]; then
+    echo "==> Building MLX xcframeworks from source..."
 
-                # Create Package.swift for local binary override
-                cat > "$MLX_PKG/Sources/Bridge.swift" << 'SWIFT'
+    BUILD_DIR="${TMPDIR:-/tmp}/mlx-build"
+    DD_DIR="${TMPDIR:-/tmp}/mlx-dd"
+    mkdir -p "$BUILD_DIR/Sources/Dummy"
+
+    echo 'import Foundation' > "$BUILD_DIR/Sources/Dummy/Dummy.swift"
+
+    # Create a minimal SPM package that depends on mlx-swift
+    cat > "$BUILD_DIR/Package.swift" << 'PKGSWIFT'
+// swift-tools-version: 5.10
+import PackageDescription
+let package = Package(
+    name: "MLXBuild",
+    platforms: [.iOS(.v17), .macOS(.v14)],
+    products: [.library(name: "Dummy", targets: ["Dummy"])],
+    dependencies: [
+        .package(url: "https://github.com/ml-explore/mlx-swift.git", from: "0.31.1"),
+    ],
+    targets: [
+        .target(name: "Dummy", dependencies: [
+            .product(name: "MLX", package: "mlx-swift"),
+            .product(name: "MLXNN", package: "mlx-swift"),
+            .product(name: "MLXOptimizers", package: "mlx-swift"),
+            .product(name: "MLXRandom", package: "mlx-swift"),
+            .product(name: "MLXFast", package: "mlx-swift"),
+            .product(name: "MLXFFT", package: "mlx-swift"),
+            .product(name: "MLXLinalg", package: "mlx-swift"),
+        ], path: "Sources/Dummy"),
+    ]
+)
+PKGSWIFT
+
+    cd "$BUILD_DIR"
+    echo "  Resolving packages..."
+    swift package resolve
+
+    # Build for each platform
+    for PLATFORM_INFO in \
+        "macos|platform=macOS|macos-arm64" \
+        "ios|generic/platform=iOS|ios-arm64" \
+        "sim|generic/platform=iOS Simulator|ios-arm64_x86_64-simulator"; do
+
+        PLAT_NAME=$(echo "$PLATFORM_INFO" | cut -d'|' -f1)
+        PLAT_DEST=$(echo "$PLATFORM_INFO" | cut -d'|' -f2)
+        PLAT_XCF=$(echo "$PLATFORM_INFO" | cut -d'|' -f3)
+
+        echo "  Building $PLAT_NAME ($PLAT_DEST)..."
+        xcodebuild build \
+            -scheme MLXBuild \
+            -destination "$PLAT_DEST" \
+            -configuration Release \
+            -derivedDataPath "$DD_DIR" \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            2>&1 | tail -5
+
+        # Stage products
+        PRODUCTS_DIR=$(find "$DD_DIR/Build/Products" -maxdepth 1 -type d -name "Release*" | head -1)
+        STAGE="${TMPDIR:-/tmp}/mlx-staged-$PLAT_NAME"
+        mkdir -p "$STAGE"
+
+        for obj in "$PRODUCTS_DIR"/*.o; do
+            NAME=$(basename "$obj" .o)
+            [ "$NAME" = "Dummy" ] && continue
+            libtool -static -o "$STAGE/lib${NAME}.a" "$obj" 2>/dev/null
+        done
+
+        for mod in "$PRODUCTS_DIR"/*.swiftmodule; do
+            [ ! -d "$mod" ] && continue
+            NAME=$(basename "$mod")
+            [ "$NAME" = "Dummy.swiftmodule" ] && continue
+            cp -R "$mod" "$STAGE/$NAME"
+        done
+
+        for bundle in "$PRODUCTS_DIR"/*.bundle; do
+            [ ! -d "$bundle" ] && continue
+            cp -R "$bundle" "$STAGE/$(basename "$bundle")"
+        done
+
+        # Cmlx headers
+        CMLX_HEADERS=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" -type d -name "include" -path "*/Cmlx/*" | head -1)
+        if [ -n "$CMLX_HEADERS" ]; then
+            mkdir -p "$STAGE/CmlxHeaders"
+            cp -R "$CMLX_HEADERS" "$STAGE/CmlxHeaders/"
+        fi
+
+        CMLX_MODULEMAP=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" -name "module.modulemap" -path "*/Cmlx/*" | head -1)
+        if [ -f "$STAGE/libCmlx.a" ] && [ -n "$CMLX_MODULEMAP" ]; then
+            mkdir -p "$STAGE/CmlxHeaders/include"
+            cp "$CMLX_MODULEMAP" "$STAGE/CmlxHeaders/include/module.modulemap"
+        fi
+
+        echo "  $PLAT_NAME: $(ls "$STAGE"/lib*.a 2>/dev/null | wc -l | tr -d ' ') libraries staged"
+    done
+
+    # Create xcframeworks
+    echo "  Creating xcframeworks..."
+    XCF_DIR="${TMPDIR:-/tmp}/mlx-xcframeworks"
+    mkdir -p "$XCF_DIR"
+
+    LIBS=$(ls "${TMPDIR:-/tmp}/mlx-staged-macos"/lib*.a 2>/dev/null | xargs -I{} basename {} .a | sed 's/^lib//')
+
+    for NAME in $LIBS; do
+        ARGS=""
+        for PLAT_INFO in "macos|macos-arm64" "ios|ios-arm64" "sim|ios-arm64_x86_64-simulator"; do
+            PLAT=$(echo "$PLAT_INFO" | cut -d'|' -f1)
+            XCF_PLAT=$(echo "$PLAT_INFO" | cut -d'|' -f2)
+            LIB="${TMPDIR:-/tmp}/mlx-staged-$PLAT/lib${NAME}.a"
+            [ ! -f "$LIB" ] && continue
+
+            ARGS="$ARGS -library $LIB"
+
+            SWIFTMOD="${TMPDIR:-/tmp}/mlx-staged-$PLAT/${NAME}.swiftmodule"
+            if [ -d "$SWIFTMOD" ]; then
+                HDIR="${TMPDIR:-/tmp}/mlx-staged-$PLAT/${NAME}-headers"
+                mkdir -p "$HDIR"
+                cp -R "$SWIFTMOD" "$HDIR/"
+                ARGS="$ARGS -headers $HDIR"
+            fi
+
+            if [ "$NAME" = "Cmlx" ] && [ -d "${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include" ]; then
+                ARGS="$ARGS -headers ${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include"
+            fi
+        done
+
+        [ -z "$ARGS" ] && continue
+
+        xcodebuild -create-xcframework $ARGS -output "$XCF_DIR/${NAME}.xcframework" 2>&1 | tail -2 || {
+            echo "  WARNING: ${NAME}.xcframework creation failed"
+        }
+    done
+
+    # Inject .swiftmodule binary files (stripped by -create-xcframework)
+    for NAME in $LIBS; do
+        XCF="$XCF_DIR/${NAME}.xcframework"
+        [ ! -d "$XCF" ] && continue
+
+        for PLAT_INFO in "macos|macos-arm64" "ios|ios-arm64" "sim|ios-arm64_x86_64-simulator"; do
+            PLAT=$(echo "$PLAT_INFO" | cut -d'|' -f1)
+            XCF_PLAT=$(echo "$PLAT_INFO" | cut -d'|' -f2)
+            SWIFTMOD="${TMPDIR:-/tmp}/mlx-staged-$PLAT/${NAME}.swiftmodule"
+            [ ! -d "$SWIFTMOD" ] && continue
+
+            XCF_MOD="$XCF/$XCF_PLAT/${NAME}.swiftmodule"
+            mkdir -p "$XCF_MOD"
+            cp -R "$SWIFTMOD"/* "$XCF_MOD/" 2>/dev/null || true
+        done
+    done
+
+    echo "  XCFrameworks created: $(ls "$XCF_DIR"/*.xcframework 2>/dev/null | wc -l | tr -d ' ') modules"
+
+    # Move to final location
+    mkdir -p "$MLX_PKG"
+    cp -R "$XCF_DIR"/*.xcframework "$MLX_PKG/" 2>/dev/null || true
+
+    # Upload to cache
+    echo "  Uploading xcframeworks to GitHub cache..."
+    _CREATE_TMP=$(mktemp)
+    _CREATE_HTTP=$(curl -sS -X POST \
+        -H "Authorization: Bearer $GITHUB_TOKEN" \
+        -H "Accept: application/vnd.github+json" \
+        -H "Content-Type: application/json" \
+        "https://api.github.com/repos/$GH_REPO/releases" \
+        -d "{
+            \"tag_name\": \"$CACHE_TAG\",
+            \"name\": \"MLX XCFrameworks (mlx@${MLX_SWIFT_REV}, xc${XCODE_BUILD})\",
+            \"body\": \"Pre-built MLX Swift XCFrameworks.\\nmlx-swift: ${MLX_SWIFT_REV}\\nXcode: ${XCODE_BUILD}\\nBuilt: $(date -u +%Y-%m-%dT%H:%M:%SZ)\",
+            \"draft\": false,
+            \"prerelease\": true
+        }" \
+        -w "%{http_code}" \
+        -o "$_CREATE_TMP")
+
+    if [ "$_CREATE_HTTP" -ge 200 ] && [ "$_CREATE_HTTP" -lt 300 ]; then
+        RELEASE_RESP=$(cat "$_CREATE_TMP")
+    else
+        echo "  Create release failed (HTTP $_CREATE_HTTP); fetching existing..."
+        RELEASE_RESP=$(curl -sS \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GH_REPO/releases/tags/$CACHE_TAG" \
+            || echo "")
+    fi
+    rm -f "$_CREATE_TMP"
+
+    UPLOAD_BASE=$(echo "$RELEASE_RESP" | grep -o '"upload_url":[[:space:]]*"https://[^{]*' | grep -o 'https://[^"]*' | head -1)
+
+    if [ -n "$UPLOAD_BASE" ]; then
+        cd "$MLX_PKG"
+        zip -r -q /tmp/mlx-xcframeworks.zip *.xcframework
+        upload_asset "$UPLOAD_BASE" /tmp/mlx-xcframeworks.zip mlx-xcframeworks.zip && \
+            echo "  Cached xcframeworks uploaded" || \
+            echo "  WARNING: Upload failed (non-fatal)"
+        rm -f /tmp/mlx-xcframeworks.zip
+    else
+        echo "  WARNING: Could not get upload URL — cache upload skipped"
+    fi
+
+    # Clean up build artifacts
+    rm -rf "$BUILD_DIR" "$DD_DIR" "${TMPDIR:-/tmp}"/mlx-staged-* "$XCF_DIR"
+fi
+
+# ---------------------------------------------------------------------------
+# Setup local package override
+# ---------------------------------------------------------------------------
+XCF_COUNT=$(ls "$MLX_PKG"/*.xcframework 2>/dev/null | wc -l | tr -d ' ')
+if [ "$XCF_COUNT" -gt 0 ]; then
+    echo "  Setting up local mlx-swift package ($XCF_COUNT xcframeworks)..."
+
+    mkdir -p "$MLX_PKG/Sources"
+    cat > "$MLX_PKG/Sources/Bridge.swift" << 'SWIFT'
 // Bridge target for mlx-swift binary package
 import Foundation
 SWIFT
-                cat > "$MLX_PKG/Package.swift" << 'SWIFT'
+    cat > "$MLX_PKG/Package.swift" << 'SWIFT'
 // swift-tools-version: 5.10
 import PackageDescription
 
@@ -136,43 +396,30 @@ let package = Package(
     ]
 )
 SWIFT
-                echo "  Created Package.swift and Bridge.swift"
 
-                # Add local package reference to xcodeproj so SPM uses prebuilt binaries
-                PBXPROJ="$REPO/Ari.xcodeproj/project.pbxproj"
-                if [ -f "$PBXPROJ" ]; then
-                    echo "  Adding local mlx-swift package reference to xcodeproj..."
+    # Inject local package reference into xcodeproj
+    PBXPROJ="$REPO/Ari.xcodeproj/project.pbxproj"
+    if [ -f "$PBXPROJ" ]; then
+        echo "  Injecting local mlx-swift package reference into xcodeproj..."
 
-                    # Add XCLocalSwiftPackageReference to package references list
-                    sed -i '' 's|0DMLX00020000000000000002 /\* XCRemoteSwiftPackageReference "mlx-swift-lm" \*/,|0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/mlx-swift" */,\
+        sed -i '' 's|0DMLX00020000000000000002 /\* XCRemoteSwiftPackageReference "mlx-swift-lm" \*/,|0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/mlx-swift" */,\
 				0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,|' "$PBXPROJ"
 
-                    # Add the XCLocalSwiftPackageReference definition
-                    sed -i '' 's|		0DMLX00020000000000000002 /\* XCRemoteSwiftPackageReference "mlx-swift-lm" \*/ = {|		0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/mlx-swift" */ = {\
+        sed -i '' 's|		0DMLX00020000000000000002 /\* XCRemoteSwiftPackageReference "mlx-swift-lm" \*/ = {|		0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/mlx-swift" */ = {\
 			isa = XCLocalSwiftPackageReference;\
 			relativePath = Packages/mlx-swift;\
 		};\
 		0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {|' "$PBXPROJ"
 
-                    # Remove package refs from MLX and MLXRandom so they resolve from local
-                    sed -i '' '/0DMLX00030000000000000001/,/};/{/package = /d;}' "$PBXPROJ"
-                    sed -i '' '/0DMLX00030000000000000002/,/};/{/package = /d;}' "$PBXPROJ"
+        sed -i '' '/0DMLX00030000000000000001/,/};/{/package = /d;}' "$PBXPROJ"
+        sed -i '' '/0DMLX00030000000000000002/,/};/{/package = /d;}' "$PBXPROJ"
 
-                    echo "  xcodeproj updated for local mlx-swift package"
-                fi
-
-                echo "==> MLX XCFrameworks ready"
-            else
-                echo "  WARNING: Failed to download xcframeworks, will compile from source."
-            fi
-        else
-            echo "  No mlx-xcframeworks.zip in release $CACHE_TAG, will compile from source."
-        fi
-    else
-        echo "  No mlx-xcfw-* release found, will compile from source."
+        echo "  xcodeproj updated for local mlx-swift package"
     fi
+
+    echo "==> MLX XCFrameworks ready ($XCF_COUNT modules)"
 else
-    echo "==> [2/2] GITHUB_TOKEN not set, skipping MLX XCFrameworks check."
+    echo "  No xcframeworks available — MLX will compile from source via SPM."
 fi
 
 echo "==> CI setup complete."
