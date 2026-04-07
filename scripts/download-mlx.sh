@@ -5,7 +5,7 @@ set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
-MLX_PKG="$PROJECT_ROOT/Packages/MLXPrebuilt"
+MLX_PKG="$PROJECT_ROOT/Packages/mlx-swift"
 
 TAG=$(gh release list --repo blaineam/Ari --limit 10 --json tagName -q '.[].tagName' | grep '^mlx-xcfw-' | head -1)
 if [ -z "$TAG" ]; then

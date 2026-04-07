@@ -89,7 +89,11 @@
 		0DMCP000000000000000021 /* MCPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000011 /* MCPManager.swift */; };
 		0DMCP000000000000000022 /* MCPSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000012 /* MCPSettingsView.swift */; };
 		0DMLX00010000000000000001 /* MLXInference.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMLX00010000000000000002 /* MLXInference.swift */; };
-		0DMLX00040000000000000010 /* MLXPrebuilt in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000010 /* MLXPrebuilt */; };
+		0DMLX00040000000000000001 /* MLX in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000001 /* MLX */; };
+		0DMLX00040000000000000002 /* MLXRandom in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000002 /* MLXRandom */; };
+		0DMLX00040000000000000003 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000003 /* MLXLLM */; };
+		0DMLX00040000000000000004 /* MLXVLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000004 /* MLXVLM */; };
+		0DMLX00040000000000000005 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000005 /* MLXLMCommon */; };
 		0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSPLASHPROD001F1E96080025 /* Splash */; };
 		0DTESSERA0040000000000001 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
 		0DTESSERA0050000000000001 /* AriLicenseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DTESSERA0010000000000001 /* AriLicenseConfig.swift */; };
@@ -248,7 +252,11 @@
 				0D4BEDED2ED27F6500966750 /* MediaStream in Frameworks */,
 				0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */,
 				0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */,
-				0DMLX00040000000000000010 /* MLXPrebuilt in Frameworks */,
+				0DMLX00040000000000000001 /* MLX in Frameworks */,
+				0DMLX00040000000000000002 /* MLXRandom in Frameworks */,
+				0DMLX00040000000000000003 /* MLXLLM in Frameworks */,
+				0DMLX00040000000000000004 /* MLXVLM in Frameworks */,
+				0DMLX00040000000000000005 /* MLXLMCommon in Frameworks */,
 				0DTESSERA0040000000000001 /* Tessera in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -496,7 +504,11 @@
 				0DSPLASHPROD001F1E96080025 /* Splash */,
 				0D3A9CFB2F5E7D3900C071C1 /* LanguageClient */,
 				0DC330FA2F6382D80049BCD3 /* MediaStream */,
-				0DMLX00030000000000000010 /* MLXPrebuilt */,
+				0DMLX00030000000000000001 /* MLX */,
+				0DMLX00030000000000000002 /* MLXRandom */,
+				0DMLX00030000000000000003 /* MLXLLM */,
+				0DMLX00030000000000000004 /* MLXVLM */,
+				0DMLX00030000000000000005 /* MLXLMCommon */,
 			);
 			productName = Ari;
 			productReference = 0D0ED0AC2BB2894F009D69C2 /* Ari.app */;
@@ -587,7 +599,8 @@
 				0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */,
 				0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */,
 				0DC330F92F6382D80049BCD3 /* XCRemoteSwiftPackageReference "MediaStream" */,
-				0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/MLXPrebuilt" */,
+				0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/mlx-swift" */,
+				0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
 				0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -1203,9 +1216,17 @@
 				minimumVersion = 2.4.1;
 			};
 		};
-		0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/MLXPrebuilt" */ = {
+		0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/mlx-swift" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = Packages/MLXPrebuilt;
+			relativePath = Packages/mlx-swift;
+		};
+		0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/blaineam/mlx-swift-lm.git";
+			requirement = {
+				branch = "port/gemma-4-model";
+				kind = branch;
+			};
 		};
 		0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -1285,9 +1306,28 @@
 			package = 0DC330F92F6382D80049BCD3 /* XCRemoteSwiftPackageReference "MediaStream" */;
 			productName = MediaStream;
 		};
-		0DMLX00030000000000000010 /* MLXPrebuilt */ = {
+		0DMLX00030000000000000001 /* MLX */ = {
 			isa = XCSwiftPackageProductDependency;
-			productName = MLXPrebuilt;
+			productName = MLX;
+		};
+		0DMLX00030000000000000002 /* MLXRandom */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MLXRandom;
+		};
+		0DMLX00030000000000000003 /* MLXLLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLLM;
+		};
+		0DMLX00030000000000000004 /* MLXVLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXVLM;
+		};
+		0DMLX00030000000000000005 /* MLXLMCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLMCommon;
 		};
 		0DSPLASHPROD001F1E96080025 /* Splash */ = {
 			isa = XCSwiftPackageProductDependency;

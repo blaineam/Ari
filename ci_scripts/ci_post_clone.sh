@@ -71,8 +71,8 @@ for asset in release.get('assets', []):
                     "$DOWNLOAD_URL" -o "$CACHE_DIR/mlx-xcframeworks.zip"; then
                 echo "  Downloaded ($(du -h "$CACHE_DIR/mlx-xcframeworks.zip" | cut -f1))"
 
-                # Extract into Packages/MLXPrebuilt — overwrites placeholder Package.swift
-                MLX_PKG="$REPO/Packages/MLXPrebuilt"
+                # Extract into Packages/mlx-swift — overrides remote mlx-swift with binaries
+                MLX_PKG="$REPO/Packages/mlx-swift"
                 mkdir -p "$MLX_PKG"
                 unzip -o -q "$CACHE_DIR/mlx-xcframeworks.zip" -d "$MLX_PKG"
                 rm -f "$CACHE_DIR/mlx-xcframeworks.zip"
