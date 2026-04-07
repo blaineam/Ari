@@ -70,7 +70,12 @@ let package = Package(
                 .product(name: "Numerics", package: "swift-numerics"),
             ],
             path: "Sources",
-            sources: ["Bridge.swift"]
+            sources: ["Bridge.swift"],
+            linkerSettings: [
+                .linkedFramework("Accelerate"),
+                .linkedFramework("Metal"),
+                .linkedFramework("MetalPerformanceShadersGraph"),
+            ]
         ),
     ]
 )

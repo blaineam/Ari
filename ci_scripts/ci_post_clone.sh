@@ -412,7 +412,12 @@ let package = Package(
                 .product(name: "Numerics", package: "swift-numerics"),
             ],
             path: "Sources",
-            sources: ["Bridge.swift"]
+            sources: ["Bridge.swift"],
+            linkerSettings: [
+                .linkedFramework("Accelerate"),
+                .linkedFramework("Metal"),
+                .linkedFramework("MetalPerformanceShadersGraph"),
+            ]
         ),
     ]
 )
@@ -437,6 +442,17 @@ SWIFT
 
         echo "  xcodeproj updated for local mlx-swift package"
     fi
+
+    # Debug: verify xcframework contents
+    echo "  === XCFramework verification ==="
+    for xcf in "$MLX_PKG"/*.xcframework; do
+        XCFNAME=$(basename "$xcf")
+        PLATFORMS=$(find "$xcf" -maxdepth 1 -type d ! -name "*.xcframework" | xargs -I{} basename {} | tr '\n' ' ')
+        MODFILES=$(find "$xcf" -name "*.swiftmodule" -type f 2>/dev/null | wc -l | tr -d ' ')
+        HEADERS=$(find "$xcf" -name "*.h" -type f 2>/dev/null | wc -l | tr -d ' ')
+        echo "  $XCFNAME: platforms=[$PLATFORMS] swiftmods=$MODFILES headers=$HEADERS"
+    done
+    echo "  ==="
 
     echo "==> MLX XCFrameworks ready ($XCF_COUNT modules)"
 else
