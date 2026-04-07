@@ -599,7 +599,6 @@
 				0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */,
 				0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */,
 				0DC330F92F6382D80049BCD3 /* XCRemoteSwiftPackageReference "MediaStream" */,
-				0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/mlx-swift" */,
 				0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
 				0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */,
 			);
@@ -1216,10 +1215,6 @@
 				minimumVersion = 2.4.1;
 			};
 		};
-		0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/mlx-swift" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = Packages/mlx-swift;
-		};
 		0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/blaineam/mlx-swift-lm.git";
@@ -1308,10 +1303,12 @@
 		};
 		0DMLX00030000000000000001 /* MLX */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
 			productName = MLX;
 		};
 		0DMLX00030000000000000002 /* MLXRandom */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
 			productName = MLXRandom;
 		};
 		0DMLX00030000000000000003 /* MLXLLM */ = {

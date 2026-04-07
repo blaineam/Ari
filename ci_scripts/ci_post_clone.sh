@@ -78,6 +78,30 @@ for asset in release.get('assets', []):
                 rm -f "$CACHE_DIR/mlx-xcframeworks.zip"
                 echo "  Extracted xcframeworks to $MLX_PKG"
                 echo "  XCFrameworks: $(ls "$MLX_PKG"/*.xcframework 2>/dev/null | wc -l | tr -d ' ') modules"
+
+                # Add local package reference to xcodeproj so SPM uses prebuilt binaries
+                PBXPROJ="$REPO/Ari.xcodeproj/project.pbxproj"
+                if [ -f "$PBXPROJ" ]; then
+                    echo "  Adding local mlx-swift package reference to xcodeproj..."
+
+                    # Add XCLocalSwiftPackageReference to package references list
+                    sed -i '' 's|0DMLX00020000000000000002 /\* XCRemoteSwiftPackageReference "mlx-swift-lm" \*/,|0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/mlx-swift" */,\
+				0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,|' "$PBXPROJ"
+
+                    # Add the XCLocalSwiftPackageReference definition
+                    sed -i '' 's|		0DMLX00020000000000000002 /\* XCRemoteSwiftPackageReference "mlx-swift-lm" \*/ = {|		0DMLX00050000000000000001 /* XCLocalSwiftPackageReference "Packages/mlx-swift" */ = {\
+			isa = XCLocalSwiftPackageReference;\
+			relativePath = Packages/mlx-swift;\
+		};\
+		0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {|' "$PBXPROJ"
+
+                    # Remove package refs from MLX and MLXRandom so they resolve from local
+                    sed -i '' '/0DMLX00030000000000000001/,/};/{/package = /d;}' "$PBXPROJ"
+                    sed -i '' '/0DMLX00030000000000000002/,/};/{/package = /d;}' "$PBXPROJ"
+
+                    echo "  xcodeproj updated for local mlx-swift package"
+                fi
+
                 echo "==> MLX XCFrameworks ready"
             else
                 echo "  WARNING: Failed to download xcframeworks, will compile from source."
