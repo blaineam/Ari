@@ -254,14 +254,8 @@ PKGSWIFT
 
             ARGS="$ARGS -library $LIB"
 
-            SWIFTMOD="${TMPDIR:-/tmp}/mlx-staged-$PLAT/${NAME}.swiftmodule"
-            if [ -d "$SWIFTMOD" ]; then
-                HDIR="${TMPDIR:-/tmp}/mlx-staged-$PLAT/${NAME}-headers"
-                mkdir -p "$HDIR"
-                cp -R "$SWIFTMOD" "$HDIR/"
-                ARGS="$ARGS -headers $HDIR"
-            fi
-
+            # Only Cmlx (C module) needs -headers; Swift modules get their
+            # .swiftmodule files injected after xcframework creation
             if [ "$NAME" = "Cmlx" ] && [ -d "${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include" ]; then
                 ARGS="$ARGS -headers ${TMPDIR:-/tmp}/mlx-staged-$PLAT/CmlxHeaders/include"
             fi
@@ -274,18 +268,25 @@ PKGSWIFT
         }
     done
 
-    # Inject .swiftmodule binary files (stripped by -create-xcframework)
+    # Inject .swiftmodule binary files (stripped by -create-xcframework).
+    # Find the actual platform directories inside each xcframework since
+    # the names vary (macos-arm64_x86_64 for universal, ios-arm64, etc.)
     for NAME in $LIBS; do
         XCF="$XCF_DIR/${NAME}.xcframework"
         [ ! -d "$XCF" ] && continue
 
-        for PLAT_INFO in "macos|macos-arm64" "ios|ios-arm64" "sim|ios-arm64_x86_64-simulator"; do
+        for PLAT_INFO in "macos|macos-" "ios|ios-arm64/" "sim|ios-*simulator"; do
             PLAT=$(echo "$PLAT_INFO" | cut -d'|' -f1)
-            XCF_PLAT=$(echo "$PLAT_INFO" | cut -d'|' -f2)
+            PLAT_GLOB=$(echo "$PLAT_INFO" | cut -d'|' -f2)
             SWIFTMOD="${TMPDIR:-/tmp}/mlx-staged-$PLAT/${NAME}.swiftmodule"
             [ ! -d "$SWIFTMOD" ] && continue
 
-            XCF_MOD="$XCF/$XCF_PLAT/${NAME}.swiftmodule"
+            # Find the matching xcframework platform directory
+            XCF_PLAT_DIR=$(find "$XCF" -maxdepth 1 -type d -name "${PLAT_GLOB}*" | grep -v simulator | head -1)
+            [ "$PLAT" = "sim" ] && XCF_PLAT_DIR=$(find "$XCF" -maxdepth 1 -type d -name "*simulator" | head -1)
+            [ -z "$XCF_PLAT_DIR" ] && continue
+
+            XCF_MOD="$XCF_PLAT_DIR/${NAME}.swiftmodule"
             mkdir -p "$XCF_MOD"
             cp -R "$SWIFTMOD"/* "$XCF_MOD/" 2>/dev/null || true
         done
