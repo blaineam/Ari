@@ -113,11 +113,14 @@ jobs:
             -destination "${{ matrix.destination }}" \
             -configuration Release \
             -derivedDataPath "$RUNNER_TEMP/dd" \
-            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
-            SKIP_INSTALL=NO \
             -skipPackagePluginValidation \
             -skipMacroValidation \
-            2>&1 | tail -5
+            2>&1 | tee /tmp/build.log | tail -50
+          if [ ${PIPESTATUS[0]} -ne 0 ]; then
+            echo "=== BUILD FAILED - Last 200 lines ==="
+            tail -200 /tmp/build.log
+            exit 1
+          fi
           echo "=== ${{ matrix.platform }} build done ==="
 
       - name: Package products
