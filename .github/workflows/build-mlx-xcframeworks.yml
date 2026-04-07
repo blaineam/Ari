@@ -115,6 +115,7 @@ jobs:
           # fails (can't find _NumericsShims during verify), but the actual
           # compilation and .swiftinterface generation succeed. We tolerate
           # this verification failure and validate outputs instead.
+          set +e  # Allow xcodebuild to fail (verification errors are tolerated)
           set -o pipefail
           xcodebuild build \
             -scheme MLXBuild \
