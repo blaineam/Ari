@@ -19,7 +19,7 @@ jobs:
       exists: ${{ steps.check.outputs.exists }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Compute cache tag
         id: tag
@@ -187,7 +187,7 @@ jobs:
           ls -la "$STAGE/" | head -20
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: mlx-products-${{ matrix.platform }}
           path: ${{ runner.temp }}/mlx-products-${{ matrix.platform }}.tar.gz
@@ -200,7 +200,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v5
         with:
           path: artifacts
 
