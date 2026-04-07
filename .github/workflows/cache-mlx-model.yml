@@ -10,6 +10,9 @@ on:
       - 'ci_scripts/ci_post_clone.sh'
       - '.github/workflows/cache-mlx-model.yml'
 
+permissions:
+  contents: write
+
 jobs:
   cache-model:
     runs-on: ubuntu-latest
