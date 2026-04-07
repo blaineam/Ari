@@ -1,2 +1,2 @@
-// Bridge target for MLXPrebuilt binary package
+// Bridge target for mlx-swift binary package
 import Foundation

@@ -1,5 +1,5 @@
 {
-  "originHash" : "ad4daa18e2a977ca1c2cbc2aa1131d63e464db67ea475046a966c66e53261dc5",
+  "originHash" : "10a91ee5d69efee3f8dbc65d5f9681669fc25554ce8ea1e865047dce9ec04010",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -80,6 +80,24 @@
       "state" : {
         "branch" : "main",
         "revision" : "7c21224701e62b0d66fc588c436cb5d1e01f519b"
+      }
+    },
+    {
+      "identity" : "mlx-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ml-explore/mlx-swift",
+      "state" : {
+        "revision" : "61b9e011e09a62b489f6bd647958f1555bdf2896",
+        "version" : "0.31.3"
+      }
+    },
+    {
+      "identity" : "mlx-swift-lm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/blaineam/mlx-swift-lm.git",
+      "state" : {
+        "branch" : "port/gemma-4-model",
+        "revision" : "804cea34057e5faf89a561f69703321312592505"
       }
     },
     {
