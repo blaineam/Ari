@@ -72,9 +72,7 @@ jobs:
           mkdir -p "$WORK/Sources/Dummy"
           echo 'import Foundation' > "$WORK/Sources/Dummy/Dummy.swift"
 
-          # Only build mlx-swift (not mlx-swift-lm) so we can use
-          # BUILD_LIBRARY_FOR_DISTRIBUTION=YES without swift-nio conflicts.
-          # mlx-swift only depends on swift-numerics (no NIO chain).
+          # Only build mlx-swift (not mlx-swift-lm) to avoid swift-nio.
           # MLXLLM/MLXVLM stay as source packages in the Ari project.
           printf '%s\n' \
             '// swift-tools-version: 5.10' \
@@ -110,45 +108,19 @@ jobs:
       - name: Build ${{ matrix.platform }}
         run: |
           cd "$RUNNER_TEMP/mlx-build"
-          # BUILD_LIBRARY_FOR_DISTRIBUTION generates .swiftinterface files for
-          # cross-compiler portability. swift-numerics' RealModule verification
-          # fails (can't find _NumericsShims during verify), but the actual
-          # compilation and .swiftinterface generation succeed. We tolerate
-          # this verification failure and validate outputs instead.
-          set +e  # Allow xcodebuild to fail (verification errors are tolerated)
           set -o pipefail
           xcodebuild build \
             -scheme MLXBuild \
             -destination "${{ matrix.destination }}" \
             -configuration Release \
             -derivedDataPath "$RUNNER_TEMP/dd" \
-            BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
             -skipPackagePluginValidation \
             -skipMacroValidation \
             2>&1 | tee /tmp/build.log | tail -50
-          BUILD_EXIT=${PIPESTATUS[0]}
-
-          # Check if MLX products were actually built despite verification errors
-          PRODUCTS_DIR=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 1 -type d -name "Release*" | head -1)
-          MLX_OBJ="${PRODUCTS_DIR}/MLX.o"
-
-          if [ $BUILD_EXIT -ne 0 ]; then
-            if [ -f "$MLX_OBJ" ]; then
-              echo "=== Build exited $BUILD_EXIT but MLX products exist (verification-only failure) ==="
-              # Verify it's only the SwiftVerifyEmittedModuleInterface that failed
-              if grep -q "SwiftVerifyEmittedModuleInterface" /tmp/build.log && \
-                 grep -q "SwiftEmitModule normal" /tmp/build.log; then
-                echo "Confirmed: only module interface verification failed, compilation succeeded."
-              else
-                echo "WARNING: Non-verification errors detected"
-                tail -200 /tmp/build.log
-                exit 1
-              fi
-            else
-              echo "=== BUILD FAILED - Last 200 lines ==="
-              tail -200 /tmp/build.log
-              exit 1
-            fi
+          if [ ${PIPESTATUS[0]} -ne 0 ]; then
+            echo "=== BUILD FAILED - Last 200 lines ==="
+            tail -200 /tmp/build.log
+            exit 1
           fi
           echo "=== ${{ matrix.platform }} build done ==="
 
@@ -174,7 +146,7 @@ jobs:
             libtool -static -o "$STAGE/lib${NAME}.a" "$obj" 2>/dev/null
           done
 
-          # Copy swiftmodule directories
+          # Copy swiftmodule directories (binary .swiftmodule files)
           for mod in "$PRODUCTS_DIR"/*.swiftmodule; do
             [ ! -d "$mod" ] && continue
             NAME=$(basename "$mod")
@@ -199,7 +171,6 @@ jobs:
           # Create modulemap for Cmlx
           if [ -f "$STAGE/libCmlx.a" ]; then
             mkdir -p "$STAGE/CmlxHeaders/include"
-            # Find and copy the actual module map
             CMLX_MODULEMAP=$(find "$RUNNER_TEMP/mlx-build/.build/checkouts/mlx-swift" -name "module.modulemap" -path "*/Cmlx/*" | head -1)
             if [ -n "$CMLX_MODULEMAP" ]; then
               cp "$CMLX_MODULEMAP" "$STAGE/CmlxHeaders/include/module.modulemap"
@@ -218,7 +189,7 @@ jobs:
           ls -la "$STAGE/" | head -20
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: mlx-products-${{ matrix.platform }}
           path: ${{ runner.temp }}/mlx-products-${{ matrix.platform }}.tar.gz
@@ -231,7 +202,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v6
         with:
           path: artifacts
 
@@ -249,9 +220,6 @@ jobs:
           set -e
           mkdir -p xcframeworks
 
-          # Map platform dirs to xcodebuild -library paths
-          # macos .a files, ios .a files, sim .a files
-
           # Get list of all static libraries (from macos as reference)
           LIBS=$(ls builds/macos/lib*.a 2>/dev/null | xargs -I{} basename {} .a | sed 's/^lib//')
 
@@ -261,7 +229,6 @@ jobs:
             echo "--- $NAME ---"
             ARGS=""
 
-            # Add each platform's static library
             for platform in macos ios sim; do
               LIB="builds/$platform/lib${NAME}.a"
               if [ ! -f "$LIB" ]; then
@@ -274,7 +241,6 @@ jobs:
               # Add swiftmodule if exists
               SWIFTMOD="builds/$platform/${NAME}.swiftmodule"
               if [ -d "$SWIFTMOD" ]; then
-                # Create a headers dir with the swiftmodule inside
                 HDIR="builds/$platform/${NAME}-headers"
                 mkdir -p "$HDIR"
                 cp -R "$SWIFTMOD" "$HDIR/"
@@ -296,7 +262,6 @@ jobs:
               $ARGS \
               -output "xcframeworks/${NAME}.xcframework" 2>&1 || {
               echo "  WARNING: Failed to create ${NAME}.xcframework, trying without headers"
-              # Retry without headers (some modules don't need them)
               ARGS_NOHEADERS=""
               for platform in macos ios sim; do
                 LIB="builds/$platform/lib${NAME}.a"
@@ -308,9 +273,10 @@ jobs:
             }
           done
 
-          # Inject .swiftmodule binary files that xcodebuild -create-xcframework strips
+          # Inject .swiftmodule binary files that xcodebuild -create-xcframework strips.
           # Without BUILD_LIBRARY_FOR_DISTRIBUTION, only binary .swiftmodule files exist
           # (no .swiftinterface). The xcframework creator drops them, so we add them back.
+          # This requires the consuming Xcode to use the same Swift compiler version.
           PLATFORM_MAP_macos="macos-arm64"
           PLATFORM_MAP_ios="ios-arm64"
           PLATFORM_MAP_sim="ios-arm64_x86_64-simulator"
@@ -323,17 +289,12 @@ jobs:
               SWIFTMOD="builds/$platform/${NAME}.swiftmodule"
               [ ! -d "$SWIFTMOD" ] && continue
 
-              # Get the xcframework platform directory name
               eval XCF_PLATFORM="\$PLATFORM_MAP_${platform}"
               XCF_MOD="$XCF/$XCF_PLATFORM/${NAME}.swiftmodule"
 
-              # If the xcframework doesn't have the swiftmodule dir, create it
               mkdir -p "$XCF_MOD"
-
-              # Copy all files from the staged swiftmodule (including .swiftmodule binary)
               cp -R "$SWIFTMOD"/* "$XCF_MOD/" 2>/dev/null || true
 
-              # Check if we got the binary module file
               MODCOUNT=$(find "$XCF_MOD" -maxdepth 1 -name "*.swiftmodule" -type f 2>/dev/null | wc -l | tr -d ' ')
               if [ "$MODCOUNT" -gt 0 ]; then
                 echo "  Injected $MODCOUNT .swiftmodule binary file(s) into $NAME ($platform)"
@@ -341,11 +302,10 @@ jobs:
             done
           done
 
-          # Debug: show what's in a sample xcframework
           echo "=== Sample xcframework contents (MLX) ==="
           find xcframeworks/MLX.xcframework -type f 2>/dev/null | head -20
 
-          # Copy resource bundles into xcframeworks directory
+          # Copy resource bundles
           for bundle in builds/macos/*.bundle; do
             [ ! -d "$bundle" ] && continue
             BNAME=$(basename "$bundle")
@@ -361,8 +321,6 @@ jobs:
 
       - name: Generate Package.swift
         run: |
-          # mlx-swift binary replacement — same product names as upstream.
-          # Built with BUILD_LIBRARY_FOR_DISTRIBUTION for .swiftinterface portability.
           MLX_BINARY_TARGETS="Cmlx MLX MLXNN MLXOptimizers MLXRandom MLXFast MLXFFT MLXLinalg"
 
           cat > xcframeworks/Package.swift << 'PKGEOF'
@@ -414,9 +372,8 @@ jobs:
           )
           PKGEOF
 
-          # Create bridge source
           mkdir -p xcframeworks/Sources
-          echo '// Bridge target for MLXPrebuilt binary package' > xcframeworks/Sources/Bridge.swift
+          echo '// Bridge target for mlx-swift binary package' > xcframeworks/Sources/Bridge.swift
           echo 'import Foundation' >> xcframeworks/Sources/Bridge.swift
 
           echo "=== Generated Package.swift ==="
