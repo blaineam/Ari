@@ -2,9 +2,8 @@
 **/*.gguf
 *.gguf
 
-# MLX binary xcframeworks (downloaded by ci_post_clone.sh)
-Packages/mlx-swift/*.xcframework
-Packages/mlx-swift/Resources/
+# MLX binary package (created by ci_post_clone.sh or scripts/download-mlx.sh)
+Packages/mlx-swift/
 # Xcode
 #
 # gitignore contributors: remember to update Global/Xcode.gitignore, Objective-C.gitignore & Swift.gitignore

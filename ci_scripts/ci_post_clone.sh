@@ -73,11 +73,59 @@ for asset in release.get('assets', []):
 
                 # Extract into Packages/mlx-swift — overrides remote mlx-swift with binaries
                 MLX_PKG="$REPO/Packages/mlx-swift"
-                mkdir -p "$MLX_PKG"
+                mkdir -p "$MLX_PKG/Sources"
                 unzip -o -q "$CACHE_DIR/mlx-xcframeworks.zip" -d "$MLX_PKG"
                 rm -f "$CACHE_DIR/mlx-xcframeworks.zip"
                 echo "  Extracted xcframeworks to $MLX_PKG"
                 echo "  XCFrameworks: $(ls "$MLX_PKG"/*.xcframework 2>/dev/null | wc -l | tr -d ' ') modules"
+
+                # Create Package.swift for local binary override
+                cat > "$MLX_PKG/Sources/Bridge.swift" << 'SWIFT'
+// Bridge target for mlx-swift binary package
+import Foundation
+SWIFT
+                cat > "$MLX_PKG/Package.swift" << 'SWIFT'
+// swift-tools-version: 5.10
+import PackageDescription
+
+let package = Package(
+    name: "mlx-swift",
+    platforms: [.iOS(.v17), .macOS(.v14)],
+    products: [
+        .library(name: "MLX", targets: ["MLXBridge"]),
+        .library(name: "MLXNN", targets: ["MLXBridge"]),
+        .library(name: "MLXOptimizers", targets: ["MLXBridge"]),
+        .library(name: "MLXRandom", targets: ["MLXBridge"]),
+        .library(name: "MLXFast", targets: ["MLXBridge"]),
+        .library(name: "MLXFFT", targets: ["MLXBridge"]),
+        .library(name: "MLXLinalg", targets: ["MLXBridge"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-numerics", from: "1.0.0"),
+    ],
+    targets: [
+        .binaryTarget(name: "Cmlx", path: "Cmlx.xcframework"),
+        .binaryTarget(name: "MLX", path: "MLX.xcframework"),
+        .binaryTarget(name: "MLXNN", path: "MLXNN.xcframework"),
+        .binaryTarget(name: "MLXOptimizers", path: "MLXOptimizers.xcframework"),
+        .binaryTarget(name: "MLXRandom", path: "MLXRandom.xcframework"),
+        .binaryTarget(name: "MLXFast", path: "MLXFast.xcframework"),
+        .binaryTarget(name: "MLXFFT", path: "MLXFFT.xcframework"),
+        .binaryTarget(name: "MLXLinalg", path: "MLXLinalg.xcframework"),
+        .target(
+            name: "MLXBridge",
+            dependencies: [
+                "Cmlx", "MLX", "MLXNN", "MLXOptimizers", "MLXRandom",
+                "MLXFast", "MLXFFT", "MLXLinalg",
+                .product(name: "Numerics", package: "swift-numerics"),
+            ],
+            path: "Sources",
+            sources: ["Bridge.swift"]
+        ),
+    ]
+)
+SWIFT
+                echo "  Created Package.swift and Bridge.swift"
 
                 # Add local package reference to xcodeproj so SPM uses prebuilt binaries
                 PBXPROJ="$REPO/Ari.xcodeproj/project.pbxproj"
