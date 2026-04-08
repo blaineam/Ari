@@ -176,62 +176,136 @@ PKGSWIFT
     echo "  Resolving packages..."
     swift package resolve
 
-    # Build for each platform (separate DerivedData to avoid cross-contamination)
-    for PLATFORM_INFO in \
-        "macos|platform=macOS|macos-arm64_x86_64|Release" \
-        "ios|generic/platform=iOS|ios-arm64|Release-iphoneos" \
-        "sim|generic/platform=iOS Simulator|ios-arm64_x86_64-simulator|Release-iphonesimulator"; do
-
-        PLAT_NAME=$(echo "$PLATFORM_INFO" | cut -d'|' -f1)
-        PLAT_DEST=$(echo "$PLATFORM_INFO" | cut -d'|' -f2)
-        PLAT_XCF=$(echo "$PLATFORM_INFO" | cut -d'|' -f3)
-        PLAT_PRODUCTS=$(echo "$PLATFORM_INFO" | cut -d'|' -f4)
-
-        PLAT_DD="${TMPDIR:-/tmp}/mlx-dd-$PLAT_NAME"
-        echo "  Building $PLAT_NAME ($PLAT_DEST)..."
+    # Helper: build a single platform into its DerivedData
+    build_platform() {
+        _BP_NAME="$1"; _BP_DEST="$2"; _BP_DD="$3"
+        echo "  Building $_BP_NAME ($_BP_DEST)..."
         xcodebuild build \
             -scheme MLXBuild \
-            -destination "$PLAT_DEST" \
+            -destination "$_BP_DEST" \
             -configuration Release \
-            -derivedDataPath "$PLAT_DD" \
+            -derivedDataPath "$_BP_DD" \
             -skipPackagePluginValidation \
             -skipMacroValidation \
             2>&1 | tail -5
+    }
 
-        # Stage products from the known products directory
-        PRODUCTS_DIR="$PLAT_DD/Build/Products/$PLAT_PRODUCTS"
-        STAGE="${TMPDIR:-/tmp}/mlx-staged-$PLAT_NAME"
-        mkdir -p "$STAGE"
+    # Helper: stage .o → .a, .swiftmodule dirs, .bundle, and Cmlx headers
+    stage_products() {
+        _SP_DD="$1"; _SP_PRODUCTS="$2"; _SP_STAGE="$3"
+        PRODUCTS_DIR="$_SP_DD/Build/Products/$_SP_PRODUCTS"
+        mkdir -p "$_SP_STAGE"
 
         for obj in "$PRODUCTS_DIR"/*.o; do
             NAME=$(basename "$obj" .o)
             [ "$NAME" = "Dummy" ] && continue
-            libtool -static -o "$STAGE/lib${NAME}.a" "$obj" 2>/dev/null
+            libtool -static -o "$_SP_STAGE/lib${NAME}.a" "$obj" 2>/dev/null
         done
 
         for mod in "$PRODUCTS_DIR"/*.swiftmodule; do
             [ ! -d "$mod" ] && continue
             NAME=$(basename "$mod")
             [ "$NAME" = "Dummy.swiftmodule" ] && continue
-            cp -R "$mod" "$STAGE/$NAME"
+            cp -R "$mod" "$_SP_STAGE/$NAME"
         done
 
         for bundle in "$PRODUCTS_DIR"/*.bundle; do
             [ ! -d "$bundle" ] && continue
-            cp -R "$bundle" "$STAGE/$(basename "$bundle")"
+            cp -R "$bundle" "$_SP_STAGE/$(basename "$bundle")"
         done
 
-        # Cmlx C headers — find Source/Cmlx/include (contains mlx.h + module.modulemap)
-        # Must avoid Source/Cmlx/fmt/include which only has fmt headers
-        CMLX_HEADERS=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" "$PLAT_DD/SourcePackages/checkouts/mlx-swift" \
+        # Cmlx C headers
+        CMLX_HEADERS=$(find "$BUILD_DIR/.build/checkouts/mlx-swift" "$_SP_DD/SourcePackages/checkouts/mlx-swift" \
             -type d -path "*/Source/Cmlx/include" 2>/dev/null | head -1)
         if [ -n "$CMLX_HEADERS" ] && [ -f "$CMLX_HEADERS/mlx.h" ]; then
-            mkdir -p "$STAGE/CmlxHeaders/include"
-            cp -R "$CMLX_HEADERS"/* "$STAGE/CmlxHeaders/include/"
+            mkdir -p "$_SP_STAGE/CmlxHeaders/include"
+            cp -R "$CMLX_HEADERS"/* "$_SP_STAGE/CmlxHeaders/include/"
         fi
+    }
 
-        echo "  $PLAT_NAME: $(ls "$STAGE"/lib*.a 2>/dev/null | wc -l | tr -d ' ') libraries staged"
+    # ── Build iOS and Simulator (single-arch builds) ──
+    for PLATFORM_INFO in \
+        "ios|generic/platform=iOS|Release-iphoneos" \
+        "sim|generic/platform=iOS Simulator|Release-iphonesimulator"; do
+
+        PLAT_NAME=$(echo "$PLATFORM_INFO" | cut -d'|' -f1)
+        PLAT_DEST=$(echo "$PLATFORM_INFO" | cut -d'|' -f2)
+        PLAT_PRODUCTS=$(echo "$PLATFORM_INFO" | cut -d'|' -f3)
+        PLAT_DD="${TMPDIR:-/tmp}/mlx-dd-$PLAT_NAME"
+
+        build_platform "$PLAT_NAME" "$PLAT_DEST" "$PLAT_DD"
+        stage_products "$PLAT_DD" "$PLAT_PRODUCTS" "${TMPDIR:-/tmp}/mlx-staged-$PLAT_NAME"
+        echo "  $PLAT_NAME: $(ls "${TMPDIR:-/tmp}/mlx-staged-$PLAT_NAME"/lib*.a 2>/dev/null | wc -l | tr -d ' ') libraries staged"
     done
+
+    # ── Build macOS for BOTH architectures (arm64 + x86_64) ──
+    # Each arch needs its own build because xcodebuild only produces
+    # .swiftmodule binaries for the architecture it actually compiles.
+    # We then lipo the .a files together and merge .swiftmodule dirs.
+    for ARCH in arm64 x86_64; do
+        ARCH_DD="${TMPDIR:-/tmp}/mlx-dd-macos-${ARCH}"
+        echo "  Building macOS-${ARCH}..."
+        xcodebuild build \
+            -scheme MLXBuild \
+            -destination "platform=macOS,arch=${ARCH}" \
+            -configuration Release \
+            -derivedDataPath "$ARCH_DD" \
+            -skipPackagePluginValidation \
+            -skipMacroValidation \
+            ONLY_ACTIVE_ARCH=YES \
+            ARCHS="${ARCH}" \
+            2>&1 | tail -5
+        stage_products "$ARCH_DD" "Release" "${TMPDIR:-/tmp}/mlx-staged-macos-${ARCH}"
+        echo "  macOS-${ARCH}: $(ls "${TMPDIR:-/tmp}/mlx-staged-macos-${ARCH}"/lib*.a 2>/dev/null | wc -l | tr -d ' ') libraries staged"
+    done
+
+    # Merge macOS arm64 + x86_64 into a single macOS staging dir
+    MACOS_STAGE="${TMPDIR:-/tmp}/mlx-staged-macos"
+    ARM64_STAGE="${TMPDIR:-/tmp}/mlx-staged-macos-arm64"
+    X86_STAGE="${TMPDIR:-/tmp}/mlx-staged-macos-x86_64"
+    mkdir -p "$MACOS_STAGE"
+
+    # lipo .a files together
+    for LIB in "$ARM64_STAGE"/lib*.a; do
+        LIBNAME=$(basename "$LIB")
+        if [ -f "$X86_STAGE/$LIBNAME" ]; then
+            lipo -create "$LIB" "$X86_STAGE/$LIBNAME" -output "$MACOS_STAGE/$LIBNAME"
+            echo "  lipo: $LIBNAME (universal)"
+        else
+            cp "$LIB" "$MACOS_STAGE/$LIBNAME"
+            echo "  lipo: $LIBNAME (arm64 only — x86_64 not found)"
+        fi
+    done
+
+    # Merge .swiftmodule dirs (arm64 has arm64-apple-macos.*, x86_64 has x86_64-apple-macos.*)
+    for MOD in "$ARM64_STAGE"/*.swiftmodule; do
+        [ ! -d "$MOD" ] && continue
+        MODNAME=$(basename "$MOD")
+        cp -R "$MOD" "$MACOS_STAGE/$MODNAME"
+    done
+    for MOD in "$X86_STAGE"/*.swiftmodule; do
+        [ ! -d "$MOD" ] && continue
+        MODNAME=$(basename "$MOD")
+        mkdir -p "$MACOS_STAGE/$MODNAME"
+        # Copy x86_64 files that don't exist from arm64 copy
+        for F in "$MOD"/*; do
+            FNAME=$(basename "$F")
+            if [ ! -e "$MACOS_STAGE/$MODNAME/$FNAME" ]; then
+                cp -R "$F" "$MACOS_STAGE/$MODNAME/$FNAME"
+            fi
+        done
+    done
+
+    # Copy Cmlx headers + bundles from arm64 stage
+    if [ -d "$ARM64_STAGE/CmlxHeaders" ]; then
+        cp -R "$ARM64_STAGE/CmlxHeaders" "$MACOS_STAGE/CmlxHeaders"
+    fi
+    for bundle in "$ARM64_STAGE"/*.bundle; do
+        [ ! -d "$bundle" ] && continue
+        cp -R "$bundle" "$MACOS_STAGE/$(basename "$bundle")"
+    done
+
+    echo "  macOS (universal): $(ls "$MACOS_STAGE"/lib*.a 2>/dev/null | wc -l | tr -d ' ') libraries staged"
 
     # Copy Cmlx C headers to all platforms (they're platform-independent)
     CMLX_SRC=""
@@ -360,8 +434,11 @@ PKGSWIFT
         echo "  WARNING: Could not get upload URL — cache upload skipped"
     fi
 
-    # Clean up build artifacts
-    rm -rf "$BUILD_DIR" "${TMPDIR:-/tmp}"/mlx-dd-* "${TMPDIR:-/tmp}"/mlx-staged-* "$XCF_DIR"
+    # NOTE: Do NOT clean up DerivedData (mlx-dd-*) or staged dirs here.
+    # The .a files in xcframeworks reference .o files in DerivedData for debug
+    # symbols. Deleting them causes "unable to open object file" warnings.
+    # Xcode Cloud cleans up the entire workspace after the build anyway.
+    rm -rf "$XCF_DIR"
 fi
 
 # ---------------------------------------------------------------------------
@@ -449,8 +526,15 @@ SWIFT
         XCFNAME=$(basename "$xcf")
         PLATFORMS=$(find "$xcf" -maxdepth 1 -type d ! -name "*.xcframework" | xargs -I{} basename {} | tr '\n' ' ')
         MODFILES=$(find "$xcf" -name "*.swiftmodule" -type f 2>/dev/null | wc -l | tr -d ' ')
+        MODNAMES=$(find "$xcf" -name "*.swiftmodule" -type f 2>/dev/null | xargs -I{} basename {} | sort -u | tr '\n' ' ')
         HEADERS=$(find "$xcf" -name "*.h" -type f 2>/dev/null | wc -l | tr -d ' ')
         echo "  $XCFNAME: platforms=[$PLATFORMS] swiftmods=$MODFILES headers=$HEADERS"
+        [ -n "$MODNAMES" ] && echo "    modules: $MODNAMES"
+        # Show architectures for any .a files
+        for afile in $(find "$xcf" -name "*.a" -type f 2>/dev/null); do
+            ARCHS_IN_LIB=$(lipo -archs "$afile" 2>/dev/null || echo "unknown")
+            echo "    $(basename "$(dirname "$afile")")/$(basename "$afile"): $ARCHS_IN_LIB"
+        done
     done
     echo "  ==="
 
