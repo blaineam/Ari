@@ -242,20 +242,26 @@ PKGSWIFT
     # Each arch needs its own build because xcodebuild only produces
     # .swiftmodule binaries for the architecture it actually compiles.
     # We then lipo the .a files together and merge .swiftmodule dirs.
+    # NOTE: Use -destination "platform=macOS" for both — putting arch in the
+    # destination string causes arm64 to fail on Apple Silicon CI runners.
+    # Control architecture purely via ARCHS build setting.
     for ARCH in arm64 x86_64; do
         ARCH_DD="${TMPDIR:-/tmp}/mlx-dd-macos-${ARCH}"
         echo "  Building macOS-${ARCH}..."
         xcodebuild build \
             -scheme MLXBuild \
-            -destination "platform=macOS,arch=${ARCH}" \
+            -destination "platform=macOS" \
             -configuration Release \
             -derivedDataPath "$ARCH_DD" \
             -skipPackagePluginValidation \
             -skipMacroValidation \
             ONLY_ACTIVE_ARCH=YES \
             ARCHS="${ARCH}" \
-            2>&1 | tail -5
+            2>&1 | tail -20
         stage_products "$ARCH_DD" "Release" "${TMPDIR:-/tmp}/mlx-staged-macos-${ARCH}"
+        echo "  macOS-${ARCH} staged files:"
+        ls -la "${TMPDIR:-/tmp}/mlx-staged-macos-${ARCH}"/lib*.a 2>/dev/null || echo "    (no .a files!)"
+        ls -d "${TMPDIR:-/tmp}/mlx-staged-macos-${ARCH}"/*.swiftmodule 2>/dev/null | head -5 || echo "    (no .swiftmodule dirs!)"
         echo "  macOS-${ARCH}: $(ls "${TMPDIR:-/tmp}/mlx-staged-macos-${ARCH}"/lib*.a 2>/dev/null | wc -l | tr -d ' ') libraries staged"
     done
 
@@ -265,47 +271,61 @@ PKGSWIFT
     X86_STAGE="${TMPDIR:-/tmp}/mlx-staged-macos-x86_64"
     mkdir -p "$MACOS_STAGE"
 
-    # lipo .a files together
-    for LIB in "$ARM64_STAGE"/lib*.a; do
+    # lipo .a files together — iterate BOTH stages to catch all libraries
+    ALL_LIBS=""
+    for LIB in "$ARM64_STAGE"/lib*.a "$X86_STAGE"/lib*.a; do
+        [ ! -f "$LIB" ] && continue
         LIBNAME=$(basename "$LIB")
-        if [ -f "$X86_STAGE/$LIBNAME" ]; then
-            lipo -create "$LIB" "$X86_STAGE/$LIBNAME" -output "$MACOS_STAGE/$LIBNAME"
+        # Skip if already processed
+        echo "$ALL_LIBS" | grep -q "$LIBNAME" && continue
+        ALL_LIBS="$ALL_LIBS $LIBNAME"
+
+        ARM64_LIB="$ARM64_STAGE/$LIBNAME"
+        X86_LIB="$X86_STAGE/$LIBNAME"
+
+        if [ -f "$ARM64_LIB" ] && [ -f "$X86_LIB" ]; then
+            lipo -create "$ARM64_LIB" "$X86_LIB" -output "$MACOS_STAGE/$LIBNAME"
             echo "  lipo: $LIBNAME (universal)"
+        elif [ -f "$ARM64_LIB" ]; then
+            cp "$ARM64_LIB" "$MACOS_STAGE/$LIBNAME"
+            echo "  lipo: $LIBNAME (arm64 only)"
         else
-            cp "$LIB" "$MACOS_STAGE/$LIBNAME"
-            echo "  lipo: $LIBNAME (arm64 only — x86_64 not found)"
+            cp "$X86_LIB" "$MACOS_STAGE/$LIBNAME"
+            echo "  lipo: $LIBNAME (x86_64 only)"
         fi
     done
 
-    # Merge .swiftmodule dirs (arm64 has arm64-apple-macos.*, x86_64 has x86_64-apple-macos.*)
-    for MOD in "$ARM64_STAGE"/*.swiftmodule; do
-        [ ! -d "$MOD" ] && continue
-        MODNAME=$(basename "$MOD")
-        cp -R "$MOD" "$MACOS_STAGE/$MODNAME"
-    done
-    for MOD in "$X86_STAGE"/*.swiftmodule; do
-        [ ! -d "$MOD" ] && continue
-        MODNAME=$(basename "$MOD")
-        mkdir -p "$MACOS_STAGE/$MODNAME"
-        # Copy x86_64 files that don't exist from arm64 copy
-        for F in "$MOD"/*; do
-            FNAME=$(basename "$F")
-            if [ ! -e "$MACOS_STAGE/$MODNAME/$FNAME" ]; then
-                cp -R "$F" "$MACOS_STAGE/$MODNAME/$FNAME"
-            fi
+    # Merge .swiftmodule dirs from both arch builds
+    for STAGE_DIR in "$ARM64_STAGE" "$X86_STAGE"; do
+        for MOD in "$STAGE_DIR"/*.swiftmodule; do
+            [ ! -d "$MOD" ] && continue
+            MODNAME=$(basename "$MOD")
+            mkdir -p "$MACOS_STAGE/$MODNAME"
+            # Copy all files, skip if already exists (arm64 files won't overwrite x86_64 and vice versa)
+            for F in "$MOD"/*; do
+                [ ! -e "$F" ] && continue
+                FNAME=$(basename "$F")
+                if [ ! -e "$MACOS_STAGE/$MODNAME/$FNAME" ]; then
+                    cp -R "$F" "$MACOS_STAGE/$MODNAME/$FNAME"
+                fi
+            done
         done
     done
 
-    # Copy Cmlx headers + bundles from arm64 stage
-    if [ -d "$ARM64_STAGE/CmlxHeaders" ]; then
-        cp -R "$ARM64_STAGE/CmlxHeaders" "$MACOS_STAGE/CmlxHeaders"
-    fi
-    for bundle in "$ARM64_STAGE"/*.bundle; do
-        [ ! -d "$bundle" ] && continue
-        cp -R "$bundle" "$MACOS_STAGE/$(basename "$bundle")"
+    # Copy Cmlx headers + bundles from whichever stage has them
+    for STAGE_DIR in "$ARM64_STAGE" "$X86_STAGE"; do
+        if [ -d "$STAGE_DIR/CmlxHeaders" ] && [ ! -d "$MACOS_STAGE/CmlxHeaders" ]; then
+            cp -R "$STAGE_DIR/CmlxHeaders" "$MACOS_STAGE/CmlxHeaders"
+        fi
+        for bundle in "$STAGE_DIR"/*.bundle; do
+            [ ! -d "$bundle" ] && continue
+            BNAME=$(basename "$bundle")
+            [ ! -d "$MACOS_STAGE/$BNAME" ] && cp -R "$bundle" "$MACOS_STAGE/$BNAME"
+        done
     done
 
     echo "  macOS (universal): $(ls "$MACOS_STAGE"/lib*.a 2>/dev/null | wc -l | tr -d ' ') libraries staged"
+    echo "  macOS swiftmodule dirs: $(ls -d "$MACOS_STAGE"/*.swiftmodule 2>/dev/null | wc -l | tr -d ' ')"
 
     # Copy Cmlx C headers to all platforms (they're platform-independent)
     CMLX_SRC=""
