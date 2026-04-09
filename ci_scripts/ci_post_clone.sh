@@ -164,9 +164,6 @@ let package = Package(
             .product(name: "MLXNN", package: "mlx-swift"),
             .product(name: "MLXOptimizers", package: "mlx-swift"),
             .product(name: "MLXRandom", package: "mlx-swift"),
-            .product(name: "MLXFast", package: "mlx-swift"),
-            .product(name: "MLXFFT", package: "mlx-swift"),
-            .product(name: "MLXLinalg", package: "mlx-swift"),
         ], path: "Sources/Dummy"),
     ]
 )
@@ -486,9 +483,6 @@ let package = Package(
         .library(name: "MLXNN", targets: ["MLXBridge"]),
         .library(name: "MLXOptimizers", targets: ["MLXBridge"]),
         .library(name: "MLXRandom", targets: ["MLXBridge"]),
-        .library(name: "MLXFast", targets: ["MLXBridge"]),
-        .library(name: "MLXFFT", targets: ["MLXBridge"]),
-        .library(name: "MLXLinalg", targets: ["MLXBridge"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-numerics", from: "1.0.0"),
@@ -499,14 +493,10 @@ let package = Package(
         .binaryTarget(name: "MLXNN", path: "MLXNN.xcframework"),
         .binaryTarget(name: "MLXOptimizers", path: "MLXOptimizers.xcframework"),
         .binaryTarget(name: "MLXRandom", path: "MLXRandom.xcframework"),
-        .binaryTarget(name: "MLXFast", path: "MLXFast.xcframework"),
-        .binaryTarget(name: "MLXFFT", path: "MLXFFT.xcframework"),
-        .binaryTarget(name: "MLXLinalg", path: "MLXLinalg.xcframework"),
         .target(
             name: "MLXBridge",
             dependencies: [
                 "Cmlx", "MLX", "MLXNN", "MLXOptimizers", "MLXRandom",
-                "MLXFast", "MLXFFT", "MLXLinalg",
                 .product(name: "Numerics", package: "swift-numerics"),
             ],
             path: "Sources",
