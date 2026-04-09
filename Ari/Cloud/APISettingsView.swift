@@ -84,7 +84,7 @@ struct APISettingsViewiOS: View {
                     }
                 ) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Access GPT-4, GPT-3.5, and DALL·E models")
+                        Text("Access GPT-5, GPT Image, and Sora models")
                             .font(.caption)
                             .foregroundColor(.secondary)
                         
@@ -1263,7 +1263,7 @@ struct APISettingsViewMacOS: View {
                 Spacer()
             }
             
-            Text("Access GPT-4, GPT-3.5, and DALL·E models")
+            Text("Access GPT-5, GPT Image, and Sora models")
                 .font(.caption)
                 .foregroundColor(.secondary)
             

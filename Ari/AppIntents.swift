@@ -324,7 +324,7 @@ struct AskAri: AppIntent {
                     let modelPath = getLocalModelPath(for: appIntentsModel)
 
                     if appIntentsModel == "gemma-4-e2b-it-4bit" {
-                        modelDisplayName = "Gemma 4 4B (Fallback from Draw Things)"
+                        modelDisplayName = "Gemma 4 E2B (Fallback from Draw Things)"
                     } else {
                         let cleanName = appIntentsModel
                             .replacingOccurrences(of: "-4bit", with: "")
@@ -353,7 +353,7 @@ struct AskAri: AppIntent {
             let modelPath = getLocalModelPath(for: appIntentsModel)
 
             if appIntentsModel == "gemma-4-e2b-it-4bit" {
-                modelDisplayName = "Gemma 4 4B"
+                modelDisplayName = "Gemma 4 E2B"
             } else {
                 modelDisplayName = appIntentsModel
                     .replacingOccurrences(of: "-4bit", with: "")
@@ -437,7 +437,6 @@ struct AskAri: AppIntent {
         case "gpt-4-turbo": return "GPT-4 Turbo"
         case "o1": return "O1"
         case "o1-mini": return "O1 Mini"
-        case "dall-e-3": return "DALL-E 3"
         case "gpt-image-1.5": return "GPT Image 1.5"
         case "gpt-image-1": return "GPT Image 1"
         default: return modelId

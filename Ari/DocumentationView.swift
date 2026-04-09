@@ -306,7 +306,7 @@ struct OverviewContent: View {
             FeatureRow(icon: "text.badge.checkmark", title: "Template Prompts", description: "Generate and run multiple prompt variations automatically")
             FeatureRow(icon: "arrow.triangle.branch", title: "Parallel Execution", description: "Run up to 8 conversations simultaneously")
             FeatureRow(icon: "repeat", title: "Repeat Prompts", description: "Execute the same prompt multiple times for varied responses")
-            FeatureRow(icon: "photo.on.rectangle", title: "Image Generation", description: "Create images with DALL-E, Grok Image, or Draw Things")
+            FeatureRow(icon: "photo.on.rectangle", title: "Image Generation", description: "Create images with GPT Image, Grok Image, Gemini, or Draw Things")
             FeatureRow(icon: "paperclip", title: "File Attachments", description: "Attach text files, code, and images to your prompts")
             FeatureRow(icon: "square.and.arrow.up", title: "Share Conversations", description: "Export conversations as HTML or images")
             FeatureRow(icon: "lock.shield", title: "Private Conversations", description: "Passphrase-protected conversations with encrypted iCloud sync")
@@ -960,7 +960,7 @@ struct ImageGenerationContent: View {
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 12) {
-                BulletPoint(text: "DALL-E 3 (OpenAI) - High-quality, detailed images")
+                BulletPoint(text: "GPT Image 1.5 (OpenAI) - High-quality, detailed images")
                 BulletPoint(text: "Grok 2 Image (xAI) - Fast, creative image generation")
                 BulletPoint(text: "Draw Things (Local) - Privacy-focused local image generation with SDXL models")
             }
@@ -972,7 +972,7 @@ struct ImageGenerationContent: View {
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 8) {
-                NumberedStep(number: 1, text: "Select an image generation model (DALL-E 3, Grok 2 Image, or Draw Things)")
+                NumberedStep(number: 1, text: "Select an image generation model (GPT Image, Grok Imagine, Gemini Image, or Draw Things)")
                 NumberedStep(number: 2, text: "Enter your image description prompt")
                 NumberedStep(number: 3, text: "Send the prompt - the model will generate the image")
                 NumberedStep(number: 4, text: "The generated image appears in the conversation")

@@ -115,7 +115,7 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
 
     struct ImageSettings: Codable, Equatable {
         var size: String?                   // e.g. "1024x1024", "1792x1024", "1024x1792"
-        var quality: String?                // "standard", "hd" (DALL-E 3)
+        var quality: String?                // "auto", "standard", "hd", "low"
         // Gemini
         var geminiAspectRatio: String?      // "1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", etc.
         var geminiImageSize: String?        // "512", "1K", "2K", "4K"

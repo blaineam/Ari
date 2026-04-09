@@ -181,7 +181,7 @@ struct DevicePickerSheet: View {
         if videoModelType != nil { return false }
         if provider == .drawThings { return false }  // Draw Things has its own settings
         // OpenAI image models
-        if provider == .openai && ["gpt-image-1.5", "gpt-image-1", "dall-e-3"].contains(model) { return true }
+        if provider == .openai && ["gpt-image-1.5", "gpt-image-1"].contains(model) { return true }
         // Grok image model
         if provider == .grok && model == "grok-imagine-image" { return true }
         // Gemini image models
@@ -587,13 +587,6 @@ struct DevicePickerSheet: View {
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                                    if effectiveModelID == "dall-e-3" {
-                                        Picker("Quality", selection: $imageQuality) {
-                                            Text("Standard").tag("standard")
-                                            Text("HD").tag("hd")
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                    }
                                 }
                             }
                         }
@@ -857,9 +850,6 @@ struct DevicePickerSheet: View {
             settings.grokResolution = grokResolution
         } else {
             settings.size = imageSize
-            if provider == .openai && effectiveModelID == "dall-e-3" {
-                settings.quality = imageQuality
-            }
         }
         return settings
     }

@@ -747,7 +747,7 @@ struct ChatView: View {
     @AppStorage("SoraVideoSize") private var soraVideoSize = "1280x720"
     @AppStorage("SoraVideoDuration") private var soraVideoDuration = 8
 
-    // DALL-E / OpenAI image generation settings
+    // OpenAI image generation settings
     @AppStorage("ImageGeneration_Size") private var imageGenSize = "1024x1024"
     @AppStorage("ImageGeneration_Quality") private var imageGenQuality = "auto"
 
@@ -2088,7 +2088,7 @@ struct ChatView: View {
                 }
             }
 
-            // OpenAI / DALL-E image generation settings
+            // OpenAI image generation settings
             if useSelectedModel && selectedCloudProvider == .openai &&
                !(KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) ?? "").isEmpty {
                 Menu {
@@ -2405,7 +2405,7 @@ struct ChatView: View {
                     switchToModel(provider: .local, model: "gemma-4-e2b-it-4bit")
                 }) {
                     HStack {
-                        Text("Gemma 4 4B (Bundled)")
+                        Text("Gemma 4 E2B (Bundled)")
                         if !useSelectedModel && selectedLocalModel == "gemma-4-e2b-it-4bit" {
                             Image(systemName: "checkmark")
                         }
@@ -9963,7 +9963,7 @@ struct ChatView: View {
 
         // Determine which provider to use for image generation
         var imageProvider: ModelProvider = .openai
-        var imageModel: String = "dall-e-3" // Track the actual model used
+        var imageModel: String = "gpt-image-1.5" // Track the actual model used
         var apiKey: String? = nil
         var providerExplicitlySelected = false  // Track if user explicitly selected a provider
 
@@ -10966,7 +10966,7 @@ struct ChatView: View {
         if conversationProvider == .drawThings {
             return .modelBased
         } else if conversationProvider == .openai {
-            if ["dall-e-3", "gpt-image-1"].contains(conversationModel) {
+            if ["gpt-image-1.5", "gpt-image-1"].contains(conversationModel) {
                 return .modelBased
             }
         } else if conversationProvider == .grok {
@@ -11230,7 +11230,7 @@ struct ChatView: View {
     private func getLocalModelDisplayName(_ modelFilename: String) -> String {
         // Special case for bundled model
         if modelFilename == "gemma-4-e2b-it-4bit" {
-            return "Gemma 4 4B (Bundled)"
+            return "Gemma 4 E2B (Bundled)"
         }
         // For other models, clean up display name
         return modelFilename.replacingOccurrences(of: ".gguf", with: "")

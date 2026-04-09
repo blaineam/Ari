@@ -200,6 +200,9 @@ PKGSWIFT
             NAME=$(basename "$obj" .o)
             [ "$NAME" = "Dummy" ] && continue
             libtool -static -o "$_SP_STAGE/lib${NAME}.a" "$obj" 2>/dev/null
+            # Strip debug symbols so .a files don't reference DerivedData .o paths.
+            # Without this, dsymutil warns "unable to open object file" during archive.
+            strip -S "$_SP_STAGE/lib${NAME}.a" 2>/dev/null || true
         done
 
         for mod in "$PRODUCTS_DIR"/*.swiftmodule; do
@@ -454,11 +457,9 @@ PKGSWIFT
         echo "  WARNING: Could not get upload URL — cache upload skipped"
     fi
 
-    # NOTE: Do NOT clean up DerivedData (mlx-dd-*) or staged dirs here.
-    # The .a files in xcframeworks reference .o files in DerivedData for debug
-    # symbols. Deleting them causes "unable to open object file" warnings.
-    # Xcode Cloud cleans up the entire workspace after the build anyway.
-    rm -rf "$XCF_DIR"
+    # Debug symbols are stripped from .a files (strip -S) during staging,
+    # so DerivedData .o paths are no longer referenced. Safe to clean up.
+    rm -rf "$XCF_DIR" "${TMPDIR:-/tmp}"/mlx-dd-* "${TMPDIR:-/tmp}"/mlx-staged-* "$BUILD_DIR"
 fi
 
 # ---------------------------------------------------------------------------

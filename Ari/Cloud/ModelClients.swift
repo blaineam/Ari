@@ -2637,8 +2637,6 @@ extension CloudModelClient {
             // Check if an image generation model is selected
             if selectedModel == "gpt-image-1.5" {
                 model = "gpt-image-1.5"
-            } else if selectedModel == "dall-e-3" {
-                model = "dall-e-3"
             } else if selectedModel == "gpt-image-1" {
                 model = "gpt-image-1"
             } else {
@@ -2731,12 +2729,7 @@ extension CloudModelClient {
                 requestBody["quality"] = imageQuality
             }
 
-            // gpt-image-1.5 and gpt-image-1 only support b64_json format
-            // dall-e-2 and dall-e-3 support both url (default) and b64_json
-            if model != "gpt-image-1" && model != "gpt-image-1.5" {
-                // Use URL format for DALL-E models (faster and simpler)
-                requestBody["response_format"] = "url"
-            }
+            // gpt-image-1.5 and gpt-image-1 only support b64_json format (the default)
         }
         
         do {
@@ -2802,7 +2795,7 @@ extension CloudModelClient {
             }
 
             // Check for both 'url' and 'b64_json' formats
-            // gpt-image-1 uses b64_json, dall-e models typically use url
+            // gpt-image models use b64_json format
             if let urlString = firstImage["url"] as? String,
                let imageURL = URL(string: urlString),
                let scheme = imageURL.scheme?.lowercased(),
