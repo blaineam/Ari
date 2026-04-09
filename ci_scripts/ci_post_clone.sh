@@ -113,7 +113,7 @@ RELEASE_JSON=$(curl -fsL \
 if [ -n "$RELEASE_JSON" ]; then
     ASSET_URL=$(echo "$RELEASE_JSON" | python3 -c "
 import sys, json
-release = json.load(sys.stdin)
+release = json.loads(sys.stdin.read(), strict=False)
 for asset in release.get('assets', []):
     if asset['name'] == 'mlx-xcframeworks.zip':
         print(asset['url'])
