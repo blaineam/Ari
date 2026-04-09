@@ -191,6 +191,7 @@
 		0D94C87A2E5EBBA50029A9C6 /* TemplateCustomizationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemplateCustomizationView.swift; sourceTree = "<group>"; };
 		0D94C88E2E5EDDD80029A9C6 /* imageService.grpc.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = imageService.grpc.swift; sourceTree = "<group>"; };
 		0D94C88F2E5EDDD80029A9C6 /* imageService.pb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = imageService.pb.swift; sourceTree = "<group>"; };
+		0D9820902F87A43F00F33433 /* StoreKit.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = StoreKit.storekit; sourceTree = "<group>"; };
 		0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplashCodeSyntaxHighlighter.swift; sourceTree = "<group>"; };
 		0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOutputFormat.swift; sourceTree = "<group>"; };
 		0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundedCorner.swift; sourceTree = "<group>"; };
@@ -337,6 +338,7 @@
 				0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */,
 				0D18BD6B2D5B24A600C82812 /* Ari-Direct-Info.plist */,
 				0DTESSERA0060000000000001 /* Licensing */,
+				0D9820902F87A43F00F33433 /* StoreKit.storekit */,
 			);
 			path = Ari;
 			sourceTree = "<group>";
