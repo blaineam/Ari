@@ -1530,7 +1530,7 @@ struct LocalModelsContent: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 BulletPoint(text: "Qwen 3.5 / Qwen 3 — With optional thinking mode")
-                BulletPoint(text: "Gemma 3 — Google's open model format")
+                BulletPoint(text: "Gemma 4 — Google's open model format")
                 BulletPoint(text: "Phi — Microsoft's model format")
                 BulletPoint(text: "Llama / Mistral / ChatML — And many more")
                 BulletPoint(text: "Custom templates can be configured in the Template Customization view")

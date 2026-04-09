@@ -458,7 +458,7 @@ open class LLM: ObservableObject {
             print("📏 [MLX] Pre-load estimate: \(weightsMB)MB on disk, ~\(estimatedWithOverheadMB)MB needed (device limit \(limitMB)MB)")
             if estimatedWithOverheadMB > limitMB {
                 print("🚫 [MLX] Model too large to load safely on this device — aborting")
-                self.modelLoadError = "⚠️ **\(URL(fileURLWithPath: modelPath).lastPathComponent) is too large for this device.**\n\nEstimated memory needed: **\(estimatedWithOverheadMB) MB** (device limit ~\(limitMB) MB).\n\nTry a smaller model (e.g. gemma-3-4b-it-4bit or deepseek-r1-1.5b)."
+                self.modelLoadError = "⚠️ **\(URL(fileURLWithPath: modelPath).lastPathComponent) is too large for this device.**\n\nEstimated memory needed: **\(estimatedWithOverheadMB) MB** (device limit ~\(limitMB) MB).\n\nTry a smaller model (e.g. gemma-4-e2b-it-4bit or deepseek-r1-1.5b)."
                 return
             }
         }
@@ -615,7 +615,7 @@ open class LLM: ObservableObject {
             if errorStr.contains("unsupportedModelType") {
                 let modelType = errorStr.components(separatedBy: "\"").dropFirst().first ?? "unknown"
                 errorMsg += "This model type (`\(modelType)`) is not yet supported by the MLX Swift framework.\n\n"
-                errorMsg += "**Supported model types include:** Gemma 3, Qwen 3/3.5, Llama, Phi, DeepSeek, Mistral, and others.\n\n"
+                errorMsg += "**Supported model types include:** Gemma 4, Qwen 3/3.5, Llama, Phi, DeepSeek, Mistral, and others.\n\n"
             } else if errorStr.contains("keyNotFound") {
                 errorMsg += "The model's weight format is incompatible. This often happens with:\n"
                 errorMsg += "• Full multimodal models that need a text-only variant (look for `-lm-` in the name)\n"

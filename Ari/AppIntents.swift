@@ -324,7 +324,7 @@ struct AskAri: AppIntent {
                     let modelPath = getLocalModelPath(for: appIntentsModel)
 
                     if appIntentsModel == "gemma-4-e2b-it-4bit" {
-                        modelDisplayName = "Gemma 3 4B (Fallback from Draw Things)"
+                        modelDisplayName = "Gemma 4 4B (Fallback from Draw Things)"
                     } else {
                         let cleanName = appIntentsModel
                             .replacingOccurrences(of: "-4bit", with: "")
@@ -353,7 +353,7 @@ struct AskAri: AppIntent {
             let modelPath = getLocalModelPath(for: appIntentsModel)
 
             if appIntentsModel == "gemma-4-e2b-it-4bit" {
-                modelDisplayName = "Gemma 3 4B"
+                modelDisplayName = "Gemma 4 4B"
             } else {
                 modelDisplayName = appIntentsModel
                     .replacingOccurrences(of: "-4bit", with: "")

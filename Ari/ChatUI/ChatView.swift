@@ -2405,7 +2405,7 @@ struct ChatView: View {
                     switchToModel(provider: .local, model: "gemma-4-e2b-it-4bit")
                 }) {
                     HStack {
-                        Text("Gemma 3 4B (Bundled)")
+                        Text("Gemma 4 4B (Bundled)")
                         if !useSelectedModel && selectedLocalModel == "gemma-4-e2b-it-4bit" {
                             Image(systemName: "checkmark")
                         }
@@ -4380,7 +4380,7 @@ struct ChatView: View {
                 HStack {
                     Image(systemName: "info.circle.fill")
                         .foregroundColor(.blue)
-                    Text("Gemma 3 vision models support 896x896 images")
+                    Text("Gemma 4 vision models support 896x896 images")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -4425,7 +4425,7 @@ struct ChatView: View {
                 HStack {
                     Image(systemName: "info.circle.fill")
                         .foregroundColor(.blue)
-                    Text("Gemma 3 vision models support 896x896 images")
+                    Text("Gemma 4 vision models support 896x896 images")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
@@ -11230,7 +11230,7 @@ struct ChatView: View {
     private func getLocalModelDisplayName(_ modelFilename: String) -> String {
         // Special case for bundled model
         if modelFilename == "gemma-4-e2b-it-4bit" {
-            return "Gemma 3 4B (Bundled)"
+            return "Gemma 4 4B (Bundled)"
         }
         // For other models, clean up display name
         return modelFilename.replacingOccurrences(of: ".gguf", with: "")

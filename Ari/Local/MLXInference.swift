@@ -640,7 +640,7 @@ public class MLXModelDownloader: ObservableObject {
             {%- if messages[0]["role"] == "system" %}{{- "<|im_start|>system\\n" + messages[0]["content"] + "<|im_end|>\\n" }}{%- else %}{{- "<|im_start|>system\\nYou are a helpful assistant.<|im_end|>\\n" }}{%- endif %}{%- for message in messages %}{%- if message["role"] != "system" or not loop.first %}{{- "<|im_start|>" + message["role"] + "\\n" + message["content"] + "<|im_end|>\\n" }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- "<|im_start|>assistant\\n" }}{%- endif %}
             """
         case "gemma3", "gemma3n":
-            // Gemma 3 chat template
+            // Gemma chat template (used by Gemma 3, 3n, and 4)
             template = """
             {{- bos_token }}{%- for message in messages %}{%- if message["role"] == "system" %}{{- "<start_of_turn>system\\n" + message["content"] + "<end_of_turn>\\n" }}{%- elif message["role"] == "user" %}{{- "<start_of_turn>user\\n" }}{%- if message["content"] is string %}{{- message["content"] }}{%- elif message["content"] is iterable %}{%- for item in message["content"] %}{%- if item["type"] == "text" %}{{- item["text"] }}{%- elif item["type"] == "image" %}{{- "<start_of_image>" }}{%- endif %}{%- endfor %}{%- endif %}{{- "<end_of_turn>\\n" }}{%- elif message["role"] == "assistant" %}{{- "<start_of_turn>model\\n" + message["content"] + "<end_of_turn>\\n" }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- "<start_of_turn>model\\n" }}{%- endif %}
             """

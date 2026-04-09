@@ -147,7 +147,7 @@ struct ModelManagementView: View {
                     HStack {
                         VStack(alignment: .leading) {
                             HStack {
-                                Text("Gemma 3 4B")
+                                Text("Gemma 4 4B")
                                     .font(.headline)
                                 if appIntentsModel == "gemma-4-e2b-it-4bit" {
                                     Image(systemName: "checkmark.circle.fill")
@@ -567,7 +567,7 @@ struct ModelManagementView: View {
             HStack {
                 VStack(alignment: .leading) {
                     HStack {
-                        Text("Gemma 3 4B")
+                        Text("Gemma 4 4B")
                             .font(.system(.body, design: .default))
                             .fontWeight(.medium)
                         if appIntentsModel == "gemma-4-e2b-it-4bit" {

@@ -654,7 +654,7 @@ class Bot: LLM {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
                 let snap = Memory.snapshot()
                 let activeMB = snap.activeMemory / 1024 / 1024
-                let errorMsg = "⚠️ **Not enough memory to run \(modelName).**\n\nThe model is using **\(activeMB) MB** of GPU memory, leaving too little headroom for generation. Try:\n• Switching to a smaller model (e.g. gemma-3-4b-it-4bit)\n• Closing other apps\n• Restarting Ari"
+                let errorMsg = "⚠️ **Not enough memory to run \(modelName).**\n\nThe model is using **\(activeMB) MB** of GPU memory, leaving too little headroom for generation. Try:\n• Switching to a smaller model (e.g. gemma-4-e2b-it-4bit)\n• Closing other apps\n• Restarting Ari"
                 print("⚠️ BOT: Memory too tight for generation — active=\(activeMB)MB")
                 setOutput(to: errorMsg)
                 self.response = errorMsg
@@ -885,7 +885,7 @@ class Bot: LLM {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
                 let snap = Memory.snapshot()
                 let activeMB = snap.activeMemory / 1024 / 1024
-                let errorMsg = "⚠️ **Not enough memory to run \(modelName).**\n\nThe model is using **\(activeMB) MB** of GPU memory, leaving too little headroom for generation. Try:\n• Switching to a smaller model (e.g. gemma-3-4b-it-4bit)\n• Closing other apps\n• Restarting Ari"
+                let errorMsg = "⚠️ **Not enough memory to run \(modelName).**\n\nThe model is using **\(activeMB) MB** of GPU memory, leaving too little headroom for generation. Try:\n• Switching to a smaller model (e.g. gemma-4-e2b-it-4bit)\n• Closing other apps\n• Restarting Ari"
                 setOutput(to: errorMsg)
                 self.response = errorMsg
             } else {
