@@ -411,6 +411,19 @@ PKGSWIFT
     mkdir -p "$MLX_PKG"
     cp -R "$XCF_DIR"/*.xcframework "$MLX_PKG/" 2>/dev/null || true
 
+    # Copy resource bundles (e.g. mlx-swift_Cmlx.bundle containing default.metallib)
+    # These are platform-specific; prefer macos stage, fall back to others.
+    for PLAT in macos ios sim; do
+        for bundle in "${TMPDIR:-/tmp}/mlx-staged-$PLAT"/*.bundle; do
+            [ ! -d "$bundle" ] && continue
+            BNAME=$(basename "$bundle")
+            if [ ! -d "$MLX_PKG/$BNAME" ]; then
+                cp -R "$bundle" "$MLX_PKG/$BNAME"
+                echo "  Copied resource bundle: $BNAME (from $PLAT)"
+            fi
+        done
+    done
+
     # Upload to cache
     echo "  Uploading xcframeworks to GitHub cache..."
     _CREATE_TMP=$(mktemp)
@@ -445,7 +458,7 @@ PKGSWIFT
 
     if [ -n "$UPLOAD_BASE" ]; then
         cd "$MLX_PKG"
-        zip -r -q /tmp/mlx-xcframeworks.zip *.xcframework
+        zip -r -q /tmp/mlx-xcframeworks.zip *.xcframework *.bundle
         upload_asset "$UPLOAD_BASE" /tmp/mlx-xcframeworks.zip mlx-xcframeworks.zip && \
             echo "  Cached xcframeworks uploaded" || \
             echo "  WARNING: Upload failed (non-fatal)"
@@ -471,6 +484,13 @@ if [ "$XCF_COUNT" -gt 0 ]; then
 // Bridge target for mlx-swift binary package
 import Foundation
 SWIFT
+
+    # Copy resource bundles (metallib etc.) into Sources so SPM can include them
+    for bundle in "$MLX_PKG"/*.bundle; do
+        [ ! -d "$bundle" ] && continue
+        cp -R "$bundle" "$MLX_PKG/Sources/$(basename "$bundle")"
+        echo "  Placed $(basename "$bundle") in Sources/ for SPM resource bundling"
+    done
     cat > "$MLX_PKG/Package.swift" << 'SWIFT'
 // swift-tools-version: 5.10
 import PackageDescription
@@ -501,6 +521,7 @@ let package = Package(
             ],
             path: "Sources",
             sources: ["Bridge.swift"],
+            resources: [.copy("mlx-swift_Cmlx.bundle")],
             linkerSettings: [
                 .linkedFramework("Accelerate"),
                 .linkedFramework("Metal"),
