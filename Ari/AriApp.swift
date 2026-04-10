@@ -294,7 +294,11 @@ struct AriApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                #if APP_STORE
+                // App Store / TestFlight: no licensing gate
+                #else
                 .tesseraGateIfNeeded(AriLicense.shared)
+                #endif
         }
     }
 }
