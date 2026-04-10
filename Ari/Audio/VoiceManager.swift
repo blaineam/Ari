@@ -20,7 +20,7 @@ class VoiceManager: NSObject, ObservableObject {
     private var hasCompletedFirstInteraction = false
 
     private var audioEngine = AVAudioEngine()
-    private var speechRecognizer = SFSpeechRecognizer()
+    private lazy var speechRecognizer = SFSpeechRecognizer()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
 
@@ -51,6 +51,18 @@ class VoiceManager: NSObject, ObservableObject {
             return
         }
         setupAudioSession()
+        // Speech recognition permissions are requested lazily on first use
+        // to avoid TCC crashes on macOS 26.4 during app launch.
+        // See requestPermissionsIfNeeded().
+    }
+
+    private var hasRequestedPermissions = false
+
+    /// Request speech and microphone permissions. Safe to call multiple times;
+    /// only the first call actually triggers the system prompts.
+    func requestPermissionsIfNeeded() {
+        guard !hasRequestedPermissions else { return }
+        hasRequestedPermissions = true
         requestPermissions()
     }
     
@@ -184,8 +196,9 @@ class VoiceManager: NSObject, ObservableObject {
     }
     
     func startListening() {
-        guard !isListening else { 
-            return 
+        requestPermissionsIfNeeded()
+        guard !isListening else {
+            return
         }
         
         #if os(macOS)
