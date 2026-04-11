@@ -213,10 +213,15 @@ open class LLM: ObservableObject {
            trimmedForPartial.hasPrefix("< Thinking Process:") ||
            trimmedForPartial.hasPrefix("<\nThinking Process:") ||
            trimmedForPartial.hasPrefix("**Thinking Process") {
-            let responsePatterns = ["\n\n## ", "\n\n### ", "\n\n**Answer", "\n\n**Response",
+            let responsePatterns = ["\n\n## ", "\n\n### ", "\n\n# ",
+                                    "\n\n**Answer", "\n\n**Response", "\n\n**Summary",
                                     "\n\nHere", "\n\nChanging", "\n\nTo ", "\n\nSure",
                                     "\n\nI ", "\n\nThe ", "\n\nYes", "\n\nNo ", "\n\nOkay",
-                                    "\n\nBased on", "\n\nIn ", "\n\nIt ", "\n\nThis "]
+                                    "\n\nBased on", "\n\nIn ", "\n\nIt ", "\n\nThis ",
+                                    "\n\nA ", "\n\nFor ", "\n\nLet ", "\n\nSo ",
+                                    "\n\nThat", "\n\nWhen ", "\n\nIf ", "\n\nOne ",
+                                    "\n\nYou ", "\n\nWe ", "\n\nThey ", "\n\nThere ",
+                                    "\n\n1.", "\n\n- ", "\n\n* "]
             for pattern in responsePatterns {
                 if let responseStart = result.range(of: pattern) {
                     result = String(result[responseStart.lowerBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -888,7 +893,7 @@ open class LLM: ObservableObject {
         if useRelaxedThresholds {
             thresholdForThisPhrase = isEmptyPhrase ? 25 : 15
         } else {
-            thresholdForThisPhrase = isEmptyPhrase ? 10 : 5
+            thresholdForThisPhrase = isEmptyPhrase ? 15 : 8
         }
 
         var repetitionCount = 0
@@ -907,7 +912,7 @@ open class LLM: ObservableObject {
         }
 
         // Check for immediate repetition pattern
-        let immediateRepeatCount = useRelaxedThresholds ? 5 : 3
+        let immediateRepeatCount = useRelaxedThresholds ? 5 : 4
         if recentTokens.count >= phraseLength * immediateRepeatCount {
             let recentWords = Array(recentTokens.suffix(phraseLength * immediateRepeatCount))
             var allMatch = true
@@ -942,7 +947,7 @@ open class LLM: ObservableObject {
         }
 
         // Check for longer pattern repetition (15-25 tokens)
-        let longPatternRepeatCount = useRelaxedThresholds ? 5 : 3
+        let longPatternRepeatCount = useRelaxedThresholds ? 5 : 4
         if recentTokens.count >= 75 {
             for patternLength in [15, 20, 25] {
                 if recentTokens.count >= patternLength * longPatternRepeatCount {
@@ -1109,14 +1114,12 @@ open class LLM: ObservableObject {
         // Track token for repetition detection
         updateRepetitionTracking(tokenStr)
 
-        // Check for repetitive patterns
+        // Check for repetitive patterns — stop generation but never replace
+        // in-progress output with the prompt guide (the final check after
+        // generation handles that). Replacing mid-stream causes the prompt
+        // guide to appear even when the model already produced useful text.
         if detectRepetition() {
-            print("🔴 [REPETITION] Detected - recentOutput: '\(recentOutput)'")
-            if isUnhelpfulOutput(recentOutput) {
-                output.yield(getPromptGuide(for: self.input))
-            } else {
-                output.yield("\n[Generation stopped: Repetitive output detected]")
-            }
+            print("🔴 [REPETITION] Detected - recentOutput length: \(recentOutput.count)")
             return false
         }
 
@@ -1296,7 +1299,9 @@ open class LLM: ObservableObject {
         if trimmed == "Thinking..." { print("⚠️ [isUnhelpful] THINKING"); return true }
         if trimmed.allSatisfy({ $0.isWhitespace || $0 == "." || $0 == "…" }) { print("⚠️ [isUnhelpful] ALL_DOTS_WHITESPACE"); return true }
 
-        if trimmed.count < 5 && !trimmed.contains(" ") && !trimmed.contains("`") && !trimmed.contains("#") {
+        // Only flag as unhelpful if truly degenerate (1-2 random chars).
+        // Short but meaningful responses like "Yes", "No", "OK", emojis are fine.
+        if trimmed.count < 3 && !trimmed.contains("`") && !trimmed.contains("#") && !trimmed.unicodeScalars.contains(where: { $0.properties.isEmoji }) {
             print("⚠️ [isUnhelpful] SHORT(\(trimmed.count)): '\(trimmed)'")
             return true
         }
