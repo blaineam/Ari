@@ -88,7 +88,7 @@ final class MessageTests: XCTestCase {
     func testMessageEncodingWithModelTracking() throws {
         var message = Message(content: "AI response", isCurrentUser: false)
         message.generatedByProvider = .openai
-        message.generatedByModel = "gpt-4o"
+        message.generatedByModel = "gpt-5.5"
 
         let encoder = JSONEncoder()
         let data = try encoder.encode(message)
@@ -97,7 +97,7 @@ final class MessageTests: XCTestCase {
         let decoded = try decoder.decode(Message.self, from: data)
 
         XCTAssertEqual(decoded.generatedByProvider, .openai)
-        XCTAssertEqual(decoded.generatedByModel, "gpt-4o")
+        XCTAssertEqual(decoded.generatedByModel, "gpt-5.5")
     }
 
     // MARK: - Backward Compatibility Tests

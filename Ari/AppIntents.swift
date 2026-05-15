@@ -62,14 +62,8 @@ enum OpenAIModelEnum: String, AppEnum {
     case gpt5 = "gpt-5"
     case gpt5_mini = "gpt-5-mini"
     case gpt5_nano = "gpt-5-nano"
-    case gpt4_1 = "gpt-4.1"
     case gptImage1_5 = "gpt-image-1.5"
     case gptImage1 = "gpt-image-1"
-    case gpt4o = "gpt-4o"
-    case gpt4o_mini = "gpt-4o-mini"
-    case gpt4_turbo = "gpt-4-turbo"
-    case o1 = "o1"
-    case o1_mini = "o1-mini"
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "OpenAI Model")
     static var caseDisplayRepresentations: [OpenAIModelEnum: DisplayRepresentation] = [
@@ -82,14 +76,8 @@ enum OpenAIModelEnum: String, AppEnum {
         .gpt5: "GPT-5",
         .gpt5_mini: "GPT-5 Mini",
         .gpt5_nano: "GPT-5 Nano",
-        .gpt4_1: "GPT-4.1",
         .gptImage1_5: "GPT Image 1.5",
-        .gptImage1: "GPT Image 1",
-        .gpt4o: "GPT-4o",
-        .gpt4o_mini: "GPT-4o Mini",
-        .gpt4_turbo: "GPT-4 Turbo",
-        .o1: "O1",
-        .o1_mini: "O1 Mini"
+        .gptImage1: "GPT Image 1"
     ]
 }
 
@@ -116,7 +104,6 @@ enum AnthropicModelEnum: String, AppEnum {
 
 enum GrokModelEnum: String, AppEnum {
     case grok4_3 = "grok-4.3"
-    case grok4 = "grok-4"
     case grok4_20_reasoning = "grok-4.20-0309-reasoning"
     case grok4_20_non_reasoning = "grok-4.20-0309-non-reasoning"
     case grok4_20_multi_agent = "grok-4.20-multi-agent-0309"
@@ -124,7 +111,6 @@ enum GrokModelEnum: String, AppEnum {
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Grok Model")
     static var caseDisplayRepresentations: [GrokModelEnum: DisplayRepresentation] = [
         .grok4_3: "Grok 4.3",
-        .grok4: "Grok 4",
         .grok4_20_reasoning: "Grok 4.20 (Reasoning)",
         .grok4_20_non_reasoning: "Grok 4.20 (Non-Reasoning)",
         .grok4_20_multi_agent: "Grok 4.20 Multi-Agent"
@@ -206,7 +192,7 @@ struct AskAri: AppIntent {
                     if let override = openaiModel {
                         modelId = override.rawValue
                     } else {
-                        modelId = UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-4o"
+                        modelId = UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-5.5"
                     }
                     modelDisplayName = getOpenAIDisplayName(modelId)
                     
@@ -227,7 +213,7 @@ struct AskAri: AppIntent {
                     if let override = grokModel {
                         modelId = override.rawValue
                     } else {
-                        modelId = UserDefaults.standard.string(forKey: "SelectedGrokModel") ?? "grok-4"
+                        modelId = UserDefaults.standard.string(forKey: "SelectedGrokModel") ?? "grok-4.3"
                     }
                     modelDisplayName = getGrokDisplayName(modelId)
                     
@@ -431,13 +417,6 @@ struct AskAri: AppIntent {
         case "gpt-5": return "GPT-5"
         case "gpt-5-mini": return "GPT-5 Mini"
         case "gpt-5-nano": return "GPT-5 Nano"
-        case "gpt-4.1": return "GPT-4.1"
-        case "gpt-4": return "GPT-4"
-        case "gpt-4o": return "GPT-4o"
-        case "gpt-4o-mini": return "GPT-4o Mini"
-        case "gpt-4-turbo": return "GPT-4 Turbo"
-        case "o1": return "O1"
-        case "o1-mini": return "O1 Mini"
         case "gpt-image-1.5": return "GPT Image 1.5"
         case "gpt-image-1": return "GPT Image 1"
         default: return modelId
@@ -447,7 +426,6 @@ struct AskAri: AppIntent {
     private func getGrokDisplayName(_ modelId: String) -> String {
         switch modelId {
         case "grok-4.3": return "Grok 4.3"
-        case "grok-4": return "Grok 4"
         case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
         case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
         case "grok-4.20-multi-agent-0309": return "Grok 4.20 Multi-Agent"

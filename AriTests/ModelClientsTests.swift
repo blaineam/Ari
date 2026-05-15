@@ -172,7 +172,7 @@ final class ModelClientsTests: XCTestCase {
         ]
 
         let requestBody: [String: Any] = [
-            "model": "gpt-4o",
+            "model": "gpt-5.5",
             "messages": messages,
             "temperature": 0.7
         ]
@@ -181,7 +181,7 @@ final class ModelClientsTests: XCTestCase {
         XCTAssertNotNil(data)
 
         let decoded = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        XCTAssertEqual(decoded?["model"] as? String, "gpt-4o")
+        XCTAssertEqual(decoded?["model"] as? String, "gpt-5.5")
         XCTAssertEqual(decoded?["temperature"] as? Double, 0.7)
     }
 
@@ -302,8 +302,6 @@ final class ModelClientsTests: XCTestCase {
     func testVisionCapableModels() {
         let visionModels = [
             "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano",
-            "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro",
-            "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"
         ]
 
         for model in visionModels {
@@ -312,7 +310,7 @@ final class ModelClientsTests: XCTestCase {
     }
 
     func testGPT5FamilyModels() {
-        let gpt5Family = ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"]
+        let gpt5Family = ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano"]
 
         for model in gpt5Family {
             // GPT-5 family only supports temperature=1

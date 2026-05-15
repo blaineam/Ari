@@ -158,7 +158,7 @@ final class StorageTests: XCTestCase {
         conversation.title = "Test Conversation"
         conversation.isPrivate = false
         conversation.selectedProvider = .openai
-        conversation.selectedModel = "gpt-4o"
+        conversation.selectedModel = "gpt-5.5"
         conversation.messages = [
             Message(content: "Hello", isCurrentUser: true),
             Message(content: "Hi there!", isCurrentUser: false)

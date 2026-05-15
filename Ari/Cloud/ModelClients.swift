@@ -168,6 +168,7 @@ class CloudModelClient: ObservableObject {
     /// 0 means "not yet reported" (fall back to estimation at call sites).
     var lastInputTokens: Int = 0
     var lastOutputTokens: Int = 0
+    var lastImageGenerationError: String?
 
     func setOutput(to newOutput: String) async {
         await MainActor.run {
@@ -228,7 +229,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
+           ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-image-1.5", "gpt-image-1"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -247,7 +248,7 @@ extension CloudModelClient {
             "messages": messages
         ]
 
-        if ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
+        if ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano"].contains(model) {
             // GPT-5 family models only support temperature=1
             requestBody["temperature"] = 1.0
         } else {
@@ -342,7 +343,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
+           ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-image-1.5", "gpt-image-1"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -364,7 +365,7 @@ extension CloudModelClient {
             "stream_options": ["include_usage": true]
         ]
 
-        if ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
+        if ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano"].contains(model) {
             // GPT-5 family models only support temperature=1
             requestBody["temperature"] = 1.0
         } else {
@@ -994,7 +995,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["grok-4.3", "grok-4", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
+           ["grok-4.3", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -1070,7 +1071,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["grok-4.3", "grok-4", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
+           ["grok-4.3", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -2616,6 +2617,7 @@ extension CloudModelClient {
 // MARK: - Image Generation
 extension CloudModelClient {
     func generateImage(from prompt: String, apiKey: String, provider: ModelProvider = .openai, inputImageDataArray: [Data] = []) async -> URL? {
+        lastImageGenerationError = nil
         // Handle Draw Things separately as it doesn't require an API key
         if provider == .drawThings {
             let selectedModel = UserDefaults.standard.string(forKey: "SelectedDrawThingsModel")
@@ -2736,7 +2738,7 @@ extension CloudModelClient {
                         let base64 = imageData.base64EncodedString()
                         imageArray.append(["url": "data:image/jpeg;base64,\(base64)", "type": "image_url"])
                     }
-                    requestBody["image"] = imageArray
+                    requestBody["images"] = imageArray
                 }
             }
         } else if provider == .openai && !inputImageDataArray.isEmpty {
@@ -2787,17 +2789,23 @@ extension CloudModelClient {
             let (data, response) = try await PinnedSession.shared.data(for: request)
             
             if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+                var errorMsg = "HTTP \(httpResponse.statusCode)"
                 if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     print("\(provider) image generation error (status \(httpResponse.statusCode)):")
                     if let error = errorJson["error"] as? [String: Any] {
+                        let message = error["message"] as? String ?? "Unknown"
                         print("  Model: \(model)")
-                        print("  Message: \(error["message"] ?? "Unknown")")
+                        print("  Message: \(message)")
                         print("  Type: \(error["type"] ?? "Unknown")")
                         print("  Code: \(error["code"] ?? "Unknown")")
+                        errorMsg = message
+                    } else if let message = errorJson["message"] as? String {
+                        errorMsg = message
                     } else {
                         print("  Error details unavailable (status \(httpResponse.statusCode))")
                     }
                 }
+                lastImageGenerationError = errorMsg
                 return nil
             }
             

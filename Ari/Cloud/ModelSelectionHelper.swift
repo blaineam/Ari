@@ -19,12 +19,8 @@ struct ModelSelectionHelper {
         "gpt-5",
         "gpt-5-mini",
         "gpt-5-nano",
-        "gpt-4.1",
         "gpt-image-1.5",
-        "gpt-image-1",
-        "gpt-4o",
-        "gpt-4o-mini",
-        "gpt-4-turbo"
+        "gpt-image-1"
     ]
     
     static let grokModels = [
@@ -34,8 +30,7 @@ struct ModelSelectionHelper {
         "grok-4.3",
         "grok-4.20-0309-reasoning",
         "grok-4.20-0309-non-reasoning",
-        "grok-4.20-multi-agent-0309",
-        "grok-4"
+        "grok-4.20-multi-agent-0309"
     ]
     
     static let anthropicModels = [
@@ -260,14 +255,8 @@ struct ModelSelectionHelper {
             case "gpt-5": return "GPT-5"
             case "gpt-5-mini": return "GPT-5 Mini"
             case "gpt-5-nano": return "GPT-5 Nano"
-            case "gpt-4.1": return "GPT-4.1"
             case "gpt-image-1.5": return "GPT Image 1.5"
             case "gpt-image-1": return "GPT Image 1"
-            case "sora-2": return "Sora 2 (Fast)"
-            case "sora-2-pro": return "Sora 2 Pro (HQ)"
-            case "gpt-4o": return "GPT-4o"
-            case "gpt-4o-mini": return "GPT-4o Mini"
-            case "gpt-4-turbo": return "GPT-4 Turbo"
             default: return model
             }
             
@@ -280,7 +269,6 @@ struct ModelSelectionHelper {
             case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
             case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
             case "grok-4.20-multi-agent-0309": return "Grok 4.20 Multi-Agent"
-            case "grok-4": return "Grok 4"
             default: return model
             }
             

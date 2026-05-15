@@ -303,23 +303,11 @@ class CodeSessionManager: ObservableObject {
                     if m.contains("gpt-5.2")     { return (1.75, 10.0) }
                     if m.contains("gpt-5-mini") || m.contains("gpt-5mini") { return (0.25, 1.0) }
                     if m.contains("gpt-5")    { return (2.5, 10.0) }
-                    // GPT-4.x family
-                    if m.contains("gpt-4.1-mini") { return (0.40, 1.60) }
-                    if m.contains("gpt-4.1-nano") { return (0.10, 0.40) }
-                    if m.contains("gpt-4.1")  { return (2.0, 8.0) }
-                    if m.contains("gpt-4o-mini") { return (0.15, 0.60) }
-                    if m.contains("gpt-4o")   { return (2.5, 10.0) }
-                    // Reasoning models
-                    if m.contains("o3-mini")  { return (1.1, 4.4) }
-                    if m.contains("o3")       { return (10.0, 40.0) }
-                    if m.contains("o1-mini")  { return (3.0, 12.0) }
-                    if m.contains("o1")       { return (15.0, 60.0) }
-                    return (2.5, 10.0) // safe default (gpt-4o tier)
+                    return (2.5, 10.0)
 
                 case "Grok":
                     if m.contains("grok-4.20") { return (2.0, 6.0) }
                     if m.contains("grok-4.3")  { return (1.25, 2.50) }
-                    if m.contains("grok-4")  { return (2.0, 6.0) }
                     return (1.25, 2.50)
 
                 case "Gemini":

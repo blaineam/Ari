@@ -626,6 +626,7 @@ struct ChatView: View {
     @State private var pendingImageGenerationText = ""
     @State private var pendingImageGenerationTargetModel = ""
     @State private var skipKeywordImageDetection = false  // Skip re-detection after user chose "Continue with Text"
+    @State private var forceImageConfirmation = false  // Force confirmation dialog on retry with images
     @State private var hasShownPrivacyWarningThisSession = false
     @State private var hasUsedNonCloudModel = true  // Start as true to not show on first cloud use
     @State private var pendingPrivateConversationAuth: UUID? = nil  // Track if we need to re-authenticate for a private conversation
@@ -726,8 +727,8 @@ struct ChatView: View {
     
     // MARK: - AppStorage for Models
     @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-4-e2b-it-4bit"
-    @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-4o"
-    @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4"
+    @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-5.5"
+    @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4.3"
     @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-4-6"
     @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = "gemini-2.5-flash"
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
@@ -1459,9 +1460,18 @@ struct ChatView: View {
             PrivacyBlurWrapper {
                 RepeatPromptDialogView(
                     repeatCount: $repeatCount,
-                    onConfirm: {
-                        // Don't initialize progress here - let repeatPrompt() do it after guard check passes
-                        repeatPrompt(count: Int(repeatCount))
+                    showImageChoice: {
+                        guard let conv = chatModel.current else { return false }
+                        let p = conv.selectedProvider
+                        let m = conv.selectedModel
+                        if p == .drawThings { return true }
+                        if p == .grok && m.hasPrefix("grok-imagine-") { return true }
+                        if p == .openai && m.hasPrefix("gpt-image-") { return true }
+                        if p == .gemini && (m == "imagen-4" || m.hasPrefix("veo-") || m == "gemini-3-pro-image-preview") { return true }
+                        return false
+                    }(),
+                    onConfirm: { asImageGeneration in
+                        repeatPrompt(count: Int(repeatCount), asImageGeneration: asImageGeneration)
                         showRepeatPromptDialog = false
                     },
                     onCancel: {
@@ -5431,9 +5441,9 @@ struct ChatView: View {
     private func modelSupportsVision() -> Bool {
         switch selectedCloudProvider {
         case .openai:
-            return ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
+            return ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-image-1.5", "gpt-image-1"].contains(selectedOpenAIModel)
         case .grok:
-            return ["grok-4.3", "grok-4", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309", "grok-imagine-image", "grok-imagine-image-quality", "grok-imagine-video"].contains(selectedGrokModel)
+            return ["grok-4.3", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309", "grok-imagine-image", "grok-imagine-image-quality", "grok-imagine-video"].contains(selectedGrokModel)
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
         case .gemini:
@@ -5815,7 +5825,7 @@ struct ChatView: View {
                 guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty else { return }
                 titleResponse = try await conversationBot.selectedModelClient.makeOpenAIRequest(
                     prompt: titlePrompt,
-                    model: model.contains("mini") ? model : "gpt-4o-mini",
+                    model: model.contains("mini") ? model : "gpt-5-mini",
                     apiKey: key,
                     history: []
                 )
@@ -8264,6 +8274,11 @@ struct ChatView: View {
             }
         }
         
+        // Force image/text confirmation dialog when retrying with images
+        if !selectedImages.isEmpty {
+            forceImageConfirmation = true
+        }
+
         // Route through remote dispatch if sticky session is active
         if chatModel.current?.remoteDispatchIsSticky == true,
            let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
@@ -8285,7 +8300,7 @@ struct ChatView: View {
         #endif
     }
 
-    func repeatPrompt(count: Int) {
+    func repeatPrompt(count: Int, asImageGeneration: Bool = false) {
         guard let message = repeatPromptMessage else { return }
         guard let targetConvID = chatModel.current?.id else { return }
 
@@ -8487,7 +8502,8 @@ struct ChatView: View {
                     executeQuery(
                         message: message.content,
                         overrideProvider: conversationProvider,
-                        overrideModel: conversationModel
+                        overrideModel: conversationModel,
+                        forceImageGeneration: asImageGeneration
                     )
                 }
 
@@ -9286,17 +9302,19 @@ struct ChatView: View {
         // Show confirmation dialog when:
         // - keyword-based detection triggers (ambiguous text prompt)
         // - model-based detection triggers but text has no image keywords (e.g. "Hello?" sent to Draw Things)
+        // - retrying a message with images (user should choose image gen vs chat with vision)
         let needsConfirmation: Bool
-        if imageDetectionType == .keywordBased {
+        if forceImageConfirmation && (isImageRequest || !selectedImages.isEmpty) {
+            forceImageConfirmation = false
+            needsConfirmation = true
+        } else if imageDetectionType == .keywordBased {
             needsConfirmation = true
         } else if imageDetectionType == .modelBased {
-            // Image-only model selected, but does the prompt actually look like an image request?
             let lowered = inputText.lowercased()
             let imageKeywords = ["generate", "create", "draw", "make", "produce", "design", "render", "paint", "sketch", "illustrate"]
             let imageNouns = ["image", "picture", "photo", "artwork", "illustration", "drawing", "painting", "graphic", "portrait", "landscape", "scene"]
             let hasAction = imageKeywords.contains { lowered.contains($0) }
             let hasNoun = imageNouns.contains { lowered.contains($0) }
-            // If the prompt clearly looks like an image request, skip confirmation
             needsConfirmation = !(hasAction && hasNoun)
         } else {
             needsConfirmation = false
@@ -9390,7 +9408,7 @@ struct ChatView: View {
         executeQuery()
     }
     
-    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil, imageData: [Data]? = nil) {
+    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil, imageData: [Data]? = nil, forceImageGeneration: Bool = false) {
         print("🔵 executeQuery() called - message: \(message?.prefix(50) ?? "nil"), inputText: \(inputText.prefix(50)), pendingUserMessage: \(pendingUserMessage.prefix(50))")
         print("🔵 Current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
         print("🔵 Model overrides - provider: \(overrideProvider?.rawValue ?? "nil"), model: \(overrideModel ?? "nil")")
@@ -9915,7 +9933,7 @@ struct ChatView: View {
             // Image detection: use pending flag (set by confirmation dialog) or keyword detection
             // Draw Things during background execution (remote dispatch) still forces image generation
             let isDrawThingsBackground = conversationProvider == .drawThings && isBackgroundExecution
-            let isImageReq = isDrawThingsBackground || (!isBackgroundExecution && pendingIsImageRequest) || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
+            let isImageReq = forceImageGeneration || isDrawThingsBackground || (!isBackgroundExecution && pendingIsImageRequest) || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
             let isVideoReq = (!isBackgroundExecution && pendingIsVideoRequest) || isVideoGenerationRequest(temporaryInput, conversation: currentConversation)
 
             print("🤖 About to process query - conversation provider: \(conversationProvider.rawValue), model: \(conversationModel)")
@@ -10234,7 +10252,9 @@ struct ChatView: View {
                 var targetConversation = targetResult.conversation
                 if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
                     let lastIndex = targetConversation.messages.count - 1
-                    targetConversation.messages[lastIndex].content = "❌ Failed to generate image. Please check your internet connection and try again."
+                    let apiError = bot.selectedModelClient.lastImageGenerationError
+                    let errorDetail = apiError != nil ? "\n\n\(apiError!)" : " Please check your internet connection and try again."
+                    targetConversation.messages[lastIndex].content = "❌ Failed to generate image.\(errorDetail)"
                     targetConversation.messages[lastIndex].generatedByProvider = imageProvider
                     targetConversation.messages[lastIndex].generatedByModel = imageModel
                     await MainActor.run {
@@ -12821,8 +12841,10 @@ class WindowDelegate: NSObject, NSWindowDelegate {
 
 struct RepeatPromptDialogView: View {
     @Binding var repeatCount: Double
-    var onConfirm: () -> Void
+    var showImageChoice: Bool = false
+    var onConfirm: (_ asImageGeneration: Bool) -> Void
     var onCancel: () -> Void
+    @State private var repeatAsImageGeneration = true
 
     var body: some View {
         VStack(spacing: 20) {
@@ -12854,6 +12876,15 @@ struct RepeatPromptDialogView: View {
             }
             .padding()
 
+            if showImageChoice {
+                Picker("Repeat as", selection: $repeatAsImageGeneration) {
+                    Text("Image Generation").tag(true)
+                    Text("Chat with Vision").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+            }
+
             HStack(spacing: 15) {
                 Button("Cancel") {
                     onCancel()
@@ -12861,7 +12892,7 @@ struct RepeatPromptDialogView: View {
                 .keyboardShortcut(.cancelAction)
 
                 Button("Repeat") {
-                    onConfirm()
+                    onConfirm(showImageChoice ? repeatAsImageGeneration : false)
                 }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)

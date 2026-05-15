@@ -17,7 +17,7 @@ final class ConversationPersistenceIntegrationTests: XCTestCase {
         var conversation = Conversation()
         conversation.title = "Integration Test Conversation"
         conversation.selectedProvider = .openai
-        conversation.selectedModel = "gpt-4o"
+        conversation.selectedModel = "gpt-5.5"
 
         let userMessage = Message(content: "Hello", isCurrentUser: true)
         let aiMessage = Message(content: "Hi there!", isCurrentUser: false)
@@ -103,7 +103,7 @@ final class MessageMediaIntegrationTests: XCTestCase {
         message.videoFilename = "video_456.mp4"
         message.videoThumbnailFilename = "thumb_456.webp"
         message.generatedByProvider = .openai
-        message.generatedByModel = "gpt-4o"
+        message.generatedByModel = "gpt-5.5"
 
         // Encode and decode
         let encoder = JSONEncoder()
