@@ -520,7 +520,8 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
-                    let modelToUse = autoSelectGrok ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .grok) : selectedGrokModel
+                    var modelToUse = autoSelectGrok ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .grok) : selectedGrokModel
+                    if modelToUse.hasPrefix("grok-imagine-") { modelToUse = "grok-4.3" }
                     lastUsedProvider = .grok
                     lastUsedModel = modelToUse
                     response = try await selectedModelClient.makeGrokRequestStreaming(
@@ -751,12 +752,13 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
+                    let grokChatModel = selectedGrokModel.hasPrefix("grok-imagine-") ? "grok-4.3" : selectedGrokModel
                     lastUsedProvider = .grok
-                    lastUsedModel = selectedGrokModel
+                    lastUsedModel = grokChatModel
                     print("🤖 BOT: Calling makeGrokRequestStreaming")
                     response = try await selectedModelClient.makeGrokRequestStreaming(
                         prompt: input,
-                        model: selectedGrokModel,
+                        model: grokChatModel,
                         apiKey: apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
@@ -980,12 +982,13 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
+                    let grokChatModel = selectedGrokModel.hasPrefix("grok-imagine-") ? "grok-4.3" : selectedGrokModel
                     lastUsedProvider = .grok
-                    lastUsedModel = selectedGrokModel
+                    lastUsedModel = grokChatModel
 
                     response = try await selectedModelClient.makeGrokRequestStreaming(
                         prompt: input,
-                        model: selectedGrokModel,
+                        model: grokChatModel,
                         apiKey: apiKey,
                         history: history,
                         imageDataArray: imageDataArray,

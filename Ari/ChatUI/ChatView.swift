@@ -5433,7 +5433,7 @@ struct ChatView: View {
         case .openai:
             return ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
         case .grok:
-            return ["grok-4.3", "grok-4", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(selectedGrokModel)
+            return ["grok-4.3", "grok-4", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309", "grok-imagine-image", "grok-imagine-image-quality", "grok-imagine-video"].contains(selectedGrokModel)
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
         case .gemini:
