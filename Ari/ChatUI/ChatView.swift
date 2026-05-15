@@ -10987,11 +10987,11 @@ struct ChatView: View {
                 return .modelBased
             }
         } else if conversationProvider == .grok {
-            if conversationModel == "grok-imagine-image" || conversationModel == "grok-imagine-video" {
+            if conversationModel.hasPrefix("grok-imagine-") {
                 return .modelBased
             }
         } else if conversationProvider == .gemini {
-            if ["gemini-3-pro-image-preview", "gemini-2.5-flash-image"].contains(conversationModel) {
+            if ["gemini-3-pro-image-preview", "gemini-2.5-flash-image", "imagen-4"].contains(conversationModel) {
                 return .modelBased
             }
         }
