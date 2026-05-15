@@ -502,7 +502,8 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
-                    let modelToUse = autoSelectOpenAI ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .openai) : selectedOpenAIModel
+                    var modelToUse = autoSelectOpenAI ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .openai) : selectedOpenAIModel
+                    if modelToUse.hasPrefix("gpt-image-") { modelToUse = "gpt-5.5" }
                     lastUsedProvider = .openai
                     lastUsedModel = modelToUse
                     response = try await selectedModelClient.makeOpenAIRequestStreaming(
@@ -557,7 +558,8 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
-                    let modelToUse = autoSelectGemini ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .gemini) : selectedGeminiModel
+                    var modelToUse = autoSelectGemini ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .gemini) : selectedGeminiModel
+                    if ["imagen-4", "veo-3.1-generate-preview"].contains(modelToUse) { modelToUse = "gemini-2.5-flash" }
                     lastUsedProvider = .gemini
                     lastUsedModel = modelToUse
                     response = try await selectedModelClient.makeGeminiRequestStreaming(
@@ -732,11 +734,12 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
+                    let openAIChatModel = selectedOpenAIModel.hasPrefix("gpt-image-") ? "gpt-5.5" : selectedOpenAIModel
                     lastUsedProvider = .openai
-                    lastUsedModel = selectedOpenAIModel
+                    lastUsedModel = openAIChatModel
                     response = try await selectedModelClient.makeOpenAIRequestStreaming(
                         prompt: input,
-                        model: selectedOpenAIModel,
+                        model: openAIChatModel,
                         apiKey: apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
@@ -791,11 +794,12 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
+                    let geminiChatModel = ["imagen-4", "veo-3.1-generate-preview"].contains(selectedGeminiModel) ? "gemini-2.5-flash" : selectedGeminiModel
                     lastUsedProvider = .gemini
-                    lastUsedModel = selectedGeminiModel
+                    lastUsedModel = geminiChatModel
                     response = try await selectedModelClient.makeGeminiRequestStreaming(
                         prompt: input,
-                        model: selectedGeminiModel,
+                        model: geminiChatModel,
                         apiKey: apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
@@ -963,12 +967,13 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
+                    let openAIChatModel = selectedOpenAIModel.hasPrefix("gpt-image-") ? "gpt-5.5" : selectedOpenAIModel
                     lastUsedProvider = .openai
-                    lastUsedModel = selectedOpenAIModel
+                    lastUsedModel = openAIChatModel
 
                     response = try await selectedModelClient.makeOpenAIRequestStreaming(
                         prompt: input,
-                        model: selectedOpenAIModel,
+                        model: openAIChatModel,
                         apiKey: apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
@@ -1021,12 +1026,13 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
+                    let geminiChatModel = ["imagen-4", "veo-3.1-generate-preview"].contains(selectedGeminiModel) ? "gemini-2.5-flash" : selectedGeminiModel
                     lastUsedProvider = .gemini
-                    lastUsedModel = selectedGeminiModel
+                    lastUsedModel = geminiChatModel
 
                     response = try await selectedModelClient.makeGeminiRequestStreaming(
                         prompt: input,
-                        model: selectedGeminiModel,
+                        model: geminiChatModel,
                         apiKey: apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
