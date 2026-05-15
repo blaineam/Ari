@@ -5431,9 +5431,9 @@ struct ChatView: View {
     private func modelSupportsVision() -> Bool {
         switch selectedCloudProvider {
         case .openai:
-            return ["gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
+            return ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(selectedOpenAIModel)
         case .grok:
-            return ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning"].contains(selectedGrokModel)
+            return ["grok-4.3", "grok-4", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(selectedGrokModel)
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
         case .gemini:
@@ -5831,7 +5831,7 @@ struct ChatView: View {
                 guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty else { return }
                 titleResponse = try await conversationBot.selectedModelClient.makeGrokRequest(
                     prompt: titlePrompt,
-                    model: "grok-3-mini",
+                    model: "grok-4.3",
                     apiKey: key,
                     history: []
                 )
@@ -9921,9 +9921,25 @@ struct ChatView: View {
             print("🤖 About to process query - conversation provider: \(conversationProvider.rawValue), model: \(conversationModel)")
 
             if isVideoReq {
-                await handleVideoGeneration(temporaryInput, conversationID: currentConversation.id)
+                #if os(iOS)
+                let videoImageData = imagesToProcess.compactMap { $0.jpegData(compressionQuality: 0.9) }
+                #else
+                let videoImageData = imagesToProcess.compactMap { img -> Data? in
+                    guard let tiff = img.tiffRepresentation else { return nil }
+                    return NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.9])
+                }
+                #endif
+                await handleVideoGeneration(temporaryInput, conversationID: currentConversation.id, inputImageData: videoImageData.first)
             } else if isImageReq {
-                await handleImageGeneration(temporaryInput, conversationID: currentConversation.id)
+                #if os(iOS)
+                let editImageData = imagesToProcess.compactMap { $0.jpegData(compressionQuality: 0.9) }
+                #else
+                let editImageData = imagesToProcess.compactMap { img -> Data? in
+                    guard let tiff = img.tiffRepresentation else { return nil }
+                    return NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.9])
+                }
+                #endif
+                await handleImageGeneration(temporaryInput, conversationID: currentConversation.id, inputImageDataArray: editImageData)
             } else {
                 await handleTextGeneration(temporaryInput, with: imagesToProcess, conversationID: currentConversation.id)
             }
@@ -9941,7 +9957,7 @@ struct ChatView: View {
         queryLLM()
     }
     
-    private func handleImageGeneration(_ prompt: String, conversationID: UUID) async {
+    private func handleImageGeneration(_ prompt: String, conversationID: UUID, inputImageDataArray: [Data] = []) async {
         // CRITICAL: Get the target conversation and use ITS settings, NEVER modify global state
         guard let targetResult = getTargetConversation(conversationID: conversationID) else {
             print("⚠️ Cannot find target conversation for image generation")
@@ -10102,7 +10118,8 @@ struct ChatView: View {
         if let imageURL = await bot.selectedModelClient.generateImage(
             from: prompt,
             apiKey: finalApiKey,
-            provider: imageProvider
+            provider: imageProvider,
+            inputImageDataArray: inputImageDataArray
         ) {
             // Download and save image locally
             do {
@@ -10253,7 +10270,7 @@ struct ChatView: View {
     }
 
     // MARK: - Video Generation with Sora 2
-    private func handleVideoGeneration(_ prompt: String, conversationID: UUID) async {
+    private func handleVideoGeneration(_ prompt: String, conversationID: UUID, inputImageData: Data? = nil) async {
         // CRITICAL: Get the target conversation and use ITS settings
         guard let targetResult = getTargetConversation(conversationID: conversationID) else {
             print("⚠️ Cannot find target conversation for video generation")
@@ -10275,7 +10292,7 @@ struct ChatView: View {
 
         // Check if this is Grok video generation
         if conversationProvider == .grok && conversationModel == "grok-imagine-video" {
-            await handleGrokVideoGeneration(prompt: prompt, conversationID: conversationID, targetConversation: targetConversation, isCurrentlyViewed: isCurrentlyViewed)
+            await handleGrokVideoGeneration(prompt: prompt, conversationID: conversationID, targetConversation: targetConversation, isCurrentlyViewed: isCurrentlyViewed, inputImageData: inputImageData)
             return
         }
 
@@ -10321,9 +10338,9 @@ struct ChatView: View {
             }
         }
 
-        // Get attached image for reference frame if present
-        var inputImage: Data? = nil
-        if !selectedImages.isEmpty {
+        // Use passed-in image data or fall back to selectedImages
+        var inputImage: Data? = inputImageData
+        if inputImage == nil && !selectedImages.isEmpty {
             #if os(iOS)
             inputImage = selectedImages.first?.jpegData(compressionQuality: 0.9)
             #endif
@@ -10507,7 +10524,7 @@ struct ChatView: View {
         }
     }
 
-    private func handleGrokVideoGeneration(prompt: String, conversationID: UUID, targetConversation: Conversation, isCurrentlyViewed: Bool) async {
+    private func handleGrokVideoGeneration(prompt: String, conversationID: UUID, targetConversation: Conversation, isCurrentlyViewed: Bool, inputImageData: Data? = nil) async {
         var targetConversation = targetConversation
 
         // Get Grok API key
@@ -10543,9 +10560,9 @@ struct ChatView: View {
             }
         }
 
-        // Get attached image for image-to-video if present
-        var inputImage: Data? = nil
-        if !selectedImages.isEmpty {
+        // Use passed-in image data or fall back to selectedImages
+        var inputImage: Data? = inputImageData
+        if inputImage == nil && !selectedImages.isEmpty {
             #if os(iOS)
             inputImage = selectedImages.first?.jpegData(compressionQuality: 0.9)
             #elseif os(macOS)

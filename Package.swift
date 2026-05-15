@@ -18,9 +18,9 @@ let package = Package(
     ],
     dependencies: [
         // MLX Swift - Apple's machine learning framework for Apple Silicon
-        .package(url: "https://github.com/ml-explore/mlx-swift.git", from: "0.29.1"),
+        .package(url: "https://github.com/ml-explore/mlx-swift.git", from: "0.31.3"),
         // MLX Swift LM - High-level LLM and VLM inference
-        .package(url: "https://github.com/ml-explore/mlx-swift-examples.git", from: "2.29.0"),
+        .package(url: "https://github.com/ml-explore/mlx-swift-examples.git", from: "2.29.1"),
     ],
     targets: [
         .target(

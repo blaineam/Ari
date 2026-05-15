@@ -287,22 +287,17 @@ class CodeSessionManager: ObservableObject {
             let (inputRate, outputRate): (Double, Double) = {
                 switch provider {
                 case "Anthropic":
-                    // Claude 4 family
                     if m.contains("opus-4")   { return (15.0, 75.0) }
                     if m.contains("sonnet-4") { return (3.0, 15.0) }
-                    // Claude 3.x family
+                    if m.contains("haiku-4")  { return (0.80, 4.0) }
                     if m.contains("opus")     { return (15.0, 75.0) }
-                    if m.contains("3-7") || m.contains("3.7") { return (3.0, 15.0) }
-                    if m.contains("3-5") || m.contains("3.5") {
-                        if m.contains("haiku") { return (0.80, 4.0) }
-                        return (3.0, 15.0) // 3-5 Sonnet
-                    }
-                    if m.contains("sonnet") { return (3.0, 15.0) }
-                    if m.contains("haiku")  { return (0.25, 1.25) }
+                    if m.contains("sonnet")   { return (3.0, 15.0) }
+                    if m.contains("haiku")    { return (0.80, 4.0) }
                     return (3.0, 15.0) // safe default
 
                 case "OpenAI":
                     // GPT-5 family
+                    if m.contains("gpt-5.5")     { return (3.0, 15.0) }
                     if m.contains("gpt-5.4-pro") { return (6.0, 30.0) }
                     if m.contains("gpt-5.4")     { return (2.5, 15.0) }
                     if m.contains("gpt-5.2")     { return (1.75, 10.0) }
@@ -323,20 +318,18 @@ class CodeSessionManager: ObservableObject {
 
                 case "Grok":
                     if m.contains("grok-4.20") { return (2.0, 6.0) }
-                    if m.contains("grok-4-1-fast") { return (0.20, 0.50) }
+                    if m.contains("grok-4.3")  { return (1.25, 2.50) }
                     if m.contains("grok-4")  { return (2.0, 6.0) }
-                    if m.contains("grok-code-fast") { return (0.20, 0.50) }
-                    if m.contains("grok-3-mini") { return (0.30, 0.50) }
-                    if m.contains("grok-3")  { return (3.0, 15.0) }
-                    if m.contains("grok-2")  { return (2.0, 10.0) }
-                    return (2.0, 6.0)
+                    return (1.25, 2.50)
 
                 case "Gemini":
-                    if m.contains("2.0-flash") || m.contains("2.0flash") { return (0.10, 0.40) }
+                    if m.contains("3.1-pro")  { return (1.25, 10.0) }
+                    if m.contains("3-flash") || m.contains("3.1-flash") { return (0.075, 0.30) }
+                    if m.contains("2.5-pro")  { return (1.25, 10.0) }
+                    if m.contains("flash-lite") { return (0.025, 0.10) }
                     if m.contains("flash")    { return (0.075, 0.30) }
-                    if m.contains("1.5-pro")  { return (1.25, 5.0) }
-                    if m.contains("pro")      { return (1.25, 5.0) }
-                    return (0.10, 0.40) // safe default (flash tier)
+                    if m.contains("pro")      { return (1.25, 10.0) }
+                    return (0.075, 0.30) // safe default (flash tier)
 
                 default:
                     return (0.0, 0.0) // local / Ollama — free

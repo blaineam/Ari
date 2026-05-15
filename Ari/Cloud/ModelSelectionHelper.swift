@@ -10,6 +10,7 @@ import Foundation
 struct ModelSelectionHelper {
     // Available models by provider (restricted to latest versions)
     static let openAIModels = [
+        "gpt-5.5",
         "gpt-5.4",
         "gpt-5.4-pro",
         "gpt-5.2",
@@ -21,8 +22,6 @@ struct ModelSelectionHelper {
         "gpt-4.1",
         "gpt-image-1.5",
         "gpt-image-1",
-        "sora-2",
-        "sora-2-pro",
         "gpt-4o",
         "gpt-4o-mini",
         "gpt-4-turbo"
@@ -30,38 +29,34 @@ struct ModelSelectionHelper {
     
     static let grokModels = [
         "grok-imagine-image",
+        "grok-imagine-image-quality",
         "grok-imagine-video",
+        "grok-4.3",
         "grok-4.20-0309-reasoning",
         "grok-4.20-0309-non-reasoning",
         "grok-4.20-multi-agent-0309",
-        "grok-4-1-fast-reasoning",
-        "grok-4-1-fast-non-reasoning",
-        "grok-4",
-        "grok-4-fast",
-        "grok-code-fast",
-        "grok-3",
-        "grok-3-mini"
+        "grok-4"
     ]
     
     static let anthropicModels = [
+        "claude-opus-4-7",
         "claude-opus-4-6",
         "claude-sonnet-4-6",
+        "claude-sonnet-4-5-20250929",
+        "claude-opus-4-5-20251101",
         "claude-opus-4-1-20250805",
-        "claude-opus-4-20250514",
-        "claude-sonnet-4-20250514",
-        "claude-3-5-sonnet-20241022",
-        "claude-3-5-haiku-20241022",
-        "claude-3-opus-20240229"
+        "claude-haiku-4-5-20251001"
     ]
 
     static let geminiModels = [
         "gemini-3.1-pro-preview",
         "gemini-3-flash-preview",
+        "gemini-3.1-flash-lite",
         "gemini-3-pro-image-preview",
+        "imagen-4",
         "gemini-2.5-pro",
         "gemini-2.5-flash",
         "gemini-2.5-flash-lite",
-        "gemini-2.5-flash-image",
         "veo-3.1-generate-preview"
     ]
 
@@ -147,25 +142,25 @@ struct ModelSelectionHelper {
         
         switch provider {
         case .openai:
-            // GPT-5.2 is best for complex reasoning and agentic tasks
+            // GPT-5.5 for complex reasoning, agentic, and coding tasks
             if analysis.isReasoning || analysis.isMath {
-                return isComplex ? "gpt-5.2" : "gpt-5-mini"
+                return isComplex ? "gpt-5.5" : "gpt-5-mini"
             }
-            // GPT-5.2 excels at coding and technical tasks
+            // GPT-5.5 excels at coding and tool-heavy workflows
             else if analysis.isCoding {
-                return isComplex ? "gpt-5.2" : "gpt-4o-mini"
+                return isComplex ? "gpt-5.5" : "gpt-5-mini"
             }
-            // GPT-5.2 is good for research and analysis
+            // GPT-5.5 for research and analysis
             else if analysis.isResearch || analysis.isAnalysis {
-                return "gpt-5.2"
+                return "gpt-5.5"
             }
             // Quick responses
             else if analysis.isQuick {
                 return "gpt-5-nano"
             }
-            // Default to GPT-5.2 for general tasks
+            // Default to GPT-5.5 for general tasks
             else {
-                return "gpt-5.2"
+                return "gpt-5.5"
             }
             
         case .grok:
@@ -173,21 +168,21 @@ struct ModelSelectionHelper {
             if (analysis.isReasoning || analysis.isMath) && isComplex {
                 return "grok-4.20-0309-reasoning"
             }
-            // Grok 4.1 Fast Reasoning for simpler reasoning
+            // Grok 4.3 with reasoning for simpler reasoning
             else if analysis.isReasoning || analysis.isMath {
-                return "grok-4-1-fast-reasoning"
+                return "grok-4.3"
             }
             // Grok 4.20 Multi-Agent for agentic coding tasks
             else if analysis.isCoding && isComplex {
                 return "grok-4.20-multi-agent-0309"
             }
-            // Grok-code-fast for simpler coding
+            // Grok 4.3 for simpler coding
             else if analysis.isCoding {
-                return "grok-code-fast"
+                return "grok-4.3"
             }
-            // Grok 4.1 Fast Non-Reasoning for quick, straightforward tasks
+            // Grok 4.3 for quick, straightforward tasks
             else if analysis.isQuick {
-                return "grok-4-1-fast-non-reasoning"
+                return "grok-4.3"
             }
             // Grok 4.20 for research and complex analysis
             else if analysis.isResearch && isComplex {
@@ -197,15 +192,15 @@ struct ModelSelectionHelper {
             else if analysis.isCreative || analysis.isAnalysis {
                 return "grok-4.20-0309-non-reasoning"
             }
-            // Default to Grok 4.1 Fast Non-Reasoning
+            // Default to Grok 4.3
             else {
-                return wordCount > 30 ? "grok-4-1-fast-non-reasoning" : "grok-3-mini"
+                return "grok-4.3"
             }
             
         case .anthropic:
-            // Claude Opus 4.6 is the most capable for complex reasoning and deep analysis
+            // Claude Opus 4.7 is the most capable for complex reasoning and agentic coding
             if (analysis.isReasoning || analysis.isResearch) && isComplex {
-                return "claude-opus-4-6"
+                return "claude-opus-4-7"
             }
             // Claude Sonnet 4.6 excels at coding with superior performance
             else if analysis.isCoding {
@@ -215,13 +210,13 @@ struct ModelSelectionHelper {
             else if analysis.isAnalysis {
                 return "claude-sonnet-4-6"
             }
-            // Claude Opus 4 for creative tasks requiring deep analysis
+            // Claude Opus 4.6 for creative tasks requiring deep analysis
             else if analysis.isCreative || (analysis.isResearch && !isComplex) {
-                return "claude-opus-4-20250514"
+                return "claude-opus-4-6"
             }
-            // Claude 3.5 Haiku for quick responses and simple tasks
+            // Claude Haiku 4.5 for quick responses and simple tasks
             else if analysis.isQuick || wordCount < 30 {
-                return "claude-3-5-haiku-20241022"
+                return "claude-haiku-4-5-20251001"
             }
             // Default to Claude Sonnet 4.6 for general tasks
             else {
@@ -237,9 +232,9 @@ struct ModelSelectionHelper {
             else if analysis.isCoding {
                 return "gemini-3-flash-preview"
             }
-            // Gemini 2.5 Flash Lite for quick tasks (fastest)
+            // Gemini 3.1 Flash Lite for quick tasks (fastest)
             else if analysis.isQuick || wordCount < 30 {
-                return "gemini-2.5-flash-lite"
+                return "gemini-3.1-flash-lite"
             }
             // Gemini 2.5 Flash for general tasks (stable, good balance)
             else {
@@ -256,6 +251,7 @@ struct ModelSelectionHelper {
         switch provider {
         case .openai:
             switch model {
+            case "gpt-5.5": return "GPT-5.5"
             case "gpt-5.4": return "GPT-5.4"
             case "gpt-5.4-pro": return "GPT-5.4 Pro"
             case "gpt-5.2": return "GPT-5.2"
@@ -278,30 +274,25 @@ struct ModelSelectionHelper {
         case .grok:
             switch model {
             case "grok-imagine-image": return "Grok Imagine Image"
+            case "grok-imagine-image-quality": return "Grok Imagine Image (Quality)"
             case "grok-imagine-video": return "Grok Imagine Video"
+            case "grok-4.3": return "Grok 4.3"
             case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
             case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
             case "grok-4.20-multi-agent-0309": return "Grok 4.20 Multi-Agent"
-            case "grok-4-1-fast-reasoning": return "Grok 4.1 Fast (Reasoning)"
-            case "grok-4-1-fast-non-reasoning": return "Grok 4.1 Fast (Non-Reasoning)"
             case "grok-4": return "Grok 4"
-            case "grok-4-fast": return "Grok 4 Fast"
-            case "grok-code-fast": return "Grok Code Fast"
-            case "grok-3": return "Grok 3"
-            case "grok-3-mini": return "Grok 3 Mini"
             default: return model
             }
             
         case .anthropic:
             switch model {
+            case "claude-opus-4-7": return "Claude Opus 4.7"
             case "claude-opus-4-6": return "Claude Opus 4.6"
             case "claude-sonnet-4-6": return "Claude Sonnet 4.6"
+            case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
+            case "claude-opus-4-5-20251101": return "Claude Opus 4.5"
             case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
-            case "claude-opus-4-20250514": return "Claude Opus 4"
-            case "claude-sonnet-4-20250514": return "Claude Sonnet 4"
-            case "claude-3-5-sonnet-20241022": return "Claude 3.5 Sonnet"
-            case "claude-3-5-haiku-20241022": return "Claude 3.5 Haiku"
-            case "claude-3-opus-20240229": return "Claude 3 Opus"
+            case "claude-haiku-4-5-20251001": return "Claude Haiku 4.5"
             default: return model
             }
 
@@ -309,11 +300,12 @@ struct ModelSelectionHelper {
             switch model {
             case "gemini-3.1-pro-preview": return "Gemini 3.1 Pro (Preview)"
             case "gemini-3-flash-preview": return "Gemini 3 Flash (Preview)"
+            case "gemini-3.1-flash-lite": return "Gemini 3.1 Flash Lite"
             case "gemini-3-pro-image-preview": return "Gemini 3 Pro Image (Preview)"
+            case "imagen-4": return "Imagen 4"
             case "gemini-2.5-pro": return "Gemini 2.5 Pro"
             case "gemini-2.5-flash": return "Gemini 2.5 Flash"
             case "gemini-2.5-flash-lite": return "Gemini 2.5 Flash Lite"
-            case "gemini-2.5-flash-image": return "Gemini 2.5 Flash Image"
             case "veo-3.1-generate-preview": return "Veo 3.1 (Video)"
             default: return model
             }

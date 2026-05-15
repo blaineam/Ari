@@ -53,6 +53,9 @@ enum AIProviderEnum: String, AppEnum {
 }
 
 enum OpenAIModelEnum: String, AppEnum {
+    case gpt5_5 = "gpt-5.5"
+    case gpt5_4 = "gpt-5.4"
+    case gpt5_4_pro = "gpt-5.4-pro"
     case gpt5_2 = "gpt-5.2"
     case gpt5_2_pro = "gpt-5.2-pro"
     case gpt5_1 = "gpt-5.1"
@@ -62,8 +65,6 @@ enum OpenAIModelEnum: String, AppEnum {
     case gpt4_1 = "gpt-4.1"
     case gptImage1_5 = "gpt-image-1.5"
     case gptImage1 = "gpt-image-1"
-    case sora2 = "sora-2"
-    case sora2_pro = "sora-2-pro"
     case gpt4o = "gpt-4o"
     case gpt4o_mini = "gpt-4o-mini"
     case gpt4_turbo = "gpt-4-turbo"
@@ -72,6 +73,9 @@ enum OpenAIModelEnum: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "OpenAI Model")
     static var caseDisplayRepresentations: [OpenAIModelEnum: DisplayRepresentation] = [
+        .gpt5_5: "GPT-5.5",
+        .gpt5_4: "GPT-5.4",
+        .gpt5_4_pro: "GPT-5.4 Pro",
         .gpt5_2: "GPT-5.2",
         .gpt5_2_pro: "GPT-5.2 Pro",
         .gpt5_1: "GPT-5.1",
@@ -81,8 +85,6 @@ enum OpenAIModelEnum: String, AppEnum {
         .gpt4_1: "GPT-4.1",
         .gptImage1_5: "GPT Image 1.5",
         .gptImage1: "GPT Image 1",
-        .sora2: "Sora 2 (Fast)",
-        .sora2_pro: "Sora 2 Pro (HQ)",
         .gpt4o: "GPT-4o",
         .gpt4o_mini: "GPT-4o Mini",
         .gpt4_turbo: "GPT-4 Turbo",
@@ -92,44 +94,40 @@ enum OpenAIModelEnum: String, AppEnum {
 }
 
 enum AnthropicModelEnum: String, AppEnum {
+    case opus4_7 = "claude-opus-4-7"
     case opus4_6 = "claude-opus-4-6"
     case sonnet4_6 = "claude-sonnet-4-6"
+    case sonnet4_5 = "claude-sonnet-4-5-20250929"
+    case opus4_5 = "claude-opus-4-5-20251101"
     case opus4_1 = "claude-opus-4-1-20250805"
-    case opus4 = "claude-opus-4-20250514"
-    case sonnet4 = "claude-sonnet-4-20250514"
-    case sonnet3_5 = "claude-3-5-sonnet-20241022"
-    case haiku3_5 = "claude-3-5-haiku-20241022"
-    case opus3 = "claude-3-opus-20240229"
+    case haiku4_5 = "claude-haiku-4-5-20251001"
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Anthropic Model")
     static var caseDisplayRepresentations: [AnthropicModelEnum: DisplayRepresentation] = [
+        .opus4_7: "Claude Opus 4.7",
         .opus4_6: "Claude Opus 4.6",
         .sonnet4_6: "Claude Sonnet 4.6",
+        .sonnet4_5: "Claude Sonnet 4.5",
+        .opus4_5: "Claude Opus 4.5",
         .opus4_1: "Claude Opus 4.1",
-        .opus4: "Claude Opus 4",
-        .sonnet4: "Claude Sonnet 4",
-        .sonnet3_5: "Claude 3.5 Sonnet",
-        .haiku3_5: "Claude 3.5 Haiku",
-        .opus3: "Claude 3 Opus"
+        .haiku4_5: "Claude Haiku 4.5"
     ]
 }
 
 enum GrokModelEnum: String, AppEnum {
+    case grok4_3 = "grok-4.3"
     case grok4 = "grok-4"
-    case grok4_fast = "grok-4-fast"
-    case grok4_heavy = "grok-4-heavy"
-    case grok_code_fast = "grok-code-fast"
-    case grok3 = "grok-3"
-    case grok3_mini = "grok-3-mini"
+    case grok4_20_reasoning = "grok-4.20-0309-reasoning"
+    case grok4_20_non_reasoning = "grok-4.20-0309-non-reasoning"
+    case grok4_20_multi_agent = "grok-4.20-multi-agent-0309"
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Grok Model")
     static var caseDisplayRepresentations: [GrokModelEnum: DisplayRepresentation] = [
+        .grok4_3: "Grok 4.3",
         .grok4: "Grok 4",
-        .grok4_fast: "Grok 4 Fast",
-        .grok4_heavy: "Grok 4 Heavy",
-        .grok_code_fast: "Grok Code Fast",
-        .grok3: "Grok 3",
-        .grok3_mini: "Grok 3 Mini"
+        .grok4_20_reasoning: "Grok 4.20 (Reasoning)",
+        .grok4_20_non_reasoning: "Grok 4.20 (Non-Reasoning)",
+        .grok4_20_multi_agent: "Grok 4.20 Multi-Agent"
     ]
 }
 
@@ -424,6 +422,9 @@ struct AskAri: AppIntent {
     // Helper functions to get display names
     private func getOpenAIDisplayName(_ modelId: String) -> String {
         switch modelId {
+        case "gpt-5.5": return "GPT-5.5"
+        case "gpt-5.4": return "GPT-5.4"
+        case "gpt-5.4-pro": return "GPT-5.4 Pro"
         case "gpt-5.2": return "GPT-5.2"
         case "gpt-5.2-pro": return "GPT-5.2 Pro"
         case "gpt-5.1": return "GPT-5.1"
@@ -445,13 +446,13 @@ struct AskAri: AppIntent {
 
     private func getGrokDisplayName(_ modelId: String) -> String {
         switch modelId {
+        case "grok-4.3": return "Grok 4.3"
         case "grok-4": return "Grok 4"
-        case "grok-4-fast": return "Grok 4 Fast"
-        case "grok-4-heavy": return "Grok 4 Heavy"
-        case "grok-code-fast": return "Grok Code Fast"
-        case "grok-3": return "Grok 3"
-        case "grok-3-mini": return "Grok 3 Mini"
+        case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
+        case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
+        case "grok-4.20-multi-agent-0309": return "Grok 4.20 Multi-Agent"
         case "grok-imagine-image": return "Grok Imagine Image"
+        case "grok-imagine-image-quality": return "Grok Imagine Image (Quality)"
         case "grok-imagine-video": return "Grok Imagine Video"
         default: return modelId
         }
@@ -459,31 +460,28 @@ struct AskAri: AppIntent {
 
     private func getAnthropicDisplayName(_ modelId: String) -> String {
         switch modelId {
+        case "claude-opus-4-7": return "Claude Opus 4.7"
         case "claude-opus-4-6": return "Claude Opus 4.6"
         case "claude-sonnet-4-6": return "Claude Sonnet 4.6"
+        case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
+        case "claude-opus-4-5-20251101": return "Claude Opus 4.5"
         case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
-        case "claude-opus-4-20250514": return "Claude Opus 4"
-        case "claude-sonnet-4-20250514": return "Claude Sonnet 4"
-        case "claude-3-5-sonnet-20241022": return "Claude 3.5 Sonnet"
-        case "claude-3-5-haiku-20241022": return "Claude 3.5 Haiku"
-        case "claude-3-opus-20240229": return "Claude 3 Opus"
+        case "claude-haiku-4-5-20251001": return "Claude Haiku 4.5"
         default: return modelId
         }
     }
 
     private func getGeminiDisplayName(_ modelId: String) -> String {
         switch modelId {
+        case "gemini-3.1-pro-preview": return "Gemini 3.1 Pro (Preview)"
+        case "gemini-3-flash-preview": return "Gemini 3 Flash (Preview)"
+        case "gemini-3.1-flash-lite": return "Gemini 3.1 Flash Lite"
+        case "gemini-3-pro-image-preview": return "Gemini 3 Pro Image (Preview)"
+        case "imagen-4": return "Imagen 4"
         case "gemini-2.5-pro": return "Gemini 2.5 Pro"
         case "gemini-2.5-flash": return "Gemini 2.5 Flash"
-        case "gemini-2.0-flash": return "Gemini 2.0 Flash"
-        case "gemini-2.0-flash-lite": return "Gemini 2.0 Flash Lite"
-        case "gemini-2.5-exp": return "Gemini 2.5 Exp"
-        case "gemini-2.5-pro-exp": return "Gemini 2.5 Pro Exp"
-        case "gemini-2.5-flash-exp": return "Gemini 2.5 Flash Exp"
-        case "gemini-1.5-pro": return "Gemini 1.5 Pro"
-        case "gemini-1.5-flash": return "Gemini 1.5 Flash"
-        case "imagen-3": return "Imagen 3"
-        case "imagen-3-fast": return "Imagen 3 Fast"
+        case "gemini-2.5-flash-lite": return "Gemini 2.5 Flash Lite"
+        case "veo-3.1-generate-preview": return "Veo 3.1 (Video)"
         default: return modelId
         }
     }

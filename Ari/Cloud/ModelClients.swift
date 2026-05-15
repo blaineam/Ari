@@ -228,7 +228,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
+           ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -247,7 +247,7 @@ extension CloudModelClient {
             "messages": messages
         ]
 
-        if ["gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
+        if ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
             // GPT-5 family models only support temperature=1
             requestBody["temperature"] = 1.0
         } else {
@@ -342,7 +342,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "sora-2", "sora-2-pro", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
+           ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1", "gpt-image-1.5", "gpt-image-1", "gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-4-vision-preview"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -364,7 +364,7 @@ extension CloudModelClient {
             "stream_options": ["include_usage": true]
         ]
 
-        if ["gpt-5.4", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
+        if ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-4.1"].contains(model) {
             // GPT-5 family models only support temperature=1
             requestBody["temperature"] = 1.0
         } else {
@@ -994,7 +994,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
+           ["grok-4.3", "grok-4", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -1006,7 +1006,7 @@ extension CloudModelClient {
         } else {
             messages.append(["role": "user", "content": prompt])
         }
-        
+
         let requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
@@ -1070,7 +1070,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["grok-4", "grok-4-fast", "grok-4-1-fast-reasoning", "grok-4-1-fast-non-reasoning", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
+           ["grok-4.3", "grok-4", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -2615,7 +2615,7 @@ extension CloudModelClient {
 
 // MARK: - Image Generation
 extension CloudModelClient {
-    func generateImage(from prompt: String, apiKey: String, provider: ModelProvider = .openai) async -> URL? {
+    func generateImage(from prompt: String, apiKey: String, provider: ModelProvider = .openai, inputImageDataArray: [Data] = []) async -> URL? {
         // Handle Draw Things separately as it doesn't require an API key
         if provider == .drawThings {
             let selectedModel = UserDefaults.standard.string(forKey: "SelectedDrawThingsModel")
@@ -2628,32 +2628,41 @@ extension CloudModelClient {
         
         switch provider {
         case .grok:
-            urlString = "https://api.x.ai/v1/images/generations"
-            model = "grok-imagine-image"  // Grok's image generation model
+            if !inputImageDataArray.isEmpty {
+                urlString = "https://api.x.ai/v1/images/edits"
+                model = "grok-imagine-image-quality"
+            } else {
+                urlString = "https://api.x.ai/v1/images/generations"
+                model = "grok-imagine-image"
+            }
         case .openai:
-            urlString = "https://api.openai.com/v1/images/generations"
             // Use the selected OpenAI model for image generation
             let selectedModel = UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-image-1.5"
-            // Check if an image generation model is selected
             if selectedModel == "gpt-image-1.5" {
                 model = "gpt-image-1.5"
             } else if selectedModel == "gpt-image-1" {
                 model = "gpt-image-1"
             } else {
-                // If a non-image model is selected (like gpt-4o), default to gpt-image-1.5
                 model = "gpt-image-1.5"
+            }
+            if !inputImageDataArray.isEmpty {
+                urlString = "https://api.openai.com/v1/images/edits"
+            } else {
+                urlString = "https://api.openai.com/v1/images/generations"
             }
         case .gemini:
             // Use Gemini image generation models
-            let selectedModel = UserDefaults.standard.string(forKey: "SelectedGeminiModel") ?? "gemini-2.5-flash-image"
-            if selectedModel == "gemini-2.5-flash-image" || selectedModel == "gemini-3-pro-image-preview" {
+            let selectedModel = UserDefaults.standard.string(forKey: "SelectedGeminiModel") ?? "gemini-3-pro-image-preview"
+            if selectedModel == "gemini-3-pro-image-preview" || selectedModel == "imagen-4" {
                 model = selectedModel
             } else {
-                // Default to gemini-2.5-flash-image for non-image models
-                model = "gemini-2.5-flash-image"
+                model = "gemini-3-pro-image-preview"
             }
-            // Both gemini-3-pro-image-preview and gemini-2.5-flash-image use generateContent API
-            urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
+            if model == "imagen-4" {
+                urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):predict"
+            } else {
+                urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
+            }
         default:
             // Other providers don't support image generation yet
             return nil
@@ -2690,12 +2699,15 @@ extension CloudModelClient {
                 "personGeneration": personGeneration
             ]
 
+            var parts: [[String: Any]] = [["text": prompt]]
+            for imageData in inputImageDataArray {
+                parts.append(["inlineData": ["mimeType": "image/jpeg", "data": imageData.base64EncodedString()]])
+            }
+
             requestBody = [
                 "contents": [
                     [
-                        "parts": [
-                            ["text": prompt]
-                        ]
+                        "parts": parts
                     ]
                 ],
                 "generationConfig": [
@@ -2704,36 +2716,74 @@ extension CloudModelClient {
                 ]
             ]
         } else if provider == .grok {
-            // Grok uses grok-imagine-image model for image generation
             let aspectRatio = UserDefaults.standard.string(forKey: "GrokImage_AspectRatio") ?? "auto"
             let resolution = UserDefaults.standard.string(forKey: "GrokImage_Resolution") ?? "1k"
 
             requestBody["prompt"] = prompt
             requestBody["n"] = 1
-            requestBody["model"] = "grok-imagine-image"
+            requestBody["model"] = model
             requestBody["response_format"] = "url"
             requestBody["aspect_ratio"] = aspectRatio
             requestBody["resolution"] = resolution
+
+            if !inputImageDataArray.isEmpty {
+                if inputImageDataArray.count == 1 {
+                    let base64 = inputImageDataArray[0].base64EncodedString()
+                    requestBody["image"] = ["url": "data:image/jpeg;base64,\(base64)", "type": "image_url"]
+                } else {
+                    var imageArray: [[String: Any]] = []
+                    for imageData in inputImageDataArray.prefix(3) {
+                        let base64 = imageData.base64EncodedString()
+                        imageArray.append(["url": "data:image/jpeg;base64,\(base64)", "type": "image_url"])
+                    }
+                    requestBody["image"] = imageArray
+                }
+            }
+        } else if provider == .openai && !inputImageDataArray.isEmpty {
+            // OpenAI image editing uses multipart/form-data
+            let boundary = "Boundary-\(UUID().uuidString)"
+            request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+
+            var body = Data()
+            func appendField(_ name: String, _ value: String) {
+                body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
+            }
+            func appendFile(_ name: String, _ data: Data, filename: String, mimeType: String) {
+                body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"; filename=\"\(filename)\"\r\nContent-Type: \(mimeType)\r\n\r\n".data(using: .utf8)!)
+                body.append(data)
+                body.append("\r\n".data(using: .utf8)!)
+            }
+
+            appendField("model", model)
+            appendField("prompt", prompt)
+            appendField("n", "1")
+            let imageSize = UserDefaults.standard.string(forKey: "ImageGeneration_Size") ?? "1024x1024"
+            appendField("size", imageSize)
+
+            for (index, imageData) in inputImageDataArray.prefix(1).enumerated() {
+                appendFile("image\(index > 0 ? "[]" : "")", imageData, filename: "image\(index).png", mimeType: "image/png")
+            }
+
+            body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+            request.httpBody = body
         } else {
-            // OpenAI uses model and size
+            // OpenAI image generation uses JSON
             requestBody["prompt"] = prompt
             requestBody["n"] = 1
             requestBody["model"] = model
-            // Read overridable image size from UserDefaults (set by cog menu / remote dispatch, defaults to 1024x1024)
             let imageSize = UserDefaults.standard.string(forKey: "ImageGeneration_Size") ?? "1024x1024"
             requestBody["size"] = imageSize
 
-            // Read overridable image quality from UserDefaults (set by cog menu / remote dispatch)
             let imageQuality = UserDefaults.standard.string(forKey: "ImageGeneration_Quality") ?? "auto"
             if imageQuality != "auto" {
                 requestBody["quality"] = imageQuality
             }
-
-            // gpt-image-1.5 and gpt-image-1 only support b64_json format (the default)
         }
-        
+
         do {
-            request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+            if request.httpBody == nil {
+                request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
+            }
             let (data, response) = try await PinnedSession.shared.data(for: request)
             
             if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {

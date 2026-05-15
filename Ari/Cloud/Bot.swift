@@ -178,8 +178,8 @@ class Bot: LLM {
     // AppStorage for global defaults (only used when no instance override exists)
     @AppStorage("UseSelectedModel") private var appStorageUseSelectedModel: Bool = false
     @AppStorage("SelectedCloudProvider") private var appStorageSelectedProvider: ModelProvider = .local
-    @AppStorage("SelectedOpenAIModel") private var appStorageSelectedOpenAIModel: String = "gpt-4"
-    @AppStorage("SelectedGrokModel") private var appStorageSelectedGrokModel: String = "grok-4"
+    @AppStorage("SelectedOpenAIModel") private var appStorageSelectedOpenAIModel: String = "gpt-5.5"
+    @AppStorage("SelectedGrokModel") private var appStorageSelectedGrokModel: String = "grok-4.3"
     @AppStorage("SelectedAnthropicModel") private var appStorageSelectedAnthropicModel: String = "claude-sonnet-4-6"
     @AppStorage("SelectedGeminiModel") private var appStorageSelectedGeminiModel: String = "gemini-2.5-flash"
     @AppStorage("SelectedOllamaModel") private var appStorageSelectedOllamaModel: String = "llama3.2"
