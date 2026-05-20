@@ -884,7 +884,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 525;
+				CURRENT_PROJECT_VERSION = 530;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -909,6 +909,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ari needs camera access to take photos for vision model analysis.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ari needs microphone access for voice conversation mode and speech-to-text input.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Ari uses the photo library to select images for visual analysis and conversation with the AI assistant.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ari needs speech recognition access to transcribe your voice input into text.";
@@ -931,7 +932,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.2.0;
+				MARKETING_VERSION = 5.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -960,7 +961,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 525;
+				CURRENT_PROJECT_VERSION = 530;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -985,6 +986,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ari needs camera access to take photos for vision model analysis.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ari needs microphone access for voice conversation mode and speech-to-text input.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Ari uses the photo library to select images for visual analysis and conversation with the AI assistant.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ari needs speech recognition access to transcribe your voice input into text.";
@@ -1007,7 +1009,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.2.0;
+				MARKETING_VERSION = 5.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -1092,7 +1094,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 525;
+				CURRENT_PROJECT_VERSION = 530;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -1117,6 +1119,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ari needs camera access to take photos for vision model analysis.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ari needs microphone access for voice conversation mode and speech-to-text input.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Ari uses the photo library to select images for visual analysis and conversation with the AI assistant.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ari needs speech recognition access to transcribe your voice input into text.";
@@ -1139,7 +1142,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.2.0;
+				MARKETING_VERSION = 5.2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;

@@ -40,6 +40,10 @@ struct APISettingsViewiOS: View {
     @State private var selectedDrawThingsModel = ""
     @State private var isLoadingOllamaModels = false
     @State private var isLoadingDrawThingsModels = false
+    @State private var ollamaCheckError: String? = nil
+    @State private var ollamaCheckSucceeded: Bool = false
+    @State private var drawThingsCheckError: String? = nil
+    @State private var drawThingsCheckSucceeded: Bool = false
 
     // AWS Bedrock
     @State private var bedrockAccessKeyID = ""
@@ -469,6 +473,22 @@ struct APISettingsViewiOS: View {
                                     .font(.caption)
                                     .foregroundColor(.green)
                             }
+                        } else if ollamaCheckSucceeded {
+                            HStack(alignment: .top) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("Connected — no models found. Run `ollama pull <model>` on your server to add one.")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
+                            }
+                        } else if let err = ollamaCheckError {
+                            HStack(alignment: .top) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundColor(.red)
+                                Text(err)
+                                    .font(.caption)
+                                    .foregroundColor(.red)
+                            }
                         }
 
                         Button(action: {
@@ -554,6 +574,22 @@ struct APISettingsViewiOS: View {
                                 Text("Connected - \(availableDrawThingsModels.count) models available")
                                     .font(.caption)
                                     .foregroundColor(.green)
+                            }
+                        } else if drawThingsCheckSucceeded {
+                            HStack(alignment: .top) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("Connected — no models found. Add models in Draw Things to use them here.")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
+                            }
+                        } else if let err = drawThingsCheckError {
+                            HStack(alignment: .top) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundColor(.red)
+                                Text(err)
+                                    .font(.caption)
+                                    .foregroundColor(.red)
                             }
                         }
 
@@ -1031,16 +1067,31 @@ struct APISettingsViewiOS: View {
             return
         }
 
-        isLoadingOllamaModels = true
-        let client = CloudModelClient()
-        let models = await client.fetchOllamaModels(baseURL: ollamaURL)
-
         await MainActor.run {
-            availableOllamaModels = models
-            if !models.isEmpty && selectedOllamaModel.isEmpty {
-                selectedOllamaModel = models[0]
+            isLoadingOllamaModels = true
+            ollamaCheckError = nil
+            ollamaCheckSucceeded = false
+        }
+
+        let client = CloudModelClient()
+        do {
+            let models = try await client.fetchOllamaModelsThrowing(baseURL: ollamaURL)
+            await MainActor.run {
+                availableOllamaModels = models
+                ollamaCheckSucceeded = true
+                ollamaCheckError = nil
+                if !models.isEmpty && selectedOllamaModel.isEmpty {
+                    selectedOllamaModel = models[0]
+                }
+                isLoadingOllamaModels = false
             }
-            isLoadingOllamaModels = false
+        } catch {
+            await MainActor.run {
+                availableOllamaModels = []
+                ollamaCheckSucceeded = false
+                ollamaCheckError = error.localizedDescription
+                isLoadingOllamaModels = false
+            }
         }
     }
 
@@ -1050,20 +1101,35 @@ struct APISettingsViewiOS: View {
             print("DrawThings model fetch already in progress, ignoring request")
             return
         }
-        
-        isLoadingDrawThingsModels = true
-        let client = CloudModelClient()
-        let models = await client.fetchDrawThingsModels()
-        
+
         await MainActor.run {
-            availableDrawThingsModels = models.values.sorted()
-            if !models.isEmpty {
-                let currentModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
-                if currentModel.isEmpty || !models.values.sorted().contains(currentModel) {
-                    UserDefaults.standard.set(models.values.sorted()[0], forKey: "DrawThings_Model")
+            isLoadingDrawThingsModels = true
+            drawThingsCheckError = nil
+            drawThingsCheckSucceeded = false
+        }
+
+        let client = CloudModelClient()
+        do {
+            let models = try await client.fetchDrawThingsModelsThrowing()
+            await MainActor.run {
+                availableDrawThingsModels = models.values.sorted()
+                drawThingsCheckSucceeded = true
+                drawThingsCheckError = nil
+                if !models.isEmpty {
+                    let currentModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
+                    if currentModel.isEmpty || !models.values.sorted().contains(currentModel) {
+                        UserDefaults.standard.set(models.values.sorted()[0], forKey: "DrawThings_Model")
+                    }
                 }
+                isLoadingDrawThingsModels = false
             }
-            isLoadingDrawThingsModels = false
+        } catch {
+            await MainActor.run {
+                availableDrawThingsModels = []
+                drawThingsCheckSucceeded = false
+                drawThingsCheckError = error.localizedDescription
+                isLoadingDrawThingsModels = false
+            }
         }
     }
 }
@@ -1098,6 +1164,10 @@ struct APISettingsViewMacOS: View {
     @State private var availableDrawThingsModels: [String] = []
     @State private var isLoadingOllamaModels = false
     @State private var isLoadingDrawThingsModels = false
+    @State private var ollamaCheckError: String? = nil
+    @State private var ollamaCheckSucceeded: Bool = false
+    @State private var drawThingsCheckError: String? = nil
+    @State private var drawThingsCheckSucceeded: Bool = false
 
     // AWS Bedrock
     @State private var bedrockAccessKeyID = ""
@@ -1646,6 +1716,22 @@ struct APISettingsViewMacOS: View {
                         .font(.caption)
                         .foregroundColor(.green)
                 }
+            } else if ollamaCheckSucceeded {
+                HStack(alignment: .top) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("Connected — no models found. Run `ollama pull <model>` on your server to add one.")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            } else if let err = ollamaCheckError {
+                HStack(alignment: .top) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.red)
+                    Text(err)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
             }
 
             Button(action: {
@@ -1710,6 +1796,22 @@ struct APISettingsViewMacOS: View {
                     Text("Connected - \(availableDrawThingsModels.count) models available")
                         .font(.caption)
                         .foregroundColor(.green)
+                }
+            } else if drawThingsCheckSucceeded {
+                HStack(alignment: .top) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("Connected — no models found. Add models in Draw Things to use them here.")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            } else if let err = drawThingsCheckError {
+                HStack(alignment: .top) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.red)
+                    Text(err)
+                        .font(.caption)
+                        .foregroundColor(.red)
                 }
             }
 
@@ -2082,39 +2184,69 @@ struct APISettingsViewMacOS: View {
 
     private func fetchOllamaModels() async {
         guard !isLoadingOllamaModels else { return }
-        isLoadingOllamaModels = true
-        
-        let client = CloudModelClient()
-        let models = await client.fetchOllamaModels(baseURL: ollamaURL)
-        
+
         await MainActor.run {
-            availableOllamaModels = models
-            if !models.isEmpty && selectedOllamaModel.isEmpty {
-                selectedOllamaModel = models[0]
+            isLoadingOllamaModels = true
+            ollamaCheckError = nil
+            ollamaCheckSucceeded = false
+        }
+
+        let client = CloudModelClient()
+        do {
+            let models = try await client.fetchOllamaModelsThrowing(baseURL: ollamaURL)
+            await MainActor.run {
+                availableOllamaModels = models
+                ollamaCheckSucceeded = true
+                ollamaCheckError = nil
+                if !models.isEmpty && selectedOllamaModel.isEmpty {
+                    selectedOllamaModel = models[0]
+                }
+                isLoadingOllamaModels = false
             }
-            isLoadingOllamaModels = false
+        } catch {
+            await MainActor.run {
+                availableOllamaModels = []
+                ollamaCheckSucceeded = false
+                ollamaCheckError = error.localizedDescription
+                isLoadingOllamaModels = false
+            }
         }
     }
     
     private func fetchDrawThingsModels() async {
         guard !isLoadingDrawThingsModels else { return }
-        isLoadingDrawThingsModels = true
-        
-        let client = CloudModelClient()
-        let models = await client.fetchDrawThingsModels()
-        
+
         await MainActor.run {
-            availableDrawThingsModels = models.values.sorted()
-            if !models.isEmpty {
-                let currentModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
-                if currentModel.isEmpty || !models.values.sorted().contains(currentModel) {
-                    selectedDrawThingsModel = models.values.sorted()[0]
-                    UserDefaults.standard.set(models.values.sorted()[0], forKey: "DrawThings_Model")
-                } else {
-                    selectedDrawThingsModel = currentModel
+            isLoadingDrawThingsModels = true
+            drawThingsCheckError = nil
+            drawThingsCheckSucceeded = false
+        }
+
+        let client = CloudModelClient()
+        do {
+            let models = try await client.fetchDrawThingsModelsThrowing()
+            await MainActor.run {
+                availableDrawThingsModels = models.values.sorted()
+                drawThingsCheckSucceeded = true
+                drawThingsCheckError = nil
+                if !models.isEmpty {
+                    let currentModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
+                    if currentModel.isEmpty || !models.values.sorted().contains(currentModel) {
+                        selectedDrawThingsModel = models.values.sorted()[0]
+                        UserDefaults.standard.set(models.values.sorted()[0], forKey: "DrawThings_Model")
+                    } else {
+                        selectedDrawThingsModel = currentModel
+                    }
                 }
+                isLoadingDrawThingsModels = false
             }
-            isLoadingDrawThingsModels = false
+        } catch {
+            await MainActor.run {
+                availableDrawThingsModels = []
+                drawThingsCheckSucceeded = false
+                drawThingsCheckError = error.localizedDescription
+                isLoadingDrawThingsModels = false
+            }
         }
     }
 }

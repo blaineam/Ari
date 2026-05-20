@@ -56,7 +56,8 @@ enum ModelError: LocalizedError {
 // MARK: - URL Validation (SSRF Prevention)
 
 /// Validates user-configurable endpoint URLs to prevent SSRF attacks.
-/// HTTPS is required except for explicit localhost/loopback addresses.
+/// HTTPS is required except for loopback / private-LAN / link-local addresses,
+/// where users commonly self-host services like Ollama, LM Studio, Draw Things.
 enum EndpointValidator {
     /// Validate a user-provided base URL for local services (Ollama, Draw Things, etc.)
     /// Returns the validated URL or nil if it fails validation.
@@ -70,16 +71,60 @@ enum EndpointValidator {
         // Only allow http and https schemes
         guard scheme == "http" || scheme == "https" else { return nil }
 
-        // HTTP is only allowed for localhost/loopback addresses
+        // HTTP is only allowed for loopback + private/link-local LAN addresses.
+        // This blocks SSRF to public hosts over plaintext while still letting
+        // users point at self-hosted servers on their own network.
         if scheme == "http" {
-            let allowedHosts: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]"]
-            guard allowedHosts.contains(host) else {
-                print("⚠️ [EndpointValidator] Rejected non-localhost HTTP URL: \(urlString)")
+            guard isLocalOrPrivateHost(host) else {
+                print("⚠️ [EndpointValidator] Rejected non-local HTTP URL: \(urlString)")
                 return nil
             }
         }
 
         return url
+    }
+
+    /// True for: localhost, *.local (Bonjour), RFC1918 IPv4 (10/8, 172.16/12,
+    /// 192.168/16), link-local IPv4 (169.254/16), IPv6 loopback (::1),
+    /// IPv6 link-local (fe80::/10), and IPv6 unique-local (fc00::/7).
+    static func isLocalOrPrivateHost(_ host: String) -> Bool {
+        // Hostnames
+        if host == "localhost" || host.hasSuffix(".local") {
+            return true
+        }
+        // IPv6 — URL.host typically returns the address without brackets,
+        // but tolerate either form just in case.
+        if host.contains(":") {
+            let h = host.hasPrefix("[") && host.hasSuffix("]")
+                ? String(host.dropFirst().dropLast())
+                : host
+            if h == "::1" { return true }
+            // fe80::/10 — first 10 bits are 1111 1110 10, i.e. fe80–febf
+            if h.hasPrefix("fe8") || h.hasPrefix("fe9")
+                || h.hasPrefix("fea") || h.hasPrefix("feb") {
+                return true
+            }
+            // fc00::/7 — fc** or fd**
+            if h.hasPrefix("fc") || h.hasPrefix("fd") {
+                return true
+            }
+            return false
+        }
+        // IPv4
+        let parts = host.split(separator: ".")
+        guard parts.count == 4,
+              let a = Int(parts[0]),
+              let b = Int(parts[1]),
+              Int(parts[2]) != nil,
+              Int(parts[3]) != nil else {
+            return false
+        }
+        if a == 127 { return true }                       // 127.0.0.0/8 loopback
+        if a == 10 { return true }                        // 10.0.0.0/8 private
+        if a == 172 && (16...31).contains(b) { return true } // 172.16.0.0/12 private
+        if a == 192 && b == 168 { return true }           // 192.168.0.0/16 private
+        if a == 169 && b == 254 { return true }           // 169.254.0.0/16 link-local
+        return false
     }
 }
 
@@ -1871,19 +1916,60 @@ extension CloudModelClient {
     }
     
     func fetchOllamaModels(baseURL: String) async -> [String] {
+        // Non-throwing convenience for background callers (ChatView refresh,
+        // AriHelpersRegistry, etc.). Silently swallows errors. Use
+        // fetchOllamaModelsThrowing for user-facing validation that needs
+        // to distinguish "connected but empty" from "failed to connect".
+        (try? await fetchOllamaModelsThrowing(baseURL: baseURL)) ?? []
+    }
+
+    /// Variant that surfaces the real failure reason. Use this for UI
+    /// validation buttons so the user can tell connection failures
+    /// apart from a server that simply has no models pulled.
+    func fetchOllamaModelsThrowing(baseURL: String) async throws -> [String] {
         guard let validatedBase = EndpointValidator.validateLocalServiceURL(baseURL),
-              let url = URL(string: "\(validatedBase.absoluteString)/api/tags") else { return [] }
-        
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let models = json["models"] as? [[String: Any]] {
-                return models.compactMap { $0["name"] as? String }
-            }
-        } catch {
-            //print("Failed to fetch Ollama models: \(error)")
+              let url = URL(string: "\(validatedBase.absoluteString)/api/tags") else {
+            throw OllamaCheckError.invalidURL
         }
-        return []
+
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(from: url)
+        } catch {
+            throw OllamaCheckError.network(error.localizedDescription)
+        }
+
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw OllamaCheckError.httpStatus(http.statusCode)
+        }
+
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let models = json["models"] as? [[String: Any]] else {
+            throw OllamaCheckError.invalidResponse
+        }
+        return models.compactMap { $0["name"] as? String }
+    }
+}
+
+/// Surfaced by fetchOllamaModelsThrowing so callers can show a real reason.
+enum OllamaCheckError: LocalizedError {
+    case invalidURL
+    case network(String)
+    case httpStatus(Int)
+    case invalidResponse
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL:
+            return "Invalid URL. Use http://<lan-ip>:11434 or https:// for remote servers."
+        case .network(let detail):
+            return "Couldn't reach server: \(detail)"
+        case .httpStatus(let code):
+            return "Server responded with HTTP \(code)"
+        case .invalidResponse:
+            return "Unexpected response from server (not an Ollama API endpoint?)"
+        }
     }
 }
 
@@ -2883,14 +2969,17 @@ extension CloudModelClient {
     
     // MARK: - Draw Things Support
     func fetchDrawThingsModels() async -> [String:String] {
+        // Non-throwing convenience for background callers.
+        (try? await fetchDrawThingsModelsThrowing()) ?? [:]
+    }
+
+    /// Throwing variant for user-facing Validate Connection — surfaces a real
+    /// reason on failure (invalid URL, server unreachable, etc).
+    func fetchDrawThingsModelsThrowing() async throws -> [String:String] {
         let serverURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888"
         let sharedSecret = KeychainManager.shared.getString(forKey: KeychainManager.drawThingsSharedSecret)
-        
-        // print("ModelClients: Fetching Draw Things models from \(serverURL)")
         let client = DrawThingsGRPCClientV2(baseURL: serverURL, sharedSecret: sharedSecret)
-        let models = await client.fetchModels()
-        // print("ModelClients: Received \(models.count) models from Draw Things")
-        return models
+        return try await client.fetchModelsThrowing()
     }
     
     // MARK: - Draw Things Image Generation

@@ -11,86 +11,91 @@ import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
 
-enum DrawThingsError: Error {
+enum DrawThingsError: LocalizedError {
     case invalidServerURL
     case networkError(String)
     case invalidResponse
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidServerURL:
+            return "Invalid URL. Use http://<lan-ip>:7888 for a LAN server, or https:// for a public one."
+        case .networkError(let detail):
+            return "Couldn't reach Draw Things server: \(detail)"
+        case .invalidResponse:
+            return "Unexpected response from server (not a Draw Things gRPC endpoint?)"
+        }
+    }
 }
 
 /// Draw Things gRPC Client V2 - Updated with working implementation
 class DrawThingsGRPCClientV2 {
     private let baseURL: String
     private let sharedSecret: String?
-    
+
     // No hardcoded model - build config dynamically
-    
+
     init(baseURL: String = "http://127.0.0.1:7888", sharedSecret: String? = nil) {
-        // Validate URL: only allow localhost/loopback for HTTP
-        if let url = URL(string: baseURL),
-           let scheme = url.scheme?.lowercased(),
-           scheme == "http" {
-            let host = url.host?.lowercased() ?? ""
-            let allowed: Set<String> = ["localhost", "127.0.0.1", "::1", "[::1]"]
-            if !allowed.contains(host) {
-                print("⚠️ [DrawThings] Rejected non-localhost HTTP URL, using default")
-                self.baseURL = "http://127.0.0.1:7888"
-                self.sharedSecret = sharedSecret
-                return
-            }
-        }
+        // URL validation moved to the request path (fetchModelsThrowing) so
+        // we surface a real error instead of silently overriding the URL.
         self.baseURL = baseURL
         self.sharedSecret = sharedSecret
     }
     
-    /// Fetch available models using the Echo endpoint
+    /// Fetch available models using the Echo endpoint. Non-throwing convenience
+    /// for background callers — swallows errors and returns an empty dict.
+    /// Use `fetchModelsThrowing` for user-facing validation that needs a real
+    /// reason on failure.
     func fetchModels() async -> [String:String] {
-        // print("DrawThingsGRPCClientV2: Fetching models via Echo endpoint")
-        
+        (try? await fetchModelsThrowing()) ?? [:]
+    }
+
+    /// Throwing variant — surfaces the actual reason a fetch failed so callers
+    /// can show useful UI (invalid URL, server unreachable, etc).
+    func fetchModelsThrowing() async throws -> [String:String] {
+        // Validate URL with the same allow-list other local services use
+        // (localhost + RFC1918 + link-local + .local for HTTP, https anywhere).
+        guard let validated = EndpointValidator.validateLocalServiceURL(baseURL) else {
+            UserDefaults.standard.set([:], forKey: "availableDrawThingsModels")
+            throw DrawThingsError.invalidServerURL
+        }
+
         // Create Echo request
         var request = Data()
         let name = "TestClient".data(using: .utf8)!
         request.append(0x0A) // field 1, wire type 2
         request.append(UInt8(name.count))
         request.append(name)
-        
+
         // Add gRPC framing
         var grpcMessage = Data()
         grpcMessage.append(0x00) // Not compressed
         grpcMessage.append(contentsOf: withUnsafeBytes(of: UInt32(request.count).bigEndian) { Array($0) })
         grpcMessage.append(request)
-        
+
+        guard let url = URL(string: "\(validated.absoluteString)/ImageGenerationService/Echo") else {
+            throw DrawThingsError.invalidServerURL
+        }
+
+        var httpRequest = URLRequest(url: url)
+        httpRequest.httpMethod = "POST"
+        httpRequest.setValue("application/grpc", forHTTPHeaderField: "Content-Type")
+        httpRequest.setValue("trailers", forHTTPHeaderField: "TE")
+        httpRequest.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        httpRequest.httpBody = grpcMessage
+        httpRequest.timeoutInterval = 30
+
+        let data: Data
         do {
-            guard let url = URL(string: "\(baseURL)/ImageGenerationService/Echo") else {
-                throw DrawThingsError.invalidServerURL
-            }
-            
-            var httpRequest = URLRequest(url: url)
-            httpRequest.httpMethod = "POST"
-            httpRequest.setValue("application/grpc", forHTTPHeaderField: "Content-Type")
-            httpRequest.setValue("trailers", forHTTPHeaderField: "TE")
-            httpRequest.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-            httpRequest.httpBody = grpcMessage
-            httpRequest.timeoutInterval = 30
-            
-            let (data, _) = try await URLSession.shared.data(for: httpRequest)
-            
-//            if let httpResponse = response as? HTTPURLResponse {
-//                //print("DrawThingsGRPCClientV2: Echo response status: \(httpResponse.statusCode)")
-//            }
-            
-            //print("DrawThingsGRPCClientV2: Echo response size: \(data.count) bytes")
-            
-            // Parse models from response
-            let models = parseModelsFromEchoResponse(data)
-            UserDefaults.standard.set(models, forKey: "availableDrawThingsModels")
-            // print("DrawThingsGRPCClientV2: Found \(models.count) models")
-            return models
-            
+            (data, _) = try await URLSession.shared.data(for: httpRequest)
         } catch {
             UserDefaults.standard.set([:], forKey: "availableDrawThingsModels")
-            // print("DrawThingsGRPCClientV2: Error fetching models: \(error)")
-            return [:] // Return empty array if Echo fails
+            throw DrawThingsError.networkError(error.localizedDescription)
         }
+
+        let models = parseModelsFromEchoResponse(data)
+        UserDefaults.standard.set(models, forKey: "availableDrawThingsModels")
+        return models
     }
     
     /// Parse models from Echo response
