@@ -2928,20 +2928,16 @@ struct ChatView: View {
                     scrollToBottom(with: proxy)
                 }
                 .onChange(of: scrollID) { _, _ in
-                    // During streaming, use non-animated scroll to avoid jitter
-                    let isStreaming = loading || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false)
-                    scrollToBottom(with: proxy, animated: !isStreaming)
+                    // Explicit user-action scrolls (send button, conversation
+                    // switch). Streaming-time content growth is handled by the
+                    // `.defaultScrollAnchor(.bottom, for: .sizeChanges)` below
+                    // — no per-token scrollTo needed, which removes the
+                    // "slow jump" debounce lag the user complained about.
+                    scrollToBottom(with: proxy, animated: true)
                 }
-                .onChange(of: chatModel.current?.messages.count) { oldValue, newValue in
-                    // Scroll when message count changes (new message added)
+                .onChange(of: chatModel.current?.messages.count) { _, _ in
+                    // New message added — keep us at the bottom.
                     scrollToBottom(with: proxy)
-                }
-                .onChange(of: chatModel.current?.messages.last?.content) { _, _ in
-                    // Scroll during streaming as content updates (non-animated to avoid jitter)
-                    let isStreaming = loading || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false)
-                    if isStreaming {
-                        scrollToBottom(with: proxy, animated: false)
-                    }
                 }
                 // Scroll when remote approval cards or code session activity appear/change (iOS)
                 #if os(iOS)
@@ -2968,6 +2964,12 @@ struct ChatView: View {
                 }
                 #endif
             }
+            // iOS 17+ starts the scroll view at the bottom; iOS 18+'s
+            // `.sizeChanges` role keeps content pinned to the bottom edge as
+            // it grows during streaming, without forcing the user back down
+            // if they've scrolled up to read older messages.
+            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
             #endif

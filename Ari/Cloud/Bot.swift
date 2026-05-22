@@ -630,7 +630,12 @@ class Bot: LLM {
                 await selectedModelClient.setOutput(to: response)
 
                 // Update history for cloud models
-                history.append(Chat(role: .user, content: input))
+                // Sanitize before persisting — `input` may carry the macOS
+                // Code Session tool-definitions prompt prepended by ChatView
+                // (see handleTextGeneration). Keeping history clean prevents
+                // the synthetic prompt from being fed to local models on other
+                // devices when the conversation syncs.
+                history.append(Chat(role: .user, content: LLM.sanitizeHistoryContent(input)))
                 history.append(Chat(role: .bot, content: response))
             } catch {
                 let errorMessage = formatErrorMessage(error, provider: selectedCloudProvider)
@@ -865,7 +870,12 @@ class Bot: LLM {
                 print("🤖 BOT: selectedModelClient.output is now: \(selectedModelClient.output.count) chars")
 
                 // Update history for cloud models
-                history.append(Chat(role: .user, content: input))
+                // Sanitize before persisting — `input` may carry the macOS
+                // Code Session tool-definitions prompt prepended by ChatView
+                // (see handleTextGeneration). Keeping history clean prevents
+                // the synthetic prompt from being fed to local models on other
+                // devices when the conversation syncs.
+                history.append(Chat(role: .user, content: LLM.sanitizeHistoryContent(input)))
                 history.append(Chat(role: .bot, content: response))
                 print("🤖 BOT: Updated history - total entries: \(history.count)")
             } catch {
@@ -1098,7 +1108,12 @@ class Bot: LLM {
                 print("🤖 BOT: selectedModelClient.output is now: \(selectedModelClient.output.count) chars")
 
                 // Update history for cloud models
-                history.append(Chat(role: .user, content: input))
+                // Sanitize before persisting — `input` may carry the macOS
+                // Code Session tool-definitions prompt prepended by ChatView
+                // (see handleTextGeneration). Keeping history clean prevents
+                // the synthetic prompt from being fed to local models on other
+                // devices when the conversation syncs.
+                history.append(Chat(role: .user, content: LLM.sanitizeHistoryContent(input)))
                 history.append(Chat(role: .bot, content: response))
                 print("🤖 BOT: Updated history - total entries: \(history.count)")
             } catch {

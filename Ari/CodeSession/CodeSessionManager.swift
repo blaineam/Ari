@@ -998,8 +998,13 @@ class CodeSessionManager: ObservableObject {
 
         let projectRules = loadProjectRules()
 
+        // Wrap the entire tool-definitions block in stable begin/end markers
+        // so any device that resumes a synced conversation can strip it back
+        // out of the persisted history before feeding the local model. The
+        // markers are inert plain text — the model ignores them.
         return """
 
+        \(LLM.codeSessionToolsBeginMarker)
         You are an AI coding assistant with access to the user's workspace(s):
         \(workspaceList)\(projectRules)
 
@@ -1187,6 +1192,7 @@ class CodeSessionManager: ObservableObject {
         - `symbols` — list all functions, classes, properties in a file
         - `workspace_symbols` — search for any symbol by name across the whole workspace
         \(sessionMode == .plan ? planModePromptSection() : "")\(mcpToolsPromptSection())\(generateContextSummary())
+        \(LLM.codeSessionToolsEndMarker)
         """
     }
 

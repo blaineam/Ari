@@ -45,6 +45,82 @@ open class LLM: ObservableObject {
     /// Tracks whether any LLM instance is actively generating — unsafe to clear GPU cache during this
     static var isGenerating: Bool = false
 
+    /// Known chat-template control tokens. When messages are synced across
+    /// devices (or pasted from a different model's output) they sometimes
+    /// carry these as literal text. Feeding them back into the model's chat
+    /// template re-encodes them as control sequences and can crash the
+    /// processor.
+    private static let templateControlTokens: [String] = [
+        "<start_of_turn>", "<end_of_turn>",
+        "<|im_start|>", "<|im_end|>",
+        "<bos>", "</s>", "<s>",
+        "<|begin_of_text|>", "<|end_of_text|>",
+        "<|start_header_id|>", "<|end_header_id|>", "<|eot_id|>",
+        "<|user|>", "<|assistant|>", "<|system|>"
+    ]
+
+    /// Marker tags wrapping the Code Session tool-definitions prompt. New
+    /// conversations include these so any device can reliably strip the
+    /// macOS-injected prompt out of the synced history.
+    static let codeSessionToolsBeginMarker = "<<<ARI_CODE_SESSION_TOOLS_BEGIN>>>"
+    static let codeSessionToolsEndMarker = "<<<ARI_CODE_SESSION_TOOLS_END>>>"
+
+    /// Phrases that uniquely identify a legacy (pre-marker) tool prompt baked
+    /// into a synced conversation. All three appear in the prompt template at
+    /// CodeSessionManager.getSystemPromptAddition() — having ALL of them in a
+    /// single user-role message is a near-zero false-positive signal.
+    private static let legacyToolPromptSignatures: [String] = [
+        "You are an AI coding assistant with access to the user's workspace(s):",
+        "## Tool Usage Format",
+        "## Available Tools"
+    ]
+
+    /// Strip noise that can crash the MLX chat processor when feeding history
+    /// to the local model:
+    ///   - Literal template control tokens (cross-device paste / migration).
+    ///   - The Code Session tool-definitions prompt baked into Mac-side user
+    ///     messages (the actual cause of the iCloud-resume crash — macOS
+    ///     prepends 4–10 KB of tool definitions to the user's input before
+    ///     sending to the model, and that whole blob gets persisted into
+    ///     `Conversation.history` and synced to iPhone).
+    /// Returns an empty string for content that contains nothing meaningful
+    /// after stripping — caller should skip those messages.
+    static func sanitizeHistoryContent(_ content: String) -> String {
+        var s = content
+
+        // 1. Markered tool prompt (new format, future-proof).
+        if let begin = s.range(of: codeSessionToolsBeginMarker),
+           let end = s.range(of: codeSessionToolsEndMarker),
+           begin.lowerBound < end.upperBound {
+            s.removeSubrange(begin.lowerBound..<end.upperBound)
+        }
+
+        // 2. Legacy (unmarkered) tool prompt — detect by all-three-signatures
+        //    being present in the message, then strip from the start up to the
+        //    boundary `\n\n` that separates the tool block from the user's
+        //    actual input.
+        if legacyToolPromptSignatures.allSatisfy({ s.contains($0) }),
+           let firstSig = s.range(of: legacyToolPromptSignatures[0]) {
+            // The user's real input is whatever follows the LAST `\n\n` in the
+            // first 90% of the content — the tool prompt ends with a blank
+            // line before the user's prompt is appended. Use the suffix
+            // starting after the boundary.
+            let scanRange = firstSig.lowerBound..<s.endIndex
+            if let boundary = s.range(of: "\n\n", options: .backwards, range: scanRange) {
+                s = String(s[boundary.upperBound...])
+            }
+        }
+
+        // 3. Template control tokens.
+        for token in templateControlTokens {
+            if s.contains(token) {
+                s = s.replacingOccurrences(of: token, with: "")
+            }
+        }
+
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Register for memory pressure notifications once at class load time
     private static let memoryPressureObserver: AnyObject = {
         #if os(iOS)
@@ -322,6 +398,22 @@ open class LLM: ObservableObject {
         // Determine model type from path name
         let modelName = path.lowercased()
 
+        // The bundled gemma family identifier — used below to enable extra
+        // protections (history sanitization + empty-chat guard already live in
+        // getResponse) without losing vision/audio support. Bundled gemma-4 is
+        // a true multimodal (text + vision + audio) build, so we KEEP isVLM=true.
+        // Names match the current bundle ("gemma-4-e2b-it-4bit") plus the two
+        // legacy names retained for users who haven't been migrated yet (see
+        // AriApp.swift legacyNames migration).
+        let isBundledModel = (
+            modelName.contains("gemma-4-e2b-it-4bit") ||
+            modelName.contains("gemma-3-4b-it-qat-4bit") ||
+            modelName.contains("gemma-3-4b-it-4bit")
+        ) && !modelName.contains("vlm")
+        // isBundledModel is consumed below for custom-template / sampling
+        // overrides — keeps user-installed models flexible without letting
+        // those overrides interfere with the shipped bundle.
+
         // Detect if this is a VLM model directory
         // Note: Gemma 3/4 models are multimodal (vision+text) in MLX and must use VLMModelFactory
         // Gemma 3n is text-only in mlx-swift-lm (no VLM support yet) — must NOT match as VLM
@@ -403,8 +495,7 @@ open class LLM: ObservableObject {
             self.stopSequence = t.stopSequence
         }
 
-        // Check for custom template override
-        let isBundledModel = modelName.contains("gemma-3-4b-it-4bit") && !modelName.contains("vlm")
+        // Check for custom template override (isBundledModel computed earlier)
         if !isBundledModel,
            let customTemplateData = UserDefaults.standard.data(forKey: "CustomTemplate_\(modelName)"),
            let customTemplate = try? JSONDecoder().decode(CustomTemplate.self, from: customTemplateData) {
@@ -1192,16 +1283,55 @@ open class LLM: ObservableObject {
                     let limitedHistory = history.count > historyLimit
                         ? Array(history.suffix(historyLimit))
                         : history
+
+                    // Sanitize first, then enforce a hard CHARACTER budget on
+                    // top of the message-count cap. `historyLimit` only counts
+                    // turns — a single Mac-synthetic tool-prompt turn could
+                    // bloat past activation memory on iPhone 15 Pro. Drop the
+                    // oldest turns until total chars fit the budget.
+                    #if os(iOS)
+                    let totalCharBudget = 32_000  // ~8K tokens, fits gemma-4-e2b activation memory on iPhone
+                    #else
+                    let totalCharBudget = 256_000 // ~64K tokens on Mac
+                    #endif
+
+                    var sanitized: [(role: Role, content: String)] = []
+                    sanitized.reserveCapacity(limitedHistory.count)
                     for chat in limitedHistory {
-                        if chat.role == .user {
-                            chatMessages.append(.user(chat.content))
+                        let cleaned = LLM.sanitizeHistoryContent(chat.content)
+                        guard !cleaned.isEmpty else { continue }
+                        sanitized.append((chat.role, cleaned))
+                    }
+
+                    // Current user input is non-negotiable — reserve its budget
+                    // first, then trim the oldest history until we fit.
+                    var remaining = totalCharBudget - userInput.count
+                    if remaining < 0 { remaining = 0 }
+                    while sanitized.reduce(0, { $0 + $1.content.count }) > remaining,
+                          !sanitized.isEmpty {
+                        let dropped = sanitized.removeFirst()
+                        print("⚠️ [MLX] dropped oldest \(dropped.role) turn (\(dropped.content.count) chars) to fit context budget")
+                    }
+
+                    for entry in sanitized {
+                        if entry.role == .user {
+                            chatMessages.append(.user(entry.content))
                         } else {
-                            chatMessages.append(.assistant(chat.content))
+                            chatMessages.append(.assistant(entry.content))
                         }
                     }
 
                     // Add current user input
                     chatMessages.append(.user(userInput))
+
+                    // Final safety: never call processor.prepare with an empty
+                    // chat — VLM processors can trap on it.
+                    guard !chatMessages.isEmpty else {
+                        continuation.yield("Error: empty chat history")
+                        continuation.finish()
+                        LLM.isGenerating = false
+                        return
+                    }
 
                     let generateConfig = GenerateParameters(
                         temperature: temp,
@@ -1358,7 +1488,12 @@ open class LLM: ObservableObject {
             output = getPromptGuide(for: input)
         } else {
             print("✅ [RESPOND] Output is acceptable")
-            history += [Chat(role: .user, content: input),
+            // Sanitize before persisting — `input` may have been prepended
+            // with the macOS Code Session tool-definitions prompt. Storing
+            // the clean version keeps history small and avoids re-feeding
+            // the synthetic prompt to local models on other devices when
+            // the conversation syncs.
+            history += [Chat(role: .user, content: LLM.sanitizeHistoryContent(input)),
                         Chat(role: .bot, content: output)]
         }
         let historyCount = history.count

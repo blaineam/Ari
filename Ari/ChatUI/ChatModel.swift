@@ -126,7 +126,23 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         title = try container.decodeIfPresent(String.self, forKey: .title) ?? "New Chat"
         messages = try container.decodeIfPresent([Message].self, forKey: .messages) ?? [defaultMessage]
-        history = try container.decodeIfPresent([Chat].self, forKey: .history) ?? []
+        // MIGRATION: strip the macOS Code Session tool-definitions prompt
+        // out of any user-role history entries that came in from iCloud sync.
+        // Before 5.2.2, that 4–10 KB synthetic prompt was baked into the
+        // persisted history every time a user submitted while Code Mode was
+        // active on Mac, then re-fed to the local model on iPhone resume —
+        // which crashed gemma's MLX processor. Going forward, writes are
+        // sanitized at the source (Bot.swift / LLM.swift); this load-time
+        // pass cleans conversations that were poisoned by older builds.
+        let rawHistory = try container.decodeIfPresent([Chat].self, forKey: .history) ?? []
+        history = rawHistory.map { chat in
+            guard chat.role == .user else { return chat }
+            let cleaned = LLM.sanitizeHistoryContent(chat.content)
+            if cleaned == chat.content { return chat }
+            var copy = chat
+            copy.content = cleaned
+            return copy
+        }
         selectedProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .selectedProvider) ?? .local
         selectedModel = try container.decodeIfPresent(String.self, forKey: .selectedModel) ?? "gemma-4-e2b-it-4bit"
         lastUsedProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .lastUsedProvider)
