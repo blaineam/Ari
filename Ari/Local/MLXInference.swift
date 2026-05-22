@@ -13,8 +13,12 @@ import MLXRandom
 import MLXLLM
 import MLXVLM
 import MLXLMCommon
+import MLXHuggingFace
+// `Tokenizers` and `HuggingFace` are referenced at macro-expansion time by
+// `#huggingFaceTokenizerLoader()` and `#hubDownloader()`. We don't touch them
+// directly — Apple's pattern is to consume those types via the macros only.
 import Tokenizers
-import Hub
+import HuggingFace
 
 #if os(iOS)
 import UIKit
@@ -114,14 +118,18 @@ public class MLXInferenceEngine: ObservableObject {
 
         print("🔄 [MLX] Loading model from: \(path), isVLM: \(isVLM)")
 
+        // mlx-swift-lm 3.x: loadContainer takes (from: URL, using: TokenizerLoader).
+        // We hand it the model directory directly; the macro produces a
+        // TokenizerLoader backed by swift-transformers' AutoTokenizer.
+        let tokenizerLoader = #huggingFaceTokenizerLoader()
         let configuration = ModelConfiguration(directory: modelURL)
 
         if isVLM {
-            let container = try await VLMModelFactory.shared.loadContainer(configuration: configuration)
+            let container = try await VLMModelFactory.shared.loadContainer(from: modelURL, using: tokenizerLoader)
             self.vlmModel = container
             print("✅ [MLX] VLM model loaded successfully")
         } else {
-            let container = try await LLMModelFactory.shared.loadContainer(configuration: configuration)
+            let container = try await LLMModelFactory.shared.loadContainer(from: modelURL, using: tokenizerLoader)
             self.llmModel = container
             print("✅ [MLX] LLM model loaded successfully")
         }
@@ -136,13 +144,15 @@ public class MLXInferenceEngine: ObservableObject {
 
         print("🔄 [MLX] Loading model from repo: \(repoID), isVLM: \(isVLM)")
 
-        let configuration = ModelConfiguration(directory: URL(fileURLWithPath: repoID))
+        let tokenizerLoader = #huggingFaceTokenizerLoader()
+        let repoURL = URL(fileURLWithPath: repoID)
+        let configuration = ModelConfiguration(directory: repoURL)
 
         if isVLM {
-            let container = try await VLMModelFactory.shared.loadContainer(configuration: configuration)
+            let container = try await VLMModelFactory.shared.loadContainer(from: repoURL, using: tokenizerLoader)
             self.vlmModel = container
         } else {
-            let container = try await LLMModelFactory.shared.loadContainer(configuration: configuration)
+            let container = try await LLMModelFactory.shared.loadContainer(from: repoURL, using: tokenizerLoader)
             self.llmModel = container
         }
 
@@ -553,18 +563,23 @@ public class MLXModelDownloader: ObservableObject {
         }
 
         do {
-            // Use Hub library to snapshot-download the repo
-            let hub = HubApi()
-            let repo = Hub.Repo(id: repoID)
-
-            // Download the model files
-            let localURL = try await hub.snapshot(from: repo, matching: [
-                "*.safetensors", "*.json", "tokenizer.*", "*.txt", "*.model"
-            ]) { progress in
-                Task { @MainActor in
-                    self.activeDownloads[modelName] = progress.fractionCompleted
+            // Use MLXHuggingFace's Downloader (aligns with Apple's direction —
+            // mlx-swift-lm 3.x decoupled from swift-transformers/swift-huggingface,
+            // and the bundled `#hubDownloader()` macro now provides a Downloader
+            // conformer backed by HubClient under the hood. Replaces the older
+            // direct `HubApi().snapshot(from: Hub.Repo(id:), matching:)` flow.)
+            let downloader: Downloader = #hubDownloader()
+            let localURL = try await downloader.download(
+                id: repoID,
+                revision: nil,
+                matching: ["*.safetensors", "*.json", "tokenizer.*", "*.txt", "*.model"],
+                useLatest: false,
+                progressHandler: { progress in
+                    Task { @MainActor in
+                        self.activeDownloads[modelName] = progress.fractionCompleted
+                    }
                 }
-            }
+            )
 
             // Move/link to our models directory if needed
             if localURL.path != destDir.path {

@@ -2928,16 +2928,25 @@ struct ChatView: View {
                     scrollToBottom(with: proxy)
                 }
                 .onChange(of: scrollID) { _, _ in
-                    // Explicit user-action scrolls (send button, conversation
-                    // switch). Streaming-time content growth is handled by the
-                    // `.defaultScrollAnchor(.bottom, for: .sizeChanges)` below
-                    // — no per-token scrollTo needed, which removes the
-                    // "slow jump" debounce lag the user complained about.
+                    // Explicit user-action scrolls (send button, conversation switch).
                     scrollToBottom(with: proxy, animated: true)
                 }
                 .onChange(of: chatModel.current?.messages.count) { _, _ in
                     // New message added — keep us at the bottom.
                     scrollToBottom(with: proxy)
+                }
+                .onChange(of: chatModel.current?.messages.last?.content) { _, _ in
+                    // Per-token follow during streaming. Snap immediately (no
+                    // animation, no debounce) so the latest token is always
+                    // visible. Calling scrollTo on every chunk is cheap —
+                    // proxy.scrollTo just sets a target position; it doesn't
+                    // trigger a layout. Skipping the DispatchWorkItem path
+                    // (which previously held a stale proxy across view
+                    // recreations) avoids the lifetime gotcha that crashes
+                    // on Send when SwiftUI rebuilds the ScrollViewReader.
+                    let isStreaming = loading || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false)
+                    guard isStreaming, autoScroll else { return }
+                    proxy.scrollTo("bottom", anchor: .bottom)
                 }
                 // Scroll when remote approval cards or code session activity appear/change (iOS)
                 #if os(iOS)
@@ -2964,12 +2973,14 @@ struct ChatView: View {
                 }
                 #endif
             }
-            // iOS 17+ starts the scroll view at the bottom; iOS 18+'s
-            // `.sizeChanges` role keeps content pinned to the bottom edge as
-            // it grows during streaming, without forcing the user back down
-            // if they've scrolled up to read older messages.
-            .defaultScrollAnchor(.bottom)
-            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            // Chat UX anchors (no .sizeChanges so we don't compete with the
+            // per-token scrollTo above):
+            //   - `.initialOffset` = .bottom — long convo opens at the latest
+            //     message.
+            //   - `.alignment`     = .top    — short content stays top-aligned
+            //     instead of awkwardly hanging off the bottom.
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.top, for: .alignment)
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
             #endif

@@ -5,6 +5,10 @@ import MLXRandom
 import MLXLLM
 import MLXVLM
 import MLXLMCommon
+import MLXHuggingFace
+// `import Tokenizers` is required even though we don't directly reference its
+// types — `#huggingFaceTokenizerLoader()` expands at the call site into code
+// that calls `Tokenizers.AutoTokenizer`, so the module must be in scope here.
 import Tokenizers
 
 #if os(iOS)
@@ -37,10 +41,16 @@ public struct Chat: Identifiable, Hashable, Codable, Sendable {
 // MARK: - LLM (MLX-backed)
 
 open class LLM: ObservableObject {
-    /// Shared model cache — avoids reloading the same model on iPhone (OOM crash)
+    /// Shared model cache — avoids reloading the same model on iPhone (OOM crash).
+    /// MUST be accessed inside `modelCacheLock` to keep cache lookup and load-task
+    /// registration atomic — otherwise two concurrent `loadMLXModel()` calls (e.g.
+    /// from ContentView's global `bot` AND ChatView's `conversationBots[id]` at
+    /// launch) both miss the cache and both end up loading their own container,
+    /// blowing past the iOS memory highwater. See the load path below.
     private static var sharedModelCache: [String: ModelContainer] = [:]
     private static var sharedModelLoadTasks: [String: Task<ModelContainer?, Never>] = [:]
     private static var sharedModelIsVLM: [String: Bool] = [:]
+    private static let modelCacheLock = NSLock()
 
     /// Tracks whether any LLM instance is actively generating — unsafe to clear GPU cache during this
     static var isGenerating: Bool = false
@@ -398,21 +408,16 @@ open class LLM: ObservableObject {
         // Determine model type from path name
         let modelName = path.lowercased()
 
-        // The bundled gemma family identifier — used below to enable extra
-        // protections (history sanitization + empty-chat guard already live in
-        // getResponse) without losing vision/audio support. Bundled gemma-4 is
-        // a true multimodal (text + vision + audio) build, so we KEEP isVLM=true.
-        // Names match the current bundle ("gemma-4-e2b-it-4bit") plus the two
-        // legacy names retained for users who haven't been migrated yet (see
-        // AriApp.swift legacyNames migration).
+        // The bundled gemma family identifier — used below for custom-template
+        // and sampling overrides so user-installed model preferences don't
+        // accidentally clobber the shipped bundle. Names match the current
+        // bundle ("gemma-4-e2b-it-4bit") plus two legacy bundled names that
+        // users on older versions still have on disk before migration runs.
         let isBundledModel = (
             modelName.contains("gemma-4-e2b-it-4bit") ||
             modelName.contains("gemma-3-4b-it-qat-4bit") ||
             modelName.contains("gemma-3-4b-it-4bit")
         ) && !modelName.contains("vlm")
-        // isBundledModel is consumed below for custom-template / sampling
-        // overrides — keeps user-installed models flexible without letting
-        // those overrides interfere with the shipped bundle.
 
         // Detect if this is a VLM model directory
         // Note: Gemma 3/4 models are multimodal (vision+text) in MLX and must use VLMModelFactory
@@ -559,179 +564,176 @@ open class LLM: ObservableObject {
             }
         }
 
-        // Check shared cache first — reuse already-loaded model container
+        // Atomic check-or-claim. The critical fix vs. the previous code is
+        // that BEFORE leaving the lock, we either (a) return the cached
+        // container, (b) capture another instance's already-running load task
+        // to await, or (c) claim the loader slot with a real Task. The
+        // previous code read both dicts without writing the load-task slot,
+        // so two concurrent `loadMLXModel()` calls both miss the cache and
+        // both proceed to load — the actual root cause of the iPhone OOM.
         let cacheKey = URL(fileURLWithPath: modelPath).standardizedFileURL.path
-        if let cached = LLM.sharedModelCache[cacheKey] {
-            print("✅ [MLX] Reusing cached model container for: \(modelPath)")
-            self.modelContainer = cached
-            if let cachedVLM = LLM.sharedModelIsVLM[cacheKey] {
-                self.isVLM = cachedVLM
+
+        // Capture values needed by the loader closure (avoid `self` capture so
+        // the task can outlive a transient LLM instance).
+        let isVLMForLoad = self.isVLM
+        let modelPathLocal = self.modelPath
+
+        let loadTask: Task<ModelContainer?, Never> = {
+            LLM.modelCacheLock.lock()
+            defer { LLM.modelCacheLock.unlock() }
+            if let cached = LLM.sharedModelCache[cacheKey] {
+                // Already loaded — return a Task that resolves immediately.
+                return Task { cached }
             }
+            if let existing = LLM.sharedModelLoadTasks[cacheKey] {
+                return existing
+            }
+            // We're the first — create the real loader and register it BEFORE
+            // releasing the lock so any concurrent caller will await us.
+            let newTask = Task<ModelContainer?, Never>(priority: .userInitiated) {
+                return await LLM.performHeavyLoad(
+                    modelPath: modelPathLocal,
+                    isVLMHint: isVLMForLoad,
+                    cacheKey: cacheKey
+                )
+            }
+            LLM.sharedModelLoadTasks[cacheKey] = newTask
+            return newTask
+        }()
+
+        // Await the load (ours or someone else's). Both leader and waiters
+        // resolve through the same Task.
+        let container = await loadTask.value
+        if let container = container {
+            self.modelContainer = container
+            LLM.modelCacheLock.lock()
+            let cachedVLM = LLM.sharedModelIsVLM[cacheKey] ?? self.isVLM
+            LLM.modelCacheLock.unlock()
+            self.isVLM = cachedVLM
             ActiveBotTracker.shared.markLocalModelLoaded()
             return
         }
-
-        // Check if another instance is already loading this model — wait for it
-        if let existingTask = LLM.sharedModelLoadTasks[cacheKey] {
-            print("⏳ [MLX] Another instance is loading this model, waiting...")
-            let result = await existingTask.value
-            if let container = result {
-                self.modelContainer = container
-                if let cachedVLM = LLM.sharedModelIsVLM[cacheKey] {
-                    self.isVLM = cachedVLM
-                }
-                ActiveBotTracker.shared.markLocalModelLoaded()
-                print("✅ [MLX] Got model from concurrent load: \(modelPath)")
-                return
-            }
-            // Other load failed, fall through to try ourselves
-        }
-
-        print("🔄 [MLX] Loading model: \(modelPath), isVLM: \(isVLM)")
-
-        let modelURL = URL(fileURLWithPath: modelPath)
-        let isGGUF = modelPath.hasSuffix(".gguf")
-
-        // For GGUF files: MLX can load them directly (auto-casts unsupported quantizations to float16)
-        if isGGUF {
-            guard FileManager.default.fileExists(atPath: modelPath) else {
-                print("❌ [MLX] GGUF file not found: \(modelPath)")
-                LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
-                return
-            }
-            print("🔄 [MLX] Loading GGUF file directly: \(modelPath)")
-        } else {
-            // For MLX native models: verify config.json exists (directories)
-            let configPath = modelURL.appendingPathComponent("config.json")
-            guard FileManager.default.fileExists(atPath: configPath.path) else {
-                try? "❌ config.json NOT found at: \(configPath.path)\n".append(toFile: loadLog)
-                print("❌ [MLX] Model directory missing config.json: \(modelPath)")
-                // Try loading from bundle for the bundled model
-                if let bundlePath = Bundle.main.path(forResource: MLXModelRegistry.bundledModelName, ofType: nil) {
-                    let bundleURL = URL(fileURLWithPath: bundlePath)
-                    try? "Trying bundle fallback: \(bundlePath)\n".append(toFile: loadLog)
-                    if FileManager.default.fileExists(atPath: bundleURL.appendingPathComponent("config.json").path) {
-                        print("🔄 [MLX] Trying bundled model at: \(bundlePath)")
-                        self.modelPath = bundlePath
-                        LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
-                        await loadMLXModel()
-                        return
-                    } else {
-                        try? "❌ Bundle fallback ALSO missing config.json!\n".append(toFile: loadLog)
-                    }
-                } else {
-                    try? "❌ Bundle.main.path returned nil for '\(MLXModelRegistry.bundledModelName)'\n".append(toFile: loadLog)
-                }
-                print("❌ [MLX] Failed to find model at: \(modelPath)")
-                LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
-                return
-            }
-        }
-
-        do {
-            let configuration: ModelConfiguration
-            if isGGUF {
-                configuration = ModelConfiguration(directory: modelURL.deletingLastPathComponent())
-            } else {
-                configuration = ModelConfiguration(directory: modelURL)
-            }
-
-            let loadLog = NSHomeDirectory() + "/ari_model_load.log"
-            try? "Loading model: isVLM=\(isVLM), path=\(modelPath)\n".write(toFile: loadLog, atomically: true, encoding: .utf8)
-
-            if isVLM {
-                do {
-                    try? "Attempting VLM load...\n".append(toFile: loadLog)
-                    let container = try await VLMModelFactory.shared.loadContainer(configuration: configuration)
-                    self.modelContainer = container
-                    LLM.sharedModelCache[cacheKey] = container
-                    LLM.sharedModelIsVLM[cacheKey] = true
-                    try? "✅ VLM load succeeded\n".append(toFile: loadLog)
-                    print("✅ [MLX] VLM model loaded: \(modelPath)")
-                } catch {
-                    // Fallback: try loading as LLM if VLM fails
-                    try? "⚠️ VLM failed: \(error)\nTrying LLM fallback...\n".append(toFile: loadLog)
-                    print("⚠️ [MLX] VLM load failed, trying LLM fallback: \(error)")
-                    let container = try await LLMModelFactory.shared.loadContainer(configuration: configuration)
-                    self.modelContainer = container
-                    self.isVLM = false
-                    LLM.sharedModelCache[cacheKey] = container
-                    LLM.sharedModelIsVLM[cacheKey] = false
-                    try? "✅ LLM fallback succeeded\n".append(toFile: loadLog)
-                    print("✅ [MLX] LLM model loaded (VLM fallback): \(modelPath)")
-                }
-            } else {
-                do {
-                    try? "Attempting LLM load...\n".append(toFile: loadLog)
-                    let container = try await LLMModelFactory.shared.loadContainer(configuration: configuration)
-                    self.modelContainer = container
-                    LLM.sharedModelCache[cacheKey] = container
-                    LLM.sharedModelIsVLM[cacheKey] = false
-                    try? "✅ LLM load succeeded\n".append(toFile: loadLog)
-                    print("✅ [MLX] LLM model loaded: \(modelPath)")
-                } catch {
-                    // Fallback: try loading as VLM if LLM fails
-                    try? "⚠️ LLM failed: \(error)\nTrying VLM fallback...\n".append(toFile: loadLog)
-                    print("⚠️ [MLX] LLM load failed, trying VLM fallback: \(error)")
-                    let container = try await VLMModelFactory.shared.loadContainer(configuration: configuration)
-                    self.modelContainer = container
-                    self.isVLM = true
-                    LLM.sharedModelCache[cacheKey] = container
-                    LLM.sharedModelIsVLM[cacheKey] = true
-                    try? "✅ VLM fallback succeeded\n".append(toFile: loadLog)
-                    print("✅ [MLX] VLM model loaded (LLM fallback): \(modelPath)")
-                }
-            }
-
-            LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
-            // Clear temp allocations from model loading, then check memory headroom
-            Memory.clearCache()
-            let snap = Memory.snapshot()
-            print("📊 [MLX mem] post-load active=\(snap.activeMemory / 1024 / 1024)MB peak=\(snap.peakMemory / 1024 / 1024)MB cache=\(snap.cacheMemory / 1024 / 1024)MB")
-            // Warn if model leaves insufficient headroom for generation on this device
-            let activeMB = snap.activeMemory / 1024 / 1024
-            if activeMB > LLM.deviceModelSizeLimitMB {
-                let modelName = URL(fileURLWithPath: modelPath).lastPathComponent
-                print("⚠️ [MLX] Memory headroom warning: \(activeMB)MB active, generation likely to fail")
-                await MainActor.run { self.output = "⚠️ **\(modelName)** requires \(activeMB) MB GPU memory on this device. Generation may fail. Consider switching to a smaller model." }
-            }
-            // Mark that a local model was loaded
-            ActiveBotTracker.shared.markLocalModelLoaded()
-        } catch {
-            LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
-            let loadLog = NSHomeDirectory() + "/ari_model_load.log"
-            try? "❌ OUTER CATCH: \(error)\n".append(toFile: loadLog)
-            print("❌ [MLX] Failed to load model with both VLM and LLM factories: \(error)")
-
-            // Surface a user-friendly error message via output
-            let modelFileName = URL(fileURLWithPath: modelPath).lastPathComponent
-            var errorMsg = "**Failed to load \(modelFileName)**\n\n"
-
-            let errorStr = String(describing: error)
-            if errorStr.contains("unsupportedModelType") {
-                let modelType = errorStr.components(separatedBy: "\"").dropFirst().first ?? "unknown"
-                errorMsg += "This model type (`\(modelType)`) is not yet supported by the MLX Swift framework.\n\n"
-                errorMsg += "**Supported model types include:** Gemma 4, Qwen 3/3.5, Llama, Phi, DeepSeek, Mistral, and others.\n\n"
-            } else if errorStr.contains("keyNotFound") {
-                errorMsg += "The model's weight format is incompatible. This often happens with:\n"
-                errorMsg += "• Full multimodal models that need a text-only variant (look for `-lm-` in the name)\n"
-                errorMsg += "• Models converted with a different toolkit\n\n"
-            } else {
-                errorMsg += "Error: \(error.localizedDescription)\n\n"
-            }
-
-            errorMsg += "**Try downloading a model from the Available Models list**, or use models from `mlx-community` on HuggingFace."
-
-            if isGGUF {
-                errorMsg += "\n\n💡 **GGUF hint:** MLX supports Q4_0, Q4_1, Q8_0 quantizations natively. K-quants are auto-cast to float16 (uses more memory)."
-            }
-
-            let finalErrorMsg = errorMsg
-            await MainActor.run {
-                self.output = finalErrorMsg
-            }
-        }
+        // Load returned nil — drop the slot so the next attempt can try again.
+        LLM.modelCacheLock.lock()
+        LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
+        LLM.modelCacheLock.unlock()
+        return
     }
+
+    /// Static heavy-load implementation. Extracted from `loadMLXModel` so a
+    /// single Task can run it once, with concurrent `LLM.init` calls awaiting
+    /// the same Task via `sharedModelLoadTasks` (no double-load → no doubled
+    /// memory footprint, which was the primary iPhone OOM cause). Writes the
+    /// result into `sharedModelCache` + `sharedModelIsVLM` under the cache lock.
+    private static func performHeavyLoad(
+        modelPath: String,
+        isVLMHint: Bool,
+        cacheKey: String
+    ) async -> ModelContainer? {
+        var actualPath = modelPath
+        let isGGUF = actualPath.hasSuffix(".gguf")
+        let loadLog = NSHomeDirectory() + "/ari_model_load.log"
+
+        // Path validation + bundle fallback for the shipped model.
+        if isGGUF {
+            guard FileManager.default.fileExists(atPath: actualPath) else {
+                print("❌ [MLX] GGUF file not found: \(actualPath)")
+                return nil
+            }
+            print("🔄 [MLX] Loading GGUF file directly: \(actualPath)")
+        } else {
+            let configPath = URL(fileURLWithPath: actualPath).appendingPathComponent("config.json")
+            if !FileManager.default.fileExists(atPath: configPath.path) {
+                try? "❌ config.json NOT found at: \(configPath.path)\n".append(toFile: loadLog)
+                if let bundlePath = Bundle.main.path(forResource: MLXModelRegistry.bundledModelName, ofType: nil),
+                   FileManager.default.fileExists(
+                       atPath: URL(fileURLWithPath: bundlePath).appendingPathComponent("config.json").path
+                   ) {
+                    print("🔄 [MLX] Falling back to bundled model at: \(bundlePath)")
+                    actualPath = bundlePath
+                } else {
+                    print("❌ [MLX] Failed to find model at: \(actualPath) (no bundle fallback available)")
+                    return nil
+                }
+            }
+        }
+
+        let resolvedURL = URL(fileURLWithPath: actualPath)
+        // Upstream ml-explore/mlx-swift-lm 3.x dropped the
+        // `loadContainer(configuration:)` overload in favor of an explicit
+        // `loadContainer(from: URL, using: TokenizerLoader)` API. For local
+        // model directories we just hand it the directory directly; the
+        // `#huggingFaceTokenizerLoader()` macro produces a TokenizerLoader
+        // backed by swift-transformers' AutoTokenizer.
+        let loadDirectory = isGGUF ? resolvedURL.deletingLastPathComponent() : resolvedURL
+        let tokenizerLoader = #huggingFaceTokenizerLoader()
+
+        try? "Loading model: isVLMHint=\(isVLMHint), path=\(actualPath)\n".write(toFile: loadLog, atomically: true, encoding: .utf8)
+        print("🔄 [MLX] Loading model: \(actualPath), isVLM hint: \(isVLMHint)")
+
+        var container: ModelContainer?
+        var resolvedIsVLM = isVLMHint
+
+        if isVLMHint {
+            do {
+                try? "Attempting VLM load...\n".append(toFile: loadLog)
+                container = try await VLMModelFactory.shared.loadContainer(from: loadDirectory, using: tokenizerLoader)
+                resolvedIsVLM = true
+                try? "✅ VLM load succeeded\n".append(toFile: loadLog)
+                print("✅ [MLX] VLM model loaded: \(actualPath)")
+            } catch {
+                try? "⚠️ VLM failed: \(error)\nTrying LLM fallback...\n".append(toFile: loadLog)
+                print("⚠️ [MLX] VLM load failed, trying LLM fallback: \(error)")
+                do {
+                    container = try await LLMModelFactory.shared.loadContainer(from: loadDirectory, using: tokenizerLoader)
+                    resolvedIsVLM = false
+                    try? "✅ LLM fallback succeeded\n".append(toFile: loadLog)
+                    print("✅ [MLX] LLM model loaded (VLM fallback): \(actualPath)")
+                } catch {
+                    try? "❌ Both VLM and LLM factories failed: \(error)\n".append(toFile: loadLog)
+                    print("❌ [MLX] Failed to load model with both factories: \(error)")
+                    return nil
+                }
+            }
+        } else {
+            do {
+                try? "Attempting LLM load...\n".append(toFile: loadLog)
+                container = try await LLMModelFactory.shared.loadContainer(from: loadDirectory, using: tokenizerLoader)
+                resolvedIsVLM = false
+                try? "✅ LLM load succeeded\n".append(toFile: loadLog)
+                print("✅ [MLX] LLM model loaded: \(actualPath)")
+            } catch {
+                try? "⚠️ LLM failed: \(error)\nTrying VLM fallback...\n".append(toFile: loadLog)
+                print("⚠️ [MLX] LLM load failed, trying VLM fallback: \(error)")
+                do {
+                    container = try await VLMModelFactory.shared.loadContainer(from: loadDirectory, using: tokenizerLoader)
+                    resolvedIsVLM = true
+                    try? "✅ VLM fallback succeeded\n".append(toFile: loadLog)
+                    print("✅ [MLX] VLM model loaded (LLM fallback): \(actualPath)")
+                } catch {
+                    try? "❌ Both LLM and VLM factories failed: \(error)\n".append(toFile: loadLog)
+                    print("❌ [MLX] Failed to load model with both factories: \(error)")
+                    return nil
+                }
+            }
+        }
+
+        // Publish to shared cache under the lock.
+        if let loaded = container {
+            LLM.modelCacheLock.lock()
+            LLM.sharedModelCache[cacheKey] = loaded
+            LLM.sharedModelIsVLM[cacheKey] = resolvedIsVLM
+            LLM.modelCacheLock.unlock()
+        }
+
+        // Cleanup temporaries + memory snapshot.
+        Memory.clearCache()
+        let snap = Memory.snapshot()
+        print("📊 [MLX mem] post-load active=\(snap.activeMemory / 1024 / 1024)MB peak=\(snap.peakMemory / 1024 / 1024)MB cache=\(snap.cacheMemory / 1024 / 1024)MB")
+
+        return container
+    }
+
 
     deinit {
         cleanup()
@@ -1290,7 +1292,14 @@ open class LLM: ObservableObject {
                     // bloat past activation memory on iPhone 15 Pro. Drop the
                     // oldest turns until total chars fit the budget.
                     #if os(iOS)
-                    let totalCharBudget = 32_000  // ~8K tokens, fits gemma-4-e2b activation memory on iPhone
+                    // ~2 K tokens. The KV cache during generation scales linearly
+                    // with context length: at 4 bytes/element × 2 (K+V) × 24 layers
+                    // × 4 KV heads × 256 head_dim per token ≈ 100 KB/token. For
+                    // 2 K tokens that's ~200 MB of KV cache on top of the 3.3 GB
+                    // model weights, leaving ~500 MB of headroom under iOS's
+                    // ~4 GB per-app highwater limit. 32 K chars (~8 K tokens)
+                    // was too aggressive and drove the app into jetsam.
+                    let totalCharBudget = 8_000
                     #else
                     let totalCharBudget = 256_000 // ~64K tokens on Mac
                     #endif

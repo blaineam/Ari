@@ -94,6 +94,9 @@
 		0DMLX00040000000000000003 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000003 /* MLXLLM */; };
 		0DMLX00040000000000000004 /* MLXVLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000004 /* MLXVLM */; };
 		0DMLX00040000000000000005 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000005 /* MLXLMCommon */; };
+		0DMLX00040000000000000006 /* MLXHuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000006 /* MLXHuggingFace */; };
+		0DST00040000000000000001 /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 0DST00030000000000000001 /* Tokenizers */; };
+		0DHF00040000000000000001 /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 0DHF00030000000000000001 /* HuggingFace */; };
 		0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSPLASHPROD001F1E96080025 /* Splash */; };
 		0DTESSERA0040000000000001 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
 		0DTESSERA0050000000000001 /* AriLicenseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DTESSERA0010000000000001 /* AriLicenseConfig.swift */; };
@@ -258,6 +261,9 @@
 				0DMLX00040000000000000003 /* MLXLLM in Frameworks */,
 				0DMLX00040000000000000004 /* MLXVLM in Frameworks */,
 				0DMLX00040000000000000005 /* MLXLMCommon in Frameworks */,
+				0DMLX00040000000000000006 /* MLXHuggingFace in Frameworks */,
+				0DST00040000000000000001 /* Tokenizers in Frameworks */,
+				0DHF00040000000000000001 /* HuggingFace in Frameworks */,
 				0DTESSERA0040000000000001 /* Tessera in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -511,6 +517,9 @@
 				0DMLX00030000000000000003 /* MLXLLM */,
 				0DMLX00030000000000000004 /* MLXVLM */,
 				0DMLX00030000000000000005 /* MLXLMCommon */,
+				0DMLX00030000000000000006 /* MLXHuggingFace */,
+				0DST00030000000000000001 /* Tokenizers */,
+				0DHF00030000000000000001 /* HuggingFace */,
 			);
 			productName = Ari;
 			productReference = 0D0ED0AC2BB2894F009D69C2 /* Ari.app */;
@@ -602,6 +611,8 @@
 				0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */,
 				0DC330F92F6382D80049BCD3 /* XCRemoteSwiftPackageReference "MediaStream" */,
 				0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
+				0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */,
+				0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */,
 				0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -884,7 +895,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 531;
+				CURRENT_PROJECT_VERSION = 532;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -932,7 +943,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.2.2;
+				MARKETING_VERSION = 5.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -961,7 +972,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 531;
+				CURRENT_PROJECT_VERSION = 532;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -1009,7 +1020,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.2.2;
+				MARKETING_VERSION = 5.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -1094,7 +1105,7 @@
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 531;
+				CURRENT_PROJECT_VERSION = 532;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				ENABLE_APP_SANDBOX = YES;
@@ -1142,7 +1153,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.2.2;
+				MARKETING_VERSION = 5.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = NO;
@@ -1406,10 +1417,26 @@
 		};
 		0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/blaineam/mlx-swift-lm.git";
+			repositoryURL = "https://github.com/ml-explore/mlx-swift-lm.git";
 			requirement = {
-				branch = "port/gemma-4-model";
-				kind = branch;
+				kind = exactVersion;
+				version = 3.31.3;
+			};
+		};
+		0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/huggingface/swift-transformers.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.2.1;
+			};
+		};
+		0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/huggingface/swift-huggingface.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.9.0;
 			};
 		};
 		0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */ = {
@@ -1514,6 +1541,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
 			productName = MLXLMCommon;
+		};
+		0DMLX00030000000000000006 /* MLXHuggingFace */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXHuggingFace;
+		};
+		0DST00030000000000000001 /* Tokenizers */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */;
+			productName = Tokenizers;
+		};
+		0DHF00030000000000000001 /* HuggingFace */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */;
+			productName = HuggingFace;
 		};
 		0DSPLASHPROD001F1E96080025 /* Splash */ = {
 			isa = XCSwiftPackageProductDependency;
