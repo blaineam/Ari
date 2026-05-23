@@ -85,6 +85,7 @@
 		0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA012F5CB00100000001 /* FileVersionStore.swift */; };
 		0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA042F5CB00100000004 /* NotificationManager.swift */; };
 		0DFFAA052F5CB00100000005 /* LSPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA062F5CB00100000006 /* LSPManager.swift */; };
+		0DHF00040000000000000001 /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 0DHF00030000000000000001 /* HuggingFace */; };
 		0DMCP000000000000000020 /* MCPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000010 /* MCPClient.swift */; };
 		0DMCP000000000000000021 /* MCPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000011 /* MCPManager.swift */; };
 		0DMCP000000000000000022 /* MCPSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DMCP000000000000000012 /* MCPSettingsView.swift */; };
@@ -95,9 +96,8 @@
 		0DMLX00040000000000000004 /* MLXVLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000004 /* MLXVLM */; };
 		0DMLX00040000000000000005 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000005 /* MLXLMCommon */; };
 		0DMLX00040000000000000006 /* MLXHuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000006 /* MLXHuggingFace */; };
-		0DST00040000000000000001 /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 0DST00030000000000000001 /* Tokenizers */; };
-		0DHF00040000000000000001 /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 0DHF00030000000000000001 /* HuggingFace */; };
 		0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSPLASHPROD001F1E96080025 /* Splash */; };
+		0DST00040000000000000001 /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 0DST00030000000000000001 /* Tokenizers */; };
 		0DTESSERA0040000000000001 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
 		0DTESSERA0050000000000001 /* AriLicenseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DTESSERA0010000000000001 /* AriLicenseConfig.swift */; };
 		8A0346B5E2C44AD7A081CA6C /* DocumentationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009D4406B24F43FE8E37350C /* DocumentationView.swift */; };
@@ -894,10 +894,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 532;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
@@ -946,6 +948,7 @@
 				MARKETING_VERSION = 5.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = NO;
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
@@ -971,10 +974,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 532;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
@@ -1023,6 +1028,7 @@
 				MARKETING_VERSION = 5.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = NO;
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
@@ -1104,10 +1110,12 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				AUTOMATION_APPLE_EVENTS = NO;
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 532;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
@@ -1156,6 +1164,7 @@
 				MARKETING_VERSION = 5.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = NO;
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
@@ -1407,6 +1416,14 @@
 				kind = branch;
 			};
 		};
+		0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/huggingface/swift-huggingface.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.9.0;
+			};
+		};
 		0DMARKDOWN001F1E96070025 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/gonzalezreal/swift-markdown-ui";
@@ -1429,14 +1446,6 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 1.2.1;
-			};
-		};
-		0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/huggingface/swift-huggingface.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.9.0;
 			};
 		};
 		0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */ = {
@@ -1517,6 +1526,11 @@
 			package = 0DC330F92F6382D80049BCD3 /* XCRemoteSwiftPackageReference "MediaStream" */;
 			productName = MediaStream;
 		};
+		0DHF00030000000000000001 /* HuggingFace */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */;
+			productName = HuggingFace;
+		};
 		0DMLX00030000000000000001 /* MLX */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
@@ -1547,20 +1561,15 @@
 			package = 0DMLX00020000000000000002 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
 			productName = MLXHuggingFace;
 		};
-		0DST00030000000000000001 /* Tokenizers */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */;
-			productName = Tokenizers;
-		};
-		0DHF00030000000000000001 /* HuggingFace */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */;
-			productName = HuggingFace;
-		};
 		0DSPLASHPROD001F1E96080025 /* Splash */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 0DSPLASH0001F1E96070025 /* XCRemoteSwiftPackageReference "Splash" */;
 			productName = Splash;
+		};
+		0DST00030000000000000001 /* Tokenizers */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */;
+			productName = Tokenizers;
 		};
 		0DTESSERA0030000000000001 /* Tessera */ = {
 			isa = XCSwiftPackageProductDependency;
