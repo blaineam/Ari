@@ -14,6 +14,14 @@ import MLXLLM
 import MLXVLM
 import MLXLMCommon
 import MLXHuggingFace
+// `Hub` (from swift-transformers) is used directly by `downloadModel` below.
+// The `#hubDownloader()` macro from MLXHuggingFace looked clean but only
+// reported `Progress.fractionCompleted` per-file, which made multi-shard
+// downloads (e.g. gemma-4-26b-a4b) look stuck at 0% until the very large
+// first shard finished — and seemed to actually stall on big files. Use
+// HubApi.snapshot() directly which streams continuous progress and is
+// what worked reliably in the previous build.
+import Hub
 // `Tokenizers` and `HuggingFace` are referenced at macro-expansion time by
 // `#huggingFaceTokenizerLoader()` and `#hubDownloader()`. We don't touch them
 // directly — Apple's pattern is to consume those types via the macros only.
@@ -563,23 +571,21 @@ public class MLXModelDownloader: ObservableObject {
         }
 
         do {
-            // Use MLXHuggingFace's Downloader (aligns with Apple's direction —
-            // mlx-swift-lm 3.x decoupled from swift-transformers/swift-huggingface,
-            // and the bundled `#hubDownloader()` macro now provides a Downloader
-            // conformer backed by HubClient under the hood. Replaces the older
-            // direct `HubApi().snapshot(from: Hub.Repo(id:), matching:)` flow.)
-            let downloader: Downloader = #hubDownloader()
-            let localURL = try await downloader.download(
-                id: repoID,
-                revision: nil,
-                matching: ["*.safetensors", "*.json", "tokenizer.*", "*.txt", "*.model"],
-                useLatest: false,
-                progressHandler: { progress in
-                    Task { @MainActor in
-                        self.activeDownloads[modelName] = progress.fractionCompleted
-                    }
+            // Use Hub library to snapshot-download the repo. This direct
+            // HubApi.snapshot() path streams continuous per-byte progress
+            // updates which is essential for multi-GB models like gemma-4-26b.
+            // We tried the `#hubDownloader()` macro briefly but it only
+            // reported progress per-file (Progress.fractionCompleted reset
+            // every shard), so multi-shard downloads looked stuck.
+            let hub = HubApi()
+            let repo = Hub.Repo(id: repoID)
+            let localURL = try await hub.snapshot(from: repo, matching: [
+                "*.safetensors", "*.json", "tokenizer.*", "*.txt", "*.model"
+            ]) { progress in
+                Task { @MainActor in
+                    self.activeDownloads[modelName] = progress.fractionCompleted
                 }
-            )
+            }
 
             // Move/link to our models directory if needed
             if localURL.path != destDir.path {

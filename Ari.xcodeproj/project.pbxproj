@@ -98,6 +98,7 @@
 		0DMLX00040000000000000006 /* MLXHuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 0DMLX00030000000000000006 /* MLXHuggingFace */; };
 		0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSPLASHPROD001F1E96080025 /* Splash */; };
 		0DST00040000000000000001 /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 0DST00030000000000000001 /* Tokenizers */; };
+		0DST00040000000000000003 /* Hub in Frameworks */ = {isa = PBXBuildFile; productRef = 0DST00030000000000000003 /* Hub */; };
 		0DTESSERA0040000000000001 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
 		0DTESSERA0050000000000001 /* AriLicenseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DTESSERA0010000000000001 /* AriLicenseConfig.swift */; };
 		8A0346B5E2C44AD7A081CA6C /* DocumentationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009D4406B24F43FE8E37350C /* DocumentationView.swift */; };
@@ -263,6 +264,7 @@
 				0DMLX00040000000000000005 /* MLXLMCommon in Frameworks */,
 				0DMLX00040000000000000006 /* MLXHuggingFace in Frameworks */,
 				0DST00040000000000000001 /* Tokenizers in Frameworks */,
+				0DST00040000000000000003 /* Hub in Frameworks */,
 				0DHF00040000000000000001 /* HuggingFace in Frameworks */,
 				0DTESSERA0040000000000001 /* Tessera in Frameworks */,
 			);
@@ -519,6 +521,7 @@
 				0DMLX00030000000000000005 /* MLXLMCommon */,
 				0DMLX00030000000000000006 /* MLXHuggingFace */,
 				0DST00030000000000000001 /* Tokenizers */,
+				0DST00030000000000000003 /* Hub */,
 				0DHF00030000000000000001 /* HuggingFace */,
 			);
 			productName = Ari;
@@ -896,7 +899,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 532;
+				CURRENT_PROJECT_VERSION = 533;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -976,7 +979,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 532;
+				CURRENT_PROJECT_VERSION = 533;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1112,7 +1115,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 532;
+				CURRENT_PROJECT_VERSION = 533;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1570,6 +1573,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */;
 			productName = Tokenizers;
+		};
+		0DST00030000000000000003 /* Hub */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */;
+			productName = Hub;
 		};
 		0DTESSERA0030000000000001 /* Tessera */ = {
 			isa = XCSwiftPackageProductDependency;

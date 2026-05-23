@@ -2936,17 +2936,18 @@ struct ChatView: View {
                     scrollToBottom(with: proxy)
                 }
                 .onChange(of: chatModel.current?.messages.last?.content) { _, _ in
-                    // Per-token follow during streaming. Snap immediately (no
-                    // animation, no debounce) so the latest token is always
-                    // visible. Calling scrollTo on every chunk is cheap —
-                    // proxy.scrollTo just sets a target position; it doesn't
-                    // trigger a layout. Skipping the DispatchWorkItem path
-                    // (which previously held a stale proxy across view
-                    // recreations) avoids the lifetime gotcha that crashes
-                    // on Send when SwiftUI rebuilds the ScrollViewReader.
+                    // Per-token follow during streaming. A short .smooth
+                    // animation interpolates between token-chunk arrivals so
+                    // the bottom glides into view instead of snapping in
+                    // discrete jumps — token chunks arrive every ~30 ms and
+                    // a plain scrollTo produces ~33 visible jumps/sec which
+                    // reads as choppy. The .sizeChanges anchor below does
+                    // native coalescing on top.
                     let isStreaming = loading || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false)
                     guard isStreaming, autoScroll else { return }
-                    proxy.scrollTo("bottom", anchor: .bottom)
+                    withAnimation(.smooth(duration: 0.18)) {
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    }
                 }
                 // Scroll when remote approval cards or code session activity appear/change (iOS)
                 #if os(iOS)
@@ -2973,14 +2974,18 @@ struct ChatView: View {
                 }
                 #endif
             }
-            // Chat UX anchors (no .sizeChanges so we don't compete with the
-            // per-token scrollTo above):
+            // Chat UX anchors:
             //   - `.initialOffset` = .bottom — long convo opens at the latest
             //     message.
             //   - `.alignment`     = .top    — short content stays top-aligned
             //     instead of awkwardly hanging off the bottom.
+            //   - `.sizeChanges`   = .bottom — native pinning during content
+            //     growth (markdown re-renders, streaming). Coalesces inside
+            //     SwiftUI's layout pipeline so the per-token scrollTo above
+            //     doesn't have to fight rapid layout passes.
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.top, for: .alignment)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
             #if os(iOS)
             .scrollDismissesKeyboard(.interactively)
             #endif

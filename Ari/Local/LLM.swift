@@ -571,7 +571,17 @@ open class LLM: ObservableObject {
         // previous code read both dicts without writing the load-task slot,
         // so two concurrent `loadMLXModel()` calls both miss the cache and
         // both proceed to load — the actual root cause of the iPhone OOM.
-        let cacheKey = URL(fileURLWithPath: modelPath).standardizedFileURL.path
+        // Canonical cache key: resolve symlinks to the real path on disk.
+        // `standardizedFileURL` alone normalizes `.`/`..` but does NOT follow
+        // symlinks, so two callers asking for the same model via different
+        // routes (e.g. ContentView's `getModelPath` returning a Hub cache
+        // symlink vs ChatView's returning the resolved snapshot path) end
+        // up registering two different keys for the same on-disk model,
+        // causing `sharedModelCache` to load two containers — the 6.2 GB
+        // jetsam fingerprint reported on iPhone 17 Pro Max in 5.3.0.
+        let cacheKey = URL(fileURLWithPath: modelPath)
+            .resolvingSymlinksInPath()
+            .standardizedFileURL.path
 
         // Capture values needed by the loader closure (avoid `self` capture so
         // the task can outlive a transient LLM instance).
@@ -718,11 +728,26 @@ open class LLM: ObservableObject {
             }
         }
 
-        // Publish to shared cache under the lock.
+        // Publish to shared cache under the lock. Compute the cache key from
+        // the FINAL resolved on-disk path (after the bundle-fallback rewrite
+        // and after resolving symlinks). Without this, a load that fell back
+        // to the bundled model still got registered under the *caller's*
+        // original missing path — a subsequent caller asking for the bundle
+        // path directly would miss the cache and load a second container.
+        // Also store under the original `cacheKey` so the slot we claimed at
+        // `sharedModelLoadTasks[cacheKey]` resolves correctly (matters when
+        // two callers race on the same caller-side path).
         if let loaded = container {
+            let canonicalKey = URL(fileURLWithPath: actualPath)
+                .resolvingSymlinksInPath()
+                .standardizedFileURL.path
             LLM.modelCacheLock.lock()
             LLM.sharedModelCache[cacheKey] = loaded
             LLM.sharedModelIsVLM[cacheKey] = resolvedIsVLM
+            if canonicalKey != cacheKey {
+                LLM.sharedModelCache[canonicalKey] = loaded
+                LLM.sharedModelIsVLM[canonicalKey] = resolvedIsVLM
+            }
             LLM.modelCacheLock.unlock()
         }
 
