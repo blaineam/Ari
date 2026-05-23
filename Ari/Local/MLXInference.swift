@@ -224,10 +224,13 @@ public class MLXInferenceEngine: ObservableObject {
                         repetitionPenalty: repetitionPenalty
                     )
 
-                    // Prepare and generate inside container.perform
-                    let finalChatMessages = chatMessages
+                    // Prepare and generate inside container.perform. Wrap
+                    // the non-Sendable `[Chat.Message]` in a SendableBox so
+                    // the @Sendable container.perform closure can capture it
+                    // without Swift 6 errors.
+                    let chatMessagesBox = LLM.SendableBox(value: chatMessages)
                     let _ = try await container.perform { context in
-                        let userInput = UserInput(chat: finalChatMessages)
+                        let userInput = UserInput(chat: chatMessagesBox.value)
                         let mlxInput = try await context.processor.prepare(input: userInput)
 
                         var tokenCount = 0
@@ -356,10 +359,13 @@ public class MLXInferenceEngine: ObservableObject {
                         topP: topP
                     )
 
-                    // Prepare and generate inside container.perform
-                    let finalChatMessages = chatMessages
+                    // Prepare and generate inside container.perform. Wrap
+                    // the non-Sendable `[Chat.Message]` in a SendableBox so
+                    // the @Sendable container.perform closure can capture it
+                    // without Swift 6 errors.
+                    let chatMessagesBox = LLM.SendableBox(value: chatMessages)
                     let _ = try await container.perform { context in
-                        let userInput = UserInput(chat: finalChatMessages)
+                        let userInput = UserInput(chat: chatMessagesBox.value)
                         let mlxInput = try await context.processor.prepare(input: userInput)
 
                         var tokenCount = 0

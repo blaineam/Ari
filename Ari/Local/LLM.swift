@@ -52,6 +52,29 @@ open class LLM: ObservableObject {
     private static var sharedModelIsVLM: [String: Bool] = [:]
     private static let modelCacheLock = NSLock()
 
+    /// Run `body` while holding `modelCacheLock`. The closure is fully
+    /// synchronous, so even when this helper is invoked from an `async`
+    /// function the lock never spans an `await` — which silences the Swift 6
+    /// "lock is unavailable from asynchronous contexts" warning without
+    /// adopting `OSAllocatedUnfairLock` or refactoring to an actor.
+    @inline(__always)
+    @discardableResult
+    static func withModelCacheLock<T>(_ body: () -> T) -> T {
+        modelCacheLock.lock()
+        defer { modelCacheLock.unlock() }
+        return body()
+    }
+
+    /// Sendable wrapper for value types we know are safe to pass into an
+    /// `@Sendable` closure but whose declared types haven't been marked
+    /// Sendable upstream (e.g. `MLXLMCommon.Chat.Message`). The contents
+    /// are immutable and never mutated by the receiver, so the
+    /// `@unchecked Sendable` escape hatch is correct here.
+    /// Module-internal so MLXInference.swift can use it too.
+    struct SendableBox<T>: @unchecked Sendable {
+        let value: T
+    }
+
     /// Tracks whether any LLM instance is actively generating — unsafe to clear GPU cache during this
     static var isGenerating: Bool = false
 
@@ -588,9 +611,7 @@ open class LLM: ObservableObject {
         let isVLMForLoad = self.isVLM
         let modelPathLocal = self.modelPath
 
-        let loadTask: Task<ModelContainer?, Never> = {
-            LLM.modelCacheLock.lock()
-            defer { LLM.modelCacheLock.unlock() }
+        let loadTask: Task<ModelContainer?, Never> = LLM.withModelCacheLock {
             if let cached = LLM.sharedModelCache[cacheKey] {
                 // Already loaded — return a Task that resolves immediately.
                 return Task { cached }
@@ -609,24 +630,24 @@ open class LLM: ObservableObject {
             }
             LLM.sharedModelLoadTasks[cacheKey] = newTask
             return newTask
-        }()
+        }
 
         // Await the load (ours or someone else's). Both leader and waiters
         // resolve through the same Task.
         let container = await loadTask.value
         if let container = container {
             self.modelContainer = container
-            LLM.modelCacheLock.lock()
-            let cachedVLM = LLM.sharedModelIsVLM[cacheKey] ?? self.isVLM
-            LLM.modelCacheLock.unlock()
+            let cachedVLM = LLM.withModelCacheLock {
+                LLM.sharedModelIsVLM[cacheKey] ?? self.isVLM
+            }
             self.isVLM = cachedVLM
             ActiveBotTracker.shared.markLocalModelLoaded()
             return
         }
         // Load returned nil — drop the slot so the next attempt can try again.
-        LLM.modelCacheLock.lock()
-        LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
-        LLM.modelCacheLock.unlock()
+        LLM.withModelCacheLock {
+            LLM.sharedModelLoadTasks.removeValue(forKey: cacheKey)
+        }
         return
     }
 
@@ -741,14 +762,14 @@ open class LLM: ObservableObject {
             let canonicalKey = URL(fileURLWithPath: actualPath)
                 .resolvingSymlinksInPath()
                 .standardizedFileURL.path
-            LLM.modelCacheLock.lock()
-            LLM.sharedModelCache[cacheKey] = loaded
-            LLM.sharedModelIsVLM[cacheKey] = resolvedIsVLM
-            if canonicalKey != cacheKey {
-                LLM.sharedModelCache[canonicalKey] = loaded
-                LLM.sharedModelIsVLM[canonicalKey] = resolvedIsVLM
+            LLM.withModelCacheLock {
+                LLM.sharedModelCache[cacheKey] = loaded
+                LLM.sharedModelIsVLM[cacheKey] = resolvedIsVLM
+                if canonicalKey != cacheKey {
+                    LLM.sharedModelCache[canonicalKey] = loaded
+                    LLM.sharedModelIsVLM[canonicalKey] = resolvedIsVLM
+                }
             }
-            LLM.modelCacheLock.unlock()
         }
 
         // Cleanup temporaries + memory snapshot.
@@ -1373,11 +1394,14 @@ open class LLM: ObservableObject {
                         repetitionPenalty: repeatPenalty
                     )
 
-                    // Prepare input and generate inside container.perform
-                    let finalChatMessages = chatMessages
+                    // Prepare input and generate inside container.perform.
+                    // `Chat.Message` isn't declared Sendable upstream — wrap
+                    // in a SendableBox so the @Sendable `container.perform`
+                    // closure can capture the array without Swift 6 errors.
+                    let chatMessagesBox = LLM.SendableBox(value: chatMessages)
                     let weakSelf = self
                     let _ = try await container.perform { context in
-                        let mlxUserInput = UserInput(chat: finalChatMessages)
+                        let mlxUserInput = UserInput(chat: chatMessagesBox.value)
                         let mlxInput = try await context.processor.prepare(input: mlxUserInput)
 
                         var tokenCount = 0
@@ -1753,10 +1777,12 @@ open class LLM: ObservableObject {
                 repetitionPenalty: repeatPenalty
             )
 
-            // Prepare VLM input and generate inside container.perform
-            let finalChatMessages = chatMessages
+            // Prepare VLM input and generate inside container.perform.
+            // Wrap in SendableBox so the @Sendable closure can capture the
+            // non-Sendable `[Chat.Message]` without Swift 6 errors.
+            let chatMessagesBox = LLM.SendableBox(value: chatMessages)
             let _ = try await container.perform { context in
-                let userInput = UserInput(chat: finalChatMessages)
+                let userInput = UserInput(chat: chatMessagesBox.value)
                 let mlxInput = try await context.processor.prepare(input: userInput)
 
                 var tokenCount = 0
