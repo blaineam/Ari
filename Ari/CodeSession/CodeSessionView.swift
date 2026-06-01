@@ -17,6 +17,8 @@ struct CodeSessionView: View {
     @State private var newWhitelistCommand = ""
     @State private var newDangerousCommand = ""
     @State private var expandedDiffIDs: Set<UUID> = []
+    @State private var expandedToolResultIDs: Set<UUID> = []
+    @State private var commandHistoryExpanded: Bool = true
     @State private var questionAnswers: [String] = []
 
     var body: some View {
@@ -95,6 +97,7 @@ struct CodeSessionView: View {
                     if sessionManager.isActive {
                         securitySection
                         pendingApprovalsSection
+                        commandHistorySection
                         skillsSection
                     }
                 }
@@ -759,6 +762,129 @@ struct CodeSessionView: View {
 
     // MARK: - Skills Section
 
+    // MARK: - Tool Calls Section
+
+    private var commandHistorySection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Button {
+                        commandHistoryExpanded.toggle()
+                    } label: {
+                        Image(systemName: commandHistoryExpanded ? "chevron.down" : "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .frame(width: 12)
+                    }
+                    .buttonStyle(.plain)
+
+                    Label("Tool Calls", systemImage: "terminal.fill")
+                        .font(.headline)
+
+                    Spacer()
+
+                    if sessionManager.currentToolName != nil {
+                        HStack(spacing: 4) {
+                            ProgressView().scaleEffect(0.5)
+                            Text("running")
+                                .font(.caption2)
+                                .foregroundColor(.blue)
+                        }
+                    }
+
+                    if !sessionManager.executedResults.isEmpty {
+                        Text("\(sessionManager.executedResults.count)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.secondary.opacity(0.15))
+                            .cornerRadius(8)
+
+                        Button {
+                            for r in sessionManager.executedResults {
+                                expandedToolResultIDs.insert(r.id)
+                            }
+                        } label: {
+                            Text("Expand all").font(.caption2)
+                        }
+                        .buttonStyle(.borderless)
+                        Button {
+                            expandedToolResultIDs.removeAll()
+                        } label: {
+                            Text("Collapse all").font(.caption2)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+
+                if commandHistoryExpanded {
+                    // Live row for any currently-executing tool
+                    if let live = sessionManager.currentToolName {
+                        HStack(spacing: 8) {
+                            ProgressView().scaleEffect(0.6)
+                            Image(systemName: toolIcon(for: live))
+                                .foregroundColor(.blue)
+                            Text(sessionManager.currentToolSummary ?? live)
+                                .font(.system(.caption, design: .monospaced))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            if let started = sessionManager.agenticLoopStartTime {
+                                Text(formatDurationSince(started))
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 8)
+                        .background(Color.blue.opacity(0.08))
+                        .cornerRadius(6)
+                    }
+
+                    if sessionManager.executedResults.isEmpty && sessionManager.currentToolName == nil {
+                        Text("No tool calls have run yet.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .padding(.vertical, 4)
+                    } else {
+                        // Newest first — most relevant when something just happened
+                        ForEach(sessionManager.executedResults.reversed()) { result in
+                            CommandHistoryRow(
+                                result: result,
+                                isExpanded: expandedToolResultIDs.contains(result.id),
+                                toggleExpanded: {
+                                    if expandedToolResultIDs.contains(result.id) {
+                                        expandedToolResultIDs.remove(result.id)
+                                    } else {
+                                        expandedToolResultIDs.insert(result.id)
+                                    }
+                                },
+                                iconForTool: { self.toolIcon(for: $0) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Coarse elapsed-time helper — used for the live "running" row. Updates only on view
+    /// re-render, but the agentic loop publishes state changes frequently enough that this
+    /// stays approximately current.
+    private func formatDurationSince(_ start: Date) -> String {
+        let elapsed = Date().timeIntervalSince(start)
+        return formatDuration(elapsed)
+    }
+
+    private func formatDuration(_ d: TimeInterval) -> String {
+        if d < 1 { return String(format: "%.0fms", d * 1000) }
+        if d < 60 { return String(format: "%.1fs", d) }
+        let mins = Int(d / 60)
+        let secs = Int(d) % 60
+        return "\(mins)m \(secs)s"
+    }
+
     private var skillsSection: some View {
         let appSupportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         let skillsDir = appSupportURL?.appendingPathComponent("Ari/Skills")
@@ -932,6 +1058,96 @@ Instructions and context for the agent...
             return String(format: "%.1fK", Double(count) / 1_000)
         }
         return "\(count)"
+    }
+}
+
+// MARK: - Command History Row
+
+/// One row in the Tool Calls panel. Collapsed: status + tool icon + summary + duration.
+/// Expanded: error (if any) + raw stdout output (selectable, scrollable, capped at 200pt).
+/// The expansion state lives on the parent — the row is otherwise stateless so the list
+/// stays cheap to render even after dozens of tool calls.
+private struct CommandHistoryRow: View {
+    let result: ToolCallResult
+    let isExpanded: Bool
+    let toggleExpanded: () -> Void
+    let iconForTool: (String) -> String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: result.success ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    .foregroundColor(result.success ? .green : .red)
+                    .font(.caption)
+
+                Image(systemName: iconForTool(result.tool))
+                    .foregroundColor(.secondary)
+                    .frame(width: 14)
+
+                Text(result.paramSummary ?? result.tool)
+                    .font(.system(.caption, design: .monospaced))
+                    .lineLimit(isExpanded ? nil : 1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let d = result.duration, d > 0.001 {
+                    Text(formatDuration(d))
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+
+            if isExpanded {
+                if let error = result.error, !error.isEmpty {
+                    Text(error)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundColor(.red)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(Color.red.opacity(0.08))
+                        .cornerRadius(4)
+                }
+
+                if !result.output.isEmpty {
+                    ScrollView(.vertical) {
+                        Text(result.output)
+                            .font(.system(.caption2, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                    }
+                    .frame(maxHeight: 200)
+                    .background(Color.black.opacity(0.04))
+                    .cornerRadius(4)
+                }
+
+                if result.output.isEmpty && (result.error == nil || result.error!.isEmpty) {
+                    Text("(no output)")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .italic()
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .background(Color.secondary.opacity(0.08))
+        .cornerRadius(6)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: toggleExpanded)
+    }
+
+    private func formatDuration(_ d: TimeInterval) -> String {
+        if d < 1 { return String(format: "%.0fms", d * 1000) }
+        if d < 60 { return String(format: "%.1fs", d) }
+        let mins = Int(d / 60)
+        let secs = Int(d) % 60
+        return "\(mins)m \(secs)s"
     }
 }
 
