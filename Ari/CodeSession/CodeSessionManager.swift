@@ -1079,6 +1079,78 @@ class CodeSessionManager: ObservableObject {
         - `staged` (optional): "true" to show staged (index) changes instead of unstaged. Default: "false"
         - `path` (optional): limit diff to a specific file or directory path
 
+        ### git_status
+        Short-format git status with branch info. Auto-approved (read-only).
+        {"tool": "git_status"}
+
+        ### git_log
+        One-line commit log. Auto-approved (read-only).
+        {"tool": "git_log"}
+        {"tool": "git_log", "limit": "10"}
+        {"tool": "git_log", "ref": "feature/foo", "path": "src/"}
+        - `limit` (optional): max commits to show (default 20, capped at 200)
+        - `ref` (optional): branch / commit to log from
+        - `path` (optional): limit log to a path
+
+        ### git_show
+        Show a specific commit with stat + patch. Auto-approved (read-only).
+        {"tool": "git_show", "ref": "HEAD~1"}
+        {"tool": "git_show", "ref": "abc123", "path": "src/foo.swift"}
+        - `ref` (required): commit ref to show
+        - `path` (optional): limit to a path
+
+        ### git_add
+        Stage a file or directory. REQUIRES APPROVAL.
+        {"tool": "git_add", "path": "src/foo.swift"}
+        {"tool": "git_add", "path": "."}
+        - `path` (required): path to stage (relative to workspace root)
+
+        ### git_commit
+        Create a commit. REQUIRES APPROVAL.
+        {"tool": "git_commit", "message": "Fix off-by-one in tokenizer"}
+        {"tool": "git_commit", "message": "...", "add_all": "true"}
+        {"tool": "git_commit", "message": "...", "amend": "true"}
+        - `message` (required): commit message
+        - `add_all` (optional): "true" to `-a` (stage all tracked changes) before committing
+        - `amend` (optional): "true" to amend the previous commit instead of creating a new one
+
+        ### git_checkout
+        Switch branches or create a new one. REQUIRES APPROVAL.
+        {"tool": "git_checkout", "ref": "main"}
+        {"tool": "git_checkout", "ref": "feature/new-thing", "create_branch": "true"}
+        - `ref` (required): branch or commit to check out
+        - `create_branch` (optional): "true" to create a new branch instead of switching to an existing one
+
+        ### git_stash
+        Stash, pop, list, apply, or drop a stash. REQUIRES APPROVAL (except `list`, which is read-only).
+        {"tool": "git_stash"}                              // = push
+        {"tool": "git_stash", "action": "push", "message": "WIP"}
+        {"tool": "git_stash", "action": "pop"}
+        {"tool": "git_stash", "action": "list"}
+        {"tool": "git_stash", "action": "apply"}
+        {"tool": "git_stash", "action": "drop"}
+        - `action` (optional): "push" (default), "pop", "list", "apply", "drop"
+        - `message` (optional): only used for `push`
+
+        ### git_push
+        Push to a remote. REQUIRES APPROVAL.
+        {"tool": "git_push"}
+        {"tool": "git_push", "remote": "origin", "branch": "main"}
+        {"tool": "git_push", "remote": "origin", "branch": "feature/x", "set_upstream": "true"}
+        - `remote` (optional): remote name
+        - `branch` (optional): branch to push
+        - `set_upstream` (optional): "true" to `--set-upstream` on first push of a branch
+        Note: never includes `--force` — for force-pushes the user has to run them via run_command explicitly.
+
+        ### git_pull
+        Pull from a remote. REQUIRES APPROVAL.
+        {"tool": "git_pull"}
+        {"tool": "git_pull", "rebase": "true"}
+        {"tool": "git_pull", "remote": "origin", "branch": "main", "rebase": "true"}
+        - `remote` (optional): remote name
+        - `branch` (optional): branch to pull
+        - `rebase` (optional): "true" to use `--rebase` instead of merge
+
         ### undo_edit
         Revert a file to its state before the last edit or write operation.
         {"tool": "undo_edit", "path": "relative/path/to/file"}
@@ -1815,6 +1887,68 @@ class CodeSessionManager: ObservableObject {
                 path: call.parameters["path"]
             )
 
+        case "git_status":
+            return try await executeGitStatus()
+
+        case "git_log":
+            return try await executeGitLog(
+                limit: call.parameters["limit"],
+                path: call.parameters["path"],
+                ref: call.parameters["ref"]
+            )
+
+        case "git_show":
+            guard let ref = call.parameters["ref"] else {
+                throw ToolError.missingParameter("ref")
+            }
+            return try await executeGitShow(ref: ref, path: call.parameters["path"])
+
+        case "git_add":
+            guard let path = call.parameters["path"] else {
+                throw ToolError.missingParameter("path")
+            }
+            sessionFilesModified[trackingKey(for: path), default: 0] += 1
+            return try await executeGitAdd(path: path)
+
+        case "git_commit":
+            guard let message = call.parameters["message"] else {
+                throw ToolError.missingParameter("message")
+            }
+            return try await executeGitCommit(
+                message: message,
+                addAll: call.parameters["add_all"] == "true",
+                amend: call.parameters["amend"] == "true"
+            )
+
+        case "git_checkout":
+            guard let ref = call.parameters["ref"] else {
+                throw ToolError.missingParameter("ref")
+            }
+            return try await executeGitCheckout(
+                ref: ref,
+                createBranch: call.parameters["create_branch"] == "true"
+            )
+
+        case "git_stash":
+            return try await executeGitStash(
+                action: call.parameters["action"] ?? "push",
+                message: call.parameters["message"]
+            )
+
+        case "git_push":
+            return try await executeGitPush(
+                remote: call.parameters["remote"],
+                branch: call.parameters["branch"],
+                setUpstream: call.parameters["set_upstream"] == "true"
+            )
+
+        case "git_pull":
+            return try await executeGitPull(
+                remote: call.parameters["remote"],
+                branch: call.parameters["branch"],
+                rebase: call.parameters["rebase"] == "true"
+            )
+
         case "undo_edit":
             let path = call.parameters["path"]
             // If path specified, undo that file. Otherwise, undo the most recent edit across all files.
@@ -2277,7 +2411,7 @@ class CodeSessionManager: ObservableObject {
     // MARK: - Unknown Tool Suggestion
 
     /// Known built-in tool names for similarity matching at the executor level
-    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
+    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
 
     /// Find the closest known tool name to an unknown tool, using Levenshtein distance.
     /// Returns the suggested tool name, or nil if nothing is close enough.
@@ -3083,8 +3217,16 @@ class CodeSessionManager: ObservableObject {
     /// Generate a concise human-readable summary of a tool call's key parameter (for live UI display).
     static func toolParamSummary(_ call: ToolCall) -> String? {
         switch call.tool {
-        case "read_file", "write_file", "edit_file", "list_files", "undo_edit", "diff_files", "git_diff":
+        case "read_file", "write_file", "edit_file", "list_files", "undo_edit", "diff_files", "git_diff", "git_add", "git_show":
             return call.parameters["path"].map { URL(fileURLWithPath: $0).lastPathComponent }
+        case "git_commit":
+            return call.parameters["message"].map { String($0.prefix(50)) }
+        case "git_checkout":
+            return call.parameters["ref"].map { String($0.prefix(40)) }
+        case "git_stash":
+            return call.parameters["action"]
+        case "git_log":
+            return call.parameters["limit"].map { "last \($0)" }
         case "run_command":
             return call.parameters["command"].map { String($0.prefix(60)) }
         case "web_search":
@@ -3701,6 +3843,165 @@ class CodeSessionManager: ObservableObject {
         return "<!-- GIT_DIFF_RESULT -->\n\(output)"
     }
 
+    // MARK: - Git Tooling (D)
+    //
+    // These wrap the system `git` binary through the existing ShellExecutor so the
+    // App Sandbox helper path is honored. The dispatcher above gates writes through
+    // the same pendingToolCalls approval flow as run_command — read-only ops
+    // (git_status, git_log, git_show) are auto-approvable; modifying ops require
+    // explicit user confirmation. Implementations are deliberately thin: each one
+    // builds a git invocation, runs it, and returns a paginated stdout/stderr blob.
+
+    /// Friendly mapping of common git failure exit codes → an explanation the LLM can act on.
+    private func annotateGitFailure(_ result: ShellExecutor.CommandResult, action: String) -> String {
+        var note = "[\(action) failed — exit \(result.exitCode)]\n"
+        if !result.stderr.isEmpty { note += result.stderr + "\n" }
+        if result.stderr.contains("not a git repository") {
+            note += "Hint: this directory is not a git repository. Run `git_init`-equivalent via run_command, or pick a different workspace.\n"
+        }
+        if result.stderr.contains("Authentication failed") || result.stderr.contains("could not read Username") {
+            note += "Hint: git authentication failed. Configure credentials (e.g. SSH key or `git config credential.helper`) outside Ari.\n"
+        }
+        if result.stderr.contains("rejected") && result.stderr.contains("non-fast-forward") {
+            note += "Hint: remote has changes you don't. Run git_pull --rebase, resolve conflicts, then git_push again.\n"
+        }
+        return note
+    }
+
+    private func executeGitStatus() async throws -> String {
+        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
+        let result = try await executor.execute(command: "git status --short --branch", timeout: 30, skipApproval: true)
+        guard result.exitCode == 0 else {
+            return annotateGitFailure(result, action: "git status")
+        }
+        if result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Working tree clean."
+        }
+        return result.stdout
+    }
+
+    private func executeGitLog(limit: String?, path: String?, ref: String?) async throws -> String {
+        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
+        let n = Int(limit ?? "20") ?? 20
+        let bounded = max(1, min(n, 200))
+        var cmd = "git log --oneline --decorate -\(bounded)"
+        if let ref = ref { cmd += " \(ref)" }
+        if let path = path { cmd += " -- \(path)" }
+        let result = try await executor.execute(command: cmd, timeout: 30, skipApproval: true)
+        guard result.exitCode == 0 else {
+            return annotateGitFailure(result, action: "git log")
+        }
+        return result.stdout.isEmpty ? "(no commits)" : result.stdout
+    }
+
+    private func executeGitShow(ref: String, path: String?) async throws -> String {
+        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
+        // --stat gives a useful summary even on merge commits; the full content follows.
+        var cmd = "git show --stat --patch \(ref)"
+        if let path = path { cmd += " -- \(path)" }
+        let result = try await executor.execute(command: cmd, timeout: 30, skipApproval: true)
+        guard result.exitCode == 0 else {
+            return annotateGitFailure(result, action: "git show")
+        }
+        return result.stdout
+    }
+
+    private func executeGitAdd(path: String) async throws -> String {
+        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
+        // Quote the path so spaces / shell metacharacters can't escape the workspace.
+        // `path` is already validated by the workspace approval flow.
+        let quoted = "'\(path.replacingOccurrences(of: "'", with: "'\\''"))'"
+        let cmd = "git add -- \(quoted)"
+        let result = try await executor.execute(command: cmd, timeout: 30, skipApproval: true)
+        guard result.exitCode == 0 else {
+            return annotateGitFailure(result, action: "git add \(path)")
+        }
+        // Follow up with a brief status so the LLM can see what's staged.
+        let status = try await executor.execute(command: "git status --short", timeout: 15, skipApproval: true)
+        return "Staged: \(path)\n\n\(status.stdout)"
+    }
+
+    private func executeGitCommit(message: String, addAll: Bool, amend: Bool) async throws -> String {
+        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
+        // Escape single quotes in the message
+        let safeMsg = message.replacingOccurrences(of: "'", with: "'\\''")
+        var cmd = "git commit"
+        if addAll { cmd += " -a" }
+        if amend { cmd += " --amend" }
+        cmd += " -m '\(safeMsg)'"
+        let result = try await executor.execute(command: cmd, timeout: 60, skipApproval: true)
+        guard result.exitCode == 0 else {
+            return annotateGitFailure(result, action: "git commit")
+        }
+        return result.stdout + (result.stderr.isEmpty ? "" : "\n\(result.stderr)")
+    }
+
+    private func executeGitCheckout(ref: String, createBranch: Bool) async throws -> String {
+        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
+        let quoted = "'\(ref.replacingOccurrences(of: "'", with: "'\\''"))'"
+        let cmd = createBranch ? "git checkout -b \(quoted)" : "git checkout \(quoted)"
+        let result = try await executor.execute(command: cmd, timeout: 30, skipApproval: true)
+        guard result.exitCode == 0 else {
+            return annotateGitFailure(result, action: "git checkout \(ref)")
+        }
+        return (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func executeGitStash(action: String, message: String?) async throws -> String {
+        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
+        var cmd: String
+        switch action {
+        case "push":
+            cmd = "git stash push"
+            if let m = message {
+                let safe = m.replacingOccurrences(of: "'", with: "'\\''")
+                cmd += " -m '\(safe)'"
+            }
+        case "pop":
+            cmd = "git stash pop"
+        case "list":
+            cmd = "git stash list"
+        case "apply":
+            cmd = "git stash apply"
+        case "drop":
+            cmd = "git stash drop"
+        default:
+            throw ToolError.general("git_stash action must be one of: push, pop, list, apply, drop (got '\(action)')")
+        }
+        let result = try await executor.execute(command: cmd, timeout: 30, skipApproval: true)
+        guard result.exitCode == 0 else {
+            return annotateGitFailure(result, action: "git stash \(action)")
+        }
+        return result.stdout.isEmpty ? "(stash op succeeded with no output)" : result.stdout
+    }
+
+    private func executeGitPush(remote: String?, branch: String?, setUpstream: Bool) async throws -> String {
+        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
+        var cmd = "git push"
+        if setUpstream { cmd += " --set-upstream" }
+        if let remote = remote { cmd += " \(remote)" }
+        if let branch = branch { cmd += " \(branch)" }
+        // Longer timeout — pushes can be slow over flaky networks
+        let result = try await executor.execute(command: cmd, timeout: 180, skipApproval: true)
+        guard result.exitCode == 0 else {
+            return annotateGitFailure(result, action: "git push")
+        }
+        return (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func executeGitPull(remote: String?, branch: String?, rebase: Bool) async throws -> String {
+        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
+        var cmd = "git pull"
+        if rebase { cmd += " --rebase" }
+        if let remote = remote { cmd += " \(remote)" }
+        if let branch = branch { cmd += " \(branch)" }
+        let result = try await executor.execute(command: cmd, timeout: 180, skipApproval: true)
+        guard result.exitCode == 0 else {
+            return annotateGitFailure(result, action: "git pull")
+        }
+        return (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Generate a unified diff output between two arrays of lines
     private func generateUnifiedDiff(oldLines: [String], newLines: [String], oldName: String, newName: String, contextLines: Int) -> String {
         // Compute LCS table
@@ -3855,7 +4156,7 @@ enum ToolError: LocalizedError {
         case .missingParameter(let params):
             return "Missing required parameter(s): \(params)"
         case .unknownTool(let tool, let suggestion):
-            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, undo_edit, patch, multiedit, glob, todoread, todowrite"
+            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, undo_edit, patch, multiedit, glob, todoread, todowrite"
             if let suggestion = suggestion {
                 return "Unknown tool '\(tool)'. Did you mean '\(suggestion)'? Available tools: \(availableTools)"
             }

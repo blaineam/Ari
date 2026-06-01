@@ -74,6 +74,35 @@ struct ToolCall: Identifiable, Codable {
             if staged { desc += " (staged)" }
             if let path = path { desc += " — \(path)" }
             return desc
+        case "git_status":
+            return "Git status"
+        case "git_log":
+            let n = parameters["limit"].flatMap(Int.init) ?? 20
+            let path = parameters["path"]
+            return path.map { "Git log (last \(n), \($0))" } ?? "Git log (last \(n))"
+        case "git_show":
+            let ref = parameters["ref"] ?? "ref"
+            return parameters["path"].map { "Git show \(ref) — \($0)" } ?? "Git show \(ref)"
+        case "git_add":
+            return "Git add: \(parameters["path"] ?? "path")"
+        case "git_commit":
+            let msg = parameters["message"] ?? ""
+            let preview = msg.count > 60 ? String(msg.prefix(57)) + "..." : msg
+            let prefix = parameters["amend"] == "true" ? "Git amend" : "Git commit"
+            return preview.isEmpty ? prefix : "\(prefix): \(preview)"
+        case "git_checkout":
+            let ref = parameters["ref"] ?? "ref"
+            return parameters["create_branch"] == "true" ? "Git checkout -b \(ref)" : "Git checkout \(ref)"
+        case "git_stash":
+            return "Git stash \(parameters["action"] ?? "push")"
+        case "git_push":
+            let remote = parameters["remote"] ?? ""
+            let branch = parameters["branch"] ?? ""
+            let target = [remote, branch].filter { !$0.isEmpty }.joined(separator: " ")
+            return target.isEmpty ? "Git push" : "Git push \(target)"
+        case "git_pull":
+            let suffix = parameters["rebase"] == "true" ? " --rebase" : ""
+            return "Git pull\(suffix)"
         case "undo_edit":
             let path = parameters["path"] ?? "last modified file"
             return "Undo: \(path)"
@@ -102,7 +131,8 @@ struct ToolCall: Identifiable, Codable {
 
     /// Whether this tool call is read-only (safe to auto-approve)
     var isReadOnly: Bool {
-        ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "glob", "todoread"].contains(tool)
+        ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files",
+         "git_diff", "git_status", "git_log", "git_show", "glob", "todoread"].contains(tool)
     }
 
     /// Whether this tool call is an MCP tool
@@ -135,7 +165,7 @@ struct ToolCallResult: Identifiable, Codable {
 
 // MARK: - Known tool names
 
-private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
+private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
 
 /// Check if a tool name is valid (known built-in or MCP-prefixed)
 private func isValidToolName(_ name: String) -> Bool {
