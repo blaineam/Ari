@@ -30,6 +30,7 @@ struct ModelManagementView: View {
     @State private var hfTokenStatus: String? = nil  // "Saved as @username", "Invalid token", etc.
     @State private var hfTokenStatusIsError: Bool = false
     @State private var hfTokenValidating: Bool = false
+    @State private var showingHFTokenClearConfirm: Bool = false
     @StateObject private var dirObserver = ModelsDirectoryObserver()
     @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-4-e2b-it-4bit"
     @ObservedObject private var mmprojManager = LlamaMultimodalManager.shared
@@ -411,6 +412,11 @@ struct ModelManagementView: View {
                                     }
                                     .buttonStyle(.borderless)
                                 }
+                            } else if downloadedModels.contains(where: { $0.name == model.name }) {
+                                // On-disk state wins over any stale failure marker
+                                Text("Downloaded")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
                             } else if downloader.failedDownloads[model.name] != nil {
                                 HStack(spacing: 6) {
                                     Image(systemName: "exclamationmark.triangle.fill")
@@ -427,10 +433,6 @@ struct ModelManagementView: View {
                                             .foregroundColor(.secondary)
                                     }
                                 }
-                            } else if downloadedModels.contains(where: { $0.name == model.name }) {
-                                Text("Downloaded")
-                                    .font(.caption)
-                                    .foregroundColor(.green)
                             } else {
                                 Button {
                                     modelToDownload = model.name
@@ -449,16 +451,15 @@ struct ModelManagementView: View {
                         .autocapitalization(.none)
                         #endif
                         .disableAutocorrection(true)
+                        .onSubmit { saveOrValidateHuggingFaceToken() }
 
                     HStack {
-                        Button("Save") { saveHuggingFaceToken() }
-                            .disabled(hfTokenInput.isEmpty || hfTokenValidating)
+                        Button(hfPrimaryButtonTitle) { saveOrValidateHuggingFaceToken() }
+                            .disabled(hfTokenValidating ||
+                                      (hfTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hfTokenIsSaved))
                         Spacer()
-                        Button("Validate") { validateHuggingFaceToken() }
-                            .disabled((hfTokenInput.isEmpty && !hfTokenIsSaved) || hfTokenValidating)
                         if hfTokenIsSaved {
-                            Spacer()
-                            Button(role: .destructive) { clearHuggingFaceToken() } label: { Text("Clear") }
+                            Button(role: .destructive) { showingHFTokenClearConfirm = true } label: { Text("Clear") }
                                 .disabled(hfTokenValidating)
                         }
                     }
@@ -482,9 +483,25 @@ struct ModelManagementView: View {
                             .foregroundColor(hfTokenStatusIsError ? .red : .green)
                     }
 
-                    Text("Required for gated repos like Gemma. Create one at huggingface.co/settings/tokens (read scope is enough). Stored in the iCloud Keychain.")
+                    Link("Generate a token at huggingface.co/settings/tokens →",
+                         destination: URL(string: "https://huggingface.co/settings/tokens")!)
+                        .font(.caption)
+
+                    Text("Required for gated repos like Gemma. Read scope is enough. Stored in the iCloud Keychain.")
                         .font(.caption)
                         .foregroundColor(.secondary)
+                }
+                .confirmationDialog(
+                    "Remove the saved Hugging Face token?",
+                    isPresented: $showingHFTokenClearConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button("Remove Token", role: .destructive) {
+                        clearHuggingFaceToken()
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Gated model downloads will stop working until you save another token.")
                 }
 
                 Section("Custom Model") {
@@ -874,6 +891,9 @@ struct ModelManagementView: View {
                     Text(model.0)
                         .font(.system(.body, design: .monospaced))
                     Spacer()
+                    // Priority: in-flight > downloaded > failed > available.
+                    // "downloaded" beats "failed" because the on-disk state is the source of truth —
+                    // a stale failure marker shouldn't make a working model look broken.
                     if let progress = downloader.activeDownloads[model.0] {
                         HStack(spacing: 8) {
                             ProgressView(value: progress)
@@ -892,6 +912,10 @@ struct ModelManagementView: View {
                             .buttonStyle(.borderless)
                             .help("Cancel download and remove partial files")
                         }
+                    } else if downloadedModels.contains(where: { $0.name == model.0 }) {
+                        Label("Downloaded", systemImage: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundColor(.green)
                     } else if let failure = downloader.failedDownloads[model.0] {
                         HStack(spacing: 8) {
                             Label("Failed", systemImage: "exclamationmark.triangle.fill")
@@ -915,10 +939,6 @@ struct ModelManagementView: View {
                             .buttonStyle(.borderless)
                             .help("Dismiss and clean up partial files")
                         }
-                    } else if downloadedModels.contains(where: { $0.name == model.0 }) {
-                        Label("Downloaded", systemImage: "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundColor(.green)
                     } else {
                         Button {
                             modelToDownload = model.0
@@ -948,23 +968,19 @@ struct ModelManagementView: View {
                 SecureField(hfTokenIsSaved ? "Enter a new token to replace the saved one" : "hf_...", text: $hfTokenInput)
                     .textFieldStyle(.roundedBorder)
                     .disableAutocorrection(true)
+                    .onSubmit { saveOrValidateHuggingFaceToken() }
 
                 HStack(spacing: 8) {
-                    Button("Save") {
-                        saveHuggingFaceToken()
+                    Button(hfPrimaryButtonTitle) {
+                        saveOrValidateHuggingFaceToken()
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(hfTokenInput.isEmpty || hfTokenValidating)
-
-                    Button("Validate") {
-                        validateHuggingFaceToken()
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled((hfTokenInput.isEmpty && !hfTokenIsSaved) || hfTokenValidating)
+                    .disabled(hfTokenValidating ||
+                              (hfTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hfTokenIsSaved))
 
                     if hfTokenIsSaved {
                         Button(role: .destructive) {
-                            clearHuggingFaceToken()
+                            showingHFTokenClearConfirm = true
                         } label: {
                             Text("Clear")
                         }
@@ -995,7 +1011,14 @@ struct ModelManagementView: View {
                         .foregroundColor(hfTokenStatusIsError ? .red : .green)
                 }
 
-                Text("Required for gated repos like Gemma. Create one at huggingface.co/settings/tokens (read scope is enough). Stored in the iCloud Keychain.")
+                HStack(spacing: 4) {
+                    Text("Required for gated repos like Gemma.")
+                    Link("Generate a token →", destination: URL(string: "https://huggingface.co/settings/tokens")!)
+                }
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+                Text("Read scope is enough. Stored in the iCloud Keychain.")
                     .font(.caption)
                     .foregroundColor(.secondary)
             }
@@ -1003,6 +1026,18 @@ struct ModelManagementView: View {
             .background(Color.secondary.opacity(0.1))
             .cornerRadius(8)
             .padding(.horizontal)
+            .confirmationDialog(
+                "Remove the saved Hugging Face token?",
+                isPresented: $showingHFTokenClearConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Remove Token", role: .destructive) {
+                    clearHuggingFaceToken()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Gated model downloads will stop working until you save another token.")
+            }
         }
     }
 
@@ -1245,19 +1280,10 @@ struct ModelManagementView: View {
         hfTokenStatusIsError = false
     }
 
-    private func saveHuggingFaceToken() {
-        let trimmed = hfTokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let ok = KeychainManager.shared.setString(trimmed, forKey: KeychainManager.huggingFaceTokenKey)
-        if ok {
-            hfTokenIsSaved = true
-            hfTokenInput = ""
-            hfTokenStatusIsError = false
-            hfTokenStatus = "Token saved"
-        } else {
-            hfTokenStatusIsError = true
-            hfTokenStatus = "Failed to save token to Keychain"
-        }
+    private var hfPrimaryButtonTitle: String {
+        let hasInput = !hfTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasInput { return "Save" }
+        return hfTokenIsSaved ? "Re-validate Saved Token" : "Save"
     }
 
     private func clearHuggingFaceToken() {
@@ -1268,35 +1294,57 @@ struct ModelManagementView: View {
         hfTokenStatus = "Token cleared"
     }
 
-    /// Validate by calling whoami. Uses the typed-in token if present, otherwise the saved one.
-    private func validateHuggingFaceToken() {
+    /// Single primary action — validates first via whoami, then saves on success.
+    /// - Typed input is the new token to validate + save.
+    /// - Empty input + saved token = re-validate the existing saved token (doesn't touch keychain).
+    /// - Validation failure never replaces a saved token (avoids losing a working token to a typo
+    ///   or transient network error).
+    private func saveOrValidateHuggingFaceToken() {
         let typed = hfTokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tokenToTest: String?
+        let tokenToTest: String
+        let willSave: Bool
         if !typed.isEmpty {
             tokenToTest = typed
+            willSave = true
+        } else if let saved = MLXModelDownloader.huggingFaceToken {
+            tokenToTest = saved
+            willSave = false
         } else {
-            tokenToTest = MLXModelDownloader.huggingFaceToken
-        }
-        guard let token = tokenToTest, !token.isEmpty else {
             hfTokenStatusIsError = true
-            hfTokenStatus = "Nothing to validate — enter a token or save one first"
+            hfTokenStatus = "Enter a token first"
             return
         }
+
         hfTokenValidating = true
         hfTokenStatus = nil
         Task {
             do {
-                let user = try await MLXModelDownloader.validateHuggingFaceToken(token)
+                let user = try await MLXModelDownloader.validateHuggingFaceToken(tokenToTest)
                 await MainActor.run {
-                    hfTokenStatusIsError = false
-                    hfTokenStatus = "Authenticated as @\(user)"
+                    if willSave {
+                        let ok = KeychainManager.shared.setString(tokenToTest, forKey: KeychainManager.huggingFaceTokenKey)
+                        if ok {
+                            hfTokenIsSaved = true
+                            hfTokenInput = ""
+                            hfTokenStatus = "Saved — authenticated as @\(user)"
+                            hfTokenStatusIsError = false
+                        } else {
+                            hfTokenStatus = "Validated as @\(user) but failed to save to Keychain"
+                            hfTokenStatusIsError = true
+                        }
+                    } else {
+                        hfTokenStatus = "Authenticated as @\(user)"
+                        hfTokenStatusIsError = false
+                    }
                     hfTokenValidating = false
                 }
             } catch {
                 await MainActor.run {
-                    hfTokenStatusIsError = true
                     hfTokenStatus = "Validation failed: \(error.localizedDescription)"
+                    hfTokenStatusIsError = true
                     hfTokenValidating = false
+                    // Intentionally leave hfTokenInput and the saved token untouched —
+                    // user can fix the typo and retry without re-pasting.
                 }
             }
         }
@@ -1325,6 +1373,14 @@ struct ModelManagementView: View {
         }
 
         downloadedModels = models
+
+        // Reconcile: drop any stale failure markers for models that are actually on disk
+        // (and not flagged as partial). Without this, a transient failure that left files
+        // on disk would leave the row stuck in the "Failed" UI forever.
+        let downloadedNames = Set(models.filter { !$0.size.contains("Partial") }.map { $0.name })
+        for name in downloadedNames where MLXModelDownloader.shared.failedDownloads[name] != nil {
+            MLXModelDownloader.shared.failedDownloads.removeValue(forKey: name)
+        }
     }
 
     private func directorySize(_ url: URL) -> UInt64 {

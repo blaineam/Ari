@@ -1,6 +1,14 @@
 Ari Changelog
 =============
 
+v5.4.1 (2026-06-01)
+--------------------
++ Hugging Face token section: direct link to huggingface.co/settings/tokens
+* Single Save button (validates + saves atomically); validation failure no longer replaces the saved token
+* Clear button now requires confirmation before removing the saved token
+- Fixed downloaded models incorrectly stuck on "Failed" UI when a transient error left files on disk
+- Reordered: on-disk state now beats stale failure markers; loadDownloadedModels reconciles them away
+
 v5.4.0 (2026-06-01)
 --------------------
 + Cancel + retry buttons for in-flight model downloads (cleans up partial files on cancel)
