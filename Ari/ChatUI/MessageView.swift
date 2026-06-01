@@ -474,6 +474,10 @@ struct MessageView: View {
     #elseif os(macOS)
     @State private var showShareSheet = false
     @State private var shareItem: Any?
+    @State private var showingTurnDiffSheet = false
+    @State private var turnDiffContent: String = ""
+    @State private var loadingTurnDiff = false
+    @ObservedObject private var snapshotManager = ConversationSnapshotManager.shared
     #endif
 
     // Note: downloadFromiCloudIfNeeded is no longer needed as LocalImageView handles this
@@ -517,6 +521,45 @@ struct MessageView: View {
                                     onDelete: onDelete,
                                     onRepeat: currentMessage.isCurrentUser ? onRepeat : nil)
                     }
+
+                    #if os(macOS)
+                    // "Diff since here" — only on user messages, only when we have a snapshot
+                    // for this turn. Snapshots are taken automatically by
+                    // ConversationSnapshotManager when a user message lands.
+                    if currentMessage.isCurrentUser,
+                       snapshotManager.hasSnapshot(forMessageID: currentMessage.id) {
+                        Button {
+                            loadingTurnDiff = true
+                            Task {
+                                let diff = await snapshotManager.diffSinceMessage(currentMessage.id) ?? "No snapshot found for this turn."
+                                await MainActor.run {
+                                    turnDiffContent = diff
+                                    loadingTurnDiff = false
+                                    showingTurnDiffSheet = true
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if loadingTurnDiff {
+                                    ProgressView().scaleEffect(0.5)
+                                        .frame(width: 10, height: 10)
+                                } else {
+                                    Image(systemName: "arrow.triangle.branch")
+                                        .font(.caption2)
+                                }
+                                Text("Diff since here")
+                                    .font(.caption2)
+                            }
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.secondary.opacity(0.12))
+                            .cornerRadius(8)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Show every workspace change since this message was sent")
+                    }
+                    #endif
                 }
             }
             
@@ -946,6 +989,35 @@ struct MessageView: View {
                 }
             }
         )
+        .sheet(isPresented: $showingTurnDiffSheet) {
+            VStack(spacing: 0) {
+                HStack {
+                    Image(systemName: "arrow.triangle.branch")
+                        .foregroundColor(.orange)
+                    Text("Changes Since Your Message")
+                        .font(.headline)
+                    Spacer()
+                    Button("Done") { showingTurnDiffSheet = false }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                }
+                .padding()
+                Divider()
+                ScrollView {
+                    if turnDiffContent.hasPrefix("No changes") {
+                        Text(turnDiffContent)
+                            .font(.body)
+                            .foregroundColor(.secondary)
+                            .padding()
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    } else {
+                        GitDiffView(result: turnDiffContent)
+                            .padding()
+                    }
+                }
+            }
+            .frame(minWidth: 600, idealWidth: 850, minHeight: 400, idealHeight: 650)
+        }
         #endif
     }
 
