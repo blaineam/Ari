@@ -418,6 +418,7 @@ public enum MLXInferenceError: LocalizedError {
     case notAVisionModel
     case invalidImage
     case downloadFailed(String)
+    case deleteFailed(String)
 
     public var errorDescription: String? {
         switch self {
@@ -426,6 +427,7 @@ public enum MLXInferenceError: LocalizedError {
         case .notAVisionModel: return "Current model does not support vision/images"
         case .invalidImage: return "Failed to process image data"
         case .downloadFailed(let reason): return "Model download failed: \(reason)"
+        case .deleteFailed(let reason): return "Model delete failed: \(reason)"
         }
     }
 }
@@ -437,6 +439,30 @@ public class MLXModelDownloader: ObservableObject {
     public static let shared = MLXModelDownloader()
 
     @Published public var activeDownloads: [String: Double] = [:]
+
+    /// Models whose last download attempt failed. Key = model name, value = human-readable reason.
+    /// Cleared when the user retries or cancels, or when a fresh download starts.
+    @Published public var failedDownloads: [String: String] = [:]
+
+    /// Live download tasks keyed by model name — held so we can cancel them.
+    /// Mutated only from MainActor.
+    @MainActor private var downloadTasks: [String: Task<String, Error>] = [:]
+
+    /// Remembers the repo ID used for the most recent download attempt per model name.
+    /// Lets retryDownload() restart custom-URL downloads without the UI needing to re-pass the URL.
+    /// Mutated only from MainActor.
+    @MainActor private var lastRepoIDs: [String: String] = [:]
+
+    /// User-supplied Hugging Face access token (for gated models like Gemma).
+    /// Read from the iCloud Keychain at download time so updates take effect immediately for new downloads.
+    /// Returns nil when no token is configured, in which case `HubApi` falls back to its environment provider.
+    public static var huggingFaceToken: String? {
+        guard let raw = KeychainManager.shared.getString(forKey: KeychainManager.huggingFaceTokenKey) else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
 
     /// Get the local models directory (symlink target for downloads)
     public static var modelsDirectory: URL {
@@ -453,17 +479,36 @@ public class MLXModelDownloader: ObservableObject {
     }
 
     /// Check if a model directory has both config.json and weight files (safetensors or GGUF)
+    /// and no in-progress `.incomplete` markers left by swift-transformers' Hub.
     private static func isCompleteModelDirectory(_ dir: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path) else {
             return false
         }
-        // Must have at least one weight file
-        if let contents = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-            return contents.contains { url in
-                url.pathExtension == "safetensors" || url.pathExtension == "gguf"
-            }
+        guard let contents = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
+            return false
         }
-        return false
+        // Reject dirs with partial-download markers — Hub leaves these mid-download
+        // and renames them on completion. A dir with one shard done + others still
+        // `.incomplete` would otherwise pass the weight-file check below.
+        if contents.contains(where: { $0.pathExtension == "incomplete" }) {
+            return false
+        }
+        return contents.contains { $0.pathExtension == "safetensors" || $0.pathExtension == "gguf" }
+    }
+
+    /// True when a directory looks like a partially-downloaded model — config.json present
+    /// but either an `.incomplete` marker is still on disk, or no weight files have landed yet.
+    /// Used by the management UI so users can see and delete stuck downloads.
+    private static func isPartialModelDirectory(_ dir: URL) -> Bool {
+        guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path) else {
+            return false
+        }
+        guard let contents = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
+            return false
+        }
+        let hasIncomplete = contents.contains { $0.pathExtension == "incomplete" }
+        let hasWeights = contents.contains { $0.pathExtension == "safetensors" || $0.pathExtension == "gguf" }
+        return hasIncomplete || !hasWeights
     }
 
     /// Resolve a model directory, checking mlx-models/ first then the Hub cache
@@ -507,10 +552,19 @@ public class MLXModelDownloader: ObservableObject {
         return Self.resolveModelDirectory(modelName)?.path
     }
 
-    /// List all downloaded model directories
+    /// List all downloaded model directories. Partial downloads are included with
+    /// " • Partial" in the size string so the UI can show them and let the user
+    /// delete + retry. Loaders (resolveModelDirectory / isModelDownloaded) still
+    /// reject partials.
     public func listDownloadedModels() -> [(name: String, size: String)] {
         var seen = Set<String>()
         var results: [(name: String, size: String)] = []
+
+        func entry(name: String, dir: URL, partial: Bool) -> (name: String, size: String) {
+            let totalSize = Self.directorySize(dir)
+            let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(totalSize), countStyle: .file)
+            return (name: name, size: partial ? "\(sizeStr) • Partial" : sizeStr)
+        }
 
         // Scan mlx-models/ (symlinks)
         if let contents = try? FileManager.default.contentsOfDirectory(
@@ -520,12 +574,14 @@ public class MLXModelDownloader: ObservableObject {
         ) {
             for url in contents {
                 let resolved = url.resolvingSymlinksInPath()
-                guard Self.isCompleteModelDirectory(resolved) else { continue }
                 let name = url.lastPathComponent
-                seen.insert(name)
-                let totalSize = Self.directorySize(resolved)
-                let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(totalSize), countStyle: .file)
-                results.append((name: name, size: sizeStr))
+                if Self.isCompleteModelDirectory(resolved) {
+                    seen.insert(name)
+                    results.append(entry(name: name, dir: resolved, partial: false))
+                } else if Self.isPartialModelDirectory(resolved) {
+                    seen.insert(name)
+                    results.append(entry(name: name, dir: resolved, partial: true))
+                }
             }
         }
 
@@ -537,11 +593,13 @@ public class MLXModelDownloader: ObservableObject {
                     for modelDir in models {
                         let name = modelDir.lastPathComponent
                         guard !seen.contains(name) else { continue }
-                        guard Self.isCompleteModelDirectory(modelDir) else { continue }
-                        seen.insert(name)
-                        let totalSize = Self.directorySize(modelDir)
-                        let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(totalSize), countStyle: .file)
-                        results.append((name: name, size: sizeStr))
+                        if Self.isCompleteModelDirectory(modelDir) {
+                            seen.insert(name)
+                            results.append(entry(name: name, dir: modelDir, partial: false))
+                        } else if Self.isPartialModelDirectory(modelDir) {
+                            seen.insert(name)
+                            results.append(entry(name: name, dir: modelDir, partial: true))
+                        }
                     }
                 }
             }
@@ -550,73 +608,194 @@ public class MLXModelDownloader: ObservableObject {
         return results
     }
 
-    /// Delete a downloaded model
+    /// Delete a downloaded model — handles symlink in mlx-models/, the registered
+    /// Hub cache path, AND falls back to scanning Hub cache org dirs by name so
+    /// partial downloads (which resolveModelDirectory rejects) can still be cleaned up.
     public func deleteModel(_ modelName: String) throws {
-        // Remove symlink in mlx-models/ if it exists
+        let fm = FileManager.default
+        var didDelete = false
+
+        // 1. Remove the symlink (or real dir) in mlx-models/
         let symlinkDir = Self.modelsDirectory.appendingPathComponent(modelName)
-        if FileManager.default.fileExists(atPath: symlinkDir.path) {
-            try FileManager.default.removeItem(at: symlinkDir)
+        if fm.fileExists(atPath: symlinkDir.path) {
+            try fm.removeItem(at: symlinkDir)
+            didDelete = true
         }
-        // Remove the actual model from Hub cache
-        if let resolved = Self.resolveModelDirectory(modelName) {
-            try FileManager.default.removeItem(at: resolved)
+
+        // 2. Remove the registry-known Hub cache path, if any
+        if let entry = MLXModelRegistry.availableModels.first(where: { $0.name == modelName }) {
+            let hubDir = Self.hubCacheDirectory.appendingPathComponent(entry.repoID)
+            if fm.fileExists(atPath: hubDir.path) {
+                try fm.removeItem(at: hubDir)
+                didDelete = true
+            }
+        }
+
+        // 3. Fallback: scan Hub cache org dirs for any folder with this name.
+        // Catches custom models and partial downloads (rejected by resolveModelDirectory).
+        if let orgs = try? fm.contentsOfDirectory(at: Self.hubCacheDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for orgDir in orgs {
+                let candidate = orgDir.appendingPathComponent(modelName)
+                if fm.fileExists(atPath: candidate.path) {
+                    try fm.removeItem(at: candidate)
+                    didDelete = true
+                }
+            }
+        }
+
+        if !didDelete {
+            throw MLXInferenceError.deleteFailed("No files found on disk for '\(modelName)'")
         }
     }
 
-    /// Download a model from HuggingFace Hub
+    /// Download a model from HuggingFace Hub.
+    ///
+    /// Concurrent calls for the same `modelName` are deduplicated — the second caller awaits the
+    /// in-flight task instead of starting a new one. The launched task is held in `downloadTasks`
+    /// so `cancelDownload(_:)` can cooperatively interrupt it (HubApi's URLSession-backed snapshot
+    /// honors Task cancellation). On failure, the error is recorded in `failedDownloads` so the
+    /// UI can offer a retry.
     public func downloadModel(repoID: String, modelName: String) async throws -> String {
         let destDir = Self.modelsDirectory.appendingPathComponent(modelName)
 
-        // If already downloaded, return the path
-        if FileManager.default.fileExists(atPath: destDir.appendingPathComponent("config.json").path) {
+        // Short-circuit if already fully downloaded
+        let resolved = destDir.resolvingSymlinksInPath()
+        if Self.isCompleteModelDirectory(resolved) {
             return destDir.path
+        }
+
+        // Dedup: if a download is already running for this model, await it
+        if let existing = await MainActor.run(body: { downloadTasks[modelName] }) {
+            return try await existing.value
         }
 
         await MainActor.run {
             activeDownloads[modelName] = 0.0
+            failedDownloads.removeValue(forKey: modelName)
+            lastRepoIDs[modelName] = repoID
         }
 
-        do {
-            // Use Hub library to snapshot-download the repo. This direct
-            // HubApi.snapshot() path streams continuous per-byte progress
-            // updates which is essential for multi-GB models like gemma-4-26b.
-            // We tried the `#hubDownloader()` macro briefly but it only
-            // reported progress per-file (Progress.fractionCompleted reset
-            // every shard), so multi-shard downloads looked stuck.
-            let hub = HubApi()
-            let repo = Hub.Repo(id: repoID)
-            let localURL = try await hub.snapshot(from: repo, matching: [
-                "*.safetensors", "*.json", "tokenizer.*", "*.txt", "*.model"
-            ]) { progress in
-                Task { @MainActor in
-                    self.activeDownloads[modelName] = progress.fractionCompleted
+        let task = Task<String, Error> { [weak self] in
+            guard let self = self else { throw CancellationError() }
+            do {
+                // Use Hub library to snapshot-download the repo. The direct
+                // HubApi.snapshot() path streams continuous per-byte progress,
+                // which is essential for multi-GB models. URLSession's async APIs
+                // honor Task.cancel(), so cancelDownload() interrupts the in-flight requests.
+                // Passing the user's stored HF token (if any) lets gated repos download.
+                let hub = HubApi(hfToken: Self.huggingFaceToken)
+                let repo = Hub.Repo(id: repoID)
+                let localURL = try await hub.snapshot(from: repo, matching: [
+                    "*.safetensors", "*.json", "tokenizer.*", "*.txt", "*.model"
+                ]) { progress in
+                    Task { @MainActor in
+                        self.activeDownloads[modelName] = progress.fractionCompleted
+                    }
                 }
-            }
 
-            // Move/link to our models directory if needed
-            if localURL.path != destDir.path {
-                // The Hub library downloads to its own cache location
-                // We'll just track where it put things
-                // Create a symlink or copy the config for reference
-                if !FileManager.default.fileExists(atPath: destDir.path) {
+                try Task.checkCancellation()
+
+                if localURL.path != destDir.path,
+                   !FileManager.default.fileExists(atPath: destDir.path) {
                     try FileManager.default.createSymbolicLink(at: destDir, withDestinationURL: localURL)
                 }
+
+                Self.ensureChatTemplate(at: destDir.resolvingSymlinksInPath())
+
+                await MainActor.run {
+                    self.activeDownloads.removeValue(forKey: modelName)
+                    self.downloadTasks.removeValue(forKey: modelName)
+                }
+                return destDir.path
+
+            } catch is CancellationError {
+                // Cancellation cleanup: wipe partial files so the slot is clean for a retry
+                try? self.deleteModel(modelName)
+                await MainActor.run {
+                    self.activeDownloads.removeValue(forKey: modelName)
+                    self.downloadTasks.removeValue(forKey: modelName)
+                    // Don't record cancellation as a failure — the user asked for it
+                    self.failedDownloads.removeValue(forKey: modelName)
+                }
+                throw CancellationError()
+            } catch let urlErr as URLError where urlErr.code == .cancelled {
+                try? self.deleteModel(modelName)
+                await MainActor.run {
+                    self.activeDownloads.removeValue(forKey: modelName)
+                    self.downloadTasks.removeValue(forKey: modelName)
+                    self.failedDownloads.removeValue(forKey: modelName)
+                }
+                throw CancellationError()
+            } catch {
+                let message = error.localizedDescription
+                await MainActor.run {
+                    self.activeDownloads.removeValue(forKey: modelName)
+                    self.downloadTasks.removeValue(forKey: modelName)
+                    self.failedDownloads[modelName] = message
+                }
+                throw MLXInferenceError.downloadFailed(message)
             }
+        }
 
-            // Ensure the downloaded model has a chat template (some mlx-community models strip it)
-            Self.ensureChatTemplate(at: destDir.resolvingSymlinksInPath())
+        await MainActor.run { downloadTasks[modelName] = task }
+        return try await task.value
+    }
 
-            _ = await MainActor.run {
-                activeDownloads.removeValue(forKey: modelName)
-            }
+    /// Cancel an in-flight download. Cleans up any partial files left in mlx-models/ or the Hub
+    /// cache so the next attempt starts from a clean slate. Safe to call when no download is active.
+    @MainActor
+    public func cancelDownload(_ modelName: String) {
+        downloadTasks[modelName]?.cancel()
+        downloadTasks.removeValue(forKey: modelName)
+        activeDownloads.removeValue(forKey: modelName)
+        failedDownloads.removeValue(forKey: modelName)
+        // Cleanup partial files off the main thread — directory walks can be slow
+        Task.detached { [weak self] in
+            try? self?.deleteModel(modelName)
+        }
+    }
 
-            return destDir.path
+    /// Discard the recorded failure for `modelName` and remove any partial files. Use when the
+    /// user dismisses a failed download without retrying.
+    @MainActor
+    public func clearFailedDownload(_ modelName: String) {
+        failedDownloads.removeValue(forKey: modelName)
+        activeDownloads.removeValue(forKey: modelName)
+        Task.detached { [weak self] in
+            try? self?.deleteModel(modelName)
+        }
+    }
 
-        } catch {
-            _ = await MainActor.run {
-                activeDownloads.removeValue(forKey: modelName)
-            }
-            throw MLXInferenceError.downloadFailed(error.localizedDescription)
+    /// Validate a Hugging Face access token by calling /api/whoami-v2. Returns the username
+    /// on success; throws with an HF-side error message on failure (bad token, network, etc).
+    /// Used by the settings UI's "Validate" button.
+    public static func validateHuggingFaceToken(_ token: String) async throws -> String {
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw MLXInferenceError.downloadFailed("Token is empty")
+        }
+        let hub = HubApi(hfToken: trimmed)
+        let info = try await hub.whoami()
+        // whoami returns a Config with the HF user info. `name` is the canonical field.
+        if let name = info.name?.string() { return name }
+        return "Authenticated"
+    }
+
+    /// Retry a previously-failed download. Uses the repo ID from the last attempt if known,
+    /// otherwise looks up the registry. Cleans any partial files first, then restarts.
+    @MainActor
+    public func retryDownload(_ modelName: String) {
+        let repoID = lastRepoIDs[modelName]
+            ?? MLXModelRegistry.availableModels.first(where: { $0.name == modelName })?.repoID
+        guard let repoID = repoID else {
+            failedDownloads[modelName] = "Cannot retry: original repo ID is no longer known"
+            return
+        }
+        failedDownloads.removeValue(forKey: modelName)
+        Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self = self else { return }
+            try? self.deleteModel(modelName)
+            _ = try? await self.downloadModel(repoID: repoID, modelName: modelName)
         }
     }
 

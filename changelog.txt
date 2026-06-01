@@ -1,6 +1,22 @@
 Ari Changelog
 =============
 
+v5.4.0 (2026-06-01)
+--------------------
++ Cancel + retry buttons for in-flight model downloads (cleans up partial files on cancel)
++ Hugging Face access token support for gated model downloads (Gemma, Llama, etc.)
+  - Token entry, save, and validate via /api/whoami-v2 from Model Management
+  - Stored in iCloud Keychain; syncs across signed-in devices
++ Live filesystem watcher on the model directories — list updates when models are added or deleted externally
++ Pending Custom Downloads section surfaces in-flight and failed custom-URL downloads after the sheet closes
++ Refresh button in Model Management title bar to force-rescan disk
+* Delete-model action now also cleans the Hugging Face cache directory and partial download dirs
+* List of downloaded models now flags partials with " * Partial" so they can be cleaned up
+* Queued-prompt bar: per-conversation queue that drains automatically after each response
+- Fixed silent no-op when deleting Hub-cache-only models (was looking only at mlx-models/ symlink)
+- Fixed downloaded-models list never refreshing on delete failure
+- Fixed partially-downloaded model directories appearing as fully downloaded
+
 v5.0.0 (2026-03-31)
 --------------------
 + MAJOR: Migrated local model inference from llama.cpp to Apple MLX Swift

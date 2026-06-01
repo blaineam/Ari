@@ -635,6 +635,15 @@ struct ChatView: View {
     @State private var conversationsLoading: Set<UUID> = []
     private let maxParallelConversations = 8
 
+    // Per-conversation queue of prompts the user submitted while the bot was already responding.
+    // Each item drains automatically when the active response finishes.
+    @State private var queuedPrompts: [UUID: [QueuedPromptItem]] = [:]
+
+    struct QueuedPromptItem: Identifiable, Equatable {
+        let id: UUID
+        var text: String
+    }
+
     // NOTE: Template and repeat execution progress tracking moved to ChatModel
     // This ensures progress persists across view recreations during model reloads
     // Access via: chatModel.templateExecutionProgress, chatModel.pausedTemplateExecutions, etc.
@@ -3168,6 +3177,56 @@ struct ChatView: View {
     // MARK: - Remote Session Bar (Collapsible)
 
     @ViewBuilder
+    private func queuedPromptsBar(conversationID: UUID, items: [QueuedPromptItem]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items) { item in
+                    HStack(spacing: 6) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                        Text(item.text)
+                            .font(.system(size: 13))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: 240, alignment: .leading)
+                        Button(action: {
+                            editQueuedPrompt(item.id, for: conversationID)
+                        }) {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Edit this queued prompt")
+                        Button(action: {
+                            removeQueuedPrompt(item.id, for: conversationID)
+                        }) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Remove this queued prompt")
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14)
+                            .fill(Color.secondary.opacity(0.15))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .strokeBorder(Color.secondary.opacity(0.25), lineWidth: 0.5)
+                    )
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    @ViewBuilder
     private func remoteSessionBar(targetDeviceID: String) -> some View {
         let deviceName = AriHelpersRegistry.shared.registeredDevices.first(where: { $0.id == targetDeviceID })?.name ?? "Remote Device"
         let hasWorkspace = chatModel.current?.remoteDispatchWorkspacePath != nil
@@ -4166,6 +4225,15 @@ struct ChatView: View {
 
             // Remote tool approval cards are now shown inline at the bottom of the conversation scroll view
 
+            // Queued prompts — shown above the input when the user has stacked prompts
+            // for the bot to pick up after the current response finishes.
+            if let currentConvID = chatModel.current?.id,
+               let queue = queuedPrompts[currentConvID],
+               !queue.isEmpty {
+                queuedPromptsBar(conversationID: currentConvID, items: queue)
+                    .padding(.bottom, 6)
+            }
+
             HStack(spacing: 8) {
                 TextField(codeSessionPlaceholder, text: $inputText, axis: .vertical)
                     .lineLimit(1...10)
@@ -4178,7 +4246,18 @@ struct ChatView: View {
                     .onSubmit {
                         withAnimation {
                             isDrawerOpen = false
-                            if loading {
+                            let hasText = !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            if isCurrentConversationProcessing() && hasText,
+                               let convID = chatModel.current?.id,
+                               chatModel.current?.remoteDispatchIsSticky != true {
+                                // Bot is responding — enqueue this prompt for when it finishes.
+                                let pending = inputText
+                                inputText = ""
+                                enqueuePrompt(pending, for: convID)
+                                #if os(macOS)
+                                inputFocused = true
+                                #endif
+                            } else if loading {
                                 stop()
                             } else if chatModel.current?.remoteDispatchIsSticky == true,
                                       let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
@@ -4275,8 +4354,19 @@ struct ChatView: View {
                         let isBotWorking = chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false
                         let isSpeaking = isTTSSpeaking || speechManager.isSpeaking
                         let isCurrentConversationProcessing = isGloballyProcessing || isBotWorking || isSpeaking
+                        let hasText = !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-                        if isCurrentConversationProcessing {
+                        if isCurrentConversationProcessing && hasText,
+                           let convID = chatModel.current?.id,
+                           chatModel.current?.remoteDispatchIsSticky != true {
+                            // Bot is responding — enqueue this prompt for when it finishes.
+                            let pending = inputText
+                            inputText = ""
+                            enqueuePrompt(pending, for: convID)
+                            #if os(macOS)
+                            inputFocused = true
+                            #endif
+                        } else if isCurrentConversationProcessing {
                             stop()
                         } else if chatModel.current?.remoteDispatchIsSticky == true,
                                   let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
@@ -4305,8 +4395,10 @@ struct ChatView: View {
                     // Include both tracked state and actual synthesizer state for reliability
                     let isSpeaking = isTTSSpeaking || speechManager.isSpeaking
                     let isCurrentConversationProcessing = isGloballyProcessing || isBotWorking || isSpeaking
+                    let hasText = !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    let willEnqueue = isCurrentConversationProcessing && hasText && chatModel.current?.remoteDispatchIsSticky != true
 
-                    Image(systemName: isCurrentConversationProcessing ? "stop.fill" : (chatModel.current?.remoteDispatchIsSticky == true ? "antenna.radiowaves.left.and.right" : "paperplane.fill"))
+                    Image(systemName: willEnqueue ? "text.badge.plus" : (isCurrentConversationProcessing ? "stop.fill" : (chatModel.current?.remoteDispatchIsSticky == true ? "antenna.radiowaves.left.and.right" : "paperplane.fill")))
                         .font(.system(size: 20))
                         .foregroundColor(.white)
                         .padding(10)
@@ -7541,8 +7633,16 @@ struct ChatView: View {
             if !self.TTS && !self.speechManager.isSpeaking && self.voiceManager.conversationMode {
                 self.voiceManager.resumeListeningInConversationMode()
             }
+
+            // Drain the next queued prompt for this conversation, if any.
+            // Run on the next runloop tick so loading-state UI settles first.
+            if let convID = finalTargetID {
+                DispatchQueue.main.async {
+                    self.drainNextQueuedPromptIfPossible(for: convID)
+                }
+            }
         }
-        
+
         #if os(iOS)
         updateIdleTimerState()
         #endif
@@ -9188,6 +9288,70 @@ struct ChatView: View {
         print("📤 Queued \(prompts.count) prompt(s) for remote dispatch to device: \(deviceID ?? "any") using \(modelProvider)/\(modelID), images: \(compressedImages?.count ?? 0)")
     }
 
+    // MARK: - Prompt queue helpers
+
+    /// Returns whether the currently-viewed conversation has an active response in flight.
+    private func isCurrentConversationProcessing() -> Bool {
+        guard let convID = chatModel.current?.id else { return false }
+        let isGloballyProcessing = loading && responseTargetConversationID == convID
+        let isBotWorking = conversationBots[convID]?.working ?? false
+        return isGloballyProcessing || isBotWorking
+    }
+
+    /// Append a prompt to the per-conversation queue.
+    private func enqueuePrompt(_ text: String, for conversationID: UUID) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let item = QueuedPromptItem(id: UUID(), text: text)
+        var queue = queuedPrompts[conversationID] ?? []
+        queue.append(item)
+        queuedPrompts[conversationID] = queue
+        print("📝 Enqueued prompt for conversation \(conversationID): \(text.prefix(40))")
+    }
+
+    /// Remove a queued prompt (cross button).
+    private func removeQueuedPrompt(_ itemID: UUID, for conversationID: UUID) {
+        guard var queue = queuedPrompts[conversationID] else { return }
+        queue.removeAll { $0.id == itemID }
+        if queue.isEmpty {
+            queuedPrompts.removeValue(forKey: conversationID)
+        } else {
+            queuedPrompts[conversationID] = queue
+        }
+    }
+
+    /// Move a queued prompt back into the input field for editing (pencil button).
+    private func editQueuedPrompt(_ itemID: UUID, for conversationID: UUID) {
+        guard let item = queuedPrompts[conversationID]?.first(where: { $0.id == itemID }) else { return }
+        inputText = item.text
+        removeQueuedPrompt(itemID, for: conversationID)
+        inputFocused = true
+    }
+
+    /// Pop and send the next queued prompt for the given conversation, if any.
+    /// Only fires when the user is still viewing the same conversation.
+    private func drainNextQueuedPromptIfPossible(for conversationID: UUID) {
+        guard chatModel.current?.id == conversationID else { return }
+        guard var queue = queuedPrompts[conversationID], !queue.isEmpty else { return }
+        let next = queue.removeFirst()
+        if queue.isEmpty {
+            queuedPrompts.removeValue(forKey: conversationID)
+        } else {
+            queuedPrompts[conversationID] = queue
+        }
+        // Only auto-send if the input is empty — don't clobber something the user just started typing.
+        if inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            inputText = next.text
+            print("▶️ Draining queued prompt for conversation \(conversationID): \(next.text.prefix(40))")
+            queryLLM()
+        } else {
+            // Input has new content — put the queued item back at the head so the user can decide.
+            var restoredQueue = queuedPrompts[conversationID] ?? []
+            restoredQueue.insert(next, at: 0)
+            queuedPrompts[conversationID] = restoredQueue
+        }
+    }
+
     func queryLLM() {
         print("🟢 queryLLM() called - inputText: \(inputText.prefix(50)), current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
         print("🟢 conversationsLoading: \(conversationsLoading.map { $0.uuidString })")
@@ -9441,7 +9605,12 @@ struct ChatView: View {
             // Only affect UI state for direct user submissions, not background executions
             if !isBackgroundExecution {
                 await MainActor.run {
+                    #if os(macOS)
+                    // Keep focus in the prompt field so the user can type the next prompt immediately
+                    self.inputFocused = true
+                    #else
                     self.inputFocused = false
+                    #endif
                 }
             }
 

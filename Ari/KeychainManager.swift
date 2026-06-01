@@ -186,6 +186,9 @@ extension KeychainManager {
     public static let bedrockSessionToken = "ari-bedrock-session-token"
     public static let bedrockAPIKey = "ari-bedrock-api-key"
 
+    // Hugging Face — user access token used for downloading gated models
+    public static let huggingFaceTokenKey = "ari-huggingface-token"
+
     // Encryption
     public static let encryptionPassphraseKey = "ari-encryption-passphrase"
     public static let encryptionPassphraseHistoryKey = "ari-encryption-passphrase-history"

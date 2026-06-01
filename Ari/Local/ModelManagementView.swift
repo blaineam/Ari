@@ -23,6 +23,14 @@ struct ModelManagementView: View {
     @State private var paramTuningModelName = ""
     @State private var showingMmprojPicker = false
     @State private var modelForMmprojAssociation = ""
+    @State private var showingDeleteError = false
+    @State private var deleteErrorMessage = ""
+    @State private var hfTokenInput: String = ""
+    @State private var hfTokenIsSaved: Bool = false
+    @State private var hfTokenStatus: String? = nil  // "Saved as @username", "Invalid token", etc.
+    @State private var hfTokenStatusIsError: Bool = false
+    @State private var hfTokenValidating: Bool = false
+    @StateObject private var dirObserver = ModelsDirectoryObserver()
     @AppStorage("AppIntentsModel") private var appIntentsModel: String = "gemma-4-e2b-it-4bit"
     @ObservedObject private var mmprojManager = LlamaMultimodalManager.shared
     // MLX models from mlx-community on HuggingFace (all repo IDs verified)
@@ -80,9 +88,17 @@ struct ModelManagementView: View {
                 Text("Model Management")
                     .font(.title2)
                     .fontWeight(.semibold)
-                
+
                 Spacer()
-                
+
+                Button {
+                    loadDownloadedModels()
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .help("Re-scan the on-disk model directories")
+
                 Button("Done") {
                     dismiss()
                 }
@@ -98,7 +114,11 @@ struct ModelManagementView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     downloadedModelsSection
+                    if !pendingCustomDownloadNames.isEmpty {
+                        pendingCustomDownloadsSection
+                    }
                     availableModelsSection
+                    huggingFaceTokenSection
                     customModelSection
                     // Download progress is shown inline with download buttons
 
@@ -110,6 +130,10 @@ struct ModelManagementView: View {
         }
         .frame(minWidth: 600, idealWidth: 700, maxWidth: 800, minHeight: 500, idealHeight: 600)
         .onAppear {
+            loadDownloadedModels()
+            loadHuggingFaceTokenState()
+        }
+        .onChange(of: dirObserver.changeToken) { _, _ in
             loadDownloadedModels()
         }
         .alert("Download Model", isPresented: $showingDownloadAlert) {
@@ -123,6 +147,11 @@ struct ModelManagementView: View {
             }
         } message: {
             Text("Download \(modelToDownload)? This may take several minutes and use significant storage space.")
+        }
+        .alert("Delete Failed", isPresented: $showingDeleteError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(deleteErrorMessage)
         }
         .sheet(isPresented: $showingCustomURLSheet) {
             PrivacyBlurWrapper {
@@ -374,6 +403,29 @@ struct ModelManagementView: View {
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                         .frame(width: 35)
+                                    Button {
+                                        downloader.cancelDownload(model.name)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundColor(.secondary)
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+                            } else if downloader.failedDownloads[model.name] != nil {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundColor(.orange)
+                                    Button {
+                                        downloader.retryDownload(model.name)
+                                    } label: {
+                                        Image(systemName: "arrow.clockwise")
+                                    }
+                                    Button {
+                                        downloader.clearFailedDownload(model.name)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundColor(.secondary)
+                                    }
                                 }
                             } else if downloadedModels.contains(where: { $0.name == model.name }) {
                                 Text("Downloaded")
@@ -391,6 +443,50 @@ struct ModelManagementView: View {
                     }
                 }
                 
+                Section("Hugging Face Access Token") {
+                    SecureField(hfTokenIsSaved ? "Enter a new token to replace the saved one" : "hf_...", text: $hfTokenInput)
+                        #if os(iOS)
+                        .autocapitalization(.none)
+                        #endif
+                        .disableAutocorrection(true)
+
+                    HStack {
+                        Button("Save") { saveHuggingFaceToken() }
+                            .disabled(hfTokenInput.isEmpty || hfTokenValidating)
+                        Spacer()
+                        Button("Validate") { validateHuggingFaceToken() }
+                            .disabled((hfTokenInput.isEmpty && !hfTokenIsSaved) || hfTokenValidating)
+                        if hfTokenIsSaved {
+                            Spacer()
+                            Button(role: .destructive) { clearHuggingFaceToken() } label: { Text("Clear") }
+                                .disabled(hfTokenValidating)
+                        }
+                    }
+
+                    HStack {
+                        if hfTokenValidating {
+                            ProgressView().scaleEffect(0.7)
+                            Text("Validating…").font(.caption).foregroundColor(.secondary)
+                        } else if hfTokenIsSaved {
+                            Label("Token saved", systemImage: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundColor(.green)
+                        } else {
+                            Text("No token configured").font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+
+                    if let status = hfTokenStatus {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundColor(hfTokenStatusIsError ? .red : .green)
+                    }
+
+                    Text("Required for gated repos like Gemma. Create one at huggingface.co/settings/tokens (read scope is enough). Stored in the iCloud Keychain.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
                 Section("Custom Model") {
                     Button {
                         showingCustomURLSheet = true
@@ -410,10 +506,21 @@ struct ModelManagementView: View {
                 // Download progress is shown inline with the download buttons
             }
             .navigationTitle("Model Management")
-            .navigationBarItems(trailing: Button("Done") {
-                dismiss()
-            })
+            .navigationBarItems(
+                leading: Button {
+                    loadDownloadedModels()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                },
+                trailing: Button("Done") {
+                    dismiss()
+                }
+            )
             .onAppear {
+                loadDownloadedModels()
+                loadHuggingFaceTokenState()
+            }
+            .onChange(of: dirObserver.changeToken) { _, _ in
                 loadDownloadedModels()
             }
             .alert("Download Model", isPresented: $showingDownloadAlert) {
@@ -427,6 +534,11 @@ struct ModelManagementView: View {
                 }
             } message: {
                 Text("Download \(modelToDownload)? This may take several minutes and use significant storage space.")
+            }
+            .alert("Delete Failed", isPresented: $showingDeleteError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(deleteErrorMessage)
             }
             .sheet(isPresented: $showingCustomURLSheet) {
                 PrivacyBlurWrapper {
@@ -763,7 +875,6 @@ struct ModelManagementView: View {
                         .font(.system(.body, design: .monospaced))
                     Spacer()
                     if let progress = downloader.activeDownloads[model.0] {
-                        // Show download progress for this specific model
                         HStack(spacing: 8) {
                             ProgressView(value: progress)
                                 .progressViewStyle(LinearProgressViewStyle())
@@ -772,6 +883,37 @@ struct ModelManagementView: View {
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                                 .frame(width: 40)
+                            Button {
+                                downloader.cancelDownload(model.0)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Cancel download and remove partial files")
+                        }
+                    } else if let failure = downloader.failedDownloads[model.0] {
+                        HStack(spacing: 8) {
+                            Label("Failed", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                                .help(failure)
+                            Button {
+                                downloader.retryDownload(model.0)
+                            } label: {
+                                Label("Retry", systemImage: "arrow.clockwise")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Retry download")
+                            Button {
+                                downloader.clearFailedDownload(model.0)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Dismiss and clean up partial files")
                         }
                     } else if downloadedModels.contains(where: { $0.name == model.0 }) {
                         Label("Downloaded", systemImage: "checkmark.circle.fill")
@@ -796,6 +938,74 @@ struct ModelManagementView: View {
         }
     }
     
+    private var huggingFaceTokenSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Hugging Face Access Token")
+                .font(.headline)
+                .padding(.horizontal)
+
+            VStack(alignment: .leading, spacing: 8) {
+                SecureField(hfTokenIsSaved ? "Enter a new token to replace the saved one" : "hf_...", text: $hfTokenInput)
+                    .textFieldStyle(.roundedBorder)
+                    .disableAutocorrection(true)
+
+                HStack(spacing: 8) {
+                    Button("Save") {
+                        saveHuggingFaceToken()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(hfTokenInput.isEmpty || hfTokenValidating)
+
+                    Button("Validate") {
+                        validateHuggingFaceToken()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled((hfTokenInput.isEmpty && !hfTokenIsSaved) || hfTokenValidating)
+
+                    if hfTokenIsSaved {
+                        Button(role: .destructive) {
+                            clearHuggingFaceToken()
+                        } label: {
+                            Text("Clear")
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(hfTokenValidating)
+                    }
+
+                    if hfTokenValidating {
+                        ProgressView().scaleEffect(0.7)
+                    }
+
+                    Spacer()
+
+                    if hfTokenIsSaved {
+                        Label("Token saved", systemImage: "checkmark.circle.fill")
+                            .font(.caption)
+                            .foregroundColor(.green)
+                    } else {
+                        Text("No token configured")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                if let status = hfTokenStatus {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundColor(hfTokenStatusIsError ? .red : .green)
+                }
+
+                Text("Required for gated repos like Gemma. Create one at huggingface.co/settings/tokens (read scope is enough). Stored in the iCloud Keychain.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding()
+            .background(Color.secondary.opacity(0.1))
+            .cornerRadius(8)
+            .padding(.horizontal)
+        }
+    }
+
     private var customModelSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Custom Model")
@@ -922,8 +1132,19 @@ struct ModelManagementView: View {
                 }), let progress = downloader.activeDownloads[customDownloadName] {
                     Section("Download Progress") {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Downloading \(customDownloadName.replacingOccurrences(of: ".gguf", with: ""))...")
-                                .font(.subheadline)
+                            HStack {
+                                Text("Downloading \(customDownloadName.replacingOccurrences(of: ".gguf", with: ""))...")
+                                    .font(.subheadline)
+                                Spacer()
+                                Button {
+                                    downloader.cancelDownload(customDownloadName)
+                                } label: {
+                                    Label("Cancel", systemImage: "xmark.circle.fill")
+                                        .labelStyle(.iconOnly)
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Cancel download and remove partial files")
+                            }
                             ProgressView(value: progress)
                                 .progressViewStyle(LinearProgressViewStyle())
                             Text("\(Int(progress * 100))%")
@@ -932,7 +1153,7 @@ struct ModelManagementView: View {
                         }
                     }
                 }
-                
+
                 Section {
                     Text("Enter a HuggingFace repo ID (e.g., mlx-community/model-name) or a direct download URL. MLX models from mlx-community are recommended for best performance on Apple Silicon.")
                         .font(.caption)
@@ -944,8 +1165,143 @@ struct ModelManagementView: View {
         }
         .frame(width: 500, height: 350)
     }
+
+    /// Names of in-flight or failed downloads that aren't part of the curated available list —
+    /// i.e. custom-URL downloads. Surfaced as a separate section so the user can manage them
+    /// after the custom-URL sheet closes.
+    private var pendingCustomDownloadNames: [String] {
+        let knownNames = Set(availableModels.map { $0.0 })
+        var names = Set<String>()
+        for key in downloader.activeDownloads.keys where !knownNames.contains(key) {
+            names.insert(key)
+        }
+        for key in downloader.failedDownloads.keys where !knownNames.contains(key) {
+            names.insert(key)
+        }
+        return names.sorted()
+    }
+
+    private var pendingCustomDownloadsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Pending Custom Downloads")
+                .font(.headline)
+                .padding(.horizontal)
+
+            ForEach(pendingCustomDownloadNames, id: \.self) { name in
+                HStack {
+                    Text(name)
+                        .font(.system(.body, design: .monospaced))
+                    Spacer()
+                    if let progress = downloader.activeDownloads[name] {
+                        ProgressView(value: progress)
+                            .progressViewStyle(LinearProgressViewStyle())
+                            .frame(width: 100)
+                        Text("\(Int(progress * 100))%")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .frame(width: 40)
+                        Button {
+                            downloader.cancelDownload(name)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Cancel download and remove partial files")
+                    } else if let failure = downloader.failedDownloads[name] {
+                        Label("Failed", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                            .help(failure)
+                        Button {
+                            downloader.retryDownload(name)
+                        } label: {
+                            Label("Retry", systemImage: "arrow.clockwise")
+                                .labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.borderless)
+                        Button {
+                            downloader.clearFailedDownload(name)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(Color.secondary.opacity(0.1))
+                .cornerRadius(8)
+            }
+        }
+    }
     #endif
     
+    private func loadHuggingFaceTokenState() {
+        hfTokenIsSaved = KeychainManager.shared.exists(forKey: KeychainManager.huggingFaceTokenKey)
+        hfTokenInput = ""
+        hfTokenStatus = nil
+        hfTokenStatusIsError = false
+    }
+
+    private func saveHuggingFaceToken() {
+        let trimmed = hfTokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let ok = KeychainManager.shared.setString(trimmed, forKey: KeychainManager.huggingFaceTokenKey)
+        if ok {
+            hfTokenIsSaved = true
+            hfTokenInput = ""
+            hfTokenStatusIsError = false
+            hfTokenStatus = "Token saved"
+        } else {
+            hfTokenStatusIsError = true
+            hfTokenStatus = "Failed to save token to Keychain"
+        }
+    }
+
+    private func clearHuggingFaceToken() {
+        _ = KeychainManager.shared.delete(forKey: KeychainManager.huggingFaceTokenKey)
+        hfTokenIsSaved = false
+        hfTokenInput = ""
+        hfTokenStatusIsError = false
+        hfTokenStatus = "Token cleared"
+    }
+
+    /// Validate by calling whoami. Uses the typed-in token if present, otherwise the saved one.
+    private func validateHuggingFaceToken() {
+        let typed = hfTokenInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tokenToTest: String?
+        if !typed.isEmpty {
+            tokenToTest = typed
+        } else {
+            tokenToTest = MLXModelDownloader.huggingFaceToken
+        }
+        guard let token = tokenToTest, !token.isEmpty else {
+            hfTokenStatusIsError = true
+            hfTokenStatus = "Nothing to validate — enter a token or save one first"
+            return
+        }
+        hfTokenValidating = true
+        hfTokenStatus = nil
+        Task {
+            do {
+                let user = try await MLXModelDownloader.validateHuggingFaceToken(token)
+                await MainActor.run {
+                    hfTokenStatusIsError = false
+                    hfTokenStatus = "Authenticated as @\(user)"
+                    hfTokenValidating = false
+                }
+            } catch {
+                await MainActor.run {
+                    hfTokenStatusIsError = true
+                    hfTokenStatus = "Validation failed: \(error.localizedDescription)"
+                    hfTokenValidating = false
+                }
+            }
+        }
+    }
+
     private func loadDownloadedModels() {
         var models: [(name: String, size: String)] = []
 
@@ -992,47 +1348,47 @@ struct ModelManagementView: View {
     }
     
     private func deleteModel(_ name: String) {
-        var deleted = false
+        var failureMessage: String?
 
-        // Try MLX models directory first (~/Documents/mlx-models/)
-        let modelDir = MLXModelDownloader.modelsDirectory.appendingPathComponent(name)
-        if FileManager.default.fileExists(atPath: modelDir.path) {
-            do {
-                try FileManager.default.removeItem(at: modelDir)
-                deleted = true
-            } catch {
-                print("Error deleting MLX model: \(error)")
-            }
-        }
-
-        // Try legacy GGUF files in ~/Documents/
-        if !deleted, name.hasSuffix(".gguf"),
+        if name.hasSuffix(".gguf"),
            let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            // Legacy GGUF lives directly under ~/Documents/
             let ggufPath = docsURL.appendingPathComponent(name)
             if FileManager.default.fileExists(atPath: ggufPath.path) {
                 do {
                     try FileManager.default.removeItem(at: ggufPath)
-                    deleted = true
                 } catch {
-                    print("Error deleting GGUF model: \(error)")
+                    failureMessage = error.localizedDescription
                 }
+            } else {
+                failureMessage = "No file found on disk for '\(name)'"
+            }
+        } else {
+            // MLX models: delegate to the centralized deleter so symlink + Hub
+            // cache + partial-download dirs all get cleaned up consistently.
+            do {
+                try MLXModelDownloader.shared.deleteModel(name)
+            } catch {
+                failureMessage = error.localizedDescription
             }
         }
 
-        if deleted {
-            loadDownloadedModels()
+        // Always refresh — on-disk state may have partially changed even on failure,
+        // and an unconditional refresh keeps the UI from going stale on silent errors.
+        loadDownloadedModels()
 
-            // If deleted model was selected, switch to default
-            if name == selectedLocalModel {
-                selectedLocalModel = MLXModelRegistry.bundledModelName
-                UserDefaults.standard.set(MLXModelRegistry.bundledModelName, forKey: "SelectedLocalModel")
-            }
+        if name == selectedLocalModel {
+            selectedLocalModel = MLXModelRegistry.bundledModelName
+            UserDefaults.standard.set(MLXModelRegistry.bundledModelName, forKey: "SelectedLocalModel")
+        }
+        if name == appIntentsModel {
+            appIntentsModel = MLXModelRegistry.bundledModelName
+            UserDefaults.standard.set(MLXModelRegistry.bundledModelName, forKey: "AppIntentsModel")
+        }
 
-            // If deleted model was the App Intents model, reset to bundled model
-            if name == appIntentsModel {
-                appIntentsModel = MLXModelRegistry.bundledModelName
-                UserDefaults.standard.set(MLXModelRegistry.bundledModelName, forKey: "AppIntentsModel")
-            }
+        if let message = failureMessage {
+            deleteErrorMessage = message
+            showingDeleteError = true
         }
     }
     
@@ -1369,5 +1725,91 @@ class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
         }
         // Call completion handler
         completionHandler?()
+    }
+}
+
+// MARK: - Models Directory Observer
+
+/// Watches mlx-models/ and the Hub cache for changes — new model dirs, deletions, and the
+/// per-shard renames that happen during a download. Bumps `changeToken` (debounced) so a
+/// `.onChange` on the publishing value in the view triggers a list refresh.
+///
+/// Why two layers of watching: mlx-models/ only sees symlink creation when a download completes.
+/// huggingface/models/ sees org-dir creation. The org subdirs themselves see per-file events
+/// during a download — but we don't need that for the list (progress is tracked separately),
+/// just enough granularity to notice new and deleted models.
+@MainActor
+final class ModelsDirectoryObserver: ObservableObject {
+    @Published private(set) var changeToken: Int = 0
+
+    private var sources: [DispatchSourceFileSystemObject] = []
+    private var watchedPaths: Set<String> = []
+    private var refreshWorkItem: DispatchWorkItem?
+
+    init() {
+        start()
+    }
+
+    deinit {
+        for src in sources { src.cancel() }
+    }
+
+    /// Open watches on every directory we care about. Safe to call repeatedly — re-runs after
+    /// a change so newly-created org dirs in the Hub cache get added to the watch list.
+    func start() {
+        // Cancel existing watches
+        for src in sources { src.cancel() }
+        sources.removeAll()
+        watchedPaths.removeAll()
+
+        let fm = FileManager.default
+        let mlxDir = MLXModelDownloader.modelsDirectory
+        let hubBase = MLXModelDownloader.hubCacheDirectory
+
+        // Make sure both exist so open() succeeds
+        try? fm.createDirectory(at: mlxDir, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: hubBase, withIntermediateDirectories: true)
+
+        var dirs: [URL] = [mlxDir, hubBase]
+        if let orgs = try? fm.contentsOfDirectory(at: hubBase, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
+            for url in orgs {
+                if (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                    dirs.append(url)
+                }
+            }
+        }
+
+        for dir in dirs {
+            watch(dir)
+        }
+    }
+
+    private func watch(_ dir: URL) {
+        guard !watchedPaths.contains(dir.path) else { return }
+        let fd = open(dir.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let src = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .delete, .rename, .extend],
+            queue: .main
+        )
+        src.setEventHandler { [weak self] in self?.scheduleRefresh() }
+        src.setCancelHandler { close(fd) }
+        src.resume()
+        sources.append(src)
+        watchedPaths.insert(dir.path)
+    }
+
+    /// Debounce — Hub may write many files per second during a download.
+    private func scheduleRefresh() {
+        refreshWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            self.changeToken &+= 1
+            // Re-run start() so new org dirs get added to the watch set
+            self.start()
+        }
+        refreshWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
     }
 }
