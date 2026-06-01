@@ -20,6 +20,7 @@ struct CodeSessionView: View {
     @State private var expandedToolResultIDs: Set<UUID> = []
     @State private var commandHistoryExpanded: Bool = true
     @State private var questionAnswers: [String] = []
+    @State private var manualEditTarget: ManualEditTarget?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -119,6 +120,12 @@ struct CodeSessionView: View {
                 }
             }
         }
+        .sheet(item: $manualEditTarget) { target in
+            ManualEditView(
+                workspaceManager: target.workspaceManager,
+                relativePath: target.relativePath
+            )
+        }
     }
 
     // MARK: - Workspace Section
@@ -144,6 +151,14 @@ struct CodeSessionView: View {
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                             Spacer()
+                            Button {
+                                openFileForManualEdit(in: url)
+                            } label: {
+                                Image(systemName: "pencil.line")
+                                    .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Edit a file in this workspace manually")
                             Button(action: {
                                 sessionManager.removeWorkspace(url, chatModel: chatModel)
                             }) {
@@ -1068,6 +1083,39 @@ Instructions and context for the agent...
         }
         return "\(count)"
     }
+
+    /// Open an NSOpenPanel scoped to `workspaceURL` so the user can pick a file to
+    /// edit between AI turns. Path validation goes through WorkspaceManager just
+    /// like the AI's tool calls — picking a file outside the workspace is rejected.
+    private func openFileForManualEdit(in workspaceURL: URL) {
+        guard let wsMgr = sessionManager.workspaceManager(for: workspaceURL) else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Open File in Workspace"
+        panel.message = "Pick any file inside \(workspaceURL.lastPathComponent) to edit"
+        panel.directoryURL = workspaceURL
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.begin { response in
+            guard response == .OK, let pickedURL = panel.urls.first else { return }
+            // Compute path relative to the workspace root.
+            let wsPath = workspaceURL.standardized.path
+            let pickedPath = pickedURL.standardized.path
+            guard pickedPath.hasPrefix(wsPath + "/") || pickedPath == wsPath else { return }
+            let rel = String(pickedPath.dropFirst(wsPath.count).drop { $0 == "/" })
+            guard !rel.isEmpty else { return }
+            DispatchQueue.main.async {
+                manualEditTarget = ManualEditTarget(workspaceManager: wsMgr, relativePath: rel)
+            }
+        }
+    }
+}
+
+/// Identifiable wrapper so we can drive `.sheet(item:)` with two payloads.
+struct ManualEditTarget: Identifiable {
+    let id = UUID()
+    let workspaceManager: WorkspaceManager
+    let relativePath: String
 }
 
 // MARK: - Command History Row

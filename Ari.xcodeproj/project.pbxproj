@@ -79,6 +79,7 @@
 		0DA924252E78C5B000912461 /* Ari.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0DA924242E78C5B000912461 /* Ari.icon */; };
 		0DAA11112FA7000100000001 /* GitDiffView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11102FA7000100000001 /* GitDiffView.swift */; };
 		0DAA11212FA8000100000001 /* ConversationSnapshotManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11202FA8000100000001 /* ConversationSnapshotManager.swift */; };
+		0DAA11312FA9000100000001 /* ManualEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11302FA9000100000001 /* ManualEditView.swift */; };
 		0DAA11202FA7100100000002 /* RemoteApprovalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */; };
 		0DAA11222FA7100100000003 /* RemoteCodeSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */; };
 		0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0DC330FA2F6382D80049BCD3 /* MediaStream */; };
@@ -205,6 +206,7 @@
 		0DA924242E78C5B000912461 /* Ari.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Ari.icon; sourceTree = "<group>"; };
 		0DAA11102FA7000100000001 /* GitDiffView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitDiffView.swift; sourceTree = "<group>"; };
 		0DAA11202FA8000100000001 /* ConversationSnapshotManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationSnapshotManager.swift; sourceTree = "<group>"; };
+		0DAA11302FA9000100000001 /* ManualEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualEditView.swift; sourceTree = "<group>"; };
 		0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteApprovalManager.swift; sourceTree = "<group>"; };
 		0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteCodeSessionState.swift; sourceTree = "<group>"; };
 		0DDC13C52F0274000066727E /* AriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -439,6 +441,7 @@
 				0D79B69E2F57A4A80025051D /* CodeSessionView.swift */,
 				0DAA11102FA7000100000001 /* GitDiffView.swift */,
 				0DAA11202FA8000100000001 /* ConversationSnapshotManager.swift */,
+				0DAA11302FA9000100000001 /* ManualEditView.swift */,
 				0D79B69F2F57A4A80025051D /* ShellExecutor.swift */,
 				0DFFAA012F5CB00100000001 /* FileVersionStore.swift */,
 				0DFFAA042F5CB00100000004 /* NotificationManager.swift */,
@@ -678,6 +681,7 @@
 				0D79B6AC2F57A4A80025051D /* CodeSessionView.swift in Sources */,
 				0DAA11112FA7000100000001 /* GitDiffView.swift in Sources */,
 				0DAA11212FA8000100000001 /* ConversationSnapshotManager.swift in Sources */,
+				0DAA11312FA9000100000001 /* ManualEditView.swift in Sources */,
 				0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */,
 				0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */,
 				0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */,

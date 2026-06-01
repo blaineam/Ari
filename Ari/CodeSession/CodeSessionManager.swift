@@ -176,6 +176,13 @@ class CodeSessionManager: ObservableObject {
     /// One WorkspaceManager per workspace URL
     private var workspaceManagers: [URL: WorkspaceManager] = [:]
 
+    /// Look up the WorkspaceManager for a given workspace URL. Returns nil if the
+    /// URL isn't an active workspace. Used by ManualEditView so it can read/write
+    /// through the same path the AI's tool calls use.
+    func workspaceManager(for url: URL) -> WorkspaceManager? {
+        return workspaceManagers[url]
+    }
+
     /// One ShellExecutor per workspace URL (uses that workspace as working directory)
     private var shellExecutors: [URL: ShellExecutor] = [:]
 
