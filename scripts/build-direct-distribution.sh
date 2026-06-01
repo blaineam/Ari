@@ -126,7 +126,15 @@ CURRENT_VER=$(xcodebuild -project "$XCODEPROJ" -scheme "$DIRECT_SCHEME" -configu
         END {gsub(/^[ \t]+|[ \t]+$/, "", mv); gsub(/^[ \t]+|[ \t]+$/, "", cv); print mv "/" cv}')
 [[ -n "$CURRENT_VER" && "$CURRENT_VER" != "/" ]] || die "could not read MARKETING_VERSION/CURRENT_PROJECT_VERSION from $DIRECT_SCHEME ($DIRECT_CONFIG)"
 
-EXISTING_APP=$(find "$DIRECT_EXPORT_DIR" -maxdepth 2 -name "*.app" 2>/dev/null | head -1)
+# EXISTING_APP probe — guarded for missing dir.
+# `find` on a non-existent dir exits non-zero, which combined with
+# `set -o pipefail` kills the parent shell. Skip the find entirely
+# when the dir doesn't exist (also the common case after a cache wipe).
+if [[ -d "$DIRECT_EXPORT_DIR" ]]; then
+    EXISTING_APP=$(find "$DIRECT_EXPORT_DIR" -maxdepth 2 -name "*.app" 2>/dev/null | head -1 || true)
+else
+    EXISTING_APP=""
+fi
 CACHE_HIT=0
 if [[ -n "$EXISTING_APP" && -d "$DIRECT_ARCHIVE" && "${FORCE_REBUILD:-0}" != "1" ]]; then
     CACHED_VER=$(cat "$CACHE_STAMP_FILE" 2>/dev/null || true)
