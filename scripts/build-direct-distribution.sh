@@ -55,6 +55,9 @@ BUILD_DIR="$PROJECT_DIR/build/local-ci"
 DIRECT_ARCHIVE="$BUILD_DIR/Ari-Direct.xcarchive"
 DIRECT_EXPORT_DIR="$BUILD_DIR/Ari-Direct-export"
 DIRECT_OPTS_PLIST="$BUILD_DIR/Ari-Direct-ExportOptions.plist"
+# Stamp file keyed to the source version that produced the cached archive. Lives next
+# to the archive (not inside it) so xcodebuild doesn't clobber it.
+CACHE_STAMP_FILE="$BUILD_DIR/.Ari-Direct.cache-version"
 LOGS_DIR="$BUILD_DIR/logs"
 mkdir -p "$BUILD_DIR" "$LOGS_DIR"
 
@@ -105,19 +108,45 @@ ok "publish:   $PUBLISH_PATH"
 # ---------------------------------------------------------------------------
 # 1+2. Archive + Export with Developer ID method
 #
-# If a previously-exported .app is still on disk, skip both steps so a failed
-# notarize/publish run can resume in seconds instead of redoing the ~10-min
-# archive. Set FORCE_REBUILD=1 to ignore the cache and start from scratch.
+# If a previously-exported .app is still on disk AND it was built from the same
+# MARKETING_VERSION/CURRENT_PROJECT_VERSION as the current source, skip both
+# steps so a failed notarize/publish run can resume in seconds. Mismatched
+# versions (e.g. a release-time version bump after a prior local build) force
+# a rebuild so we never ship stale binaries. Set FORCE_REBUILD=1 to ignore the
+# cache entirely.
 # ---------------------------------------------------------------------------
+
+# Read MARKETING_VERSION + CURRENT_PROJECT_VERSION from the project's
+# Release-Direct settings. This is what `xcodebuild archive` will stamp into
+# the produced Info.plist, so it's the right key for our cache.
+CURRENT_VER=$(xcodebuild -project "$XCODEPROJ" -scheme "$DIRECT_SCHEME" -configuration "$DIRECT_CONFIG" -showBuildSettings 2>/dev/null \
+    | awk -F' = ' '
+        /^[[:space:]]+MARKETING_VERSION = / {mv=$2}
+        /^[[:space:]]+CURRENT_PROJECT_VERSION = / {cv=$2}
+        END {gsub(/^[ \t]+|[ \t]+$/, "", mv); gsub(/^[ \t]+|[ \t]+$/, "", cv); print mv "/" cv}')
+[[ -n "$CURRENT_VER" && "$CURRENT_VER" != "/" ]] || die "could not read MARKETING_VERSION/CURRENT_PROJECT_VERSION from $DIRECT_SCHEME ($DIRECT_CONFIG)"
+
 EXISTING_APP=$(find "$DIRECT_EXPORT_DIR" -maxdepth 2 -name "*.app" 2>/dev/null | head -1)
+CACHE_HIT=0
 if [[ -n "$EXISTING_APP" && -d "$DIRECT_ARCHIVE" && "${FORCE_REBUILD:-0}" != "1" ]]; then
-    ok "reusing existing archive + export  (set FORCE_REBUILD=1 to redo)"
+    CACHED_VER=$(cat "$CACHE_STAMP_FILE" 2>/dev/null || true)
+    if [[ -n "$CACHED_VER" && "$CACHED_VER" == "$CURRENT_VER" ]]; then
+        CACHE_HIT=1
+    elif [[ -n "$CACHED_VER" ]]; then
+        warn "cached archive is for $CACHED_VER but source is now $CURRENT_VER — rebuilding"
+    else
+        warn "cached archive has no version stamp — rebuilding to avoid shipping stale binary"
+    fi
+fi
+
+if [[ "$CACHE_HIT" == "1" ]]; then
+    ok "reusing existing archive + export  ($CURRENT_VER, set FORCE_REBUILD=1 to redo)"
     ok "  archive: $DIRECT_ARCHIVE"
     ok "  app:     $EXISTING_APP"
     EXPORTED_APP="$EXISTING_APP"
 else
-    log "archive  (this is the slow step — full Release-Direct build)"
-    rm -rf "$DIRECT_ARCHIVE"
+    log "archive  (this is the slow step — full Release-Direct build, version $CURRENT_VER)"
+    rm -rf "$DIRECT_ARCHIVE" "$CACHE_STAMP_FILE"
     ARCHIVE_LOG="$LOGS_DIR/Ari-Direct-archive.log"
     if ! xcodebuild \
         -project "$XCODEPROJ" \
@@ -171,6 +200,11 @@ EOF
     EXPORTED_APP=$(find "$DIRECT_EXPORT_DIR" -maxdepth 2 -name "*.app" | head -1)
     [[ -n "$EXPORTED_APP" ]] || die "export ran but no .app was produced — see $EXPORT_LOG"
     ok "export ok  ($EXPORTED_APP)"
+
+    # Stamp the cache so the next run can detect version drift and re-archive.
+    # Written only after BOTH archive + export succeed so a half-finished cache
+    # doesn't get reused.
+    print -- "$CURRENT_VER" > "$CACHE_STAMP_FILE"
 fi
 
 # Sanity-check: must be Developer ID signed (notarytool will reject ad-hoc).
@@ -190,7 +224,187 @@ esac
 
 # ---------------------------------------------------------------------------
 # 3. Notarize + staple  (skippable for fast smoke-test runs)
+#
+# Apple's notarytool submit + --wait pipeline is flaky for ~GB uploads — we
+# see two distinct failure modes against the same network:
+#   (a) S3 abortedUpload mid-multipart (Apple-side InternalError)
+#   (b) HTTPError -1001 / -2102 on the post-upload status poll
+# In case (b), the submission is already accepted server-side; the client
+# just lost the connection. So on failure we:
+#   1. Extract the submission ID from the partial JSON output (if any).
+#   2. If we have an ID, poll `notarytool info <id>` directly until terminal
+#      status — recovers (b) without burning another upload.
+#   3. If no ID, the upload truly aborted; retry the whole submit.
+# Three submit attempts total before we give up.
 # ---------------------------------------------------------------------------
+
+# Extract a submission ID from notarytool's (potentially-partial) output.
+# notarytool prints {"id":"...","status":"...","message":"..."} on submit. Even
+# when --wait fails, the initial submit response may already be in the log.
+# Try a few formats: pure JSON, prose with embedded JSON, key-value table, and
+# — critically — error messages whose URL path embeds the submission ID
+# (e.g. https://.../notary/v2/submissions/<uuid>?).
+extract_submission_id() {
+    python3 - <<'PYEOF' "$1" 2>/dev/null || true
+import json, re, sys
+try:
+    txt = open(sys.argv[1]).read()
+except Exception:
+    sys.exit(0)
+# Pure JSON object?
+try:
+    obj = json.loads(txt)
+    if isinstance(obj, dict) and "id" in obj:
+        print(obj["id"]); sys.exit(0)
+except Exception:
+    pass
+# Embedded {"id":"..."}
+m = re.search(r'"id"\s*:\s*"([0-9a-fA-F-]{30,})"', txt)
+if m:
+    print(m.group(1)); sys.exit(0)
+# Tabular "id: <uuid>" from --output-format text
+m = re.search(r'^\s*id\s*[:=]\s*([0-9a-fA-F-]{30,})', txt, re.MULTILINE)
+if m:
+    print(m.group(1)); sys.exit(0)
+# URL in an error message: .../notary/v2/submissions/<uuid>
+m = re.search(r'/notary/v\d+/submissions/([0-9a-fA-F-]{30,})', txt)
+if m:
+    print(m.group(1)); sys.exit(0)
+PYEOF
+}
+
+extract_submission_status() {
+    python3 - <<'PYEOF' "$1" 2>/dev/null || true
+import json, re, sys
+try:
+    txt = open(sys.argv[1]).read()
+except Exception:
+    sys.exit(0)
+try:
+    obj = json.loads(txt)
+    if isinstance(obj, dict) and "status" in obj:
+        print(obj["status"]); sys.exit(0)
+except Exception:
+    pass
+m = re.search(r'"status"\s*:\s*"([^"]+)"', txt)
+if m:
+    print(m.group(1)); sys.exit(0)
+m = re.search(r'^\s*status\s*[:=]\s*([A-Za-z ]+)', txt, re.MULTILINE)
+if m:
+    print(m.group(1).strip()); sys.exit(0)
+PYEOF
+}
+
+# Poll an existing submission until it's terminal. Returns:
+#   0 = Accepted
+#   1 = Invalid/Rejected (terminal failure, no point retrying)
+#   2 = polling exhausted (caller may want to re-submit)
+poll_submission_until_terminal() {
+    local SUB_ID="$1"
+    local POLL_LOG="$LOGS_DIR/Ari-Direct-notarize-poll.log"
+    local MAX_POLLS=30  # ~30 min at 60s intervals
+    local i
+    for i in $(seq 1 $MAX_POLLS); do
+        if xcrun notarytool info "$SUB_ID" \
+            --key "$ASC_API_KEY_PATH" \
+            --key-id "$ASC_API_KEY_ID" \
+            --issuer "$ASC_API_ISSUER_ID" \
+            --output-format json >"$POLL_LOG" 2>&1
+        then
+            local STATUS
+            STATUS=$(extract_submission_status "$POLL_LOG")
+            case "$STATUS" in
+                Accepted)
+                    ok "  poll $i/$MAX_POLLS: $STATUS"
+                    return 0
+                    ;;
+                Invalid|Rejected)
+                    err "  poll $i/$MAX_POLLS: $STATUS"
+                    return 1
+                    ;;
+                *)
+                    log "  poll $i/$MAX_POLLS: ${STATUS:-(unknown)}"
+                    ;;
+            esac
+        else
+            warn "  poll $i/$MAX_POLLS: notarytool info errored, retrying"
+        fi
+        sleep 60
+    done
+    err "polling exhausted after $MAX_POLLS attempts"
+    return 2
+}
+
+notarize_with_retry() {
+    local SUBMIT_ZIP="$1"
+    local NOTARIZE_LOG="$2"
+    local MAX_ATTEMPTS=3
+    local attempt
+
+    for attempt in $(seq 1 $MAX_ATTEMPTS); do
+        log "notarytool submit (attempt $attempt/$MAX_ATTEMPTS, --wait --timeout 30m)"
+        local SUBMIT_OK=0
+        if xcrun notarytool submit "$SUBMIT_ZIP" \
+            --key "$ASC_API_KEY_PATH" \
+            --key-id "$ASC_API_KEY_ID" \
+            --issuer "$ASC_API_ISSUER_ID" \
+            --team-id "$TEAM_ID" \
+            --wait \
+            --timeout 30m \
+            --output-format json >"$NOTARIZE_LOG" 2>&1
+        then
+            SUBMIT_OK=1
+        fi
+
+        local STATUS
+        STATUS=$(extract_submission_status "$NOTARIZE_LOG")
+        if [[ "$SUBMIT_OK" == "1" && "$STATUS" == "Accepted" ]]; then
+            ok "notarize accepted (attempt $attempt)"
+            return 0
+        fi
+
+        local SUB_ID
+        SUB_ID=$(extract_submission_id "$NOTARIZE_LOG")
+
+        if [[ -n "$SUB_ID" ]]; then
+            warn "submit attempt $attempt failed (status=${STATUS:-?}) — submission $SUB_ID exists, polling"
+            local PR=0
+            poll_submission_until_terminal "$SUB_ID" || PR=$?
+            case "$PR" in
+                0)
+                    ok "notarize accepted (poll recovery on attempt $attempt)"
+                    return 0
+                    ;;
+                1)
+                    err "notarization terminally rejected — see developer log:"
+                    xcrun notarytool log "$SUB_ID" \
+                        --key "$ASC_API_KEY_PATH" \
+                        --key-id "$ASC_API_KEY_ID" \
+                        --issuer "$ASC_API_ISSUER_ID" \
+                        "$LOGS_DIR/Ari-Direct-notarize-detail.json" >&2 || true
+                    cat "$LOGS_DIR/Ari-Direct-notarize-detail.json" >&2 || true
+                    return 1
+                    ;;
+                *)
+                    warn "polling exhausted; re-submitting"
+                    ;;
+            esac
+        else
+            warn "submit attempt $attempt failed and no submission id was captured — upload likely aborted, re-submitting"
+            tail -20 "$NOTARIZE_LOG" >&2
+        fi
+
+        if [[ $attempt -lt $MAX_ATTEMPTS ]]; then
+            log "waiting 60s before next submit attempt"
+            sleep 60
+        fi
+    done
+
+    err "notarize failed after $MAX_ATTEMPTS attempts — see $NOTARIZE_LOG"
+    tail -40 "$NOTARIZE_LOG" >&2
+    return 1
+}
+
 if [[ "$SKIP_NOTARIZE" == "1" ]]; then
     warn "SKIP_NOTARIZE=1 — skipping notarize+staple (build is NOT publishable)"
 else
@@ -201,36 +415,10 @@ else
     # for codesign'd bundles to survive a round-trip through zip.
     ditto -c -k --keepParent --sequesterRsrc "$EXPORTED_APP" "$SUBMIT_ZIP"
 
-    log "notarytool submit  (waits for verdict — can take several minutes)"
     NOTARIZE_LOG="$LOGS_DIR/Ari-Direct-notarize.log"
-    if ! xcrun notarytool submit "$SUBMIT_ZIP" \
-        --key "$ASC_API_KEY_PATH" \
-        --key-id "$ASC_API_KEY_ID" \
-        --issuer "$ASC_API_ISSUER_ID" \
-        --team-id "$TEAM_ID" \
-        --wait \
-        --output-format json >"$NOTARIZE_LOG" 2>&1
-    then
-        err "notarize failed — see $NOTARIZE_LOG"
-        tail -40 "$NOTARIZE_LOG" >&2
-        # Pull the submission id and fetch the developer log for triage.
-        SUB_ID=$(python3 -c 'import json,sys
-try:
-    print(json.load(open(sys.argv[1]))["id"])
-except Exception:
-    pass' "$NOTARIZE_LOG" 2>/dev/null || true)
-        if [[ -n "$SUB_ID" ]]; then
-            err "fetching notarytool log for submission $SUB_ID"
-            xcrun notarytool log "$SUB_ID" \
-                --key "$ASC_API_KEY_PATH" \
-                --key-id "$ASC_API_KEY_ID" \
-                --issuer "$ASC_API_ISSUER_ID" \
-                "$LOGS_DIR/Ari-Direct-notarize-detail.json" >&2 || true
-            cat "$LOGS_DIR/Ari-Direct-notarize-detail.json" >&2 || true
-        fi
+    if ! notarize_with_retry "$SUBMIT_ZIP" "$NOTARIZE_LOG"; then
         exit 1
     fi
-    ok "notarize accepted"
 
     log "stapling ticket onto .app"
     if ! xcrun stapler staple "$EXPORTED_APP" >>"$NOTARIZE_LOG" 2>&1; then
