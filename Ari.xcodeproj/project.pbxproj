@@ -82,6 +82,7 @@
 		0DAA11312FA9000100000001 /* ManualEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11302FA9000100000001 /* ManualEditView.swift */; };
 		0DAA11412FAA000100000001 /* LocalHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11402FAA000100000001 /* LocalHTTPServer.swift */; };
 		0DAA11512FAB000100000001 /* SandboxedBrowserManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */; };
+		0DKEYSTNE002000000000003 /* Keystone in Frameworks */ = {isa = PBXBuildFile; productRef = 0DKEYSTNE002000000000002 /* Keystone */; };
 		0DAA11202FA7100100000002 /* RemoteApprovalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */; };
 		0DAA11222FA7100100000003 /* RemoteCodeSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */; };
 		0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0DC330FA2F6382D80049BCD3 /* MediaStream */; };
@@ -263,6 +264,7 @@
 				0D94C8822E5EDC830029A9C6 /* GRPCInProcessTransport in Frameworks */,
 				0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */,
 				0D4BEDED2ED27F6500966750 /* MediaStream in Frameworks */,
+				0DKEYSTNE002000000000003 /* Keystone in Frameworks */,
 				0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */,
 				0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */,
 				0DMLX00040000000000000001 /* MLX in Frameworks */,
@@ -526,6 +528,7 @@
 				0DSPLASHPROD001F1E96080025 /* Splash */,
 				0D3A9CFB2F5E7D3900C071C1 /* LanguageClient */,
 				0DC330FA2F6382D80049BCD3 /* MediaStream */,
+				0DKEYSTNE002000000000002 /* Keystone */,
 				0DMLX00030000000000000001 /* MLX */,
 				0DMLX00030000000000000002 /* MLXRandom */,
 				0DMLX00030000000000000003 /* MLXLLM */,
@@ -629,6 +632,7 @@
 				0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */,
 				0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */,
 				0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */,
+				0DKEYSTNE002000000000001 /* XCRemoteSwiftPackageReference "Keystone" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0D0ED0AD2BB2894F009D69C2 /* Products */;
@@ -915,7 +919,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 537;
+				CURRENT_PROJECT_VERSION = 538;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -964,7 +968,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.4.1;
+				MARKETING_VERSION = 5.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -995,7 +999,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 537;
+				CURRENT_PROJECT_VERSION = 538;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1044,7 +1048,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.4.1;
+				MARKETING_VERSION = 5.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1131,7 +1135,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 537;
+				CURRENT_PROJECT_VERSION = 538;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1180,7 +1184,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.4.1;
+				MARKETING_VERSION = 5.5.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1435,6 +1439,14 @@
 				kind = branch;
 			};
 		};
+		0DKEYSTNE002000000000001 /* XCRemoteSwiftPackageReference "Keystone" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/blaineam/KeyStone";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.5.0;
+			};
+		};
 		0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/huggingface/swift-huggingface.git";
@@ -1494,6 +1506,11 @@
 		0D4BEDEC2ED27F6500966750 /* MediaStream */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MediaStream;
+		};
+		0DKEYSTNE002000000000002 /* Keystone */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DKEYSTNE002000000000001 /* XCRemoteSwiftPackageReference "Keystone" */;
+			productName = Keystone;
 		};
 		0D53BCDA2F1E96080025ABCE /* MarkdownUI */ = {
 			isa = XCSwiftPackageProductDependency;

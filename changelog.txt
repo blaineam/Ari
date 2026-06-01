@@ -1,6 +1,32 @@
 Ari Changelog
 =============
 
+v5.5.0 (2026-06-01)
+--------------------
++ Tool Calls panel: live + history of every agent shell/file/git operation
+  with expandable stdout output, status icons, durations, expand-all/collapse-all
++ "Diff since here" button on user messages — per-turn workspace snapshots
+  via `git stash create`, full red/green diff vs current state in a sheet
++ 9 new git_* tool calls: status, log, show, add, commit, checkout, stash,
+  push, pull. Read-only ones auto-approve; writes go through the approval
+  flow. Each runs through ShellExecutor (sandbox helper-aware)
++ Manual file edit between AI turns via Keystone editor (TreeSitter syntax
+  highlighting, line numbers, find/replace). Pencil icon on workspace rows
+  → NSOpenPanel scoped to that workspace → editor sheet. Saves via
+  WorkspaceManager so the AI's must-read-before-edit guard fires correctly
++ Sandboxed in-app browser + tiny local HTTP server. Browser is locked to
+  loopback URLs only at three independent layers (NWListener .loopback
+  interface, WKNavigationDelegate isLoopback gate, address-bar filter).
+  Console.log/warn/error captured into a published buffer
++ 5 new browser_* tool calls: browser_open, browser_screenshot,
+  browser_get_page_text, browser_eval (approval), browser_console_logs
+* Keystone added as SPM dep (github.com/blaineam/KeyStone @ 2.5.0)
+* ENABLE_INCOMING_NETWORK_CONNECTIONS flipped to YES across all configs so
+  the local HTTP server can bind to 127.0.0.1
+* iOS agentic mode (Feature F) deferred — needs platform-gate lift across
+  CodeSessionManager / WorkspaceManager / ShellExecutor; tracked for a
+  future session
+
 v5.4.1 (2026-06-01)
 --------------------
 + Hugging Face token section: direct link to huggingface.co/settings/tokens

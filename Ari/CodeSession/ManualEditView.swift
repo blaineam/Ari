@@ -2,10 +2,9 @@
 //  ManualEditView.swift
 //  Ari
 //
-//  Quick-edit sheet for adjusting a workspace file between AI turns. Currently
-//  uses SwiftUI's TextEditor for portability and minimal dependencies; the
-//  view is structured so dropping in `KeystoneEditor` (https://github.com/blaineam/KeyStone)
-//  later is a single-view swap when we're ready to add the SPM dependency.
+//  Quick-edit sheet for adjusting a workspace file between AI turns. Uses
+//  Keystone (TreeSitter-backed syntax highlighting, line numbers, find &
+//  replace) for the editor surface.
 //
 //  Saves go through WorkspaceManager.writeFile so the existing file-modification
 //  tracking sees the user edit — the AI's next read_file call will detect the
@@ -13,6 +12,7 @@
 //
 
 import SwiftUI
+import Keystone
 
 #if os(macOS)
 
@@ -27,6 +27,12 @@ struct ManualEditView: View {
     @State private var saveError: String?
     @State private var isSaving: Bool = false
     @State private var showingDiscardConfirm: Bool = false
+
+    // Keystone editor state — auto-detected language from the file extension,
+    // sensible defaults for everything else.
+    @StateObject private var keystoneConfig = KeystoneConfiguration()
+    @StateObject private var findReplace = FindReplaceManager()
+    @State private var keystoneLanguage: KeystoneLanguage = .plainText
 
     private var hasUnsavedChanges: Bool { content != originalContent }
 
@@ -86,13 +92,15 @@ struct ManualEditView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding()
             } else {
-                // SwiftUI TextEditor — monospaced. KeystoneEditor would swap in here.
-                TextEditor(text: $content)
-                    .font(.system(.body, design: .monospaced))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(Color(NSColor.textBackgroundColor))
-                    .disableAutocorrection(true)
+                // Keystone editor: TreeSitter syntax highlighting + line numbers +
+                // find/replace, all driven by KeystoneConfiguration.
+                KeystoneEditor(
+                    text: $content,
+                    language: $keystoneLanguage,
+                    configuration: keystoneConfig,
+                    findReplaceManager: findReplace
+                )
+                .background(Color(NSColor.textBackgroundColor))
             }
 
             // Footer with status / errors
@@ -149,6 +157,9 @@ struct ManualEditView: View {
             originalContent = text
             content = text
             loadError = nil
+            // Auto-detect language for syntax highlighting from the filename
+            // extension; falls back to .plainText for unknown extensions.
+            keystoneLanguage = KeystoneLanguage.detect(from: relativePath)
         } catch {
             loadError = error.localizedDescription
         }
