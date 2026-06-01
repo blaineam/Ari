@@ -7,6 +7,36 @@
 //
 
 import SwiftUI
+#if os(iOS)
+import UIKit
+import UniformTypeIdentifiers
+#endif
+
+/// Cross-platform background color helper. SwiftUI lacks a unified
+/// semantic-color API for window/control/text backgrounds, so we adapt per OS.
+fileprivate enum AriBG {
+    static var window: Color {
+        #if os(macOS)
+        return Color(NSColor.windowBackgroundColor)
+        #else
+        return Color(UIColor.systemBackground)
+        #endif
+    }
+    static var control: Color {
+        #if os(macOS)
+        return Color(NSColor.controlBackgroundColor)
+        #else
+        return Color(UIColor.secondarySystemBackground)
+        #endif
+    }
+    static var text: Color {
+        #if os(macOS)
+        return Color(NSColor.textBackgroundColor)
+        #else
+        return Color(UIColor.systemBackground)
+        #endif
+    }
+}
 
 #if os(macOS)
 
@@ -1541,6 +1571,225 @@ private struct ElapsedTimerView: View {
         let m = total / 60
         let s = total % 60
         return m > 0 ? "\(m)m \(s)s" : "\(s)s"
+    }
+}
+
+#endif
+
+// MARK: - iOS Code Session View
+//
+// Pragmatic iOS-side variant. Shares CodeSessionManager.shared with macOS so
+// state stays in sync if you ever inspect both. Feature gaps vs macOS:
+//   - No run_command / git_* writes (shell unavailable on iOS — see ShellExecutor)
+//   - No NSOpenPanel-based file picker for Edit File; UIDocumentPicker only
+//   - No mmproj/skill setup UI yet (skills + LSP are macOS-only)
+// What works: workspace selection via UIDocumentPicker, file ops (read/write/
+// edit/list/glob), browser tools, conversation-anchored diffs (snapshot manager
+// shells out to git on macOS only — iOS will show a "not a git repo / no shell"
+// message in the diff sheet).
+
+#if os(iOS)
+
+struct CodeSessionView: View {
+    @ObservedObject var sessionManager = CodeSessionManager.shared
+    @ObservedObject var chatModel = ChatModel.shared
+    @Environment(\.dismiss) var dismiss
+    @State private var expandedToolResultIDs: Set<UUID> = []
+    @State private var showingPicker = false
+    @State private var pendingPickerConversationID: UUID?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                // Header row: status
+                Section {
+                    HStack {
+                        Image(systemName: sessionManager.isActive ? "circle.fill" : "circle")
+                            .foregroundColor(sessionManager.isActive ? .green : .secondary)
+                        Text(sessionManager.isActive ? "Active" : "Inactive")
+                            .font(.subheadline)
+                        Spacer()
+                        if sessionManager.currentIterationCount > 0 {
+                            Text("Iter \(sessionManager.currentIterationCount)/\(CodeSessionManager.maxAgenticIterations)")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                // Workspaces
+                Section("Workspaces") {
+                    if sessionManager.workspaceURLs.isEmpty {
+                        Text("No workspace selected. Tap Add to pick a folder you've granted Ari access to.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(sessionManager.workspaceURLs, id: \.path) { url in
+                            HStack {
+                                Image(systemName: "folder.fill")
+                                    .foregroundColor(.accentColor)
+                                VStack(alignment: .leading) {
+                                    Text(url.lastPathComponent)
+                                        .font(.system(.body, design: .monospaced))
+                                    Text(url.path)
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                Spacer()
+                            }
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    sessionManager.removeWorkspace(url, chatModel: chatModel)
+                                } label: {
+                                    Label("Remove", systemImage: "trash")
+                                }
+                            }
+                        }
+                    }
+
+                    Button {
+                        if let id = chatModel.current?.id {
+                            pendingPickerConversationID = id
+                            showingPicker = true
+                        }
+                    } label: {
+                        Label("Add Workspace", systemImage: "folder.badge.plus")
+                    }
+                    .disabled(chatModel.current?.id == nil)
+
+                    if sessionManager.isActive {
+                        Button(role: .destructive) {
+                            sessionManager.deactivateWorkspace(chatModel: chatModel)
+                        } label: {
+                            Label("Deactivate Session", systemImage: "stop.circle")
+                        }
+                    } else if !sessionManager.workspaceURLs.isEmpty {
+                        Button {
+                            sessionManager.activateSession(chatModel: chatModel)
+                        } label: {
+                            Label("Activate Session", systemImage: "play.circle")
+                        }
+                    }
+                }
+
+                // Tool calls history — same data as macOS, simpler row layout
+                if sessionManager.isActive {
+                    Section("Tool Calls") {
+                        if sessionManager.executedResults.isEmpty && sessionManager.currentToolName == nil {
+                            Text("No tool calls have run yet.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else {
+                            if let live = sessionManager.currentToolName {
+                                HStack {
+                                    ProgressView().scaleEffect(0.7)
+                                    Text(sessionManager.currentToolSummary ?? live)
+                                        .font(.caption)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                            }
+                            ForEach(sessionManager.executedResults.reversed()) { result in
+                                DisclosureGroup(
+                                    isExpanded: Binding(
+                                        get: { expandedToolResultIDs.contains(result.id) },
+                                        set: { isOn in
+                                            if isOn { expandedToolResultIDs.insert(result.id) }
+                                            else { expandedToolResultIDs.remove(result.id) }
+                                        }
+                                    )
+                                ) {
+                                    if let err = result.error, !err.isEmpty {
+                                        Text(err).font(.caption2).foregroundColor(.red)
+                                            .textSelection(.enabled)
+                                    }
+                                    if !result.output.isEmpty {
+                                        Text(result.output).font(.caption2)
+                                            .textSelection(.enabled)
+                                    }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: result.success ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                            .foregroundColor(result.success ? .green : .red)
+                                        Text(result.paramSummary ?? result.tool)
+                                            .font(.caption)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // iOS-specific notice
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "info.circle")
+                                .foregroundColor(.secondary)
+                            Text("iOS limitations").font(.caption.bold())
+                        }
+                        Text("run_command, git writes (add/commit/push/pull/checkout/stash), and skills are macOS-only. read/write/edit/list, browser, and read-only git tools work here.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                } header: { EmptyView() }
+            }
+            .navigationTitle("Code Session")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showingPicker) {
+                iOSWorkspaceDocumentPicker { url in
+                    guard let id = pendingPickerConversationID else { return }
+                    sessionManager.addWorkspace(url, for: id, chatModel: chatModel)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .ariRequestWorkspacePickerIOS)) { note in
+                if let id = note.userInfo?["conversationID"] as? UUID {
+                    pendingPickerConversationID = id
+                    showingPicker = true
+                }
+            }
+        }
+    }
+}
+
+/// UIDocumentPicker wrapper for folder selection. On iOS the picked URL is
+/// already security-scoped — we just hand it back to CodeSessionManager which
+/// stores a security-scoped bookmark via the bookmark options we resolved
+/// platform-correctly at compile time.
+struct iOSWorkspaceDocumentPicker: UIViewControllerRepresentable {
+    let onPicked: (URL) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onPicked: onPicked) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [UTType.folder])
+        picker.delegate = context.coordinator
+        picker.allowsMultipleSelection = false
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPicked: (URL) -> Void
+        init(onPicked: @escaping (URL) -> Void) { self.onPicked = onPicked }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else { return }
+            // Start access so the bookmark can be created with a live URL; the
+            // workspace manager will end access on its own lifecycle.
+            _ = url.startAccessingSecurityScopedResource()
+            onPicked(url)
+        }
     }
 }
 

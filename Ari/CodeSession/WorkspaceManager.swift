@@ -2,15 +2,14 @@
 //  WorkspaceManager.swift
 //  Ari
 //
-//  Sandboxed file I/O within a user-selected workspace folder (macOS only)
+//  Sandboxed file I/O within a user-selected workspace folder.
 //  All paths are validated to be strictly within the workspace boundary.
 //  Symlinks, hardlinks, and all filesystem indirection are resolved
-//  before any write operation.
+//  before any write operation. Cross-platform: macOS selects the folder via
+//  NSOpenPanel, iOS via UIDocumentPicker.
 //
 
 import Foundation
-
-#if os(macOS)
 
 struct FileInfo: Identifiable {
     let id = UUID()
@@ -43,7 +42,14 @@ class WorkspaceManager {
     func startAccessing() -> Bool {
         if let bookmark = bookmark {
             var isStale = false
-            if let resolvedURL = try? URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale) {
+            // .withSecurityScope is macOS-only — iOS bookmarks from UIDocumentPicker
+            // are implicitly security-scoped and use the default (empty) options.
+            #if os(macOS)
+            let opts: URL.BookmarkResolutionOptions = .withSecurityScope
+            #else
+            let opts: URL.BookmarkResolutionOptions = []
+            #endif
+            if let resolvedURL = try? URL(resolvingBookmarkData: bookmark, options: opts, relativeTo: nil, bookmarkDataIsStale: &isStale) {
                 securityScopedAccess = resolvedURL.startAccessingSecurityScopedResource()
                 return securityScopedAccess
             }
@@ -766,5 +772,3 @@ enum WorkspaceError: LocalizedError {
         }
     }
 }
-
-#endif

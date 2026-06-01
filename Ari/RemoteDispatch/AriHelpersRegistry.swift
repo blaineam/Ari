@@ -444,5 +444,10 @@ class AriHelpersRegistry: ObservableObject {
             }
         }
     }
+    #else
+    // iOS stub — there's no NSOpenPanel-equivalent free-form folder browsing
+    // on iOS, so callers always get an empty list. The workspace flow on iOS
+    // goes through UIDocumentPicker directly via the CodeSessionView.
+    func loadBrowsableRoots() -> [URL] { [] }
     #endif
 }

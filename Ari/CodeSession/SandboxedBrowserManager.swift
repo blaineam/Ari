@@ -18,8 +18,9 @@
 import Foundation
 import SwiftUI
 import WebKit
-
-#if os(macOS)
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor
 final class SandboxedBrowserManager: NSObject, ObservableObject {
@@ -149,13 +150,21 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
             let config = WKSnapshotConfiguration()
             config.afterScreenUpdates = true
             webView.takeSnapshot(with: config) { image, _ in
-                guard let nsImage = image else { continuation.resume(returning: nil); return }
-                guard let tiff = nsImage.tiffRepresentation,
+                guard let image = image else { continuation.resume(returning: nil); return }
+                #if os(macOS)
+                guard let tiff = image.tiffRepresentation,
                       let bitmap = NSBitmapImageRep(data: tiff),
                       let png = bitmap.representation(using: .png, properties: [:]) else {
                     continuation.resume(returning: nil); return
                 }
                 continuation.resume(returning: png.base64EncodedString())
+                #else
+                // UIKit path — UIImage.pngData() handles the conversion directly.
+                guard let png = image.pngData() else {
+                    continuation.resume(returning: nil); return
+                }
+                continuation.resume(returning: png.base64EncodedString())
+                #endif
             }
         }
     }
@@ -255,6 +264,7 @@ extension SandboxedBrowserManager: WKScriptMessageHandler {
 
 // MARK: - SwiftUI host
 
+#if os(macOS)
 struct SandboxedBrowserView: NSViewRepresentable {
     @ObservedObject var manager: SandboxedBrowserManager = .shared
 
@@ -266,5 +276,16 @@ struct SandboxedBrowserView: NSViewRepresentable {
         // Manager owns the view; nothing to push.
     }
 }
+#else
+struct SandboxedBrowserView: UIViewRepresentable {
+    @ObservedObject var manager: SandboxedBrowserManager = .shared
 
+    func makeUIView(context: Context) -> WKWebView {
+        return manager.webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        // Manager owns the view; nothing to push.
+    }
+}
 #endif

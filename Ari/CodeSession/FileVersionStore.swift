@@ -9,8 +9,6 @@
 
 import Foundation
 
-#if os(macOS)
-
 struct FileVersion {
     let path: String            // Relative path within workspace
     let content: String         // File content BEFORE the mutation
@@ -74,5 +72,3 @@ class FileVersionStore {
         versions.removeAll()
     }
 }
-
-#endif

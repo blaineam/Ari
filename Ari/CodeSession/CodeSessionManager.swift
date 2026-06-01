@@ -10,9 +10,29 @@
 import Foundation
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+import UniformTypeIdentifiers
 #endif
 
-#if os(macOS)
+/// Bookmark resolution options that differ by platform. iOS bookmarks created
+/// via UIDocumentPicker are implicitly security-scoped — passing an empty
+/// option set is correct. macOS needs the explicit `.withSecurityScope` flag.
+fileprivate let _ariBookmarkResolveOptions: URL.BookmarkResolutionOptions = {
+    #if os(macOS)
+    return .withSecurityScope
+    #else
+    return []
+    #endif
+}()
+
+fileprivate let _ariBookmarkCreateOptions: URL.BookmarkCreationOptions = {
+    #if os(macOS)
+    return .withSecurityScope
+    #else
+    return []
+    #endif
+}()
 
 @MainActor
 class CodeSessionManager: ObservableObject {
@@ -466,7 +486,7 @@ class CodeSessionManager: ObservableObject {
                 for key in allBookmarkKeys {
                     if let data = UserDefaults.standard.data(forKey: key) {
                         var isStale = false
-                        if let bookmarkURL = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale),
+                        if let bookmarkURL = try? URL(resolvingBookmarkData: data, options: _ariBookmarkResolveOptions, relativeTo: nil, bookmarkDataIsStale: &isStale),
                            !isStale, bookmarkURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
                             let manager = WorkspaceManager(url: url, bookmark: data)
                             _ = manager.startAccessing()
@@ -541,7 +561,7 @@ class CodeSessionManager: ObservableObject {
             for key in allBookmarkKeys {
                 if let data = UserDefaults.standard.data(forKey: key) {
                     var isStale = false
-                    if let bookmarkURL = try? URL(resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale),
+                    if let bookmarkURL = try? URL(resolvingBookmarkData: data, options: _ariBookmarkResolveOptions, relativeTo: nil, bookmarkDataIsStale: &isStale),
                        !isStale, bookmarkURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
                         let manager = WorkspaceManager(url: url, bookmark: data)
                         _ = manager.startAccessing()
@@ -669,8 +689,11 @@ class CodeSessionManager: ObservableObject {
 
     // MARK: - Workspace Management
 
-    /// Select a workspace folder to ADD to the current conversation via NSOpenPanel
+    /// Select a workspace folder to ADD to the current conversation.
+    /// macOS: NSOpenPanel inline. iOS: posts a notification consumed by the
+    /// view layer (UIKit pickers can't be presented from a non-View context).
     func selectWorkspace(for conversationID: UUID, chatModel: ChatModel) {
+        #if os(macOS)
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -690,6 +713,13 @@ class CodeSessionManager: ObservableObject {
                 }
             }
         }
+        #else
+        NotificationCenter.default.post(
+            name: .ariRequestWorkspacePickerIOS,
+            object: nil,
+            userInfo: ["conversationID": conversationID]
+        )
+        #endif
     }
 
     /// Add a workspace URL to the current conversation
@@ -704,7 +734,7 @@ class CodeSessionManager: ObservableObject {
         // Create security-scoped bookmark
         do {
             let bookmark = try url.bookmarkData(
-                options: .withSecurityScope,
+                options: _ariBookmarkCreateOptions,
                 includingResourceValuesForKeys: nil,
                 relativeTo: nil
             )
@@ -764,7 +794,7 @@ class CodeSessionManager: ObservableObject {
     @discardableResult
     private func restoreWorkspace(from bookmark: Data, expectedURL: URL) -> Bool {
         var isStale = false
-        guard let url = try? URL(resolvingBookmarkData: bookmark, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale) else {
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: _ariBookmarkResolveOptions, relativeTo: nil, bookmarkDataIsStale: &isStale) else {
             print("⚠️ Could not resolve workspace bookmark for \(expectedURL.lastPathComponent)")
             return false
         }
@@ -950,7 +980,14 @@ class CodeSessionManager: ObservableObject {
         var rules: [(source: String, content: String)] = []
 
         // Check home directory for global rules
+        // homeDirectoryForCurrentUser is macOS-only; iOS lacks a user home concept
+        // — fall back to the app's Documents container so global-rules behaves
+        // consistently across platforms (the iOS user can still drop files there).
+        #if os(macOS)
         let homeDir = FileManager.default.homeDirectoryForCurrentUser
+        #else
+        let homeDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? URL(fileURLWithPath: NSHomeDirectory())
+        #endif
         for name in fileNames {
             let path = homeDir.appendingPathComponent(name)
             if let content = try? String(contentsOf: path, encoding: .utf8), !content.isEmpty {
@@ -3134,7 +3171,11 @@ class CodeSessionManager: ObservableObject {
                 return "[Task '\(description)' was cancelled]"
             }
 
+            #if os(macOS)
             await subBot.respond(to: currentInput, with: [NSImage](), conversationID: nil)
+            #else
+            await subBot.respond(to: currentInput, with: [UIImage](), conversationID: nil)
+            #endif
 
             guard !Task.isCancelled else {
                 return "[Task '\(description)' was cancelled]"
@@ -4330,4 +4371,11 @@ private extension UserDefaults {
     }
 }
 
-#endif
+// MARK: - Notifications (iOS workspace picker bridge)
+
+extension Notification.Name {
+    /// Posted by CodeSessionManager when iOS code needs the view layer to
+    /// present a UIDocumentPicker (UIKit pickers can't be presented from a
+    /// non-View context). The iOS CodeSessionView observes this.
+    static let ariRequestWorkspacePickerIOS = Notification.Name("AriRequestWorkspacePickerIOS")
+}

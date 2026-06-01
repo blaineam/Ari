@@ -568,4 +568,85 @@ class ShellExecutor {
     }
 }
 
+#else
+
+// MARK: - iOS Stub
+//
+// iOS doesn't expose Process / NSUserUnixTask, so shell execution is impossible.
+// We provide a full-surface stub that matches the macOS API so CodeSessionManager
+// (which is shared across platforms) compiles cleanly. Every execution method
+// throws ShellNotAvailableError; the read-only whitelist/dangerous methods return
+// sensible empty values so the security UI on iOS renders an "unavailable" state.
+
+class ShellExecutor {
+    struct CommandResult {
+        let command: String
+        let exitCode: Int32
+        let stdout: String
+        let stderr: String
+        let duration: TimeInterval
+    }
+
+    struct NeedsApprovalError: LocalizedError {
+        let command: String
+        let binaryName: String
+        var errorDescription: String? {
+            "Command '\(binaryName)' requires approval before execution"
+        }
+    }
+
+    struct HelperNotInstalledError: LocalizedError {
+        var errorDescription: String? { "Shell helper not available on iOS" }
+    }
+
+    struct ShellNotAvailableError: LocalizedError {
+        let toolName: String
+        var errorDescription: String? {
+            "Shell execution is not available on iOS. The tool '\(toolName)' requires macOS. File I/O and read-only git tools still work."
+        }
+    }
+
+    // Storage shape mirrors the macOS class so persisted UserDefaults values
+    // don't surprise the user if they switch devices.
+    private static let whitelistKey = "Ari.ShellExecutor.whitelist"
+    private static let dangerousKey = "Ari.ShellExecutor.dangerousCommands"
+
+    static let defaultWhitelist: Set<String> = []
+    static let defaultDangerousCommands: Set<String> = []
+
+    var whitelistedCommands: Set<String> = []
+    var dangerousCommands: Set<String> = []
+    var workingDirectory: URL
+    var currentWorkingDirectory: URL
+
+    static var isHelperInstalled: Bool { false }
+    static func installHelper() async throws {
+        throw ShellNotAvailableError(toolName: "install_helper")
+    }
+
+    static func isHardBlocked(_ command: String) -> String? {
+        return "Shell execution is not available on iOS."
+    }
+
+    init(workingDirectory: URL) {
+        self.workingDirectory = workingDirectory
+        self.currentWorkingDirectory = workingDirectory
+    }
+
+    func isSafeReadOnlyCommand(_ command: String) -> Bool { false }
+
+    func needsApproval(_ command: String) -> Bool {
+        // Everything needs "approval" because nothing can run anyway.
+        return true
+    }
+
+    func whitelistCommand(_ binary: String) {
+        whitelistedCommands.insert(binary)
+    }
+
+    func execute(command: String, timeout: TimeInterval = 30, skipApproval: Bool = false) async throws -> CommandResult {
+        throw ShellNotAvailableError(toolName: command)
+    }
+}
+
 #endif
