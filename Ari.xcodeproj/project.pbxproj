@@ -80,6 +80,8 @@
 		0DAA11112FA7000100000001 /* GitDiffView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11102FA7000100000001 /* GitDiffView.swift */; };
 		0DAA11212FA8000100000001 /* ConversationSnapshotManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11202FA8000100000001 /* ConversationSnapshotManager.swift */; };
 		0DAA11312FA9000100000001 /* ManualEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11302FA9000100000001 /* ManualEditView.swift */; };
+		0DAA11412FAA000100000001 /* LocalHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11402FAA000100000001 /* LocalHTTPServer.swift */; };
+		0DAA11512FAB000100000001 /* SandboxedBrowserManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */; };
 		0DAA11202FA7100100000002 /* RemoteApprovalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */; };
 		0DAA11222FA7100100000003 /* RemoteCodeSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */; };
 		0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0DC330FA2F6382D80049BCD3 /* MediaStream */; };
@@ -207,6 +209,8 @@
 		0DAA11102FA7000100000001 /* GitDiffView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitDiffView.swift; sourceTree = "<group>"; };
 		0DAA11202FA8000100000001 /* ConversationSnapshotManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationSnapshotManager.swift; sourceTree = "<group>"; };
 		0DAA11302FA9000100000001 /* ManualEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualEditView.swift; sourceTree = "<group>"; };
+		0DAA11402FAA000100000001 /* LocalHTTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalHTTPServer.swift; sourceTree = "<group>"; };
+		0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SandboxedBrowserManager.swift; sourceTree = "<group>"; };
 		0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteApprovalManager.swift; sourceTree = "<group>"; };
 		0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteCodeSessionState.swift; sourceTree = "<group>"; };
 		0DDC13C52F0274000066727E /* AriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -442,6 +446,8 @@
 				0DAA11102FA7000100000001 /* GitDiffView.swift */,
 				0DAA11202FA8000100000001 /* ConversationSnapshotManager.swift */,
 				0DAA11302FA9000100000001 /* ManualEditView.swift */,
+				0DAA11402FAA000100000001 /* LocalHTTPServer.swift */,
+				0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */,
 				0D79B69F2F57A4A80025051D /* ShellExecutor.swift */,
 				0DFFAA012F5CB00100000001 /* FileVersionStore.swift */,
 				0DFFAA042F5CB00100000004 /* NotificationManager.swift */,
@@ -682,6 +688,8 @@
 				0DAA11112FA7000100000001 /* GitDiffView.swift in Sources */,
 				0DAA11212FA8000100000001 /* ConversationSnapshotManager.swift in Sources */,
 				0DAA11312FA9000100000001 /* ManualEditView.swift in Sources */,
+				0DAA11412FAA000100000001 /* LocalHTTPServer.swift in Sources */,
+				0DAA11512FAB000100000001 /* SandboxedBrowserManager.swift in Sources */,
 				0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */,
 				0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */,
 				0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */,
@@ -913,7 +921,7 @@
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
@@ -993,7 +1001,7 @@
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
@@ -1129,7 +1137,7 @@
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
-				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
+				ENABLE_INCOMING_NETWORK_CONNECTIONS = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;

@@ -21,6 +21,11 @@ struct CodeSessionView: View {
     @State private var commandHistoryExpanded: Bool = true
     @State private var questionAnswers: [String] = []
     @State private var manualEditTarget: ManualEditTarget?
+    @StateObject private var localServer = LocalHTTPServer()
+    @ObservedObject private var browserManager = SandboxedBrowserManager.shared
+    @State private var browserAddressBar: String = ""
+    @State private var serverPortText: String = "0"
+    @State private var browserExpanded: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -99,6 +104,7 @@ struct CodeSessionView: View {
                         securitySection
                         pendingApprovalsSection
                         commandHistorySection
+                        sandboxedBrowserSection
                         skillsSection
                     }
                 }
@@ -900,6 +906,116 @@ struct CodeSessionView: View {
         return "\(mins)m \(secs)s"
     }
 
+    // MARK: - Sandboxed Browser Section (E)
+
+    private var sandboxedBrowserSection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Button {
+                        browserExpanded.toggle()
+                    } label: {
+                        Image(systemName: browserExpanded ? "chevron.down" : "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .frame(width: 12)
+                    }
+                    .buttonStyle(.plain)
+
+                    Label("Sandboxed Browser", systemImage: "safari")
+                        .font(.headline)
+
+                    Spacer()
+
+                    if localServer.isRunning {
+                        Label("server :\(localServer.boundPort)", systemImage: "circle.fill")
+                            .font(.caption2)
+                            .foregroundColor(.green)
+                    }
+                }
+
+                if browserExpanded {
+                    // Local server controls
+                    HStack(spacing: 6) {
+                        Text("Local server:")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        TextField("port (0 = auto)", text: $serverPortText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 90)
+                            .disabled(localServer.isRunning)
+
+                        if localServer.isRunning {
+                            Button("Stop") { localServer.stop() }
+                        } else {
+                            Button("Start") {
+                                let port = UInt16(serverPortText) ?? 0
+                                if let first = sessionManager.workspaceURLs.first {
+                                    do {
+                                        try localServer.start(port: port, servingRoot: first)
+                                    } catch {
+                                        localServer.lastError = error.localizedDescription
+                                    }
+                                }
+                            }
+                            .disabled(sessionManager.workspaceURLs.isEmpty)
+                        }
+
+                        Spacer()
+
+                        if localServer.isRunning {
+                            Button("Open in browser") {
+                                let url = "http://127.0.0.1:\(localServer.boundPort)"
+                                browserAddressBar = url
+                                browserManager.load(url)
+                            }
+                        }
+                    }
+
+                    if let err = localServer.lastError {
+                        Text(err).font(.caption2).foregroundColor(.red)
+                    }
+
+                    // Address bar
+                    HStack(spacing: 6) {
+                        Button { browserManager.goBack() } label: { Image(systemName: "chevron.left") }
+                            .buttonStyle(.borderless)
+                        Button { browserManager.goForward() } label: { Image(systemName: "chevron.right") }
+                            .buttonStyle(.borderless)
+                        Button { browserManager.reload() } label: { Image(systemName: "arrow.clockwise") }
+                            .buttonStyle(.borderless)
+                        TextField("http://127.0.0.1:…", text: $browserAddressBar)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit {
+                                browserManager.load(browserAddressBar)
+                            }
+                        Button("Go") {
+                            browserManager.load(browserAddressBar)
+                        }
+                    }
+
+                    if let blocked = browserManager.lastBlockedURL {
+                        HStack(spacing: 4) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundColor(.orange)
+                            Text("Blocked: \(blocked) — only loopback URLs allowed")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    SandboxedBrowserView()
+                        .frame(height: 360)
+                        .border(Color.secondary.opacity(0.3))
+
+                    Text("This browser only loads http://127.0.0.1, http://localhost, or http://[::1]. The AI cannot use it to reach the internet.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+
     private var skillsSection: some View {
         let appSupportURL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         let skillsDir = appSupportURL?.appendingPathComponent("Ari/Skills")
@@ -1059,6 +1175,11 @@ Instructions and context for the agent...
         case "git_stash": return "tray.and.arrow.down"
         case "git_push": return "arrow.up.to.line"
         case "git_pull": return "arrow.down.to.line"
+        case "browser_open": return "safari"
+        case "browser_screenshot": return "camera.viewfinder"
+        case "browser_get_page_text": return "doc.text.viewfinder"
+        case "browser_eval": return "curlybraces.square"
+        case "browser_console_logs": return "scroll"
         case "undo_edit": return "arrow.uturn.backward"
         case "patch": return "arrow.triangle.merge"
         case "multiedit": return "pencil.and.list.clipboard"

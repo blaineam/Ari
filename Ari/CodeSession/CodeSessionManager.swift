@@ -1158,6 +1158,41 @@ class CodeSessionManager: ObservableObject {
         - `branch` (optional): branch to pull
         - `rebase` (optional): "true" to use `--rebase` instead of merge
 
+        ### browser_open
+        Navigate the in-app sandboxed browser to a URL. ONLY accepts loopback URLs
+        (http://127.0.0.1:..., http://localhost:..., http://[::1]:...). All other
+        hosts are silently rejected — the browser cannot reach the internet.
+        Useful for previewing static workspace artifacts or local dev servers.
+        {"tool": "browser_open", "url": "http://127.0.0.1:8000"}
+        {"tool": "browser_open", "url": "http://localhost:3000/about"}
+        - `url` (required): loopback URL to navigate to
+
+        ### browser_screenshot
+        Capture the current page in the sandboxed browser as a base64-encoded PNG,
+        returned as a markdown data-URL image. Auto-approved (read-only).
+        {"tool": "browser_screenshot"}
+
+        ### browser_get_page_text
+        Extract visible text content (`document.body.innerText`) from the loaded
+        page in the sandboxed browser. Auto-approved (read-only).
+        {"tool": "browser_get_page_text"}
+
+        ### browser_eval
+        Run a JavaScript snippet against the current page in the sandboxed browser.
+        Returns the stringified result. REQUIRES APPROVAL (JS can mutate page state).
+        {"tool": "browser_eval", "js": "document.querySelectorAll('a').length"}
+        {"tool": "browser_eval", "js": "document.querySelector('button').click(); 'clicked'"}
+        - `js` (required): JavaScript expression or block
+
+        ### browser_console_logs
+        Return the captured `console.log/warn/error/info` messages from the page.
+        Auto-approved (read-only).
+        {"tool": "browser_console_logs"}
+        {"tool": "browser_console_logs", "level": "error"}
+        {"tool": "browser_console_logs", "clear": "true"}
+        - `level` (optional): filter to a single level (log, warn, error, info)
+        - `clear` (optional): "true" to wipe the buffer after returning entries
+
         ### undo_edit
         Revert a file to its state before the last edit or write operation.
         {"tool": "undo_edit", "path": "relative/path/to/file"}
@@ -1956,6 +1991,30 @@ class CodeSessionManager: ObservableObject {
                 rebase: call.parameters["rebase"] == "true"
             )
 
+        case "browser_open":
+            guard let url = call.parameters["url"] else {
+                throw ToolError.missingParameter("url")
+            }
+            return try await executeBrowserOpen(url: url)
+
+        case "browser_screenshot":
+            return try await executeBrowserScreenshot()
+
+        case "browser_get_page_text":
+            return try await executeBrowserGetPageText()
+
+        case "browser_eval":
+            guard let js = call.parameters["js"] else {
+                throw ToolError.missingParameter("js")
+            }
+            return try await executeBrowserEval(js: js)
+
+        case "browser_console_logs":
+            return executeBrowserConsoleLogs(
+                level: call.parameters["level"],
+                clear: call.parameters["clear"] == "true"
+            )
+
         case "undo_edit":
             let path = call.parameters["path"]
             // If path specified, undo that file. Otherwise, undo the most recent edit across all files.
@@ -2418,7 +2477,7 @@ class CodeSessionManager: ObservableObject {
     // MARK: - Unknown Tool Suggestion
 
     /// Known built-in tool names for similarity matching at the executor level
-    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
+    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_eval", "browser_console_logs", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
 
     /// Find the closest known tool name to an unknown tool, using Levenshtein distance.
     /// Returns the suggested tool name, or nil if nothing is close enough.
@@ -3234,6 +3293,12 @@ class CodeSessionManager: ObservableObject {
             return call.parameters["action"]
         case "git_log":
             return call.parameters["limit"].map { "last \($0)" }
+        case "browser_open":
+            return call.parameters["url"].map { String($0.prefix(60)) }
+        case "browser_eval":
+            return call.parameters["js"].map { String($0.prefix(50)) }
+        case "browser_console_logs":
+            return call.parameters["level"]
         case "run_command":
             return call.parameters["command"].map { String($0.prefix(60)) }
         case "web_search":
@@ -4009,6 +4074,65 @@ class CodeSessionManager: ObservableObject {
         return (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // MARK: - Sandboxed Browser Tooling (E)
+    //
+    // Tools that drive the in-app loopback-only browser. All URL navigation
+    // goes through SandboxedBrowserManager which rejects anything that isn't
+    // 127.0.0.1, ::1, or localhost. The AI cannot use these to reach the
+    // open internet.
+
+    private func executeBrowserOpen(url: String) async throws -> String {
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ok = await MainActor.run { SandboxedBrowserManager.shared.load(trimmed) }
+        if !ok {
+            return "[browser_open] rejected: \(trimmed) is not a loopback URL. The sandboxed browser only loads http://127.0.0.1, http://localhost, or http://[::1]."
+        }
+        // Wait briefly for navigation to start producing useful state.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let title = await MainActor.run { SandboxedBrowserManager.shared.pageTitle }
+        return "Loaded \(trimmed)" + (title.isEmpty ? "" : " — title: \(title)")
+    }
+
+    private func executeBrowserScreenshot() async throws -> String {
+        let base64 = await SandboxedBrowserManager.shared.screenshotPNGBase64()
+        guard let base64 = base64 else {
+            return "[browser_screenshot] failed: WebView could not produce a snapshot"
+        }
+        // Return as data URL — easy for the LLM to recognize and downstream
+        // markdown rendering to display inline.
+        return "![browser_screenshot](data:image/png;base64,\(base64))"
+    }
+
+    private func executeBrowserGetPageText() async throws -> String {
+        let text = await SandboxedBrowserManager.shared.pageText()
+        if text.isEmpty {
+            return "[browser_get_page_text] empty — no page loaded or document.body has no text yet"
+        }
+        // Cap at 20k chars so the LLM context isn't blown out by a huge page.
+        if text.count > 20_000 {
+            return String(text.prefix(20_000)) + "\n\n[truncated at 20000 chars]"
+        }
+        return text
+    }
+
+    private func executeBrowserEval(js: String) async throws -> String {
+        let result = await SandboxedBrowserManager.shared.eval(js)
+        return result.isEmpty ? "(no return value)" : result
+    }
+
+    private func executeBrowserConsoleLogs(level: String?, clear: Bool) -> String {
+        let mgr = SandboxedBrowserManager.shared
+        let entries: [SandboxedBrowserManager.ConsoleEntry]
+        if let lvl = level, !lvl.isEmpty {
+            entries = mgr.consoleLog.filter { $0.level == lvl }
+        } else {
+            entries = mgr.consoleLog
+        }
+        let body = entries.suffix(100).map { "[\($0.level)] \($0.text)" }.joined(separator: "\n")
+        if clear { mgr.clearConsole() }
+        return body.isEmpty ? "(no console messages)" : body
+    }
+
     /// Generate a unified diff output between two arrays of lines
     private func generateUnifiedDiff(oldLines: [String], newLines: [String], oldName: String, newName: String, contextLines: Int) -> String {
         // Compute LCS table
@@ -4163,7 +4287,7 @@ enum ToolError: LocalizedError {
         case .missingParameter(let params):
             return "Missing required parameter(s): \(params)"
         case .unknownTool(let tool, let suggestion):
-            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, undo_edit, patch, multiedit, glob, todoread, todowrite"
+            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_eval, browser_console_logs, undo_edit, patch, multiedit, glob, todoread, todowrite"
             if let suggestion = suggestion {
                 return "Unknown tool '\(tool)'. Did you mean '\(suggestion)'? Available tools: \(availableTools)"
             }

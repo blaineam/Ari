@@ -1,0 +1,270 @@
+//
+//  SandboxedBrowserManager.swift
+//  Ari
+//
+//  Singleton wrapper around a WKWebView that's locked to loopback URLs only —
+//  no internet access for the AI *or* the user. Designed for previewing
+//  workspace artifacts (static sites, generated reports, dev servers) and
+//  giving the LLM tool-call hooks for taking screenshots, reading visible
+//  text, and running JS against the loaded page.
+//
+//  Navigation policy: the only hosts that ever resolve are 127.0.0.1, ::1,
+//  and `localhost`. Every other navigation request is rejected before WebKit
+//  even resolves DNS. The address bar in `SandboxedBrowserView` is also
+//  filtered, and external schemes (http://... non-loopback, javascript:,
+//  about:, file://, etc.) are dropped.
+//
+
+import Foundation
+import SwiftUI
+import WebKit
+
+#if os(macOS)
+
+@MainActor
+final class SandboxedBrowserManager: NSObject, ObservableObject {
+    static let shared = SandboxedBrowserManager()
+
+    /// The single WKWebView the entire app shares. Hosted by SandboxedBrowserView.
+    let webView: WKWebView
+
+    @Published var currentURL: String = ""
+    @Published var isLoading: Bool = false
+    @Published var pageTitle: String = ""
+    @Published var lastBlockedURL: String?
+
+    /// Tail of recent `console.log/warn/error` messages emitted by the page.
+    /// Captured via a WKUserScript that re-posts to a WKScriptMessageHandler.
+    @Published private(set) var consoleLog: [ConsoleEntry] = []
+
+    struct ConsoleEntry: Identifiable {
+        let id = UUID()
+        let level: String   // "log" | "warn" | "error"
+        let text: String
+        let timestamp: Date
+    }
+
+    private override init() {
+        // User content controller injects a tiny console-capture script so
+        // browser_console_logs() can return what the page printed.
+        let userContent = WKUserContentController()
+        let captureScript = """
+        (function() {
+            if (window.__ariConsoleInstalled) return;
+            window.__ariConsoleInstalled = true;
+            var send = function(level, args) {
+                try {
+                    var text = Array.prototype.slice.call(args).map(function(a) {
+                        if (typeof a === 'string') return a;
+                        try { return JSON.stringify(a); } catch (_) { return String(a); }
+                    }).join(' ');
+                    window.webkit.messageHandlers.ariConsole.postMessage({level: level, text: text});
+                } catch (_) {}
+            };
+            ['log','warn','error','info'].forEach(function(lvl) {
+                var orig = console[lvl].bind(console);
+                console[lvl] = function() { send(lvl, arguments); orig.apply(null, arguments); };
+            });
+            window.addEventListener('error', function(e) {
+                send('error', [e.message + ' @ ' + e.filename + ':' + e.lineno]);
+            });
+        })();
+        """
+        let injectedScript = WKUserScript(source: captureScript,
+                                          injectionTime: .atDocumentStart,
+                                          forMainFrameOnly: false)
+        userContent.addUserScript(injectedScript)
+
+        let config = WKWebViewConfiguration()
+        config.userContentController = userContent
+        // Don't keep any persistent cookies / cache — feature is for live preview only.
+        config.websiteDataStore = .nonPersistent()
+        // Disable JS-driven navigation to non-loopback URLs at the data-detector layer too.
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+
+        self.webView = WKWebView(frame: .zero, configuration: config)
+        super.init()
+
+        userContent.add(self, name: "ariConsole")
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        // Show a friendly placeholder until the user navigates.
+        loadPlaceholder()
+    }
+
+    // MARK: - Public navigation API
+
+    /// Returns true if the URL string resolves to a loopback host.
+    /// Used by the address bar before calling load(_:).
+    static func isLoopback(_ url: URL) -> Bool {
+        guard url.scheme == "http" || url.scheme == "https" else { return false }
+        guard let host = url.host?.lowercased() else { return false }
+        return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
+    }
+
+    /// Load a URL. Returns false (and records `lastBlockedURL`) if the URL fails
+    /// the loopback test — the WebView never sees a non-loopback navigation.
+    @discardableResult
+    func load(_ urlString: String) -> Bool {
+        guard let url = URL(string: urlString), Self.isLoopback(url) else {
+            lastBlockedURL = urlString
+            return false
+        }
+        lastBlockedURL = nil
+        webView.load(URLRequest(url: url))
+        currentURL = urlString
+        return true
+    }
+
+    func reload() { webView.reload() }
+    func stopLoading() { webView.stopLoading() }
+    func goBack() { if webView.canGoBack { webView.goBack() } }
+    func goForward() { if webView.canGoForward { webView.goForward() } }
+
+    func loadPlaceholder() {
+        let html = """
+        <!doctype html><html><head><meta charset="utf-8"><title>Ari Browser</title>
+        <style>
+            body { font: 14px -apple-system; background: #1e1e1e; color: #ccc;
+                   display: flex; align-items: center; justify-content: center;
+                   height: 100vh; margin: 0; }
+            .box { text-align: center; padding: 2rem; }
+            code { background: #333; padding: 2px 6px; border-radius: 3px; }
+        </style></head><body><div class="box">
+        <h2>Ari Sandboxed Browser</h2>
+        <p>This browser only loads loopback URLs:</p>
+        <p><code>http://127.0.0.1:&lt;port&gt;</code> &nbsp; <code>http://localhost:&lt;port&gt;</code></p>
+        <p style="opacity:0.6">Start the local server in the Code Session panel, or open a URL above.</p>
+        </div></body></html>
+        """
+        webView.loadHTMLString(html, baseURL: nil)
+    }
+
+    // MARK: - Agentic capabilities used by browser_* tool calls
+
+    /// Take a PNG screenshot of the entire visible WebView bounds.
+    /// Returns base64-encoded PNG data, or nil on failure.
+    func screenshotPNGBase64() async -> String? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+            let config = WKSnapshotConfiguration()
+            config.afterScreenUpdates = true
+            webView.takeSnapshot(with: config) { image, _ in
+                guard let nsImage = image else { continuation.resume(returning: nil); return }
+                guard let tiff = nsImage.tiffRepresentation,
+                      let bitmap = NSBitmapImageRep(data: tiff),
+                      let png = bitmap.representation(using: .png, properties: [:]) else {
+                    continuation.resume(returning: nil); return
+                }
+                continuation.resume(returning: png.base64EncodedString())
+            }
+        }
+    }
+
+    /// Run an arbitrary JS snippet against the current page. Returns the
+    /// stringified result (or an error message). The snippet runs in a fresh
+    /// expression context — if the caller wants the page's globals, they need
+    /// to reference them through `window`.
+    func eval(_ js: String) async -> String {
+        await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
+            webView.evaluateJavaScript(js) { value, error in
+                if let error = error {
+                    continuation.resume(returning: "[JS error] \(error.localizedDescription)")
+                    return
+                }
+                if let value = value {
+                    continuation.resume(returning: String(describing: value))
+                } else {
+                    continuation.resume(returning: "")
+                }
+            }
+        }
+    }
+
+    /// Extract the visible text content of the page (rough `document.body.innerText`).
+    func pageText() async -> String {
+        await eval("document.body ? document.body.innerText : ''")
+    }
+
+    /// Clear the captured console buffer.
+    func clearConsole() { consoleLog.removeAll() }
+}
+
+// MARK: - WKNavigationDelegate (loopback enforcement)
+
+extension SandboxedBrowserManager: WKNavigationDelegate {
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let url = navigationAction.request.url {
+            if Self.isLoopback(url) {
+                decisionHandler(.allow); return
+            }
+            // Allow `about:blank` (used internally) but nothing else.
+            if url.absoluteString == "about:blank" {
+                decisionHandler(.allow); return
+            }
+            lastBlockedURL = url.absoluteString
+        }
+        decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        isLoading = true
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        isLoading = false
+        if let url = webView.url?.absoluteString { currentURL = url }
+        pageTitle = webView.title ?? ""
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        isLoading = false
+    }
+}
+
+// MARK: - WKUIDelegate (suppress alerts; reject popups)
+
+extension SandboxedBrowserManager: WKUIDelegate {
+    func webView(_ webView: WKWebView,
+                 createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        // Disallow `window.open(...)` — keeps the agentic surface narrow.
+        return nil
+    }
+}
+
+// MARK: - WKScriptMessageHandler (console capture)
+
+extension SandboxedBrowserManager: WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        // WebKit posts these on the main thread; the class is @MainActor so we can
+        // read message.name/body and mutate consoleLog directly.
+        guard message.name == "ariConsole" else { return }
+        guard let dict = message.body as? [String: Any],
+              let level = dict["level"] as? String,
+              let text = dict["text"] as? String else { return }
+        // Cap at 200 entries so the log doesn't grow unbounded.
+        consoleLog.append(ConsoleEntry(level: level, text: text, timestamp: Date()))
+        if consoleLog.count > 200 {
+            consoleLog.removeFirst(consoleLog.count - 200)
+        }
+    }
+}
+
+// MARK: - SwiftUI host
+
+struct SandboxedBrowserView: NSViewRepresentable {
+    @ObservedObject var manager: SandboxedBrowserManager = .shared
+
+    func makeNSView(context: Context) -> WKWebView {
+        return manager.webView
+    }
+
+    func updateNSView(_ nsView: WKWebView, context: Context) {
+        // Manager owns the view; nothing to push.
+    }
+}
+
+#endif
