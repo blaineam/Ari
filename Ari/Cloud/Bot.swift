@@ -488,11 +488,11 @@ class Bot: LLM {
                 var response: String
 
                 // Get code session system prompt for all providers (tools, workspace info, etc.)
-                #if os(macOS)
+                // Cross-platform — iOS gets the same tool catalog so the cloud
+                // model knows read_file / write_file / git_status / browser_*
+                // exist. run_command / git_stash on iOS return ShellNotAvailable
+                // errors that surface as tool failures the model can see + adapt to.
                 let codeSessionSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
-                #else
-                let codeSessionSystemPrompt = ""
-                #endif
 
                 switch selectedCloudProvider {
                 case .openai:
@@ -724,12 +724,8 @@ class Bot: LLM {
                 let imageDataArray = images.compactMap { $0.compressedForAPI() }
                 print("🤖 BOT: Converted \(imageDataArray.count) images to data")
 
-                // Get code session system prompt for all providers (tools, workspace info, etc.)
-                #if os(macOS)
+                // Get code session system prompt for all providers — cross-platform.
                 let imageCodeSessionPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
-                #else
-                let imageCodeSessionPrompt = ""
-                #endif
 
                 switch selectedCloudProvider {
                 case .openai:
@@ -962,12 +958,8 @@ class Bot: LLM {
                 // Convert NSImages to compressed data array (max 2048x2048, quality 0.7)
                 let imageDataArray = images.compactMap { $0.compressedForAPI() }
 
-                // Get code session system prompt for all providers
-                #if os(macOS)
+                // Get code session system prompt for all providers — cross-platform.
                 let macCodeSessionPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
-                #else
-                let macCodeSessionPrompt = ""
-                #endif
 
                 switch selectedCloudProvider {
                 case .openai:

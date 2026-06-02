@@ -1380,9 +1380,44 @@ class CodeSessionManager: ObservableObject {
         - `implementations` — find concrete implementations of a protocol/interface
         - `symbols` — list all functions, classes, properties in a file
         - `workspace_symbols` — search for any symbol by name across the whole workspace
-        \(sessionMode == .plan ? planModePromptSection() : "")\(mcpToolsPromptSection())\(generateContextSummary())
+        \(sessionMode == .plan ? planModePromptSection() : "")\(mcpToolsPromptSection())\(generateContextSummary())\(platformLimitationsSection())
         \(LLM.codeSessionToolsEndMarker)
         """
+    }
+
+    /// Per-platform "what's available" footer appended to the tool catalog so
+    /// the model doesn't waste turns calling tools the host platform can't
+    /// execute. Updated whenever the iOS shell / git surface changes.
+    private func platformLimitationsSection() -> String {
+        #if os(macOS)
+        return ""
+        #else
+        return """
+
+
+        ### Platform: iOS
+        You're running on iOS. Exactly two tools are unavailable here — do
+        NOT call them; use the listed substitute instead:
+        - `run_command` → there is no shell on iOS. For "list files" use
+          `list_files`, for "find file by name" use `glob`, for "search file
+          content" use `search_files`. For every git task use the in-process
+          `git_*` tools (they don't depend on a shell).
+        - `lsp` → no language server daemon on iOS. Read code via
+          `read_file` + `search_files`; use git_diff for change inspection.
+
+        Everything else works the same as macOS, including all git writes:
+        `git_add`, `git_commit` (including `amend: "true"`), `git_checkout`
+        (including `create_branch: "true"`), `git_stash` (push/pop/list/apply/
+        drop), `git_push` (including `force: "true"`), `git_pull`. Auth
+        flows through saved HTTPS Personal Access Tokens via Git Settings;
+        SSH remotes need an HTTPS alternative on iOS since there's no
+        ssh-agent.
+
+        All `browser_*` tools (open, screenshot, get_page_text, eval, click,
+        type, resize, zoom, console_logs) and the local HTTP server work
+        identically. File ops, web tools, search tools — identical.
+        """
+        #endif
     }
 
     /// Additional system prompt section injected when Plan Mode is active

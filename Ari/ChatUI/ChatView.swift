@@ -11073,8 +11073,12 @@ struct ChatView: View {
     private func handleTextGeneration(_ prompt: String, with images: Any, conversationID: UUID) async {
         var finalPrompt = prompt
 
-        // Inject Code Session tool definitions when Code Mode is active (macOS only)
-        #if os(macOS)
+        // Inject Code Session tool definitions when Code Mode is active.
+        // Cross-platform — iOS code sessions need the same tool surface visible
+        // to the model (subset on iOS: no run_command / git_stash / git writes
+        // requiring shell, but the model only learns that when it tries one and
+        // gets ShellNotAvailableError back — still better than the model having
+        // no idea any tools exist at all).
         if codeSessionManager.isActive {
             let codeSession = codeSessionManager
             let toolPrompt = codeSession.getSystemPromptAddition()
@@ -11090,7 +11094,6 @@ struct ChatView: View {
                 }
             }
         }
-        #endif
 
         // Add document contents to the prompt if any are attached
         if !attachedDocumentContents.isEmpty {
