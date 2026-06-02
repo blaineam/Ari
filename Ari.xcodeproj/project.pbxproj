@@ -84,6 +84,7 @@
 		0DAA11512FAB000100000001 /* SandboxedBrowserManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */; };
 		0DAA11612FAC000100000001 /* GitCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11602FAC000100000001 /* GitCredentialStore.swift */; };
 		0DAA11712FAD000100000001 /* GitSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11702FAD000100000001 /* GitSettingsView.swift */; };
+		0DAA11812FAE000100000001 /* GitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11802FAE000100000001 /* GitService.swift */; };
 		0DKEYSTNE002000000000003 /* Keystone in Frameworks */ = {isa = PBXBuildFile; productRef = 0DKEYSTNE002000000000002 /* Keystone */; };
 		0DSWFTGTX002000000000003 /* SwiftGitX in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSWFTGTX002000000000002 /* SwiftGitX */; };
 		0DAA11202FA7100100000002 /* RemoteApprovalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */; };
@@ -217,6 +218,7 @@
 		0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SandboxedBrowserManager.swift; sourceTree = "<group>"; };
 		0DAA11602FAC000100000001 /* GitCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitCredentialStore.swift; sourceTree = "<group>"; };
 		0DAA11702FAD000100000001 /* GitSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitSettingsView.swift; sourceTree = "<group>"; };
+		0DAA11802FAE000100000001 /* GitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitService.swift; sourceTree = "<group>"; };
 		0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteApprovalManager.swift; sourceTree = "<group>"; };
 		0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteCodeSessionState.swift; sourceTree = "<group>"; };
 		0DDC13C52F0274000066727E /* AriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -458,6 +460,7 @@
 				0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */,
 				0DAA11602FAC000100000001 /* GitCredentialStore.swift */,
 				0DAA11702FAD000100000001 /* GitSettingsView.swift */,
+				0DAA11802FAE000100000001 /* GitService.swift */,
 				0D79B69F2F57A4A80025051D /* ShellExecutor.swift */,
 				0DFFAA012F5CB00100000001 /* FileVersionStore.swift */,
 				0DFFAA042F5CB00100000004 /* NotificationManager.swift */,
@@ -706,6 +709,7 @@
 				0DAA11512FAB000100000001 /* SandboxedBrowserManager.swift in Sources */,
 				0DAA11612FAC000100000001 /* GitCredentialStore.swift in Sources */,
 				0DAA11712FAD000100000001 /* GitSettingsView.swift in Sources */,
+				0DAA11812FAE000100000001 /* GitService.swift in Sources */,
 				0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */,
 				0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */,
 				0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */,

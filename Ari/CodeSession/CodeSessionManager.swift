@@ -3915,45 +3915,9 @@ class CodeSessionManager: ObservableObject {
 
     /// Execute git diff in the workspace directory
     private func executeGitDiff(ref: String?, staged: Bool, path: String?) async throws -> String {
-        guard let executor = findShellExecutor() else {
-            throw ToolError.noShellExecutor
-        }
-
-        // Build git diff command for stat summary
-        var statCmd = "git diff"
-        if staged { statCmd += " --cached" }
-        if let ref = ref { statCmd += " \(ref)" }
-        statCmd += " --stat"
-        if let path = path { statCmd += " -- \(path)" }
-
-        let statResult = try await executor.execute(command: statCmd, timeout: 30, skipApproval: true)
-
-        // Build git diff command for full diff
-        var diffCmd = "git diff"
-        if staged { diffCmd += " --cached" }
-        if let ref = ref { diffCmd += " \(ref)" }
-        if let path = path { diffCmd += " -- \(path)" }
-
-        let diffResult = try await executor.execute(command: diffCmd, timeout: 30, skipApproval: true)
-
-        let statOutput = statResult.stdout
-        let diffOutput = diffResult.stdout
-
-        if diffOutput.isEmpty && statOutput.isEmpty {
-            return "No changes detected."
-        }
-
-        // Return as structured output with a marker for the UI to detect and render as visual diff
-        var output = ""
-        if !statOutput.isEmpty {
-            output += "## Summary\n\(statOutput)\n\n"
-        }
-        if !diffOutput.isEmpty {
-            output += "```diff\n\(diffOutput)\n```"
-        }
-
-        // Prefix with marker so the UI can detect this is a git diff result for visual rendering
-        return "<!-- GIT_DIFF_RESULT -->\n\(output)"
+        let url = try gitWorkspaceURL()
+        do { return try GitService.shared.diff(at: url, ref: ref, staged: staged, path: path) }
+        catch { return "[git_diff failed] \(error.localizedDescription)" }
     }
 
     // MARK: - Git Tooling (D)
@@ -3981,86 +3945,59 @@ class CodeSessionManager: ObservableObject {
         return note
     }
 
+    /// Workspace URL used for libgit2 ops. We pick the first workspace; the AI
+    /// is encouraged to be explicit if a session has multiple.
+    private func gitWorkspaceURL() throws -> URL {
+        guard let url = workspaceURLs.first else { throw ToolError.noWorkspace }
+        return url
+    }
+
     private func executeGitStatus() async throws -> String {
-        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
-        let result = try await executor.execute(command: "git status --short --branch", timeout: 30, skipApproval: true)
-        guard result.exitCode == 0 else {
-            return annotateGitFailure(result, action: "git status")
+        let url = try gitWorkspaceURL()
+        do {
+            return try GitService.shared.status(at: url)
+        } catch {
+            return "[git_status failed] \(error.localizedDescription)"
         }
-        if result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Working tree clean."
-        }
-        return result.stdout
     }
 
     private func executeGitLog(limit: String?, path: String?, ref: String?) async throws -> String {
-        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
+        let url = try gitWorkspaceURL()
         let n = Int(limit ?? "20") ?? 20
-        let bounded = max(1, min(n, 200))
-        var cmd = "git log --oneline --decorate -\(bounded)"
-        if let ref = ref { cmd += " \(ref)" }
-        if let path = path { cmd += " -- \(path)" }
-        let result = try await executor.execute(command: cmd, timeout: 30, skipApproval: true)
-        guard result.exitCode == 0 else {
-            return annotateGitFailure(result, action: "git log")
-        }
-        return result.stdout.isEmpty ? "(no commits)" : result.stdout
+        do { return try GitService.shared.log(at: url, limit: n, path: path, ref: ref) }
+        catch { return "[git_log failed] \(error.localizedDescription)" }
     }
 
     private func executeGitShow(ref: String, path: String?) async throws -> String {
-        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
-        // --stat gives a useful summary even on merge commits; the full content follows.
-        var cmd = "git show --stat --patch \(ref)"
-        if let path = path { cmd += " -- \(path)" }
-        let result = try await executor.execute(command: cmd, timeout: 30, skipApproval: true)
-        guard result.exitCode == 0 else {
-            return annotateGitFailure(result, action: "git show")
-        }
-        return result.stdout
+        let url = try gitWorkspaceURL()
+        do { return try GitService.shared.show(at: url, ref: ref, path: path) }
+        catch { return "[git_show failed] \(error.localizedDescription)" }
     }
 
     private func executeGitAdd(path: String) async throws -> String {
-        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
-        // Quote the path so spaces / shell metacharacters can't escape the workspace.
-        // `path` is already validated by the workspace approval flow.
-        let quoted = "'\(path.replacingOccurrences(of: "'", with: "'\\''"))'"
-        let cmd = "git add -- \(quoted)"
-        let result = try await executor.execute(command: cmd, timeout: 30, skipApproval: true)
-        guard result.exitCode == 0 else {
-            return annotateGitFailure(result, action: "git add \(path)")
-        }
-        // Follow up with a brief status so the LLM can see what's staged.
-        let status = try await executor.execute(command: "git status --short", timeout: 15, skipApproval: true)
-        return "Staged: \(path)\n\n\(status.stdout)"
+        let url = try gitWorkspaceURL()
+        do { return try GitService.shared.add(at: url, path: path) }
+        catch { return "[git_add failed] \(error.localizedDescription)" }
     }
 
     private func executeGitCommit(message: String, addAll: Bool, amend: Bool) async throws -> String {
-        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
-        // Escape single quotes in the message
-        let safeMsg = message.replacingOccurrences(of: "'", with: "'\\''")
-        var cmd = "git commit"
-        if addAll { cmd += " -a" }
-        if amend { cmd += " --amend" }
-        cmd += " -m '\(safeMsg)'"
-        let result = try await executor.execute(command: cmd, timeout: 60, skipApproval: true)
-        guard result.exitCode == 0 else {
-            return annotateGitFailure(result, action: "git commit")
-        }
-        return result.stdout + (result.stderr.isEmpty ? "" : "\n\(result.stderr)")
+        let url = try gitWorkspaceURL()
+        do { return try GitService.shared.commit(at: url, message: message, addAll: addAll, amend: amend) }
+        catch { return "[git_commit failed] \(error.localizedDescription)" }
     }
 
     private func executeGitCheckout(ref: String, createBranch: Bool) async throws -> String {
-        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
-        let quoted = "'\(ref.replacingOccurrences(of: "'", with: "'\\''"))'"
-        let cmd = createBranch ? "git checkout -b \(quoted)" : "git checkout \(quoted)"
-        let result = try await executor.execute(command: cmd, timeout: 30, skipApproval: true)
-        guard result.exitCode == 0 else {
-            return annotateGitFailure(result, action: "git checkout \(ref)")
-        }
-        return (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = try gitWorkspaceURL()
+        do { return try GitService.shared.checkout(at: url, ref: ref, createBranch: createBranch) }
+        catch { return "[git_checkout failed] \(error.localizedDescription)" }
     }
 
     private func executeGitStash(action: String, message: String?) async throws -> String {
+        // SwiftGitX 0.4.0 doesn't expose stash, so on macOS we keep the shell
+        // path (works against system git) and on iOS we surface a clear
+        // "not yet supported" — covering stash in libgit2 properly requires
+        // the `git_stash_*` C API which is a focused follow-up.
+        #if os(macOS)
         guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
         var cmd: String
         switch action {
@@ -4070,14 +4007,10 @@ class CodeSessionManager: ObservableObject {
                 let safe = m.replacingOccurrences(of: "'", with: "'\\''")
                 cmd += " -m '\(safe)'"
             }
-        case "pop":
-            cmd = "git stash pop"
-        case "list":
-            cmd = "git stash list"
-        case "apply":
-            cmd = "git stash apply"
-        case "drop":
-            cmd = "git stash drop"
+        case "pop":   cmd = "git stash pop"
+        case "list":  cmd = "git stash list"
+        case "apply": cmd = "git stash apply"
+        case "drop":  cmd = "git stash drop"
         default:
             throw ToolError.general("git_stash action must be one of: push, pop, list, apply, drop (got '\(action)')")
         }
@@ -4086,33 +4019,27 @@ class CodeSessionManager: ObservableObject {
             return annotateGitFailure(result, action: "git stash \(action)")
         }
         return result.stdout.isEmpty ? "(stash op succeeded with no output)" : result.stdout
+        #else
+        return "[git_stash] Stash isn't wired through libgit2 yet — coming in a follow-up. On iOS, sequence the AI to commit-then-checkout-then-cherry-pick if you need to defer changes."
+        #endif
     }
 
     private func executeGitPush(remote: String?, branch: String?, setUpstream: Bool) async throws -> String {
-        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
-        var cmd = "git push"
-        if setUpstream { cmd += " --set-upstream" }
-        if let remote = remote { cmd += " \(remote)" }
-        if let branch = branch { cmd += " \(branch)" }
-        // Longer timeout — pushes can be slow over flaky networks
-        let result = try await executor.execute(command: cmd, timeout: 180, skipApproval: true)
-        guard result.exitCode == 0 else {
-            return annotateGitFailure(result, action: "git push")
+        let url = try gitWorkspaceURL()
+        do {
+            return try await GitService.shared.push(at: url, remoteName: remote, branch: branch, force: false)
+        } catch {
+            return "[git_push failed] \(error.localizedDescription)"
         }
-        return (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func executeGitPull(remote: String?, branch: String?, rebase: Bool) async throws -> String {
-        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
-        var cmd = "git pull"
-        if rebase { cmd += " --rebase" }
-        if let remote = remote { cmd += " \(remote)" }
-        if let branch = branch { cmd += " \(branch)" }
-        let result = try await executor.execute(command: cmd, timeout: 180, skipApproval: true)
-        guard result.exitCode == 0 else {
-            return annotateGitFailure(result, action: "git pull")
+        let url = try gitWorkspaceURL()
+        do {
+            return try await GitService.shared.pull(at: url, remoteName: remote, branch: branch, rebase: rebase)
+        } catch {
+            return "[git_pull failed] \(error.localizedDescription)"
         }
-        return (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: - Sandboxed Browser Tooling (E)
