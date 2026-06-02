@@ -134,7 +134,8 @@ final class LocalHTTPServer: ObservableObject {
             return
         }
         // Parse request line: "GET /path HTTP/1.1\r\n..."
-        let firstLine = request.split(separator: "\r\n", maxSplits: 1).first.map(String.init) ?? ""
+        let lines = request.components(separatedBy: "\r\n")
+        let firstLine = lines.first ?? ""
         let parts = firstLine.split(separator: " ", maxSplits: 2).map(String.init)
         guard parts.count >= 2 else {
             send(status: 400, contentType: "text/plain", body: Data("Bad Request".utf8), on: conn)
@@ -143,23 +144,39 @@ final class LocalHTTPServer: ObservableObject {
         let method = parts[0]
         let rawPath = parts[1]
 
-        // Only GET + HEAD; everything else is 405. No write endpoints — keeps
-        // the AI tools from accidentally exposing destructive workspace ops.
+        // Only GET + HEAD; everything else is 405.
         guard method == "GET" || method == "HEAD" else {
             send(status: 405, contentType: "text/plain", body: Data("Method Not Allowed".utf8), on: conn,
                  extraHeaders: ["Allow": "GET, HEAD"])
             return
         }
 
+        // Pull out the Range header so serveFile can do partial responses.
+        // Case-insensitive lookup per RFC 7230.
+        var rangeHeader: String?
+        for line in lines.dropFirst() {
+            if line.isEmpty { break }
+            if let colonIdx = line.firstIndex(of: ":") {
+                let name = line[..<colonIdx].trimmingCharacters(in: .whitespaces).lowercased()
+                if name == "range" {
+                    rangeHeader = String(line[line.index(after: colonIdx)...])
+                        .trimmingCharacters(in: .whitespaces)
+                    break
+                }
+            }
+        }
+
         // Strip query string / fragment.
         let path = String(rawPath.split(separator: "?").first ?? Substring(rawPath))
             .split(separator: "#").first.map(String.init) ?? ""
 
-        Task { @MainActor in self.serve(path: path, headOnly: method == "HEAD", conn: conn) }
+        Task { @MainActor in
+            self.serve(path: path, headOnly: method == "HEAD", rangeHeader: rangeHeader, conn: conn)
+        }
     }
 
     @MainActor
-    private func serve(path: String, headOnly: Bool, conn: NWConnection) {
+    private func serve(path: String, headOnly: Bool, rangeHeader: String?, conn: NWConnection) {
         guard let root = rootDirectory else {
             send(status: 503, contentType: "text/plain", body: Data("Server not configured".utf8), on: conn)
             return
@@ -192,26 +209,127 @@ final class LocalHTTPServer: ObservableObject {
             // Try index.html, then directory listing.
             let index = standardized.appendingPathComponent("index.html")
             if FileManager.default.fileExists(atPath: index.path) {
-                serveFile(at: index, headOnly: headOnly, conn: conn)
+                serveFile(at: index, headOnly: headOnly, rangeHeader: rangeHeader, conn: conn)
             } else {
                 let html = directoryListing(at: standardized, requestPath: path)
                 send(status: 200, contentType: "text/html; charset=utf-8", body: Data(html.utf8), on: conn,
-                     headOnly: headOnly)
+                     headOnly: headOnly,
+                     extraHeaders: ["Accept-Ranges": "bytes"])
             }
         } else {
-            serveFile(at: standardized, headOnly: headOnly, conn: conn)
+            serveFile(at: standardized, headOnly: headOnly, rangeHeader: rangeHeader, conn: conn)
         }
     }
 
     @MainActor
-    private func serveFile(at url: URL, headOnly: Bool, conn: NWConnection) {
-        guard let data = try? Data(contentsOf: url) else {
-            send(status: 500, contentType: "text/plain", body: Data("Read failed".utf8), on: conn)
+    private func serveFile(at url: URL, headOnly: Bool, rangeHeader: String?, conn: NWConnection) {
+        // Get the file size up front — we need it for both Content-Length
+        // and (more importantly) clamping/satisfying Range requests without
+        // ever loading the whole file into memory for big videos.
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let totalSize = (attrs[.size] as? NSNumber)?.int64Value else {
+            send(status: 500, contentType: "text/plain", body: Data("Stat failed".utf8), on: conn)
             return
         }
         let mime = mimeType(for: url.pathExtension.lowercased())
-        send(status: 200, contentType: mime, body: data, on: conn, headOnly: headOnly,
-             extraHeaders: ["Cache-Control": "no-store"])
+        let baseHeaders: [String: String] = [
+            "Accept-Ranges": "bytes",
+            "Cache-Control": "no-store"
+        ]
+
+        // No Range → 200 with the whole file (still advertise Accept-Ranges so
+        // browsers know they CAN re-request with Range for seeking).
+        guard let rangeHeader = rangeHeader else {
+            guard let data = try? Data(contentsOf: url) else {
+                send(status: 500, contentType: "text/plain", body: Data("Read failed".utf8), on: conn)
+                return
+            }
+            send(status: 200, contentType: mime, body: data, on: conn,
+                 headOnly: headOnly, extraHeaders: baseHeaders)
+            return
+        }
+
+        // Parse RFC 7233 byte-range. We honor exactly one range spec
+        // (`Range: bytes=START-END` / `bytes=START-` / `bytes=-SUFFIX`) — the
+        // common case for video seeking. Multipart ranges would require
+        // multipart/byteranges responses which video tags don't actually need.
+        guard rangeHeader.lowercased().hasPrefix("bytes=") else {
+            sendRangeNotSatisfiable(totalSize: totalSize, mime: mime, on: conn)
+            return
+        }
+        let spec = String(rangeHeader.dropFirst("bytes=".count))
+        guard let dashIdx = spec.firstIndex(of: "-") else {
+            sendRangeNotSatisfiable(totalSize: totalSize, mime: mime, on: conn)
+            return
+        }
+        let startStr = String(spec[..<dashIdx])
+        let endStr = String(spec[spec.index(after: dashIdx)...])
+            .split(separator: ",").first.map(String.init) ?? ""
+
+        var start: Int64 = 0
+        var end: Int64 = totalSize - 1
+
+        if !startStr.isEmpty, !endStr.isEmpty {
+            // "bytes=START-END"
+            guard let s = Int64(startStr), let e = Int64(endStr) else {
+                sendRangeNotSatisfiable(totalSize: totalSize, mime: mime, on: conn); return
+            }
+            start = s
+            end = min(e, totalSize - 1)
+        } else if !startStr.isEmpty, endStr.isEmpty {
+            // "bytes=START-"
+            guard let s = Int64(startStr) else {
+                sendRangeNotSatisfiable(totalSize: totalSize, mime: mime, on: conn); return
+            }
+            start = s
+            end = totalSize - 1
+        } else if startStr.isEmpty, !endStr.isEmpty {
+            // "bytes=-SUFFIX" — last N bytes
+            guard let suffix = Int64(endStr), suffix > 0 else {
+                sendRangeNotSatisfiable(totalSize: totalSize, mime: mime, on: conn); return
+            }
+            start = max(0, totalSize - suffix)
+            end = totalSize - 1
+        } else {
+            sendRangeNotSatisfiable(totalSize: totalSize, mime: mime, on: conn); return
+        }
+
+        if start < 0 || end < start || start >= totalSize {
+            sendRangeNotSatisfiable(totalSize: totalSize, mime: mime, on: conn); return
+        }
+
+        let length = end - start + 1
+        // Stream the slice via FileHandle so a 5 GB MP4 doesn't allocate 5 GB
+        // of RAM just to send the requested 256 KB chunk.
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            send(status: 500, contentType: "text/plain", body: Data("Open failed".utf8), on: conn)
+            return
+        }
+        defer { try? handle.close() }
+        do {
+            try handle.seek(toOffset: UInt64(start))
+        } catch {
+            send(status: 500, contentType: "text/plain", body: Data("Seek failed".utf8), on: conn)
+            return
+        }
+        let data = handle.readData(ofLength: Int(length))
+
+        var headers = baseHeaders
+        headers["Content-Range"] = "bytes \(start)-\(end)/\(totalSize)"
+        send(status: 206, contentType: mime, body: data, on: conn,
+             headOnly: headOnly, extraHeaders: headers)
+    }
+
+    /// RFC 7233 §4.4: 416 with Content-Range: bytes */<total> so the client
+    /// can recover with a valid range.
+    @MainActor
+    private func sendRangeNotSatisfiable(totalSize: Int64, mime: String, on conn: NWConnection) {
+        send(status: 416, contentType: "text/plain",
+             body: Data("Requested Range Not Satisfiable".utf8), on: conn,
+             extraHeaders: [
+                "Content-Range": "bytes */\(totalSize)",
+                "Accept-Ranges": "bytes"
+             ])
     }
 
     private func directoryListing(at dir: URL, requestPath: String) -> String {
@@ -239,9 +357,10 @@ final class LocalHTTPServer: ObservableObject {
         headOnly: Bool = false,
         extraHeaders: [String: String] = [:]
     ) {
-        let reason = ["200": "OK", "400": "Bad Request", "403": "Forbidden", "404": "Not Found",
-                      "405": "Method Not Allowed", "500": "Internal Server Error",
-                      "503": "Service Unavailable"][String(status)] ?? "OK"
+        let reason = ["200": "OK", "206": "Partial Content",
+                      "400": "Bad Request", "403": "Forbidden", "404": "Not Found",
+                      "405": "Method Not Allowed", "416": "Range Not Satisfiable",
+                      "500": "Internal Server Error", "503": "Service Unavailable"][String(status)] ?? "OK"
         var headers = """
         HTTP/1.1 \(status) \(reason)\r
         Content-Type: \(contentType)\r
@@ -268,6 +387,7 @@ final class LocalHTTPServer: ObservableObject {
         case "jpg", "jpeg": return "image/jpeg"
         case "gif": return "image/gif"
         case "webp": return "image/webp"
+        case "avif": return "image/avif"
         case "ico": return "image/x-icon"
         case "wasm": return "application/wasm"
         case "txt", "md": return "text/plain; charset=utf-8"
@@ -277,6 +397,21 @@ final class LocalHTTPServer: ObservableObject {
         case "woff2": return "font/woff2"
         case "ttf": return "font/ttf"
         case "otf": return "font/otf"
+        // Video — what Range requests are really for.
+        case "mp4", "m4v": return "video/mp4"
+        case "mov": return "video/quicktime"
+        case "webm": return "video/webm"
+        case "ogv": return "video/ogg"
+        case "mkv": return "video/x-matroska"
+        case "ts": return "video/mp2t"
+        case "m3u8": return "application/vnd.apple.mpegurl"
+        // Audio — same Accept-Ranges story for streaming + seeking.
+        case "mp3": return "audio/mpeg"
+        case "m4a": return "audio/mp4"
+        case "ogg", "oga": return "audio/ogg"
+        case "wav": return "audio/wav"
+        case "flac": return "audio/flac"
+        case "aac": return "audio/aac"
         default: return "application/octet-stream"
         }
     }

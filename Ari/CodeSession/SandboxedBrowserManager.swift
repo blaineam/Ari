@@ -252,9 +252,20 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         return await eval(js)
     }
 
-    /// AI-driven typing into a form field. Focuses the element, replaces its
-    /// value, then dispatches input + change events so framework state bindings
-    /// pick up the new value. Optional submit fires a Form.requestSubmit().
+    /// AI-driven typing into a form field OR a contenteditable element.
+    /// Three paths chosen by element type:
+    ///   - <input> / <textarea>  → React-compatible prototype value setter +
+    ///                              input/change events (catches framework
+    ///                              state bindings)
+    ///   - contenteditable / textbox role → Selection.collapseToEnd +
+    ///                              execCommand('insertText') which fires the
+    ///                              beforeinput + input events modern rich-text
+    ///                              editors (Lexical / Slate / ProseMirror /
+    ///                              the major LLM chat UIs) listen for
+    ///   - anything else → 'NOT_TYPABLE'
+    /// Always dispatches a synthetic keydown/keyup pair around the insertion
+    /// for apps that listen for those (some editors gate enter-submit on
+    /// keydown). Optional submit fires Form.requestSubmit() after typing.
     func type(selector: String, text: String, submit: Bool = false) async -> String {
         let safeSel = jsEscape(selector)
         let safeText = jsEscape(text)
@@ -266,13 +277,57 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
             const el = document.querySelector(\(safeSel));
             if (!el) return 'NOT_FOUND';
             el.focus();
-            const setter = Object.getOwnPropertyDescriptor(
-                el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
-                'value'
-            ).set;
-            setter.call(el, \(safeText));
-            el.dispatchEvent(new Event('input', {bubbles:true}));
-            el.dispatchEvent(new Event('change', {bubbles:true}));
+
+            // Fire keydown so apps that gate on it (e.g. submit-on-enter)
+            // see real keyboard activity. We use a generic "a" key as a
+            // placeholder — most apps don't read .key for bulk inserts.
+            try {
+                el.dispatchEvent(new KeyboardEvent('keydown', {bubbles:true, key:'a'}));
+            } catch (_) {}
+
+            const tag = el.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') {
+                const proto = tag === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+                const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                if (desc && desc.set) {
+                    desc.set.call(el, \(safeText));
+                } else {
+                    el.value = \(safeText);
+                }
+                el.dispatchEvent(new Event('input', {bubbles:true}));
+                el.dispatchEvent(new Event('change', {bubbles:true}));
+            } else if (el.isContentEditable || el.getAttribute('role') === 'textbox') {
+                // Move caret to the end so successive types append.
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                range.collapse(false);
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(range);
+                // execCommand fires beforeinput + input which is exactly
+                // what Lexical / Slate / ProseMirror / Draft.js listen for.
+                let ok = false;
+                try { ok = document.execCommand('insertText', false, \(safeText)); } catch (_) { ok = false; }
+                if (!ok) {
+                    // Fallback: dispatch a real InputEvent with inputType.
+                    try {
+                        el.dispatchEvent(new InputEvent('beforeinput', {bubbles:true, data:\(safeText), inputType:'insertText'}));
+                        const t = document.createTextNode(\(safeText));
+                        range.insertNode(t);
+                        range.setStartAfter(t);
+                        range.setEndAfter(t);
+                        sel.removeAllRanges(); sel.addRange(range);
+                        el.dispatchEvent(new InputEvent('input', {bubbles:true, data:\(safeText), inputType:'insertText'}));
+                    } catch (_) {}
+                }
+            } else {
+                return 'NOT_TYPABLE';
+            }
+
+            try {
+                el.dispatchEvent(new KeyboardEvent('keyup', {bubbles:true, key:'a'}));
+            } catch (_) {}
+
             \(submitClause)
             return 'TYPED';
         })();
