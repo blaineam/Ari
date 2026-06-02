@@ -378,40 +378,81 @@ final class LocalHTTPServer: ObservableObject {
 
     private nonisolated func mimeType(for ext: String) -> String {
         switch ext {
-        case "html", "htm": return "text/html; charset=utf-8"
+        // HTML + text
+        case "html", "htm", "xhtml": return "text/html; charset=utf-8"
         case "css": return "text/css; charset=utf-8"
-        case "js", "mjs": return "application/javascript; charset=utf-8"
-        case "json": return "application/json; charset=utf-8"
-        case "svg": return "image/svg+xml"
-        case "png": return "image/png"
-        case "jpg", "jpeg": return "image/jpeg"
+        case "js", "mjs", "cjs", "jsx": return "application/javascript; charset=utf-8"
+        case "ts", "tsx": return "application/typescript; charset=utf-8"
+        case "json", "map": return "application/json; charset=utf-8"  // .map = source maps
+        case "jsonld": return "application/ld+json; charset=utf-8"
+        case "webmanifest", "manifest": return "application/manifest+json; charset=utf-8"
+        case "txt", "md", "markdown": return "text/plain; charset=utf-8"
+        case "xml", "xsd", "xsl", "xslt": return "application/xml; charset=utf-8"
+        case "csv": return "text/csv; charset=utf-8"
+        case "tsv": return "text/tab-separated-values; charset=utf-8"
+        case "yaml", "yml": return "application/yaml; charset=utf-8"
+        case "toml": return "application/toml; charset=utf-8"
+        case "ics": return "text/calendar; charset=utf-8"
+        case "vtt": return "text/vtt; charset=utf-8"        // WebVTT captions
+        case "srt": return "application/x-subrip"          // SubRip subtitles
+
+        // Images (raster + vector + modern container formats)
+        case "svg", "svgz": return "image/svg+xml"
+        case "png", "apng": return "image/apng"
+        case "jpg", "jpeg", "jfif", "pjpeg", "pjp": return "image/jpeg"
         case "gif": return "image/gif"
         case "webp": return "image/webp"
         case "avif": return "image/avif"
-        case "ico": return "image/x-icon"
+        case "heif": return "image/heif"
+        case "heifs": return "image/heif-sequence"
+        case "heic": return "image/heic"
+        case "heics": return "image/heic-sequence"
+        case "jxl": return "image/jxl"
+        case "bmp": return "image/bmp"
+        case "tif", "tiff": return "image/tiff"
+        case "ico", "cur": return "image/x-icon"
+
+        // Wasm + binary
         case "wasm": return "application/wasm"
-        case "txt", "md": return "text/plain; charset=utf-8"
-        case "xml": return "application/xml; charset=utf-8"
         case "pdf": return "application/pdf"
+        case "zip": return "application/zip"
+        case "gz", "gzip": return "application/gzip"
+        case "br": return "application/brotli"
+
+        // Fonts
         case "woff": return "font/woff"
         case "woff2": return "font/woff2"
         case "ttf": return "font/ttf"
         case "otf": return "font/otf"
+        case "eot": return "application/vnd.ms-fontobject"
+
         // Video — what Range requests are really for.
         case "mp4", "m4v": return "video/mp4"
-        case "mov": return "video/quicktime"
+        case "mov", "qt": return "video/quicktime"
         case "webm": return "video/webm"
-        case "ogv": return "video/ogg"
+        case "ogv", "ogm": return "video/ogg"
         case "mkv": return "video/x-matroska"
-        case "ts": return "video/mp2t"
+        case "m2ts", "mts": return "video/mp2t"
         case "m3u8": return "application/vnd.apple.mpegurl"
+        case "mpd": return "application/dash+xml"
+        case "avi": return "video/x-msvideo"
+        case "mpg", "mpeg": return "video/mpeg"
+        case "3gp": return "video/3gpp"
+        case "3g2": return "video/3gpp2"
+        case "flv": return "video/x-flv"
+
         // Audio — same Accept-Ranges story for streaming + seeking.
         case "mp3": return "audio/mpeg"
-        case "m4a": return "audio/mp4"
+        case "m4a", "mp4a": return "audio/mp4"
         case "ogg", "oga": return "audio/ogg"
-        case "wav": return "audio/wav"
+        case "opus": return "audio/opus"
+        case "weba": return "audio/webm"
+        case "wav", "wave": return "audio/wav"
         case "flac": return "audio/flac"
         case "aac": return "audio/aac"
+        case "mid", "midi": return "audio/midi"
+        case "m3u": return "audio/x-mpegurl"
+
         default: return "application/octet-stream"
         }
     }
