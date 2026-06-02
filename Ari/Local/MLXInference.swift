@@ -679,17 +679,39 @@ public class MLXModelDownloader: ObservableObject {
             guard let self = self else { throw CancellationError() }
             do {
                 // Use Hub library to snapshot-download the repo. The direct
-                // HubApi.snapshot() path streams continuous per-byte progress,
-                // which is essential for multi-GB models. URLSession's async APIs
-                // honor Task.cancel(), so cancelDownload() interrupts the in-flight requests.
+                // HubApi.snapshot() path streams continuous per-byte progress
+                // *within* a single file, but its parent `Progress` weights every
+                // file equally regardless of size — so multi-GB shards in a repo
+                // with small JSON sidecars look like a staircase (parks at 50%
+                // while the huge safetensors downloads, then snaps).
+                //
+                // Fix: pre-fetch every file's Content-Length via HEAD requests,
+                // sum them, and reweight HubApi's Progress callback by byte size
+                // for a smooth byte-accurate 0–100%. Falls back to the raw
+                // fractionCompleted if metadata lookup fails (so we never break
+                // the download path over a flaky HEAD).
                 // Passing the user's stored HF token (if any) lets gated repos download.
                 let hub = HubApi(hfToken: Self.huggingFaceToken)
                 let repo = Hub.Repo(id: repoID)
-                let localURL = try await hub.snapshot(from: repo, matching: [
+                let matching: [String] = [
                     "*.safetensors", "*.json", "tokenizer.*", "*.txt", "*.model"
-                ]) { progress in
+                ]
+
+                let byteMapper: ByteWeightedProgressMapper?
+                do {
+                    let metadata = try await hub.getFileMetadata(from: repo, matching: matching)
+                    let sizes = metadata.map { $0.size ?? 0 }
+                    byteMapper = ByteWeightedProgressMapper(fileSizes: sizes)
+                } catch {
+                    // Metadata fetch failed (network blip / gated head-only restriction).
+                    // Fall through to raw file-count weighting — still works, just steppier.
+                    byteMapper = nil
+                }
+
+                let localURL = try await hub.snapshot(from: repo, matching: matching) { progress in
+                    let fraction = byteMapper?.mapProgress(progress) ?? progress.fractionCompleted
                     Task { @MainActor in
-                        self.activeDownloads[modelName] = progress.fractionCompleted
+                        self.activeDownloads[modelName] = fraction
                     }
                 }
 
@@ -879,5 +901,58 @@ public class MLXModelDownloader: ObservableObject {
             totalSize += UInt64(fileSize)
         }
         return totalSize
+    }
+}
+
+// MARK: - Byte-weighted progress mapping
+//
+// swift-transformers' `HubApi.snapshot(...)` reports a Progress whose
+// totalUnitCount is the *number of files* in the repo, with each file's
+// pendingUnitCount = 1. For multi-shard models where one file is multiple
+// GB and the others are KB, the bar parks during the giant shard then
+// snaps to the next file boundary. This mapper translates that signal
+// into a byte-accurate 0–1 fraction by exploiting the structure of the
+// parent's fractionCompleted:
+//
+//   fractionCompleted = (sum of (childCompleted / 100) * 1 for each file)
+//                       / totalFiles
+//
+// So `fractionCompleted * totalFiles` recovers a continuous "files-with-
+// fractional-current-file" measure: floor of that = files fully complete,
+// remainder = how far into the current file we are. From there we can
+// substitute byte weights instead of file-equal weights.
+//
+// Assumption: snapshot() iterates files in the same order that
+// getFileMetadata() returns them. As of swift-transformers 1.3.3 both
+// honor the API's deterministic file listing, so the orderings align.
+final class ByteWeightedProgressMapper: @unchecked Sendable {
+    private let fileSizes: [Int]
+    private let totalBytes: Int
+
+    init(fileSizes: [Int]) {
+        // Any unknown sizes degrade us back to file-count weighting for
+        // those slots; clamp to 0 so totals stay sane.
+        self.fileSizes = fileSizes.map { max($0, 0) }
+        self.totalBytes = self.fileSizes.reduce(0, +)
+    }
+
+    /// Map a file-count-weighted parent Progress to a byte-weighted fraction.
+    /// Returns 0...1.
+    func mapProgress(_ progress: Progress) -> Double {
+        guard totalBytes > 0, !fileSizes.isEmpty else {
+            return min(max(progress.fractionCompleted, 0), 1)
+        }
+        let totalFiles = Double(fileSizes.count)
+        let filesWeighted = min(max(progress.fractionCompleted, 0), 1) * totalFiles
+        let completedFileCount = Int(filesWeighted)        // integer part = files fully done
+        let currentFileFraction = filesWeighted - Double(completedFileCount)
+
+        var bytesDownloaded = 0
+        let safeCompleted = min(completedFileCount, fileSizes.count)
+        for i in 0..<safeCompleted { bytesDownloaded += fileSizes[i] }
+        if safeCompleted < fileSizes.count {
+            bytesDownloaded += Int(currentFileFraction * Double(fileSizes[safeCompleted]))
+        }
+        return min(max(Double(bytesDownloaded) / Double(totalBytes), 0), 1)
     }
 }
