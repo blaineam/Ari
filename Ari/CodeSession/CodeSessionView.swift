@@ -56,6 +56,9 @@ struct CodeSessionView: View {
     @State private var browserAddressBar: String = ""
     @State private var serverPortText: String = "0"
     @State private var browserExpanded: Bool = false
+    @State private var showingGitSettings: Bool = false
+    @ObservedObject private var gitIdentity = GitIdentityStore.shared
+    @ObservedObject private var gitCreds = GitCredentialStore.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -132,6 +135,7 @@ struct CodeSessionView: View {
                     workspaceSection
                     if sessionManager.isActive {
                         securitySection
+                        gitSettingsSection
                         pendingApprovalsSection
                         commandHistorySection
                         sandboxedBrowserSection
@@ -936,6 +940,45 @@ struct CodeSessionView: View {
         return "\(mins)m \(secs)s"
     }
 
+    // MARK: - Git Settings Section
+
+    private var gitSettingsSection: some View {
+        GroupBox {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.triangle.branch")
+                    .foregroundColor(.accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("Git").font(.headline)
+                        if gitIdentity.isComplete {
+                            Label("\(gitIdentity.trimmedName) <\(gitIdentity.trimmedEmail)>", systemImage: "checkmark.circle.fill")
+                                .labelStyle(.titleOnly)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else {
+                            Label("identity not set", systemImage: "exclamationmark.triangle.fill")
+                                .labelStyle(.titleAndIcon)
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                        }
+                    }
+                    let count = gitCreds.storedHosts().count
+                    Text(count == 0 ? "No HTTPS tokens stored" : "\(count) token\(count == 1 ? "" : "s") stored")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .id(gitCreds.changeToken)
+                }
+                Spacer()
+                Button("Edit…") { showingGitSettings = true }
+                    .buttonStyle(.bordered)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .sheet(isPresented: $showingGitSettings) {
+            GitSettingsView()
+        }
+    }
+
     // MARK: - Sandboxed Browser Section (E)
 
     private var sandboxedBrowserSection: some View {
@@ -1597,6 +1640,9 @@ struct CodeSessionView: View {
     @State private var expandedToolResultIDs: Set<UUID> = []
     @State private var showingPicker = false
     @State private var pendingPickerConversationID: UUID?
+    @State private var showingGitSettings = false
+    @ObservedObject private var gitIdentity = GitIdentityStore.shared
+    @ObservedObject private var gitCreds = GitCredentialStore.shared
 
     var body: some View {
         NavigationStack {
@@ -1672,6 +1718,44 @@ struct CodeSessionView: View {
                             Label("Activate Session", systemImage: "play.circle")
                         }
                     }
+                }
+
+                // Git settings — identity + per-host PATs for libgit2-backed git_* tools
+                Section {
+                    Button {
+                        showingGitSettings = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "arrow.triangle.branch")
+                                .foregroundColor(.accentColor)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text("Git Settings")
+                                    if gitIdentity.isComplete {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundColor(.green)
+                                            .font(.caption2)
+                                    } else {
+                                        Image(systemName: "exclamationmark.triangle.fill")
+                                            .foregroundColor(.orange)
+                                            .font(.caption2)
+                                    }
+                                }
+                                let count = gitCreds.storedHosts().count
+                                Text(gitIdentity.isComplete
+                                     ? "\(gitIdentity.trimmedName) <\(gitIdentity.trimmedEmail)> • \(count) token\(count == 1 ? "" : "s")"
+                                     : "Tap to set identity")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                                    .id(gitCreds.changeToken)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 // Tool calls history — same data as macOS, simpler row layout
@@ -1750,6 +1834,9 @@ struct CodeSessionView: View {
                     guard let id = pendingPickerConversationID else { return }
                     sessionManager.addWorkspace(url, for: id, chatModel: chatModel)
                 }
+            }
+            .sheet(isPresented: $showingGitSettings) {
+                GitSettingsView()
             }
             .onReceive(NotificationCenter.default.publisher(for: .ariRequestWorkspacePickerIOS)) { note in
                 if let id = note.userInfo?["conversationID"] as? UUID {

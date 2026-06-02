@@ -82,7 +82,10 @@
 		0DAA11312FA9000100000001 /* ManualEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11302FA9000100000001 /* ManualEditView.swift */; };
 		0DAA11412FAA000100000001 /* LocalHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11402FAA000100000001 /* LocalHTTPServer.swift */; };
 		0DAA11512FAB000100000001 /* SandboxedBrowserManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */; };
+		0DAA11612FAC000100000001 /* GitCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11602FAC000100000001 /* GitCredentialStore.swift */; };
+		0DAA11712FAD000100000001 /* GitSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11702FAD000100000001 /* GitSettingsView.swift */; };
 		0DKEYSTNE002000000000003 /* Keystone in Frameworks */ = {isa = PBXBuildFile; productRef = 0DKEYSTNE002000000000002 /* Keystone */; };
+		0DSWFTGTX002000000000003 /* SwiftGitX in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSWFTGTX002000000000002 /* SwiftGitX */; };
 		0DAA11202FA7100100000002 /* RemoteApprovalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */; };
 		0DAA11222FA7100100000003 /* RemoteCodeSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */; };
 		0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0DC330FA2F6382D80049BCD3 /* MediaStream */; };
@@ -212,6 +215,8 @@
 		0DAA11302FA9000100000001 /* ManualEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualEditView.swift; sourceTree = "<group>"; };
 		0DAA11402FAA000100000001 /* LocalHTTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalHTTPServer.swift; sourceTree = "<group>"; };
 		0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SandboxedBrowserManager.swift; sourceTree = "<group>"; };
+		0DAA11602FAC000100000001 /* GitCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitCredentialStore.swift; sourceTree = "<group>"; };
+		0DAA11702FAD000100000001 /* GitSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitSettingsView.swift; sourceTree = "<group>"; };
 		0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteApprovalManager.swift; sourceTree = "<group>"; };
 		0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteCodeSessionState.swift; sourceTree = "<group>"; };
 		0DDC13C52F0274000066727E /* AriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -265,6 +270,7 @@
 				0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */,
 				0D4BEDED2ED27F6500966750 /* MediaStream in Frameworks */,
 				0DKEYSTNE002000000000003 /* Keystone in Frameworks */,
+				0DSWFTGTX002000000000003 /* SwiftGitX in Frameworks */,
 				0D72AB442E5F0A450009AC72 /* GRPCProtobuf in Frameworks */,
 				0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */,
 				0DMLX00040000000000000001 /* MLX in Frameworks */,
@@ -450,6 +456,8 @@
 				0DAA11302FA9000100000001 /* ManualEditView.swift */,
 				0DAA11402FAA000100000001 /* LocalHTTPServer.swift */,
 				0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */,
+				0DAA11602FAC000100000001 /* GitCredentialStore.swift */,
+				0DAA11702FAD000100000001 /* GitSettingsView.swift */,
 				0D79B69F2F57A4A80025051D /* ShellExecutor.swift */,
 				0DFFAA012F5CB00100000001 /* FileVersionStore.swift */,
 				0DFFAA042F5CB00100000004 /* NotificationManager.swift */,
@@ -529,6 +537,7 @@
 				0D3A9CFB2F5E7D3900C071C1 /* LanguageClient */,
 				0DC330FA2F6382D80049BCD3 /* MediaStream */,
 				0DKEYSTNE002000000000002 /* Keystone */,
+				0DSWFTGTX002000000000002 /* SwiftGitX */,
 				0DMLX00030000000000000001 /* MLX */,
 				0DMLX00030000000000000002 /* MLXRandom */,
 				0DMLX00030000000000000003 /* MLXLLM */,
@@ -633,6 +642,7 @@
 				0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */,
 				0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */,
 				0DKEYSTNE002000000000001 /* XCRemoteSwiftPackageReference "Keystone" */,
+				0DSWFTGTX002000000000001 /* XCRemoteSwiftPackageReference "SwiftGitX" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0D0ED0AD2BB2894F009D69C2 /* Products */;
@@ -694,6 +704,8 @@
 				0DAA11312FA9000100000001 /* ManualEditView.swift in Sources */,
 				0DAA11412FAA000100000001 /* LocalHTTPServer.swift in Sources */,
 				0DAA11512FAB000100000001 /* SandboxedBrowserManager.swift in Sources */,
+				0DAA11612FAC000100000001 /* GitCredentialStore.swift in Sources */,
+				0DAA11712FAD000100000001 /* GitSettingsView.swift in Sources */,
 				0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */,
 				0DFFAA022F5CB00100000002 /* FileVersionStore.swift in Sources */,
 				0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */,
@@ -1447,6 +1459,14 @@
 				minimumVersion = 2.5.0;
 			};
 		};
+		0DSWFTGTX002000000000001 /* XCRemoteSwiftPackageReference "SwiftGitX" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/ibrahimcetin/SwiftGitX.git";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 0.4.0;
+			};
+		};
 		0DHFAPI0020000000000099 /* XCRemoteSwiftPackageReference "swift-huggingface" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/huggingface/swift-huggingface.git";
@@ -1511,6 +1531,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0DKEYSTNE002000000000001 /* XCRemoteSwiftPackageReference "Keystone" */;
 			productName = Keystone;
+		};
+		0DSWFTGTX002000000000002 /* SwiftGitX */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DSWFTGTX002000000000001 /* XCRemoteSwiftPackageReference "SwiftGitX" */;
+			productName = SwiftGitX;
 		};
 		0D53BCDA2F1E96080025ABCE /* MarkdownUI */ = {
 			isa = XCSwiftPackageProductDependency;
