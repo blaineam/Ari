@@ -55,6 +55,9 @@ public struct MLXModelRegistry {
             ("Phi-4-mini-reasoning-4bit", "mlx-community/Phi-4-mini-reasoning-4bit", false),
             ("Qwen3-8B-4bit", "mlx-community/Qwen3-8B-4bit", false),
             ("Qwen3.5-9B-4bit", "mlx-community/Qwen3.5-9B-4bit", true),
+            ("Qwen3.6-35B-A3B-4bit", "mlx-community/Qwen3.6-35B-A3B-4bit", false),
+            ("Qwen3.6-35B-A3B-8bit", "mlx-community/Qwen3.6-35B-A3B-8bit", false),
+            ("Qwen3.6-27B-4bit", "mlx-community/Qwen3.6-27B-4bit", false),
             ("Qwen2.5-7B-Instruct-4bit", "mlx-community/Qwen2.5-7B-Instruct-4bit", false),
             // Vision Language Models (VLM) — Gemma 4 family
             ("gemma-4-e4b-it-4bit", "mlx-community/gemma-4-e4b-it-4bit", true),
@@ -857,8 +860,10 @@ public class MLXModelDownloader: ObservableObject {
 
         let template: String?
         switch modelType {
-        case "qwen3_5", "qwen3_5_moe":
-            // Qwen 3.5 VLM ChatML template with vision token support
+        case "qwen3_5", "qwen3_5_moe", "qwen3_6", "qwen3_6_moe":
+            // Qwen 3.5 / 3.6 ChatML template with vision token support.
+            // Qwen 3.6 reuses the same special tokens and add_generation_prompt
+            // semantics — same template covers both family members.
             template = """
             {%- if messages[0]["role"] == "system" %}{{- "<|im_start|>system\\n" + messages[0]["content"] + "<|im_end|>\\n" }}{%- else %}{{- "<|im_start|>system\\nYou are a helpful assistant.<|im_end|>\\n" }}{%- endif %}{%- for message in messages %}{%- if message["role"] == "user" or (message["role"] == "system" and not loop.first) %}{{- "<|im_start|>" + message["role"] + "\\n" }}{%- if message["content"] is string %}{{- message["content"] }}{%- elif message["content"] is iterable %}{%- for item in message["content"] %}{%- if item["type"] == "text" %}{{- item["text"] }}{%- elif item["type"] == "image" %}{{- "<|vision_start|><|image_pad|><|vision_end|>" }}{%- elif item["type"] == "video" %}{{- "<|vision_start|><|video_pad|><|vision_end|>" }}{%- endif %}{%- endfor %}{%- endif %}{{- "<|im_end|>\\n" }}{%- elif message["role"] == "assistant" %}{{- "<|im_start|>assistant\\n" }}{%- if message["content"] is string %}{{- message["content"] }}{%- elif message["content"] is iterable %}{%- for item in message["content"] %}{%- if item["type"] == "text" %}{{- item["text"] }}{%- endif %}{%- endfor %}{%- endif %}{{- "<|im_end|>\\n" }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- "<|im_start|>assistant\\n" }}{%- endif %}
             """

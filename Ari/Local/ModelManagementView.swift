@@ -61,12 +61,17 @@ struct ModelManagementView: View {
         AvailableModel(name: "Qwen2.5-7B-Instruct-4bit",                             repoID: "mlx-community/Qwen2.5-7B-Instruct-4bit",                             estimatedMB: 4200, isBundled: false),
         AvailableModel(name: "Qwen3-8B-4bit",                                         repoID: "mlx-community/Qwen3-8B-4bit",                                         estimatedMB: 4800, isBundled: false),
         AvailableModel(name: "Qwen3.5-9B-4bit",                                       repoID: "mlx-community/Qwen3.5-9B-4bit",                                       estimatedMB: 5400, isBundled: false),
+        // Qwen 3.6 35B-A3B — 35B MoE with only 3B active per token, so the runtime
+        // working set is closer to a 3B-class model even though disk weight is much larger.
+        AvailableModel(name: "Qwen3.6-35B-A3B-4bit",                                  repoID: "mlx-community/Qwen3.6-35B-A3B-4bit",                                  estimatedMB: 6000, isBundled: false),
         // Higher quality Gemma 4 (8-bit quantization, need 12GB+ RAM)
         AvailableModel(name: "gemma-4-e4b-it-8bit",                                   repoID: "mlx-community/gemma-4-e4b-it-8bit",                                   estimatedMB: 8500, isBundled: false),
         AvailableModel(name: "gemma-4-26b-a4b-it-8bit",                               repoID: "mlx-community/gemma-4-26b-a4b-it-8bit",                               estimatedMB: 8500, isBundled: false),
+        AvailableModel(name: "Qwen3.6-35B-A3B-8bit",                                  repoID: "mlx-community/Qwen3.6-35B-A3B-8bit",                                  estimatedMB: 10000, isBundled: false),
         // Large (need 16GB+ RAM)
         AvailableModel(name: "gemma-4-31b-it-4bit",                                   repoID: "mlx-community/gemma-4-31b-it-4bit",                                   estimatedMB: 18000, isBundled: false),
         AvailableModel(name: "Qwen3.5-27B-4bit",                                      repoID: "mlx-community/Qwen3.5-27B-4bit",                                      estimatedMB: 16000, isBundled: false),
+        AvailableModel(name: "Qwen3.6-27B-4bit",                                      repoID: "mlx-community/Qwen3.6-27B-4bit",                                      estimatedMB: 16000, isBundled: false),
         AvailableModel(name: "Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       repoID: "mlx-community/Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       estimatedMB: 16000, isBundled: false),
     ]
 
