@@ -768,6 +768,27 @@ extension CloudModelClient {
 
 // MARK: - Anthropic Client Extension
 extension CloudModelClient {
+    /// Returns true for Anthropic models that reject the `temperature`
+    /// parameter outright (HTTP 400). Anthropic rolled this out for the
+    /// extended-thinking-capable lineup: Opus 4.6+, Opus 4.7+, Sonnet 4.7+.
+    /// Older models still accept `temperature`, so default to allowing it
+    /// and only suppress when the id prefix matches a known-deprecated tier.
+    static func anthropicModelRejectsTemperature(_ model: String) -> Bool {
+        let lower = model.lowercased()
+        // Opus 4.6 family (4-6, 4-6-thinking, 4-6-20251015, 4-6-1m, etc.)
+        if lower.hasPrefix("claude-opus-4-6") { return true }
+        // Opus 4.7+ — current "Claude Opus 4.7 (1M context)" and successors.
+        if lower.hasPrefix("claude-opus-4-7") { return true }
+        if lower.hasPrefix("claude-opus-4-8") { return true }
+        // Sonnet 4.7+ shares the deprecation.
+        if lower.hasPrefix("claude-sonnet-4-7") { return true }
+        if lower.hasPrefix("claude-sonnet-4-8") { return true }
+        // Future "claude-opus-5*" / "claude-sonnet-5*" — assume deprecated.
+        if lower.hasPrefix("claude-opus-5") { return true }
+        if lower.hasPrefix("claude-sonnet-5") { return true }
+        return false
+    }
+
     func makeAnthropicRequest(
         prompt: String,
         model: String,
@@ -827,9 +848,13 @@ extension CloudModelClient {
         let anthropicSystem = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
         requestBody["system"] = anthropicSystem
 
-        // Only add temperature for Sonnet 4.6 and other newer models
-        // Sonnet 4.6 uses temperature, not top_p
-        requestBody["temperature"] = 0.7
+        // Temperature is deprecated for Opus 4.6+/4.7+ and Sonnet 4.7+
+        // (extended-thinking-capable models). Anthropic returns a 400 if it's
+        // present. Older models still accept it. Use the model id prefix as
+        // the gate — keeps anything legacy working.
+        if !Self.anthropicModelRejectsTemperature(model) {
+            requestBody["temperature"] = 0.7
+        }
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         let (data, response) = try await PinnedSession.shared.data(for: request)
@@ -899,14 +924,18 @@ extension CloudModelClient {
         // Build request body with streaming enabled
         // Anthropic uses a top-level "system" field for system prompts
         let anthropicStreamSystem = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
-        let requestBody: [String: Any] = [
+        var requestBody: [String: Any] = [
             "model": model,
             "system": anthropicStreamSystem,
             "messages": messages,
             "max_tokens": 4096,
-            "temperature": 0.7,
             "stream": true  // Enable streaming
         ]
+        // Temperature deprecated on Opus 4.6+/4.7+ and Sonnet 4.7+ — see
+        // anthropicModelRejectsTemperature(_:) for the exact gate.
+        if !Self.anthropicModelRejectsTemperature(model) {
+            requestBody["temperature"] = 0.7
+        }
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
 
@@ -2255,7 +2284,7 @@ extension CloudModelClient {
         systemPrompt: String
     ) -> [String: Any] {
         if model.hasPrefix("anthropic.") {
-            return buildAnthropicBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
+            return buildAnthropicBedrockBody(prompt: prompt, model: model, history: history, systemPrompt: systemPrompt)
         } else if model.hasPrefix("meta.") {
             return buildLlamaBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
         } else if model.hasPrefix("amazon.") {
@@ -2263,11 +2292,15 @@ extension CloudModelClient {
         } else if model.hasPrefix("mistral.") {
             return buildMistralBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
         } else {
-            return buildAnthropicBedrockBody(prompt: prompt, history: history, systemPrompt: systemPrompt)
+            return buildAnthropicBedrockBody(prompt: prompt, model: model, history: history, systemPrompt: systemPrompt)
         }
     }
 
     private func buildAnthropicBedrockBody(prompt: String, history: [Chat], systemPrompt: String) -> [String: Any] {
+        return buildAnthropicBedrockBody(prompt: prompt, model: "", history: history, systemPrompt: systemPrompt)
+    }
+
+    private func buildAnthropicBedrockBody(prompt: String, model: String, history: [Chat], systemPrompt: String) -> [String: Any] {
         var messages: [[String: Any]] = []
         for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
@@ -2277,13 +2310,20 @@ extension CloudModelClient {
 
         let system = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
 
-        return [
+        var body: [String: Any] = [
             "anthropic_version": "bedrock-2023-05-31",
             "messages": messages,
             "max_tokens": 4096,
-            "temperature": 0.7,
             "system": system
         ]
+        // Bedrock model ids are like "anthropic.claude-opus-4-7-..." — strip
+        // the "anthropic." vendor prefix before applying the same gate the
+        // direct Anthropic API uses.
+        let bareModel = model.hasPrefix("anthropic.") ? String(model.dropFirst("anthropic.".count)) : model
+        if !CloudModelClient.anthropicModelRejectsTemperature(bareModel) {
+            body["temperature"] = 0.7
+        }
+        return body
     }
 
     private func buildLlamaBedrockBody(prompt: String, history: [Chat], systemPrompt: String) -> [String: Any] {
