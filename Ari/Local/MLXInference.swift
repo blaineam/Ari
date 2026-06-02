@@ -711,10 +711,22 @@ public class MLXModelDownloader: ObservableObject {
                     byteMapper = nil
                 }
 
+                // Throttle MainActor publishes so we don't flood the runloop —
+                // URLSession can fire progress callbacks many times per second,
+                // and each Task { @MainActor in ... } is a context switch. We
+                // only publish when the byte-weighted fraction has moved by at
+                // least 0.1% (one tick at three-decimal precision). The mapper
+                // already produces a smooth value; this just rate-limits noise.
+                let publishThreshold = 0.001
+                let lastPublished = LockedDouble(value: -1.0)
                 let localURL = try await hub.snapshot(from: repo, matching: matching) { progress in
                     let fraction = byteMapper?.mapProgress(progress) ?? progress.fractionCompleted
-                    Task { @MainActor in
-                        self.activeDownloads[modelName] = fraction
+                    let prev = lastPublished.value
+                    if prev < 0 || abs(fraction - prev) >= publishThreshold || fraction >= 1.0 {
+                        lastPublished.value = fraction
+                        Task { @MainActor in
+                            self.activeDownloads[modelName] = fraction
+                        }
                     }
                 }
 
@@ -930,6 +942,19 @@ public class MLXModelDownloader: ObservableObject {
 // Assumption: snapshot() iterates files in the same order that
 // getFileMetadata() returns them. As of swift-transformers 1.3.3 both
 // honor the API's deterministic file listing, so the orderings align.
+/// Tiny lock around a Double for throttled progress publishes. The download
+/// callback can fire on arbitrary threads; we use this to track the last
+/// published fraction without crossing the actor boundary on every tick.
+final class LockedDouble: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value: Double
+    init(value: Double) { self._value = value }
+    var value: Double {
+        get { lock.lock(); defer { lock.unlock() }; return _value }
+        set { lock.lock(); defer { lock.unlock() }; _value = newValue }
+    }
+}
+
 final class ByteWeightedProgressMapper: @unchecked Sendable {
     private let fileSizes: [Int]
     private let totalBytes: Int

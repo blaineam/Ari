@@ -1062,6 +1062,21 @@ class CodeSessionManager: ObservableObject {
 
         CRITICAL: You must ACTUALLY output the JSON tool call — do not just describe what you would do or say "I'll use read_file". You must emit the raw JSON object on its own line. After you emit a tool call, STOP and wait for the result before continuing. Do not output multiple tool calls at once.
 
+        ### Provider-Specific Notes
+
+        Your provider's API may have a native "function calling" or "tool use" feature. DO NOT use it here. Ari does not send tool definitions via the API tools parameter — it parses tool calls out of your plain text output. Always emit tool calls as the JSON format shown above, directly in your normal text response. Never wrap them in `<tool_call>`, `<function_call>`, `functionCall:`, `tool_calls:[...]`, or any provider-specific tagging.
+
+        ### Worked Example
+
+        User: "What files are in the project root?"
+
+        Your response (verbatim — note the JSON sits on its own line as plain text, no markdown):
+
+        I'll list the files in the workspace root.
+        {"tool": "list_files", "path": "."}
+
+        — STOP HERE. Do NOT continue narrating, do NOT add a second tool call, do NOT explain what you'll do next. The next turn will give you the result, and you can decide what to do then.
+
         ## Available Tools
 
         ### read_file

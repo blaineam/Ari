@@ -402,10 +402,10 @@ struct ModelManagementView: View {
                                     .foregroundColor(.blue)
                             } else if let progress = downloader.activeDownloads[model.name] {
                                 HStack(spacing: 4) {
-                                    ProgressView(value: progress)
+                                    ProgressView(value: progress).animation(.linear(duration: 0.5), value: progress)
                                         .progressViewStyle(LinearProgressViewStyle())
                                         .frame(width: 60)
-                                    Text("\(Int(progress * 100))%")
+                                    Text(String(format: "%.1f%%", progress * 100))
                                         .font(.caption2)
                                         .foregroundColor(.secondary)
                                         .frame(width: 35)
@@ -458,14 +458,27 @@ struct ModelManagementView: View {
                         .disableAutocorrection(true)
                         .onSubmit { saveOrValidateHuggingFaceToken() }
 
-                    HStack {
+                    // BorderedButtonStyle on each button gives iOS distinct hit
+                    // targets per control. Without it a destructive-role Button
+                    // in the same Form row HStack "captures" the whole row so
+                    // tapping Re-validate fires the Clear confirmation.
+                    HStack(spacing: 12) {
                         Button(hfPrimaryButtonTitle) { saveOrValidateHuggingFaceToken() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.regular)
                             .disabled(hfTokenValidating ||
                                       (hfTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !hfTokenIsSaved))
                         Spacer()
                         if hfTokenIsSaved {
-                            Button(role: .destructive) { showingHFTokenClearConfirm = true } label: { Text("Clear") }
-                                .disabled(hfTokenValidating)
+                            Button(role: .destructive) {
+                                showingHFTokenClearConfirm = true
+                            } label: {
+                                Text("Clear")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.regular)
+                            .tint(.red)
+                            .disabled(hfTokenValidating)
                         }
                     }
 
@@ -613,8 +626,8 @@ struct ModelManagementView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text("Downloading \(customDownloadName.replacingOccurrences(of: ".gguf", with: ""))...")
                                         .font(.subheadline)
-                                    ProgressView(value: progress)
-                                    Text("\(Int(progress * 100))%")
+                                    ProgressView(value: progress).animation(.linear(duration: 0.5), value: progress)
+                                    Text(String(format: "%.1f%%", progress * 100))
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                 }
@@ -901,10 +914,10 @@ struct ModelManagementView: View {
                     // a stale failure marker shouldn't make a working model look broken.
                     if let progress = downloader.activeDownloads[model.0] {
                         HStack(spacing: 8) {
-                            ProgressView(value: progress)
+                            ProgressView(value: progress).animation(.linear(duration: 0.5), value: progress)
                                 .progressViewStyle(LinearProgressViewStyle())
                                 .frame(width: 100)
-                            Text("\(Int(progress * 100))%")
+                            Text(String(format: "%.1f%%", progress * 100))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                                 .frame(width: 40)
@@ -1185,9 +1198,9 @@ struct ModelManagementView: View {
                                 .buttonStyle(.borderless)
                                 .help("Cancel download and remove partial files")
                             }
-                            ProgressView(value: progress)
+                            ProgressView(value: progress).animation(.linear(duration: 0.5), value: progress)
                                 .progressViewStyle(LinearProgressViewStyle())
-                            Text("\(Int(progress * 100))%")
+                            Text(String(format: "%.1f%%", progress * 100))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -1233,10 +1246,10 @@ struct ModelManagementView: View {
                         .font(.system(.body, design: .monospaced))
                     Spacer()
                     if let progress = downloader.activeDownloads[name] {
-                        ProgressView(value: progress)
+                        ProgressView(value: progress).animation(.linear(duration: 0.5), value: progress)
                             .progressViewStyle(LinearProgressViewStyle())
                             .frame(width: 100)
-                        Text("\(Int(progress * 100))%")
+                        Text(String(format: "%.1f%%", progress * 100))
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .frame(width: 40)

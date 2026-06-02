@@ -28,6 +28,7 @@ struct MessageCell: View {
                         codeBlock($0)
                     }
                     .markdownCodeSyntaxHighlighter(.splash(theme: self.theme))
+                    .markdownImageProvider(DataURLImageProvider())
                     .markdownTextStyle(\.text) {
                         FontFamilyVariant(.normal)
                         FontSize(.em(0.85))

@@ -17,6 +17,7 @@
 		0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B72BB28950009D69C2 /* Preview Assets.xcassets */; };
 		0D0ED0C52BB28A7F009D69C2 /* Message.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C42BB28A7F009D69C2 /* Message.swift */; };
 		0D0ED0C72BB290DF009D69C2 /* MessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */; };
+		0DAA005430110A0100D7E3F4 /* DataURLImageProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA005330110A0100D7E3F4 /* DataURLImageProvider.swift */; };
 		0D0ED0C92BB290FB009D69C2 /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C82BB290FB009D69C2 /* MessageView.swift */; };
 		0D123ABC2ECDAB120073E9B5 /* LlamaMultimodal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */; };
 		0D2095DE2BB2A38E00DE8ED4 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D2095DD2BB2A38E00DE8ED4 /* ChatView.swift */; };
@@ -161,6 +162,7 @@
 		0D0ED0B72BB28950009D69C2 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		0D0ED0C42BB28A7F009D69C2 /* Message.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Message.swift; sourceTree = "<group>"; };
 		0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageCell.swift; sourceTree = "<group>"; };
+		0DAA005330110A0100D7E3F4 /* DataURLImageProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataURLImageProvider.swift; sourceTree = "<group>"; };
 		0D0ED0C82BB290FB009D69C2 /* MessageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageView.swift; sourceTree = "<group>"; };
 		0D123ABD2ECDAB130073E9B5 /* LlamaMultimodal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LlamaMultimodal.swift; sourceTree = "<group>"; };
 		0D18BD6B2D5B24A600C82812 /* Ari-Direct-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Ari-Direct-Info.plist"; path = "/Users/me/Documents/mine/Personal/Apps/Ari/Ari/Ari/Ari-Direct-Info.plist"; sourceTree = "<absolute>"; };
@@ -435,6 +437,7 @@
 				0D0ED0C42BB28A7F009D69C2 /* Message.swift */,
 				0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */,
 				0D0ED0C82BB290FB009D69C2 /* MessageView.swift */,
+				0DAA005330110A0100D7E3F4 /* DataURLImageProvider.swift */,
 			);
 			path = ChatUI;
 			sourceTree = "<group>";
@@ -759,6 +762,7 @@
 				0D94C86D2E5E25E30029A9C6 /* Bot.swift in Sources */,
 				0D94C8772E5EB06E0029A9C6 /* DocumentPicker.swift in Sources */,
 				0D0ED0C72BB290DF009D69C2 /* MessageCell.swift in Sources */,
+				0DAA005430110A0100D7E3F4 /* DataURLImageProvider.swift in Sources */,
 				0D0ED0C52BB28A7F009D69C2 /* Message.swift in Sources */,
 				0D0ED0B02BB2894F009D69C2 /* AriApp.swift in Sources */,
 				0D2095DE2BB2A38E00DE8ED4 /* ChatView.swift in Sources */,
@@ -935,7 +939,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 542;
+				CURRENT_PROJECT_VERSION = 543;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1015,7 +1019,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 542;
+				CURRENT_PROJECT_VERSION = 543;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1151,7 +1155,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 542;
+				CURRENT_PROJECT_VERSION = 543;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
