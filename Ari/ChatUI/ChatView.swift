@@ -685,8 +685,11 @@ struct ChatView: View {
     @State private var showingDocumentPicker = false
     @State private var showingDevicePickerSheet = false
     @State private var showingCodeSessionSheet = false
-    #if os(macOS)
+    // CodeSessionManager is cross-platform — both macOS and iOS need the
+    // observed object so the menu label can reflect "Active" / iOS toggles
+    // can render correctly. Drag/drop feedback state remains macOS-only.
     @ObservedObject private var codeSessionManager = CodeSessionManager.shared
+    #if os(macOS)
     @State private var isDropTargeted = false
     @State private var codeSessionFeedbackMessage: String? = nil
     @State private var codeSessionFeedbackIsError = false
@@ -1606,10 +1609,13 @@ struct ChatView: View {
             }
         }
         #endif
-        #if os(macOS)
+        // Code Session sheet — both platforms. CodeSessionView has separate
+        // macOS / iOS implementations behind #if guards, but the entry point
+        // (showingCodeSessionSheet) is shared.
         .sheet(isPresented: $showingCodeSessionSheet) {
             CodeSessionView()
         }
+        #if os(macOS)
         .onChange(of: showingExportFolderPicker) { _, newValue in
             if newValue {
                 selectExportFolderOnMacOS()
@@ -2339,15 +2345,19 @@ struct ChatView: View {
                 }
             }
 
-            #if os(macOS)
             Divider()
 
+            #if os(macOS)
             Button(action: {
                 handleOpenCodeAction()
             }) {
                 Label("Setup OpenCode CLI...", systemImage: "terminal")
             }
+            #endif
 
+            // Code Session is available on both macOS and iOS. iOS gets a subset
+            // (file ops + browser + libgit2 reads/writes; no run_command / git_stash)
+            // but the entry point is the same.
             Button(action: {
                 showingCodeSessionSheet = true
             }) {
@@ -2356,6 +2366,8 @@ struct ChatView: View {
                     systemImage: "chevron.left.forwardslash.chevron.right"
                 )
             }
+
+            #if os(macOS)
 
             if codeSessionManager.workspaceURL != nil {
                 Toggle(isOn: Binding(
