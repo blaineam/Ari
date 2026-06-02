@@ -115,6 +115,19 @@ struct ToolCall: Identifiable, Codable {
             return "Browser eval: \(String(js.prefix(40)))\(js.count > 40 ? "..." : "")"
         case "browser_console_logs":
             return "Browser console logs"
+        case "browser_resize":
+            if parameters["reset"] == "true" { return "Browser resize: reset" }
+            let w = parameters["width"] ?? "?"
+            let h = parameters["height"] ?? "?"
+            return "Browser resize \(w)×\(h)"
+        case "browser_zoom":
+            return "Browser zoom: \(parameters["scale"] ?? "?")"
+        case "browser_click":
+            return "Browser click: \(parameters["selector"] ?? "?")"
+        case "browser_type":
+            let sel = parameters["selector"] ?? "?"
+            let txt = parameters["text"].map { String($0.prefix(20)) } ?? ""
+            return "Browser type into \(sel)\(txt.isEmpty ? "" : " — \"\(txt)\"")"
         case "undo_edit":
             let path = parameters["path"] ?? "last modified file"
             return "Undo: \(path)"
@@ -146,6 +159,7 @@ struct ToolCall: Identifiable, Codable {
         ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files",
          "git_diff", "git_status", "git_log", "git_show",
          "browser_screenshot", "browser_get_page_text", "browser_console_logs",
+         "browser_resize", "browser_zoom",
          "glob", "todoread"].contains(tool)
     }
 
@@ -179,7 +193,7 @@ struct ToolCallResult: Identifiable, Codable {
 
 // MARK: - Known tool names
 
-private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_eval", "browser_console_logs", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
+private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
 
 /// Check if a tool name is valid (known built-in or MCP-prefixed)
 private func isValidToolName(_ name: String) -> Bool {

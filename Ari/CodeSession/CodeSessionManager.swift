@@ -1231,6 +1231,43 @@ class CodeSessionManager: ObservableObject {
         - `level` (optional): filter to a single level (log, warn, error, info)
         - `clear` (optional): "true" to wipe the buffer after returning entries
 
+        ### browser_resize
+        Pin the sandboxed browser's WebView to a specific pixel size. Useful for
+        responsive-breakpoint screenshots. Pass `reset: "true"` to release back
+        to the user-controlled height. Auto-approved (visual only).
+        {"tool": "browser_resize", "width": "375", "height": "812"}     // iPhone 13 mini
+        {"tool": "browser_resize", "width": "1280", "height": "800"}    // common desktop
+        {"tool": "browser_resize", "reset": "true"}
+        - `width` (optional): clamped 200–2400
+        - `height` (optional): clamped 150–2000
+        - `reset` (optional): "true" to clear AI-pinned size and restore the user's drag-handle height
+
+        ### browser_zoom
+        Set the page zoom level in the sandboxed browser. Applied via
+        `document.documentElement.style.zoom` so it works on both macOS and iOS.
+        Auto-approved (visual only).
+        {"tool": "browser_zoom", "scale": "1.5"}      // 150%
+        {"tool": "browser_zoom", "scale": "0.75"}     // 75%
+        - `scale` (required): float clamped 0.25–5.0
+
+        ### browser_click
+        Click an element by CSS selector. Dispatches a real `MouseEvent` so
+        React/Vue/etc. listeners fire — not just `.click()`. REQUIRES APPROVAL.
+        {"tool": "browser_click", "selector": "button[type=submit]"}
+        {"tool": "browser_click", "selector": "#login-btn"}
+        - `selector` (required): CSS selector
+
+        ### browser_type
+        Type text into an input or textarea by CSS selector. Uses the React-
+        compatible value setter + dispatches input + change events so framework
+        state stays in sync. Optionally submits the surrounding form afterward.
+        REQUIRES APPROVAL.
+        {"tool": "browser_type", "selector": "input[name=email]", "text": "test@example.com"}
+        {"tool": "browser_type", "selector": "textarea#prompt", "text": "Hello world", "submit": "true"}
+        - `selector` (required): CSS selector for an `<input>` or `<textarea>`
+        - `text` (required): text to type
+        - `submit` (optional): "true" to call `form.requestSubmit()` after typing
+
         ### undo_edit
         Revert a file to its state before the last edit or write operation.
         {"tool": "undo_edit", "path": "relative/path/to/file"}
@@ -2054,6 +2091,36 @@ class CodeSessionManager: ObservableObject {
                 clear: call.parameters["clear"] == "true"
             )
 
+        case "browser_resize":
+            return executeBrowserResize(
+                width: call.parameters["width"].flatMap(Double.init),
+                height: call.parameters["height"].flatMap(Double.init),
+                reset: call.parameters["reset"] == "true"
+            )
+
+        case "browser_zoom":
+            guard let scaleStr = call.parameters["scale"], let scale = Double(scaleStr) else {
+                throw ToolError.missingParameter("scale (e.g. 1.5 for 150%)")
+            }
+            return try await executeBrowserZoom(scale: scale)
+
+        case "browser_click":
+            guard let selector = call.parameters["selector"] else {
+                throw ToolError.missingParameter("selector")
+            }
+            return try await executeBrowserClick(selector: selector)
+
+        case "browser_type":
+            guard let selector = call.parameters["selector"],
+                  let text = call.parameters["text"] else {
+                throw ToolError.missingParameter("selector, text")
+            }
+            return try await executeBrowserType(
+                selector: selector,
+                text: text,
+                submit: call.parameters["submit"] == "true"
+            )
+
         case "undo_edit":
             let path = call.parameters["path"]
             // If path specified, undo that file. Otherwise, undo the most recent edit across all files.
@@ -2516,7 +2583,7 @@ class CodeSessionManager: ObservableObject {
     // MARK: - Unknown Tool Suggestion
 
     /// Known built-in tool names for similarity matching at the executor level
-    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_eval", "browser_console_logs", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
+    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
 
     /// Find the closest known tool name to an unknown tool, using Levenshtein distance.
     /// Returns the suggested tool name, or nil if nothing is close enough.
@@ -4077,6 +4144,40 @@ class CodeSessionManager: ObservableObject {
         return body.isEmpty ? "(no console messages)" : body
     }
 
+    private func executeBrowserResize(width: Double?, height: Double?, reset: Bool) -> String {
+        if reset || (width == nil && height == nil) {
+            SandboxedBrowserManager.shared.setRequestedSize(width: nil, height: nil)
+            return "Reset browser size to user-controlled (drag handle)."
+        }
+        SandboxedBrowserManager.shared.setRequestedSize(width: width, height: height)
+        let s = SandboxedBrowserManager.shared.requestedSize ?? .zero
+        return "Resized browser to \(Int(s.width)) × \(Int(s.height))."
+    }
+
+    private func executeBrowserZoom(scale: Double) async throws -> String {
+        let mgr = SandboxedBrowserManager.shared
+        let result = await mgr.setZoom(scale)
+        return "Zoom: \(String(format: "%.0f%%", mgr.zoom * 100)) (\(result))"
+    }
+
+    private func executeBrowserClick(selector: String) async throws -> String {
+        let r = await SandboxedBrowserManager.shared.click(selector: selector)
+        switch r.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) {
+        case "CLICKED": return "Clicked \(selector)"
+        case "NOT_FOUND": return "[browser_click] No element matched selector: \(selector)"
+        default: return "[browser_click] \(r)"
+        }
+    }
+
+    private func executeBrowserType(selector: String, text: String, submit: Bool) async throws -> String {
+        let r = await SandboxedBrowserManager.shared.type(selector: selector, text: text, submit: submit)
+        switch r.trimmingCharacters(in: CharacterSet(charactersIn: "\"")) {
+        case "TYPED": return submit ? "Typed into \(selector) and submitted form" : "Typed into \(selector)"
+        case "NOT_FOUND": return "[browser_type] No element matched selector: \(selector)"
+        default: return "[browser_type] \(r)"
+        }
+    }
+
     /// Generate a unified diff output between two arrays of lines
     private func generateUnifiedDiff(oldLines: [String], newLines: [String], oldName: String, newName: String, contextLines: Int) -> String {
         // Compute LCS table
@@ -4231,7 +4332,7 @@ enum ToolError: LocalizedError {
         case .missingParameter(let params):
             return "Missing required parameter(s): \(params)"
         case .unknownTool(let tool, let suggestion):
-            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_eval, browser_console_logs, undo_edit, patch, multiedit, glob, todoread, todowrite"
+            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, undo_edit, patch, multiedit, glob, todoread, todowrite"
             if let suggestion = suggestion {
                 return "Unknown tool '\(tool)'. Did you mean '\(suggestion)'? Available tools: \(availableTools)"
             }

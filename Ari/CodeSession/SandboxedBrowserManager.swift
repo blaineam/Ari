@@ -34,6 +34,15 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     @Published var pageTitle: String = ""
     @Published var lastBlockedURL: String?
 
+    /// AI-requested pixel size for the WebView. nil = let the host SwiftUI
+    /// layout decide (default). When set, SandboxedBrowserView clamps to
+    /// these dimensions so the AI can simulate viewport tests / responsive
+    /// breakpoint checks without the user resizing manually.
+    @Published var requestedSize: CGSize?
+
+    /// Current zoom factor (1.0 = native). 0.25–5.0 clamp range.
+    @Published var zoom: Double = 1.0
+
     /// Tail of recent `console.log/warn/error` messages emitted by the page.
     /// Captured via a WKUserScript that re-posts to a WKScriptMessageHandler.
     @Published private(set) var consoleLog: [ConsoleEntry] = []
@@ -196,6 +205,92 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
 
     /// Clear the captured console buffer.
     func clearConsole() { consoleLog.removeAll() }
+
+    /// Programmatic resize of the embedded WebView. Clamped to a sane range
+    /// so an AI bug can't make the panel disappear or push the rest of the UI
+    /// off-screen. Pass nil to release back to the SwiftUI host's preferred
+    /// size (the user-resized height).
+    func setRequestedSize(width: Double?, height: Double?) {
+        if width == nil && height == nil {
+            requestedSize = nil
+            return
+        }
+        let w = max(200, min(width ?? 800, 2400))
+        let h = max(150, min(height ?? 360, 2000))
+        requestedSize = CGSize(width: w, height: h)
+    }
+
+    /// Set the page zoom factor. Applied via JS on the page so it works on
+    /// both macOS and iOS (WKWebView's pageZoom is macOS-only). 1.0 = native.
+    @discardableResult
+    func setZoom(_ scale: Double) async -> String {
+        let clamped = max(0.25, min(scale, 5.0))
+        zoom = clamped
+        return await eval("document.documentElement.style.zoom = '\(clamped)'; '\(clamped)'")
+    }
+
+    /// AI-driven click on a CSS selector. Reports whether the element was
+    /// found + clicked; uses dispatchEvent so React/Vue listeners actually
+    /// fire (raw .click() skips some synthetic event paths).
+    func click(selector: String) async -> String {
+        let safeSel = jsEscape(selector)
+        let js = """
+        (() => {
+            const el = document.querySelector(\(safeSel));
+            if (!el) return 'NOT_FOUND';
+            el.scrollIntoView({block:'center'});
+            const rect = el.getBoundingClientRect();
+            const ev = new MouseEvent('click', {
+                bubbles: true, cancelable: true, view: window,
+                clientX: rect.left + rect.width/2,
+                clientY: rect.top + rect.height/2
+            });
+            el.dispatchEvent(ev);
+            return 'CLICKED';
+        })();
+        """
+        return await eval(js)
+    }
+
+    /// AI-driven typing into a form field. Focuses the element, replaces its
+    /// value, then dispatches input + change events so framework state bindings
+    /// pick up the new value. Optional submit fires a Form.requestSubmit().
+    func type(selector: String, text: String, submit: Bool = false) async -> String {
+        let safeSel = jsEscape(selector)
+        let safeText = jsEscape(text)
+        let submitClause = submit
+            ? "if (el.form) { el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit(); }"
+            : ""
+        let js = """
+        (() => {
+            const el = document.querySelector(\(safeSel));
+            if (!el) return 'NOT_FOUND';
+            el.focus();
+            const setter = Object.getOwnPropertyDescriptor(
+                el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
+                'value'
+            ).set;
+            setter.call(el, \(safeText));
+            el.dispatchEvent(new Event('input', {bubbles:true}));
+            el.dispatchEvent(new Event('change', {bubbles:true}));
+            \(submitClause)
+            return 'TYPED';
+        })();
+        """
+        return await eval(js)
+    }
+
+    /// Escape a Swift string for embedding into JS as a quoted string literal.
+    /// JSONSerialization yields a guaranteed-valid JSON string (which is also
+    /// a valid JS string), no manual backslash/quote handling needed.
+    private func jsEscape(_ s: String) -> String {
+        if let data = try? JSONSerialization.data(withJSONObject: [s], options: []),
+           let arr = String(data: data, encoding: .utf8) {
+            // arr is `["..."]` — drop the brackets
+            return String(arr.dropFirst().dropLast())
+        }
+        return "\"\""
+    }
 }
 
 // MARK: - WKNavigationDelegate (loopback enforcement)

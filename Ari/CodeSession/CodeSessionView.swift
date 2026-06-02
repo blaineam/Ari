@@ -56,6 +56,8 @@ struct CodeSessionView: View {
     @State private var browserAddressBar: String = ""
     @State private var serverPortText: String = "0"
     @State private var browserExpanded: Bool = false
+    @State private var browserHeight: CGFloat = 360
+    @State private var browserDragStartHeight: CGFloat? = nil
     @State private var showingGitSettings: Bool = false
     @ObservedObject private var gitIdentity = GitIdentityStore.shared
     @ObservedObject private var gitCreds = GitCredentialStore.shared
@@ -1077,9 +1079,75 @@ struct CodeSessionView: View {
                         }
                     }
 
-                    SandboxedBrowserView()
-                        .frame(height: 360)
-                        .border(Color.secondary.opacity(0.3))
+                    // AI-requested size wins over the user-dragged height when set,
+                    // so browser_resize from a tool call lets the AI test responsive
+                    // breakpoints; the user can clear it via the "Reset" affordance.
+                    Group {
+                        if let s = browserManager.requestedSize {
+                            SandboxedBrowserView()
+                                .frame(width: s.width, height: s.height)
+                                .border(Color.accentColor.opacity(0.5), width: 1.5)
+                        } else {
+                            SandboxedBrowserView()
+                                .frame(height: max(150, browserHeight))
+                                .border(Color.secondary.opacity(0.3))
+                        }
+                    }
+
+                    // Drag-handle for user-resize (only when AI hasn't pinned a size)
+                    if browserManager.requestedSize == nil {
+                        Rectangle()
+                            .fill(Color.secondary.opacity(0.15))
+                            .frame(height: 6)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 3)
+                                    .fill(Color.secondary.opacity(0.45))
+                                    .frame(width: 40, height: 4)
+                            )
+                            #if os(macOS)
+                            .onHover { hovering in
+                                if hovering { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+                            }
+                            #endif
+                            .gesture(
+                                DragGesture()
+                                    .onChanged { value in
+                                        if browserDragStartHeight == nil {
+                                            browserDragStartHeight = browserHeight
+                                        }
+                                        let delta = value.translation.height
+                                        browserHeight = max(150, min(1600, (browserDragStartHeight ?? browserHeight) + delta))
+                                    }
+                                    .onEnded { _ in browserDragStartHeight = nil }
+                            )
+                    } else {
+                        HStack {
+                            Image(systemName: "lock.fill").font(.caption2)
+                            Text("AI pinned \(Int(browserManager.requestedSize!.width)) × \(Int(browserManager.requestedSize!.height))")
+                                .font(.caption2)
+                            Spacer()
+                            Button("Reset size") {
+                                browserManager.setRequestedSize(width: nil, height: nil)
+                            }
+                            .font(.caption2)
+                            .buttonStyle(.borderless)
+                        }
+                        .foregroundColor(.secondary)
+                        .padding(.top, 2)
+                    }
+
+                    HStack(spacing: 8) {
+                        Text("Zoom \(String(format: "%.0f%%", browserManager.zoom * 100))")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .frame(width: 70, alignment: .leading)
+                        Slider(value: Binding(
+                            get: { browserManager.zoom },
+                            set: { newZoom in
+                                Task { await browserManager.setZoom(newZoom) }
+                            }
+                        ), in: 0.25...3.0, step: 0.05)
+                    }
 
                     Text("This browser only loads http://127.0.0.1, http://localhost, or http://[::1]. The AI cannot use it to reach the internet.")
                         .font(.caption2)
@@ -1253,6 +1321,10 @@ Instructions and context for the agent...
         case "browser_get_page_text": return "doc.text.viewfinder"
         case "browser_eval": return "curlybraces.square"
         case "browser_console_logs": return "scroll"
+        case "browser_resize": return "arrow.up.left.and.arrow.down.right"
+        case "browser_zoom": return "plus.magnifyingglass"
+        case "browser_click": return "hand.tap"
+        case "browser_type": return "keyboard"
         case "undo_edit": return "arrow.uturn.backward"
         case "patch": return "arrow.triangle.merge"
         case "multiedit": return "pencil.and.list.clipboard"
