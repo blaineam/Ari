@@ -1,55 +1,80 @@
 Ari Changelog
 =============
 
-v5.5.0 (2026-06-01)
+v5.4.0 (build 539, 2026-06-01)
 --------------------
-+ Tool Calls panel: live + history of every agent shell/file/git operation
-  with expandable stdout output, status icons, durations, expand-all/collapse-all
+Code session — agentic coding
++ Tool Calls panel: live + history of every agent tool invocation with
+  expandable stdout/stderr, status icons, durations, expand-all/collapse-all
 + "Diff since here" button on user messages — per-turn workspace snapshots
   via `git stash create`, full red/green diff vs current state in a sheet
-+ 9 new git_* tool calls: status, log, show, add, commit, checkout, stash,
-  push, pull. Read-only ones auto-approve; writes go through the approval
-  flow. Each runs through ShellExecutor (sandbox helper-aware)
 + Manual file edit between AI turns via Keystone editor (TreeSitter syntax
-  highlighting, line numbers, find/replace). Pencil icon on workspace rows
-  → NSOpenPanel scoped to that workspace → editor sheet. Saves via
-  WorkspaceManager so the AI's must-read-before-edit guard fires correctly
+  highlighting, line numbers, find & replace). Pencil icon on workspace rows
+  → file picker → editor sheet. Saves via WorkspaceManager so the AI's
+  must-read-before-edit guard fires correctly
 + Sandboxed in-app browser + tiny local HTTP server. Browser is locked to
   loopback URLs only at three independent layers (NWListener .loopback
-  interface, WKNavigationDelegate isLoopback gate, address-bar filter).
-  Console.log/warn/error captured into a published buffer
+  interface, WKNavigationDelegate isLoopback gate, address-bar filter)
 + 5 new browser_* tool calls: browser_open, browser_screenshot,
   browser_get_page_text, browser_eval (approval), browser_console_logs
-* Keystone added as SPM dep (github.com/blaineam/KeyStone @ 2.5.0)
-* ENABLE_INCOMING_NETWORK_CONNECTIONS flipped to YES across all configs so
-  the local HTTP server can bind to 127.0.0.1
-* iOS agentic mode (Feature F) deferred — needs platform-gate lift across
-  CodeSessionManager / WorkspaceManager / ShellExecutor; tracked for a
-  future session
++ iOS agentic mode: full code-session support with UIDocumentPicker
+  workspace selection, all file operations, browser tools, and the full
+  git stack — same capability surface as macOS
 
-v5.4.1 (2026-06-01)
---------------------
-+ Hugging Face token section: direct link to huggingface.co/settings/tokens
-* Single Save button (validates + saves atomically); validation failure no longer replaces the saved token
-* Clear button now requires confirmation before removing the saved token
-- Fixed downloaded models incorrectly stuck on "Failed" UI when a transient error left files on disk
-- Reordered: on-disk state now beats stale failure markers; loadDownloadedModels reconciles them away
+Git tooling — in-process libgit2 (SwiftGitX + raw libgit2 C)
++ git_status, git_log, git_show, git_diff, git_add, git_commit,
+  git_checkout — now work on iOS too
++ git_push / git_pull authenticate via Personal Access Token rewritten
+  into the HTTPS URL; in-memory anonymous remote so no token ever lands
+  in .git/config
++ git_stash push/pop/list/apply/drop via direct libgit2 stash C API
++ git_commit --amend via git_commit_amend
++ git_pull merge: fast-forward via git_reference_set_target +
+  git_checkout_head, or true merge with two-parent git_commit_create
+  + state cleanup
++ git_push force flag exposed (DANGEROUS — overwrites remote history)
++ Git Settings sheet in Code Session: identity (name + email) + per-host
+  Personal Access Tokens stored in the device-local Keychain. GitHub /
+  GitLab / Bitbucket / Gitea detected automatically with the right token
+  username for embedded-credential HTTPS URLs
 
-v5.4.0 (2026-06-01)
---------------------
-+ Cancel + retry buttons for in-flight model downloads (cleans up partial files on cancel)
-+ Hugging Face access token support for gated model downloads (Gemma, Llama, etc.)
-  - Token entry, save, and validate via /api/whoami-v2 from Model Management
-  - Stored in iCloud Keychain; syncs across signed-in devices
-+ Live filesystem watcher on the model directories — list updates when models are added or deleted externally
-+ Pending Custom Downloads section surfaces in-flight and failed custom-URL downloads after the sheet closes
+Local model downloads
++ Hugging Face access token support for gated model downloads (Gemma,
+  Llama, etc.) — entry, save, validate via /api/whoami-v2 from Model
+  Management. Stored in iCloud Keychain; syncs across signed-in devices
++ Cancel + retry buttons for in-flight downloads (cleans up partial
+  files on cancel)
++ Live filesystem watcher on the model directories — list updates when
+  models are added or deleted externally
++ Pending Custom Downloads section surfaces in-flight and failed
+  custom-URL downloads after the sheet closes
 + Refresh button in Model Management title bar to force-rescan disk
-* Delete-model action now also cleans the Hugging Face cache directory and partial download dirs
-* List of downloaded models now flags partials with " * Partial" so they can be cleaned up
-* Queued-prompt bar: per-conversation queue that drains automatically after each response
-- Fixed silent no-op when deleting Hub-cache-only models (was looking only at mlx-models/ symlink)
+
+Quality / fixes
+* Model-download progress is byte-accurate now — multi-shard MLX repos
+  no longer staircase from 0% through the giant safetensors then snap
+  upward at each tiny JSON file. Pre-fetches file sizes via HEAD and
+  reweights HubApi's per-file progress signal by bytes
+* Delete-model action now also cleans the Hugging Face cache directory
+  and partial download dirs
+* List of downloaded models now flags partials with " * Partial" so
+  they can be cleaned up
+* HF token UX: single Save button (validates + saves atomically),
+  Clear requires confirmation
+* Keystone added as SPM dep (github.com/blaineam/KeyStone @ 2.5.0)
+* ENABLE_INCOMING_NETWORK_CONNECTIONS flipped to YES across all configs
+  so the local HTTP server can bind to 127.0.0.1
+* Queued-prompt bar: per-conversation queue that drains automatically
+  after each response
+* CI script: guarded the EXISTING_APP find against missing export dir
+  (silent-script-death bug)
+- Fixed silent no-op when deleting Hub-cache-only models (was looking
+  only at mlx-models/ symlink)
 - Fixed downloaded-models list never refreshing on delete failure
-- Fixed partially-downloaded model directories appearing as fully downloaded
+- Fixed partially-downloaded model directories appearing as fully
+  downloaded
+- Fixed downloaded models stuck on "Failed" UI when a transient error
+  left files on disk
 
 v5.0.0 (2026-03-31)
 --------------------
@@ -98,13 +123,6 @@ v4.0.0 (2026-03-05)
 + Auto-approve option for safe file reads and workspace-confined writes
 + Drag-and-drop folders to set up coding workspaces
 + Cold launch creates a fresh conversation automatically
-* Improved on-device vision processing for all supported models
-* Fixed iOS model selection menu closing unexpectedly
-* Fixed on-device model repetition loops for Qwen 3.5
-* Improved iCloud device discovery reliability between iPhone and Mac
-* Updated local AI engine to llama.cpp b8198
-- Fixed file reading tool returning errors for valid files
-- Fixed shell commands failing under App Sandbox restrictions
 
 v3.0.2 (2026-02-26)
 --------------------

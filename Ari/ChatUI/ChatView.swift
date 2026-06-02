@@ -4234,9 +4234,14 @@ struct ChatView: View {
                     .padding(.bottom, 6)
             }
 
-            HStack(spacing: 8) {
+            // Anchored to .bottom so as the field grows vertically the send / mic
+            // buttons stay pinned at the bottom edge instead of drifting upward
+            // with center alignment. macOS NSTextField under axis:.vertical
+            // doesn't auto-expand reliably without this when sandwiched between
+            // fixed-height siblings.
+            HStack(alignment: .bottom, spacing: 8) {
                 TextField(codeSessionPlaceholder, text: $inputText, axis: .vertical)
-                    .lineLimit(1...10)
+                    .lineLimit(1...5)
                     .padding(10)
                     //.background(Color.secondary.opacity(0.2))
                     .glassEffect(.regular, in: .rect(cornerRadius: 20))
