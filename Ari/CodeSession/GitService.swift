@@ -186,13 +186,10 @@ public final class GitService {
             }
         }
 
-        // SwiftGitX 0.4.0 doesn't expose amend directly via commit(message:).
-        // For now we treat `amend=true` the same as a fresh commit on top with
-        // the same message — the AI's typical use of `--amend` is "fix the
-        // last commit's message" which a follow-up `git_commit` covers. A real
-        // amend needs a libgit2 C path; tracked for later.
         if amend {
-            return "[git_commit] --amend not yet supported in the libgit2 path. Make a new commit and the LLM will use it as the new tip."
+            let identity = GitIdentityStore.shared.snapshot
+            guard identity.isComplete else { throw GitServiceError.identityNotSet }
+            return try Self.amendHEAD(workdir: workdir, message: message, identity: identity)
         }
 
         let c = try repo.commit(message: message)
@@ -268,7 +265,9 @@ public final class GitService {
     }
 
     public func pull(at workdir: URL, remoteName: String?, branch: String?, rebase: Bool) async throws -> String {
-        // Minimal pull = fetch + fast-forward merge into current branch.
+        // Pull = fetch + merge-analyze + fast-forward (or commit a true merge).
+        // Rebase is a structurally different operation and isn't wired yet —
+        // we surface a clear message rather than silently doing the wrong thing.
         let repo = try openRepository(at: workdir)
         let resolvedRemote = remoteName ?? "origin"
         guard let remote = repo.remote[resolvedRemote] else {
@@ -280,18 +279,29 @@ public final class GitService {
             throw GitServiceError.sshOnIOS
             #endif
         }
-
         guard let authedURL = GitCredentialStore.shared.httpsURLWithToken(for: urlString) ?? Optional(urlString) else {
             throw GitServiceError.operationFailed("Could not determine pull URL.")
         }
+
         try Self.runFetchOnAnonymousRemote(workdir: workdir, authedURL: authedURL, remoteName: resolvedRemote)
 
-        // For now, return "fetched" — actual merge/rebase needs more careful
-        // libgit2 plumbing and is the next focused commit. The agent can
-        // inspect with git_log + git_diff to see what arrived.
-        let rebaseMsg = rebase ? " (rebase merge not yet implemented — fetch-only)" : ""
-        let target = branch ?? "current branch"
-        return "Fetched from \(resolvedRemote). Merge \(target) manually or wait for the merge path to land\(rebaseMsg)."
+        // Resolve the target branch — defaults to current.
+        let targetBranch: String
+        if let b = branch { targetBranch = b }
+        else if let current = try? repo.branch.current { targetBranch = current.name }
+        else { throw GitServiceError.operationFailed("HEAD is detached — pass a branch name.") }
+
+        if rebase {
+            return "[git_pull] Fetched from \(resolvedRemote). Rebase isn't wired through libgit2 yet — inspect with git_log + git_diff, then commit on top manually."
+        }
+
+        let identity = GitIdentityStore.shared.snapshot
+        return try Self.mergeFromFetchedRemote(
+            workdir: workdir,
+            remoteName: resolvedRemote,
+            branch: targetBranch,
+            identity: identity
+        )
     }
 
     // MARK: - Internals
@@ -467,6 +477,396 @@ public final class GitService {
         if rc != 0 {
             throw GitServiceError.operationFailed("Push failed (rc=\(rc)) — \(libgit2LastError())")
         }
+    }
+
+    // MARK: - libgit2 stash (closes the iOS gap that SwiftGitX 0.4.0 leaves open)
+
+    /// Run a stash sub-action via the libgit2 C API. Same surface as the
+    /// existing shell-based git_stash tool: push / pop / list / apply / drop.
+    public func stash(at workdir: URL, action: String, message: String?) throws -> String {
+        let identity = GitIdentityStore.shared.snapshot
+        switch action {
+        case "push":
+            guard identity.isComplete else { throw GitServiceError.identityNotSet }
+            return try Self.runStashPush(workdir: workdir, message: message, identity: identity)
+        case "pop":
+            return try Self.runStashPop(workdir: workdir)
+        case "list":
+            return try Self.runStashList(workdir: workdir)
+        case "apply":
+            return try Self.runStashApply(workdir: workdir)
+        case "drop":
+            return try Self.runStashDrop(workdir: workdir)
+        default:
+            throw GitServiceError.operationFailed("git_stash action must be one of: push, pop, list, apply, drop (got '\(action)').")
+        }
+    }
+
+    /// Push current changes onto a new stash entry. Uses identity for the
+    /// stash's "stasher" signature.
+    private nonisolated static func runStashPush(workdir: URL, message: String?, identity: GitIdentitySnapshot) throws -> String {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+
+        var sigPtr: UnsafeMutablePointer<git_signature>?
+        guard git_signature_now(&sigPtr, identity.name, identity.email) == 0, let sig = sigPtr else {
+            throw GitServiceError.operationFailed("Could not create stash signature — \(libgit2LastError())")
+        }
+        defer { git_signature_free(sig) }
+
+        var oid = git_oid()
+        let msg = message ?? "stashed via Ari"
+        let rc = msg.withCString { msgPtr -> Int32 in
+            git_stash_save(&oid, repo, sig, msgPtr, GIT_STASH_DEFAULT.rawValue)
+        }
+        if rc == GIT_ENOTFOUND.rawValue {
+            return "No local changes to stash."
+        }
+        if rc != 0 {
+            throw GitServiceError.operationFailed("Stash push failed (rc=\(rc)) — \(libgit2LastError())")
+        }
+        return "Stashed (\(shortHex(of: oid)))."
+    }
+
+    /// Pop the most recent stash entry (apply + drop).
+    private nonisolated static func runStashPop(workdir: URL) throws -> String {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+
+        var opts = git_stash_apply_options()
+        git_stash_apply_options_init(&opts, UInt32(GIT_STASH_APPLY_OPTIONS_VERSION))
+
+        let rc = git_stash_pop(repo, 0, &opts)
+        if rc == GIT_ENOTFOUND.rawValue {
+            return "No stash entries to pop."
+        }
+        if rc != 0 {
+            throw GitServiceError.operationFailed("Stash pop failed (rc=\(rc)) — \(libgit2LastError())")
+        }
+        return "Popped most recent stash."
+    }
+
+    /// List stash entries via git_stash_foreach. The callback fires once per
+    /// entry; we capture into a thread-safe Swift array via a payload pointer.
+    private nonisolated static func runStashList(workdir: URL) throws -> String {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+
+        // We collect into a Swift array via an unmanaged-pointer payload.
+        // The callback is a `@convention(c)` function with no captures.
+        final class Box { var lines: [String] = [] }
+        let box = Box()
+        let payload = Unmanaged.passUnretained(box).toOpaque()
+
+        // The callback must be `@convention(c)` — no captures, including no
+        // references to enclosing static methods. We inline the hex format.
+        let cb: git_stash_cb = { idx, msg, oidPtr, payload in
+            guard let payload, let oidPtr else { return 0 }
+            let box = Unmanaged<Box>.fromOpaque(payload).takeUnretainedValue()
+            var oid = oidPtr.pointee
+            var buf = [CChar](repeating: 0, count: 41)
+            git_oid_fmt(&buf, &oid)
+            let full = String(cString: buf)
+            let shortID = String(full.prefix(8))
+            let mTxt: String
+            if let msg { mTxt = String(cString: msg) } else { mTxt = "" }
+            box.lines.append("stash@{\(idx)}: \(shortID) — \(mTxt)")
+            return 0
+        }
+        let rc = git_stash_foreach(repo, cb, payload)
+        if rc != 0 && rc != GIT_ENOTFOUND.rawValue {
+            throw GitServiceError.operationFailed("Stash list failed (rc=\(rc)) — \(libgit2LastError())")
+        }
+        return box.lines.isEmpty ? "No stash entries." : box.lines.joined(separator: "\n")
+    }
+
+    private nonisolated static func runStashApply(workdir: URL) throws -> String {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+        var opts = git_stash_apply_options()
+        git_stash_apply_options_init(&opts, UInt32(GIT_STASH_APPLY_OPTIONS_VERSION))
+        let rc = git_stash_apply(repo, 0, &opts)
+        if rc == GIT_ENOTFOUND.rawValue { return "No stash entries to apply." }
+        if rc != 0 { throw GitServiceError.operationFailed("Stash apply failed (rc=\(rc)) — \(libgit2LastError())") }
+        return "Applied most recent stash (left on stack)."
+    }
+
+    private nonisolated static func runStashDrop(workdir: URL) throws -> String {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+        let rc = git_stash_drop(repo, 0)
+        if rc == GIT_ENOTFOUND.rawValue { return "No stash entries to drop." }
+        if rc != 0 { throw GitServiceError.operationFailed("Stash drop failed (rc=\(rc)) — \(libgit2LastError())") }
+        return "Dropped most recent stash."
+    }
+
+    // MARK: - libgit2 amend
+
+    /// Amend the HEAD commit's message + tree. The new tree comes from the
+    /// current index (whatever's staged when the AI invoked git_commit).
+    private nonisolated static func amendHEAD(workdir: URL, message: String, identity: GitIdentitySnapshot) throws -> String {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+
+        var headOID = git_oid()
+        guard git_reference_name_to_id(&headOID, repo, "HEAD") == 0 else {
+            throw GitServiceError.operationFailed("HEAD has no commit yet (nothing to amend) — \(libgit2LastError())")
+        }
+
+        var commitPtr: OpaquePointer?
+        guard git_commit_lookup(&commitPtr, repo, &headOID) == 0, let commit = commitPtr else {
+            throw GitServiceError.operationFailed("Could not look up HEAD commit — \(libgit2LastError())")
+        }
+        defer { git_commit_free(commit) }
+
+        // Write the index to a tree object — that becomes the amended commit's tree.
+        var indexPtr: OpaquePointer?
+        guard git_repository_index(&indexPtr, repo) == 0, let index = indexPtr else {
+            throw GitServiceError.operationFailed("Could not open index — \(libgit2LastError())")
+        }
+        defer { git_index_free(index) }
+        var treeOID = git_oid()
+        guard git_index_write_tree(&treeOID, index) == 0 else {
+            throw GitServiceError.operationFailed("Could not write tree from index — \(libgit2LastError())")
+        }
+        var treePtr: OpaquePointer?
+        guard git_tree_lookup(&treePtr, repo, &treeOID) == 0, let tree = treePtr else {
+            throw GitServiceError.operationFailed("Could not look up new tree — \(libgit2LastError())")
+        }
+        defer { git_tree_free(tree) }
+
+        var sigPtr: UnsafeMutablePointer<git_signature>?
+        guard git_signature_now(&sigPtr, identity.name, identity.email) == 0, let sig = sigPtr else {
+            throw GitServiceError.operationFailed("Could not create signature — \(libgit2LastError())")
+        }
+        defer { git_signature_free(sig) }
+
+        var newOID = git_oid()
+        let rc = message.withCString { msgPtr -> Int32 in
+            "HEAD".withCString { headRef -> Int32 in
+                git_commit_amend(&newOID, commit, headRef, sig, sig, nil, msgPtr, tree)
+            }
+        }
+        if rc != 0 {
+            throw GitServiceError.operationFailed("Amend failed (rc=\(rc)) — \(libgit2LastError())")
+        }
+        return "Amended HEAD → \(shortHex(of: newOID)) — \(message)"
+    }
+
+    // MARK: - libgit2 fast-forward merge after fetch (the pull "merge" step)
+
+    /// After a fetch has populated refs/remotes/<remote>/<branch>, run a
+    /// merge-analysis and either fast-forward HEAD or commit a true merge
+    /// using the user's identity. Returns a short description of what happened.
+    private nonisolated static func mergeFromFetchedRemote(
+        workdir: URL,
+        remoteName: String,
+        branch: String,
+        identity: GitIdentitySnapshot
+    ) throws -> String {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+
+        // Resolve refs/remotes/<remote>/<branch> → an OID we can annotate.
+        let remoteRef = "refs/remotes/\(remoteName)/\(branch)"
+        var remoteOID = git_oid()
+        guard git_reference_name_to_id(&remoteOID, repo, remoteRef) == 0 else {
+            throw GitServiceError.operationFailed("Could not resolve \(remoteRef) — has \(remoteName)/\(branch) been fetched?")
+        }
+        var annotatedPtr: OpaquePointer?
+        guard git_annotated_commit_lookup(&annotatedPtr, repo, &remoteOID) == 0, let annotated = annotatedPtr else {
+            throw GitServiceError.operationFailed("Could not create annotated commit — \(libgit2LastError())")
+        }
+        defer { git_annotated_commit_free(annotated) }
+
+        // Merge analysis vs current HEAD.
+        var analysis = git_merge_analysis_t(rawValue: 0)
+        var preference = git_merge_preference_t(rawValue: 0)
+        let rcAnalysis = withUnsafeMutablePointer(to: &analysis) { analysisPtr -> Int32 in
+            withUnsafeMutablePointer(to: &preference) { prefPtr -> Int32 in
+                var heads: [OpaquePointer?] = [annotated]
+                return heads.withUnsafeMutableBufferPointer { headsBuf -> Int32 in
+                    git_merge_analysis(analysisPtr, prefPtr, repo, headsBuf.baseAddress, 1)
+                }
+            }
+        }
+        if rcAnalysis != 0 {
+            throw GitServiceError.operationFailed("Merge analysis failed (rc=\(rcAnalysis)) — \(libgit2LastError())")
+        }
+
+        let upToDate = (analysis.rawValue & GIT_MERGE_ANALYSIS_UP_TO_DATE.rawValue) != 0
+        let canFFW   = (analysis.rawValue & GIT_MERGE_ANALYSIS_FASTFORWARD.rawValue) != 0
+        let normal   = (analysis.rawValue & GIT_MERGE_ANALYSIS_NORMAL.rawValue) != 0
+
+        if upToDate {
+            return "Already up to date with \(remoteName)/\(branch)."
+        }
+
+        if canFFW {
+            // Move local HEAD ref to the remote's OID and checkout that tree.
+            var headRefPtr: OpaquePointer?
+            guard git_repository_head(&headRefPtr, repo) == 0, let headRef = headRefPtr else {
+                throw GitServiceError.operationFailed("Could not get HEAD — \(libgit2LastError())")
+            }
+            defer { git_reference_free(headRef) }
+            var newRefPtr: OpaquePointer?
+            let setRC = git_reference_set_target(&newRefPtr, headRef, &remoteOID, "fast-forward from Ari pull")
+            if setRC != 0 {
+                throw GitServiceError.operationFailed("Fast-forward set_target failed (rc=\(setRC)) — \(libgit2LastError())")
+            }
+            if let nr = newRefPtr { git_reference_free(nr) }
+            var coOpts = git_checkout_options()
+            git_checkout_options_init(&coOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
+            coOpts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
+            let coRC = git_checkout_head(repo, &coOpts)
+            if coRC != 0 {
+                throw GitServiceError.operationFailed("Checkout after FFW failed (rc=\(coRC)) — \(libgit2LastError())")
+            }
+            return "Fast-forwarded \(branch) → \(shortHex(of: remoteOID))."
+        }
+
+        if normal {
+            // Real merge — run git_merge to populate the index, then commit
+            // the merge with two parents (HEAD + the annotated remote tip).
+            guard identity.isComplete else {
+                throw GitServiceError.identityNotSet
+            }
+
+            var mergeOpts = git_merge_options()
+            git_merge_options_init(&mergeOpts, UInt32(GIT_MERGE_OPTIONS_VERSION))
+            var coOpts = git_checkout_options()
+            git_checkout_options_init(&coOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
+            coOpts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue | GIT_CHECKOUT_ALLOW_CONFLICTS.rawValue
+
+            let mergeRC = withUnsafeMutablePointer(to: &mergeOpts) { mPtr -> Int32 in
+                withUnsafeMutablePointer(to: &coOpts) { coPtr -> Int32 in
+                    var heads: [OpaquePointer?] = [annotated]
+                    return heads.withUnsafeMutableBufferPointer { buf -> Int32 in
+                        git_merge(repo, buf.baseAddress, 1, mPtr, coPtr)
+                    }
+                }
+            }
+            if mergeRC != 0 {
+                throw GitServiceError.operationFailed("Merge failed (rc=\(mergeRC)) — \(libgit2LastError())")
+            }
+
+            // If there are conflicts, leave them in the index for the user
+            // to resolve via git_add + git_commit.
+            var indexPtr: OpaquePointer?
+            git_repository_index(&indexPtr, repo)
+            let hasConflicts = (indexPtr.map { git_index_has_conflicts($0) } ?? 0) != 0
+            if let idx = indexPtr { git_index_free(idx) }
+            if hasConflicts {
+                return "Merge produced conflicts in the working tree. Resolve them, git_add the resolved files, then git_commit."
+            }
+
+            // No conflicts — commit the merge using identity.
+            return try commitMerge(repo: repo, remoteOID: remoteOID, remoteName: remoteName, branch: branch, identity: identity)
+        }
+
+        return "Merge analysis returned no actionable state (analysis=\(analysis.rawValue)) — nothing done."
+    }
+
+    /// Create the merge commit with two parents (current HEAD + the remote tip).
+    private nonisolated static func commitMerge(
+        repo: OpaquePointer,
+        remoteOID: git_oid,
+        remoteName: String,
+        branch: String,
+        identity: GitIdentitySnapshot
+    ) throws -> String {
+        var sigPtr: UnsafeMutablePointer<git_signature>?
+        guard git_signature_now(&sigPtr, identity.name, identity.email) == 0, let sig = sigPtr else {
+            throw GitServiceError.operationFailed("Could not create signature — \(libgit2LastError())")
+        }
+        defer { git_signature_free(sig) }
+
+        // Write the merged index to a tree.
+        var indexPtr: OpaquePointer?
+        guard git_repository_index(&indexPtr, repo) == 0, let index = indexPtr else {
+            throw GitServiceError.operationFailed("Could not open index — \(libgit2LastError())")
+        }
+        defer { git_index_free(index) }
+        var treeOID = git_oid()
+        guard git_index_write_tree(&treeOID, index) == 0 else {
+            throw GitServiceError.operationFailed("Could not write tree from index — \(libgit2LastError())")
+        }
+        var treePtr: OpaquePointer?
+        guard git_tree_lookup(&treePtr, repo, &treeOID) == 0, let tree = treePtr else {
+            throw GitServiceError.operationFailed("Could not look up tree — \(libgit2LastError())")
+        }
+        defer { git_tree_free(tree) }
+
+        // Look up parents: HEAD + remote tip.
+        var headOID = git_oid()
+        guard git_reference_name_to_id(&headOID, repo, "HEAD") == 0 else {
+            throw GitServiceError.operationFailed("Could not resolve HEAD — \(libgit2LastError())")
+        }
+        var headCommitPtr: OpaquePointer?
+        guard git_commit_lookup(&headCommitPtr, repo, &headOID) == 0, let headCommit = headCommitPtr else {
+            throw GitServiceError.operationFailed("Could not look up HEAD commit — \(libgit2LastError())")
+        }
+        defer { git_commit_free(headCommit) }
+        var remoteCommitPtr: OpaquePointer?
+        var remoteOIDLocal = remoteOID
+        guard git_commit_lookup(&remoteCommitPtr, repo, &remoteOIDLocal) == 0, let remoteCommit = remoteCommitPtr else {
+            throw GitServiceError.operationFailed("Could not look up remote tip commit — \(libgit2LastError())")
+        }
+        defer { git_commit_free(remoteCommit) }
+
+        let msg = "Merge remote-tracking branch '\(remoteName)/\(branch)'"
+        var newOID = git_oid()
+        let rc = msg.withCString { msgPtr -> Int32 in
+            "HEAD".withCString { updateRef -> Int32 in
+                var parents: [OpaquePointer?] = [headCommit, remoteCommit]
+                return parents.withUnsafeMutableBufferPointer { buf -> Int32 in
+                    git_commit_create(&newOID, repo, updateRef, sig, sig, nil, msgPtr, tree, 2, buf.baseAddress)
+                }
+            }
+        }
+        if rc != 0 {
+            throw GitServiceError.operationFailed("Merge commit failed (rc=\(rc)) — \(libgit2LastError())")
+        }
+        // Clean up MERGE_HEAD / MERGE_MSG state files.
+        git_repository_state_cleanup(repo)
+        return "Merged \(remoteName)/\(branch) → \(shortHex(of: newOID))."
+    }
+
+    /// Format a `git_oid` as the 8-char short hex form everyone is used to.
+    private nonisolated static func shortHex(of oid: git_oid) -> String {
+        var buf = [CChar](repeating: 0, count: 41)
+        var oidCopy = oid
+        git_oid_fmt(&buf, &oidCopy)
+        let full = String(cString: buf)
+        return String(full.prefix(8))
     }
 
     /// Open repo + create anonymous remote with the auth'd URL + fetch all

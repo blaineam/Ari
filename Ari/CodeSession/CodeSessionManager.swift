@@ -1181,10 +1181,11 @@ class CodeSessionManager: ObservableObject {
         {"tool": "git_push"}
         {"tool": "git_push", "remote": "origin", "branch": "main"}
         {"tool": "git_push", "remote": "origin", "branch": "feature/x", "set_upstream": "true"}
+        {"tool": "git_push", "force": "true"}
         - `remote` (optional): remote name
         - `branch` (optional): branch to push
         - `set_upstream` (optional): "true" to `--set-upstream` on first push of a branch
-        Note: never includes `--force` — for force-pushes the user has to run them via run_command explicitly.
+        - `force` (optional): "true" to force-push (prepends `+` to the refspec). DANGEROUS — overwrites remote history. The user has to approve this just like any other write.
 
         ### git_pull
         Pull from a remote. REQUIRES APPROVAL.
@@ -2018,7 +2019,8 @@ class CodeSessionManager: ObservableObject {
             return try await executeGitPush(
                 remote: call.parameters["remote"],
                 branch: call.parameters["branch"],
-                setUpstream: call.parameters["set_upstream"] == "true"
+                setUpstream: call.parameters["set_upstream"] == "true",
+                force: call.parameters["force"] == "true"
             )
 
         case "git_pull":
@@ -3993,41 +3995,15 @@ class CodeSessionManager: ObservableObject {
     }
 
     private func executeGitStash(action: String, message: String?) async throws -> String {
-        // SwiftGitX 0.4.0 doesn't expose stash, so on macOS we keep the shell
-        // path (works against system git) and on iOS we surface a clear
-        // "not yet supported" — covering stash in libgit2 properly requires
-        // the `git_stash_*` C API which is a focused follow-up.
-        #if os(macOS)
-        guard let executor = findShellExecutor() else { throw ToolError.noShellExecutor }
-        var cmd: String
-        switch action {
-        case "push":
-            cmd = "git stash push"
-            if let m = message {
-                let safe = m.replacingOccurrences(of: "'", with: "'\\''")
-                cmd += " -m '\(safe)'"
-            }
-        case "pop":   cmd = "git stash pop"
-        case "list":  cmd = "git stash list"
-        case "apply": cmd = "git stash apply"
-        case "drop":  cmd = "git stash drop"
-        default:
-            throw ToolError.general("git_stash action must be one of: push, pop, list, apply, drop (got '\(action)')")
-        }
-        let result = try await executor.execute(command: cmd, timeout: 30, skipApproval: true)
-        guard result.exitCode == 0 else {
-            return annotateGitFailure(result, action: "git stash \(action)")
-        }
-        return result.stdout.isEmpty ? "(stash op succeeded with no output)" : result.stdout
-        #else
-        return "[git_stash] Stash isn't wired through libgit2 yet — coming in a follow-up. On iOS, sequence the AI to commit-then-checkout-then-cherry-pick if you need to defer changes."
-        #endif
+        let url = try gitWorkspaceURL()
+        do { return try GitService.shared.stash(at: url, action: action, message: message) }
+        catch { return "[git_stash failed] \(error.localizedDescription)" }
     }
 
-    private func executeGitPush(remote: String?, branch: String?, setUpstream: Bool) async throws -> String {
+    private func executeGitPush(remote: String?, branch: String?, setUpstream: Bool, force: Bool) async throws -> String {
         let url = try gitWorkspaceURL()
         do {
-            return try await GitService.shared.push(at: url, remoteName: remote, branch: branch, force: false)
+            return try await GitService.shared.push(at: url, remoteName: remote, branch: branch, force: force)
         } catch {
             return "[git_push failed] \(error.localizedDescription)"
         }
