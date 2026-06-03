@@ -16,10 +16,16 @@
 import Foundation
 import Network
 
-#if os(macOS)
-
+// Cross-platform: Network framework's NWListener is iOS 12+ / macOS 10.14+.
+// Loopback-only bind works identically on both. iOS code session embeds the
+// same server + sandboxed browser as the macOS UI.
 @MainActor
 final class LocalHTTPServer: ObservableObject {
+
+    /// Process-wide shared instance. Lets the agentic browser tools auto-start
+    /// the server without needing a view-owned handle, and lets both the
+    /// macOS code-session UI and the iOS one observe the same state.
+    static let shared = LocalHTTPServer()
 
     /// Whether the listener is currently accepting connections.
     @Published private(set) var isRunning: Bool = false
@@ -39,6 +45,30 @@ final class LocalHTTPServer: ObservableObject {
     private let queue = DispatchQueue(label: "ari.local-http-server", qos: .utility)
 
     // MARK: - Lifecycle
+
+    /// Start the listener and wait for it to reach `.ready` (NWListener's
+    /// state transition is asynchronous). Returns the bound port, or nil
+    /// if the listener didn't become ready within `timeoutSeconds`.
+    /// Use this from agentic tool paths so the very first browser_open
+    /// after auto-start actually finds a live server.
+    func startAndWaitForReady(
+        port: UInt16 = 0,
+        servingRoot root: URL,
+        timeoutSeconds: Double = 2.0
+    ) async -> UInt16? {
+        if isRunning { return boundPort }
+        do {
+            try start(port: port, servingRoot: root)
+        } catch {
+            return nil
+        }
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while Date() < deadline {
+            if isRunning { return boundPort }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return isRunning ? boundPort : nil
+    }
 
     /// Bind a loopback listener on `port`. Pass 0 to let the OS pick a free port.
     /// Throws on bind failure. Calling start() while running is a no-op.
@@ -457,5 +487,3 @@ final class LocalHTTPServer: ObservableObject {
         }
     }
 }
-
-#endif

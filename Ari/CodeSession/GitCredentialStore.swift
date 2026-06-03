@@ -3,10 +3,12 @@
 //  Ari
 //
 //  Per-host PAT storage for github / gitlab / bitbucket / gitea, plus the
-//  user's git identity (name + email). PATs live in the device-local Keychain
-//  (NOT iCloud-synced) — these tokens are environment-bound credentials.
-//  Identity lives in UserDefaults — it's display-level metadata baked into
-//  every commit, not a secret.
+//  user's git identity (name + email).
+//
+//  PATs live in iCloud Keychain so they roam alongside the user's Apple ID —
+//  signing into Ari on a new Mac or iPhone picks them up automatically.
+//  Identity (name + email) lives in NSUbiquitousKeyValueStore so it syncs
+//  cross-device too.
 //
 //  Pattern lifted from Enter Space's GitCredentialStore / GitIdentityStore
 //  with Ari's bundle id + service keys.
@@ -93,16 +95,29 @@ public final class GitCredentialStore: ObservableObject {
     }
 
     public func storedHosts() -> [String] {
+        // Match BOTH synced and local items so the list shows everything
+        // available to the user (iCloud-roamed entries + legacy locals).
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecMatchLimit as String: kSecMatchLimitAll,
-            kSecReturnAttributes as String: true
+            kSecReturnAttributes as String: true,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         guard status == errSecSuccess, let items = result as? [[String: Any]] else { return [] }
-        return items.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
+        // Deduplicate by account in case a host appears both synced and local.
+        var seen: Set<String> = []
+        var hosts: [String] = []
+        for item in items {
+            if let acct = item[kSecAttrAccount as String] as? String,
+               !seen.contains(acct) {
+                seen.insert(acct)
+                hosts.append(acct)
+            }
+        }
+        return hosts.sorted()
     }
 
     // MARK: - SSH key pin per repo
@@ -172,28 +187,43 @@ public final class GitCredentialStore: ObservableObject {
 
     private func store(data: Data, account: String) throws {
         try? delete(account: account)
-        let query: [String: Any] = [
+        // iCloud Keychain sync: kSecAttrAccessibleAfterFirstUnlock is the
+        // most permissive accessible class that's compatible with
+        // kSecAttrSynchronizable. PATs need to roam to the user's other
+        // Apple devices automatically. If sync fails (errSecMissingEntitlement
+        // = -34018), retry as a device-local item so the feature still works
+        // on machines without iCloud Keychain configured.
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            kSecAttrSynchronizable as String: false
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+            kSecAttrSynchronizable as String: true
         ]
-        let status = SecItemAdd(query as CFDictionary, nil)
+        var status = SecItemAdd(query as CFDictionary, nil)
+        if status == errSecMissingEntitlement || status == -34018 {
+            print("⚠️ GitCredentialStore: iCloud Keychain unavailable — storing PAT locally")
+            query[kSecAttrSynchronizable as String] = false
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
         if status != errSecSuccess {
             throw NSError(domain: "GitCredentialStore", code: Int(status))
         }
     }
 
     private func read(account: String) -> Data? {
+        // kSecAttrSynchronizableAny lets the search find BOTH iCloud-synced
+        // and device-local items, so reads work whether the PAT was set
+        // by this device or pulled from iCloud Keychain from another one.
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
-            kSecAttrSynchronizable as String: false
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
@@ -203,11 +233,15 @@ public final class GitCredentialStore: ObservableObject {
     }
 
     private func delete(account: String) throws {
+        // Delete both iCloud-synced AND device-local copies. After flipping
+        // sync on, a user might still have a legacy local PAT from a build
+        // where sync was off — only matching both shapes guarantees we wipe
+        // it fully.
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
-            kSecAttrSynchronizable as String: false
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
         ]
         let status = SecItemDelete(query as CFDictionary)
         if status != errSecSuccess && status != errSecItemNotFound {
@@ -235,8 +269,13 @@ public struct GitIdentitySnapshot: Sendable {
 /// before each commit so SwiftGitX's commit path succeeds without forcing
 /// the user to drop into a terminal.
 ///
-/// Stored in UserDefaults (NOT keychain) — name + email end up baked into
-/// every commit anyway and aren't credentials.
+/// Stored in NSUbiquitousKeyValueStore so the identity (name + email)
+/// syncs across the user's Apple devices automatically. Falls back to
+/// UserDefaults when iCloud KVS is unavailable (e.g. simulator without
+/// iCloud account, or first launch before the initial sync lands).
+/// Name + email get baked into every commit anyway — they aren't credentials,
+/// they're attribution metadata you want consistent across every device
+/// you might commit from.
 @MainActor
 public final class GitIdentityStore: ObservableObject {
     public static let shared = GitIdentityStore()
@@ -245,15 +284,51 @@ public final class GitIdentityStore: ObservableObject {
     private let emailKey = "Ari.git.identity.email"
 
     @Published public var name: String {
-        didSet { UserDefaults.standard.set(name, forKey: nameKey) }
+        didSet { writeBack(name, forKey: nameKey) }
     }
     @Published public var email: String {
-        didSet { UserDefaults.standard.set(email, forKey: emailKey) }
+        didSet { writeBack(email, forKey: emailKey) }
     }
 
     private init() {
-        self.name = UserDefaults.standard.string(forKey: nameKey) ?? ""
-        self.email = UserDefaults.standard.string(forKey: emailKey) ?? ""
+        // Prefer iCloud KVS — it carries the latest cross-device value.
+        // Fall back to UserDefaults if KVS hasn't synced yet on this device.
+        let kvs = NSUbiquitousKeyValueStore.default
+        self.name = kvs.string(forKey: nameKey)
+            ?? UserDefaults.standard.string(forKey: nameKey)
+            ?? ""
+        self.email = kvs.string(forKey: emailKey)
+            ?? UserDefaults.standard.string(forKey: emailKey)
+            ?? ""
+
+        // Listen for external KVS changes (e.g. another device updated the
+        // identity) so we mirror them into @Published immediately.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(externalKVSChange(_:)),
+            name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+            object: kvs
+        )
+        kvs.synchronize()
+    }
+
+    private func writeBack(_ value: String, forKey key: String) {
+        let kvs = NSUbiquitousKeyValueStore.default
+        kvs.set(value, forKey: key)
+        kvs.synchronize()
+        // Belt-and-suspenders local mirror — survives an iCloud account
+        // signout / brief KVS outage without losing the user's input.
+        UserDefaults.standard.set(value, forKey: key)
+    }
+
+    @objc private func externalKVSChange(_ note: Notification) {
+        let kvs = NSUbiquitousKeyValueStore.default
+        let newName = kvs.string(forKey: nameKey) ?? ""
+        let newEmail = kvs.string(forKey: emailKey) ?? ""
+        Task { @MainActor in
+            if self.name != newName { self.name = newName }
+            if self.email != newEmail { self.email = newEmail }
+        }
     }
 
     /// True only when both fields look minimally usable. Empty/whitespace

@@ -32,6 +32,24 @@ public struct Chat: Identifiable, Hashable, Codable, Sendable {
     public var id: UUID = UUID()
     public var role: Role
     public var content: String
+    /// Optional image bytes attached to this history turn. When the provider
+    /// rebuilds the messages array, a chat with non-nil imageDataArray gets
+    /// emitted as a multi-part content message (text + image blocks) so the
+    /// model continues to "see" images from earlier turns — not just the
+    /// current one. Excluded from Codable persistence so syncing JSON stays
+    /// small; images are re-loaded from disk on each respond() call.
+    public var imageDataArray: [Data]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, role, content
+    }
+
+    public init(id: UUID = UUID(), role: Role, content: String, imageDataArray: [Data]? = nil) {
+        self.id = id
+        self.role = role
+        self.content = content
+        self.imageDataArray = imageDataArray
+    }
 }
 
 @globalActor public actor InferenceActor {

@@ -379,16 +379,30 @@ extension CloudModelClient {
             ["role": "system", "content": systemContent]
         ]
 
+        let visionCapableForHistory = ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-image-1.5", "gpt-image-1"].contains(model)
         for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
-            messages.append(["role": role, "content": chat.content])
+            // Re-emit historical user-turn images as image_url content blocks
+            // when the chosen model supports vision. Without this the model
+            // only ever sees the CURRENT turn's image even when the user is
+            // asking follow-up questions about something attached earlier.
+            if role == "user", visionCapableForHistory,
+               let historyImages = chat.imageDataArray, !historyImages.isEmpty {
+                var contentArray: [[String: Any]] = [["type": "text", "text": chat.content]]
+                for imageData in historyImages {
+                    let base64 = imageData.base64EncodedString()
+                    contentArray.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(base64)"]])
+                }
+                messages.append(["role": role, "content": contentArray])
+            } else {
+                messages.append(["role": role, "content": chat.content])
+            }
         }
 
         // Add current prompt with optional images
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
-        if !imagesToProcess.isEmpty &&
-           ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-image-1.5", "gpt-image-1"].contains(model) {
+        if !imagesToProcess.isEmpty && visionCapableForHistory {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -898,7 +912,26 @@ extension CloudModelClient {
 
         for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
-            messages.append(["role": role, "content": chat.content])
+            // If this historical user turn carried image bytes, emit them as
+            // image content blocks alongside the text so Claude continues to
+            // "see" earlier screenshots / uploaded photos. Without this the
+            // model only ever sees the CURRENT turn's image, even when the
+            // user is asking follow-up questions about something they
+            // uploaded a few turns back.
+            if role == "user", let historyImages = chat.imageDataArray, !historyImages.isEmpty {
+                var contentArray: [[String: Any]] = [["type": "text", "text": chat.content]]
+                for imageData in historyImages {
+                    let base64 = imageData.base64EncodedString()
+                    contentArray.append(["type": "image", "source": [
+                        "type": "base64",
+                        "media_type": "image/jpeg",
+                        "data": base64
+                    ]])
+                }
+                messages.append(["role": role, "content": contentArray])
+            } else {
+                messages.append(["role": role, "content": chat.content])
+            }
         }
 
         // Add current prompt with optional images

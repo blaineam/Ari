@@ -523,11 +523,16 @@ struct MessageView: View {
                     }
 
                     #if os(macOS)
-                    // "Diff since here" — only on user messages, only when we have a snapshot
-                    // for this turn. Snapshots are taken automatically by
-                    // ConversationSnapshotManager when a user message lands.
+                    // "Diff since here" — only on user messages, only when we
+                    // have a snapshot AND that snapshot would produce a
+                    // non-empty diff right now (i.e. something actually
+                    // changed since this turn was sent). Without the
+                    // hasChanges gate the button was permanently visible
+                    // on every user message that had a snapshot, including
+                    // ones the bot never modified anything for.
                     if currentMessage.isCurrentUser,
-                       snapshotManager.hasSnapshot(forMessageID: currentMessage.id) {
+                       snapshotManager.hasSnapshot(forMessageID: currentMessage.id),
+                       snapshotManager.hasChanges(forMessageID: currentMessage.id) {
                         Button {
                             loadingTurnDiff = true
                             Task {

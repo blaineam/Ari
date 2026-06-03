@@ -37,6 +37,14 @@ final class ConversationSnapshotManager: ObservableObject {
     /// rather than workspace URL.
     @Published private(set) var snapshots: [UUID: [URL: WorkspaceSnapshot]] = [:]
 
+    /// Per-message-ID flag: true when running diffSinceMessage(id) would
+    /// produce non-empty changes. Drives MessageView's "Diff since here"
+    /// button visibility — without this we showed the button for every
+    /// snapshot, even when the diff at that anchor was empty.
+    /// Refreshed by refreshChangeFlags(), which the agentic loop triggers
+    /// after every bot turn (and the host can trigger ad hoc).
+    @Published private(set) var changeFlags: [UUID: Bool] = [:]
+
     /// Tracks which message IDs we've already attempted to snapshot, so the
     /// Combine subscription stays idempotent on rapid `objectWillChange` storms.
     private var attempted: Set<UUID> = []
@@ -134,10 +142,45 @@ final class ConversationSnapshotManager: ObservableObject {
         return combined
     }
 
+    /// True when the diff at this message's snapshot anchor would be
+    /// non-empty. Used by the "Diff since here" button to hide itself when
+    /// nothing has changed. Computed lazily by refreshChangeFlags() so
+    /// MessageView doesn't have to spawn git work on every render.
+    func hasChanges(forMessageID id: UUID) -> Bool {
+        changeFlags[id] ?? false
+    }
+
+    /// Walk every captured snapshot and ask git whether the working tree
+    /// has drifted from it. Updates `changeFlags` on MainActor. Idempotent
+    /// — safe to spam from a defer block after each agentic-loop turn.
+    func refreshChangeFlags() async {
+        let ids = await MainActor.run { Array(snapshots.keys) }
+        var out: [UUID: Bool] = [:]
+        for id in ids {
+            guard let perWorkspace = await MainActor.run(body: { snapshots[id] }) else { continue }
+            var hasDiff = false
+            for (url, snapshot) in perWorkspace {
+                if case .git(let treeish) = snapshot {
+                    let diff = await Git.diff(against: treeish, in: url)
+                    if !diff.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        hasDiff = true
+                        break
+                    }
+                }
+                // .unsupported snapshots don't represent real diffs — leave flag false.
+            }
+            out[id] = hasDiff
+        }
+        await MainActor.run {
+            self.changeFlags = out
+        }
+    }
+
     /// Clear all snapshots (e.g. on conversation reset).
     func clearAll() {
         snapshots.removeAll()
         attempted.removeAll()
+        changeFlags.removeAll()
     }
 
     // MARK: - Snapshot strategies

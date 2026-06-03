@@ -51,11 +51,13 @@ struct CodeSessionView: View {
     @State private var commandHistoryExpanded: Bool = true
     @State private var questionAnswers: [String] = []
     @State private var manualEditTarget: ManualEditTarget?
-    @StateObject private var localServer = LocalHTTPServer()
+    @ObservedObject private var localServer = LocalHTTPServer.shared
     @ObservedObject private var browserManager = SandboxedBrowserManager.shared
     @State private var browserAddressBar: String = ""
     @State private var serverPortText: String = "0"
     @State private var browserExpanded: Bool = false
+    /// Input field for adding a new trusted CDN host to the allow-list.
+    @State private var newTrustedCDNHost: String = ""
     @State private var browserHeight: CGFloat = 360
     @State private var browserDragStartHeight: CGFloat? = nil
     @State private var showingGitSettings: Bool = false
@@ -139,8 +141,13 @@ struct CodeSessionView: View {
                         securitySection
                         gitSettingsSection
                         pendingApprovalsSection
-                        commandHistorySection
-                        sandboxedBrowserSection
+                        // commandHistorySection (tool calls) and
+                        // sandboxedBrowserSection (the browser + server
+                        // controls + trusted-CDN editor) intentionally
+                        // omitted here on macOS — both have dedicated
+                        // panels in the chat-side sidebar now. Keeping
+                        // them in two places confused users about which
+                        // surface is authoritative.
                         skillsSection
                     }
                 }
@@ -1149,12 +1156,117 @@ struct CodeSessionView: View {
                         ), in: 0.25...3.0, step: 0.05)
                     }
 
-                    Text("This browser only loads http://127.0.0.1, http://localhost, or http://[::1]. The AI cannot use it to reach the internet.")
+                    Text("Loads loopback URLs (http://127.0.0.1, http://localhost, http://[::1]) plus the trusted-CDN allow-list below — popular package CDNs like jsdelivr, unpkg, cdnjs, esm.sh, Tailwind Play. Other internet hosts are blocked.")
                         .font(.caption2)
                         .foregroundColor(.secondary)
+
+                    Divider().padding(.vertical, 4)
+
+                    trustedCDNListEditor
                 }
             }
         }
+    }
+
+    // MARK: - Trusted CDN allow-list editor
+
+    /// Editable list of user-added CDN hosts the sandboxed browser may
+    /// navigate to. Built-in defaults (jsdelivr, unpkg, cdnjs, esm.sh,
+    /// tailwindcss, jquery, fonts.googleapis, ...) are always allowed
+    /// and listed read-only. User entries persist to UserDefaults via
+    /// SandboxedBrowserManager.setUserTrustedCDNHosts(_:).
+    private var trustedCDNListEditor: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Image(systemName: "lock.shield")
+                    .font(.caption)
+                Text("Trusted CDN hosts")
+                    .font(.caption.bold())
+            }
+            .foregroundColor(.secondary)
+
+            // Built-in defaults — read-only chips
+            let builtIns = SandboxedBrowserManager.builtinTrustedCDNHosts
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(builtIns, id: \.self) { host in
+                        Text(host)
+                            .font(.caption2)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.gray.opacity(0.15))
+                            .cornerRadius(4)
+                    }
+                }
+            }
+
+            // User-added entries
+            let userHosts = SandboxedBrowserManager.userTrustedCDNHosts()
+            if !userHosts.isEmpty {
+                HStack(spacing: 4) {
+                    Image(systemName: "person.crop.circle")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Text("Your additions")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.top, 2)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(userHosts, id: \.self) { host in
+                            HStack(spacing: 2) {
+                                Text(host)
+                                    .font(.caption2)
+                                Button {
+                                    let remaining = userHosts.filter { $0 != host }
+                                    SandboxedBrowserManager.setUserTrustedCDNHosts(remaining)
+                                    // Force a redraw — UserDefaults isn't @Published, so we
+                                    // bounce a published property on the session manager
+                                    // to nudge the parent view to recompute this snapshot.
+                                    sessionManager.objectWillChange.send()
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 9))
+                                }
+                                .buttonStyle(.borderless)
+                                .foregroundColor(.secondary)
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.15))
+                            .cornerRadius(4)
+                        }
+                    }
+                }
+            }
+
+            // Add field
+            HStack(spacing: 6) {
+                TextField("host (e.g. cdn.example.com)", text: $newTrustedCDNHost)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption2)
+                    .onSubmit { addTrustedCDNHost() }
+                Button("Add") { addTrustedCDNHost() }
+                    .controlSize(.small)
+                    .disabled(newTrustedCDNHost.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private func addTrustedCDNHost() {
+        let entry = newTrustedCDNHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !entry.isEmpty else { return }
+        var current = SandboxedBrowserManager.userTrustedCDNHosts()
+        guard !current.contains(entry),
+              !SandboxedBrowserManager.builtinTrustedCDNHosts.contains(entry) else {
+            newTrustedCDNHost = ""
+            return
+        }
+        current.append(entry)
+        SandboxedBrowserManager.setUserTrustedCDNHosts(current)
+        newTrustedCDNHost = ""
+        sessionManager.objectWillChange.send()
     }
 
     private var skillsSection: some View {
@@ -1715,6 +1827,14 @@ struct CodeSessionView: View {
     @State private var showingGitSettings = false
     @ObservedObject private var gitIdentity = GitIdentityStore.shared
     @ObservedObject private var gitCreds = GitCredentialStore.shared
+    // Shared browser/server singletons — needed for the WKWebView to be
+    // hosted in a view hierarchy (snapshots silently fail when there's no
+    // host) and so the agentic browser_* tools have a running server to
+    // load workspace artifacts from.
+    @ObservedObject private var localServer = LocalHTTPServer.shared
+    @ObservedObject private var browserManager = SandboxedBrowserManager.shared
+    @State private var browserAddressBar: String = ""
+    @State private var serverPortText: String = "0"
 
     var body: some View {
         NavigationStack {
@@ -1878,6 +1998,101 @@ struct CodeSessionView: View {
                             }
                         }
                     }
+                }
+
+                // Sandboxed browser + local HTTP server. Embedding the
+                // SandboxedBrowserView gives WKWebView a host in the view
+                // hierarchy — without it, `takeSnapshot()` silently never
+                // fires its completion handler and the agentic loop hangs
+                // on browser_screenshot. The server provides workspace
+                // artifacts so browser_open has something to load.
+                Section("Sandboxed Browser") {
+                    SandboxedBrowserView()
+                        .frame(height: 320)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
+                        )
+                    HStack(spacing: 8) {
+                        TextField("loopback URL", text: $browserAddressBar)
+                            .textFieldStyle(.roundedBorder)
+                            .autocapitalization(.none)
+                            .disableAutocorrection(true)
+                            .font(.caption)
+                        Button("Go") {
+                            let trimmed = browserAddressBar.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty {
+                                _ = browserManager.load(trimmed)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(browserAddressBar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if let blocked = browserManager.lastBlockedURL {
+                        Text("Blocked: \(blocked) — only loopback URLs allowed.")
+                            .font(.caption2)
+                            .foregroundColor(.orange)
+                    }
+                }
+
+                Section("Local HTTP Server") {
+                    HStack {
+                        if localServer.isRunning {
+                            Label("running :\(localServer.boundPort)", systemImage: "circle.fill")
+                                .font(.caption2)
+                                .foregroundColor(.green)
+                        } else {
+                            Label("stopped", systemImage: "circle")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        TextField("port (0=auto)", text: $serverPortText)
+                            .textFieldStyle(.roundedBorder)
+                            .keyboardType(.numberPad)
+                            .frame(width: 90)
+                            .font(.caption2)
+                            .disabled(localServer.isRunning)
+                        if localServer.isRunning {
+                            Button("Stop") { localServer.stop() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        } else {
+                            Button("Start") {
+                                let port = UInt16(serverPortText) ?? 0
+                                if let first = sessionManager.workspaceURLs.first {
+                                    do {
+                                        try localServer.start(port: port, servingRoot: first)
+                                    } catch {
+                                        localServer.lastError = error.localizedDescription
+                                    }
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(sessionManager.workspaceURLs.isEmpty)
+                        }
+                    }
+                    if localServer.isRunning {
+                        Button {
+                            let url = "http://127.0.0.1:\(localServer.boundPort)"
+                            browserAddressBar = url
+                            _ = browserManager.load(url)
+                        } label: {
+                            Label("Open server in browser", systemImage: "arrow.up.right.square")
+                                .font(.caption)
+                        }
+                    }
+                    if let err = localServer.lastError {
+                        Text("Error: \(err)")
+                            .font(.caption2)
+                            .foregroundColor(.red)
+                    }
+                    Text("Serves the first workspace at the bound port over loopback. AI tools (browser_open, browser_screenshot, etc.) use this view automatically.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
                 }
 
                 // iOS-specific notice

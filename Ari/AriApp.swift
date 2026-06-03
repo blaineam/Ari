@@ -211,6 +211,12 @@ struct AriApp: App {
     #endif
 
     init() {
+        // MLX crash sentinel — if the previous run trapped inside the MLX
+        // C++ backend (uncatchable from Swift), this flips a sticky flag
+        // that makes future inference calls return a Swift error instead
+        // of re-trapping. User clears it in Settings → Local model.
+        MLXCrashGuard.checkOnLaunch()
+
         // Migrate old model name references in UserDefaults
         let legacyNames = ["gemma-3-4b-it-qat-4bit", "gemma-3-4b-it-4bit"]
         let newModelName = "gemma-4-e2b-it-4bit"

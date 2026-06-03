@@ -7,10 +7,33 @@
 
 import SwiftUI
 
+/// Pretty-format a bytes-per-second value as "12.3 MB/s".
+/// PINNED to MB/s with one decimal so the readout doesn't visually bounce
+/// between B/KB/MB/GB as the instantaneous speed fluctuates — the upstream
+/// EMA smoothing keeps the value sane, this just keeps the unit stable.
+/// Surfaced under the progress bar so users see motion while a single big
+/// safetensors file creeps from 0% to 1% over 30 seconds — otherwise the bar
+/// can look stalled even when the download is healthy.
+private func downloadRateString(_ bps: Double) -> String {
+    guard bps > 0, bps.isFinite else { return "" }
+    let mb = bps / (1024.0 * 1024.0)
+    if mb >= 100 {
+        return String(format: "%.0f MB/s", mb)
+    } else if mb >= 1 {
+        return String(format: "%.1f MB/s", mb)
+    } else {
+        return String(format: "%.2f MB/s", mb)
+    }
+}
+
 struct ModelManagementView: View {
     @Environment(\.dismiss) var dismiss
     @Binding var selectedLocalModel: String
     @State private var downloadedModels: [(name: String, size: String)] = []
+    /// Names of models whose on-disk dir is missing files (interrupted
+    /// downloads). Driven by listDownloadedModelsDetailed(). Surfaced as
+    /// a "Partial" badge + Resume action in the Downloaded list.
+    @State private var partialModelNames: Set<String> = []
     @ObservedObject private var downloader = MLXModelDownloader.shared // Progress tracked here
     @State private var showingDownloadAlert = false
     @State private var modelToDownload = ""
@@ -23,6 +46,44 @@ struct ModelManagementView: View {
     @State private var paramTuningModelName = ""
     @State private var showingMmprojPicker = false
     @State private var modelForMmprojAssociation = ""
+    /// Banner shown when the MLX crash sentinel fired on the previous run.
+    /// Lets the user re-enable local inference after triaging (e.g. picking
+    /// a different model). Toggling `mlxBannerRedraw` forces SwiftUI to
+    /// recompute when the user taps Re-enable — the underlying flag lives
+    /// in UserDefaults so it isn't @Published.
+    @State private var mlxBannerRedraw: Bool = false
+
+    private var mlxCrashGuardBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(.orange)
+                Text("Local inference disabled")
+                    .font(.headline)
+            }
+            Text("The previous run crashed inside MLX (an uncatchable C++ trap). To prevent the same crash on every send, local inference is paused. Try picking a different model — Qwen3-4B-4bit or Phi-4-mini-reasoning-4bit are the most stable on Apple Silicon — then tap the button below.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button {
+                    MLXCrashGuard.userOverrideEnable()
+                    mlxBannerRedraw.toggle()
+                } label: {
+                    Label("Re-enable local inference", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.borderedProminent)
+                Spacer()
+            }
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.1))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.orange.opacity(0.4), lineWidth: 1)
+        )
+        .cornerRadius(8)
+    }
     @State private var showingDeleteError = false
     @State private var deleteErrorMessage = ""
     @State private var hfTokenInput: String = ""
@@ -68,6 +129,11 @@ struct ModelManagementView: View {
         AvailableModel(name: "gemma-4-e4b-it-8bit",                                   repoID: "mlx-community/gemma-4-e4b-it-8bit",                                   estimatedMB: 8500, isBundled: false),
         AvailableModel(name: "gemma-4-26b-a4b-it-8bit",                               repoID: "mlx-community/gemma-4-26b-a4b-it-8bit",                               estimatedMB: 8500, isBundled: false),
         AvailableModel(name: "Qwen3.6-35B-A3B-8bit",                                  repoID: "mlx-community/Qwen3.6-35B-A3B-8bit",                                  estimatedMB: 10000, isBundled: false),
+        // OpenAI gpt-oss 20B — MXFP4 4-bit quantization for Apple Silicon (~12 GB).
+        // Reasons through "Harmony" channel-based prompting; chat template is
+        // patched in by ensureChatTemplate when model_type matches.
+        AvailableModel(name: "gpt-oss-20b-MXFP4-Q4",                                  repoID: "mlx-community/gpt-oss-20b-MXFP4-Q4",                                  estimatedMB: 12000, isBundled: false),
+        AvailableModel(name: "gpt-oss-20b-MXFP4-Q8",                                  repoID: "mlx-community/gpt-oss-20b-MXFP4-Q8",                                  estimatedMB: 20000, isBundled: false),
         // Large (need 16GB+ RAM)
         AvailableModel(name: "gemma-4-31b-it-4bit",                                   repoID: "mlx-community/gemma-4-31b-it-4bit",                                   estimatedMB: 18000, isBundled: false),
         AvailableModel(name: "Qwen3.5-27B-4bit",                                      repoID: "mlx-community/Qwen3.5-27B-4bit",                                      estimatedMB: 16000, isBundled: false),
@@ -75,10 +141,18 @@ struct ModelManagementView: View {
         AvailableModel(name: "Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       repoID: "mlx-community/Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit",       estimatedMB: 16000, isBundled: false),
     ]
 
-    /// Models that fit within this device's memory limit (with 20% load overhead)
+    /// Models that fit within this device's memory limit (with 20% load overhead).
+    /// Sorted: bundled first, then alphabetical (case-insensitive). Numeric tokens
+    /// inside names are compared as numbers via .localizedStandardCompare so e.g.
+    /// "Qwen3.5-4B" sorts before "Qwen3.5-27B" instead of dictionary order.
     var deviceCompatibleModels: [AvailableModel] {
         let limit = LLM.deviceModelSizeLimitMB
-        return allAvailableModels.filter { Int(Double($0.estimatedMB) * 1.2) <= limit }
+        return allAvailableModels
+            .filter { Int(Double($0.estimatedMB) * 1.2) <= limit }
+            .sorted { lhs, rhs in
+                if lhs.isBundled != rhs.isBundled { return lhs.isBundled }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
     }
 
     // Legacy computed for backward compat with any remaining tuple references
@@ -119,6 +193,9 @@ struct ModelManagementView: View {
             // Main content
             ScrollView {
                 VStack(spacing: 16) {
+                    if MLXCrashGuard.isDisabledAfterCrash {
+                        mlxCrashGuardBanner
+                    }
                     downloadedModelsSection
                     if !pendingCustomDownloadNames.isEmpty {
                         pendingCustomDownloadsSection
@@ -146,9 +223,11 @@ struct ModelManagementView: View {
             Button("Cancel", role: .cancel) {}
             Button("Download") {
                 if let model = availableModels.first(where: { $0.0 == modelToDownload }) {
-                    Task {
-                        await downloadModel(name: model.0, url: model.1)
-                    }
+                    // Fire-and-forget via the shared downloader so the
+                    // task survives this sheet's dismissal. Progress is
+                    // tracked on MLXModelDownloader.shared and visible to
+                    // any observer (model row here, chat header pill).
+                    MLXModelDownloader.startDownload(repoID: model.1, modelName: model.0)
                 }
             }
         } message: {
@@ -278,6 +357,14 @@ struct ModelManagementView: View {
                                             .foregroundColor(.blue)
                                             .font(.caption)
                                     }
+                                    if partialModelNames.contains(model.name) {
+                                        Text("Partial")
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(Color.orange))
+                                    }
                                 }
                                 HStack {
                                     Text(model.size)
@@ -292,6 +379,30 @@ struct ModelManagementView: View {
                                 }
                             }
                             Spacer()
+                            // Resume button for partial downloads. Looks up the
+                            // canonical repoID via the registry; falls back to
+                            // the lastRepoIDs the downloader cached if the
+                            // user previously kicked off a custom URL download.
+                            if partialModelNames.contains(model.name),
+                               downloader.activeDownloads[model.name] == nil {
+                                Button {
+                                    let repoID: String? = {
+                                        if let entry = allAvailableModels.first(where: { $0.name == model.name }) {
+                                            return entry.repoID
+                                        }
+                                        return downloader.lastRepoID(for: model.name)
+                                    }()
+                                    if let repoID = repoID {
+                                        MLXModelDownloader.startDownload(repoID: repoID, modelName: model.name)
+                                    }
+                                } label: {
+                                    Label("Resume", systemImage: "arrow.clockwise.circle.fill")
+                                        .font(.caption)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .tint(.orange)
+                            }
                         }
                         .contextMenu {
                             if isLocalVisionEnabled {
@@ -402,13 +513,20 @@ struct ModelManagementView: View {
                                     .foregroundColor(.blue)
                             } else if let progress = downloader.activeDownloads[model.name] {
                                 HStack(spacing: 4) {
-                                    ProgressView(value: progress).animation(.linear(duration: 0.5), value: progress)
+                                    ProgressView(value: progress).animation(.linear(duration: 0.6), value: progress)
                                         .progressViewStyle(LinearProgressViewStyle())
                                         .frame(width: 60)
-                                    Text(String(format: "%.1f%%", progress * 100))
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                        .frame(width: 35)
+                                    VStack(alignment: .trailing, spacing: 0) {
+                                        Text(String(format: "%.1f%%", progress * 100))
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                        if let bps = downloader.activeDownloadSpeeds[model.name], bps > 0 {
+                                            Text(downloadRateString(bps))
+                                                .font(.system(size: 8))
+                                                .foregroundColor(.secondary.opacity(0.7))
+                                        }
+                                    }
+                                    .frame(width: 60)
                                     Button {
                                         downloader.cancelDownload(model.name)
                                     } label: {
@@ -626,10 +744,20 @@ struct ModelManagementView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text("Downloading \(customDownloadName.replacingOccurrences(of: ".gguf", with: ""))...")
                                         .font(.subheadline)
-                                    ProgressView(value: progress).animation(.linear(duration: 0.5), value: progress)
-                                    Text(String(format: "%.1f%%", progress * 100))
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
+                                    ProgressView(value: progress).animation(.linear(duration: 0.6), value: progress)
+                                    HStack {
+                                        Text(String(format: "%.1f%%", progress * 100))
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                        if let bps = downloader.activeDownloadSpeeds[customDownloadName], bps > 0 {
+                                            Text("•")
+                                                .font(.caption)
+                                                .foregroundColor(.secondary.opacity(0.5))
+                                            Text(downloadRateString(bps))
+                                                .font(.caption)
+                                                .foregroundColor(.secondary)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -650,12 +778,10 @@ struct ModelManagementView: View {
                         },
                         trailing: Button("Download") {
                             if !customModelURL.isEmpty && !customModelName.isEmpty {
-                                Task {
-                                    await downloadModel(name: customModelName, url: customModelURL)
-                                    customModelURL = ""
-                                    customModelName = ""
-                                    showingCustomURLSheet = false
-                                }
+                                MLXModelDownloader.startDownload(repoID: customModelURL, modelName: customModelName)
+                                customModelURL = ""
+                                customModelName = ""
+                                showingCustomURLSheet = false
                             }
                         }
                         .disabled(customModelURL.isEmpty || customModelName.isEmpty || !downloader.activeDownloads.isEmpty)
@@ -672,12 +798,10 @@ struct ModelManagementView: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Download") {
                                 if !customModelURL.isEmpty && !customModelName.isEmpty {
-                                    Task {
-                                        await downloadModel(name: customModelName, url: customModelURL)
-                                        customModelURL = ""
-                                        customModelName = ""
-                                        showingCustomURLSheet = false
-                                    }
+                                    MLXModelDownloader.startDownload(repoID: customModelURL, modelName: customModelName)
+                                    customModelURL = ""
+                                    customModelName = ""
+                                    showingCustomURLSheet = false
                                 }
                             }
                             .disabled(customModelURL.isEmpty || customModelName.isEmpty || !downloader.activeDownloads.isEmpty)
@@ -914,13 +1038,20 @@ struct ModelManagementView: View {
                     // a stale failure marker shouldn't make a working model look broken.
                     if let progress = downloader.activeDownloads[model.0] {
                         HStack(spacing: 8) {
-                            ProgressView(value: progress).animation(.linear(duration: 0.5), value: progress)
+                            ProgressView(value: progress).animation(.linear(duration: 0.6), value: progress)
                                 .progressViewStyle(LinearProgressViewStyle())
                                 .frame(width: 100)
-                            Text(String(format: "%.1f%%", progress * 100))
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .frame(width: 40)
+                            VStack(alignment: .trailing, spacing: 0) {
+                                Text(String(format: "%.1f%%", progress * 100))
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                if let bps = downloader.activeDownloadSpeeds[model.0], bps > 0 {
+                                    Text(downloadRateString(bps))
+                                        .font(.system(size: 9))
+                                        .foregroundColor(.secondary.opacity(0.7))
+                                }
+                            }
+                            .frame(width: 70)
                             Button {
                                 downloader.cancelDownload(model.0)
                             } label: {
@@ -1129,12 +1260,10 @@ struct ModelManagementView: View {
                     
                     Button("Download") {
                         if !customModelURL.isEmpty && !customModelName.isEmpty {
-                            Task {
-                                await downloadModel(name: customModelName, url: customModelURL)
-                                customModelURL = ""
-                                customModelName = ""
-                                showingCustomURLSheet = false
-                            }
+                            MLXModelDownloader.startDownload(repoID: customModelURL, modelName: customModelName)
+                            customModelURL = ""
+                            customModelName = ""
+                            showingCustomURLSheet = false
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -1198,11 +1327,21 @@ struct ModelManagementView: View {
                                 .buttonStyle(.borderless)
                                 .help("Cancel download and remove partial files")
                             }
-                            ProgressView(value: progress).animation(.linear(duration: 0.5), value: progress)
+                            ProgressView(value: progress).animation(.linear(duration: 0.6), value: progress)
                                 .progressViewStyle(LinearProgressViewStyle())
-                            Text(String(format: "%.1f%%", progress * 100))
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                            HStack {
+                                Text(String(format: "%.1f%%", progress * 100))
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                if let bps = downloader.activeDownloadSpeeds[customDownloadName], bps > 0 {
+                                    Text("•")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary.opacity(0.5))
+                                    Text(downloadRateString(bps))
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
                         }
                     }
                 }
@@ -1246,13 +1385,20 @@ struct ModelManagementView: View {
                         .font(.system(.body, design: .monospaced))
                     Spacer()
                     if let progress = downloader.activeDownloads[name] {
-                        ProgressView(value: progress).animation(.linear(duration: 0.5), value: progress)
+                        ProgressView(value: progress).animation(.linear(duration: 0.6), value: progress)
                             .progressViewStyle(LinearProgressViewStyle())
                             .frame(width: 100)
-                        Text(String(format: "%.1f%%", progress * 100))
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .frame(width: 40)
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text(String(format: "%.1f%%", progress * 100))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            if let bps = downloader.activeDownloadSpeeds[name], bps > 0 {
+                                Text(downloadRateString(bps))
+                                    .font(.system(size: 9))
+                                    .foregroundColor(.secondary.opacity(0.7))
+                            }
+                        }
+                        .frame(width: 70)
                         Button {
                             downloader.cancelDownload(name)
                         } label: {
@@ -1372,11 +1518,14 @@ struct ModelManagementView: View {
         var models: [(name: String, size: String)] = []
 
         // 1. MLX models via centralized resolver (checks mlx-models/ and Hub cache)
-        let mlxModels = MLXModelDownloader.shared.listDownloadedModels()
+        let mlxModels = MLXModelDownloader.shared.listDownloadedModelsDetailed()
+        var partial: Set<String> = []
         for model in mlxModels {
             guard model.name != MLXModelRegistry.bundledModelName else { continue }
-            models.append(model)
+            models.append((name: model.name, size: model.size))
+            if model.isPartial { partial.insert(model.name) }
         }
+        partialModelNames = partial
 
         // 2. Legacy GGUF files in ~/Documents/
         if let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,

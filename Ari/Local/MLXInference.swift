@@ -71,6 +71,10 @@ public struct MLXModelRegistry {
             ("gemma-4-31b-it-4bit", "mlx-community/gemma-4-31b-it-4bit", true),
             ("Qwen3.5-27B-4bit", "mlx-community/Qwen3.5-27B-4bit", true),
             ("Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit", "mlx-community/Qwen3.5-27B-Claude-4.6-Opus-Distilled-MLX-4bit", true),
+            // OpenAI gpt-oss 20B — MXFP4 quantizations from mlx-community.
+            // Text-only; uses the OpenAI Harmony channel-based chat protocol.
+            ("gpt-oss-20b-MXFP4-Q4", "mlx-community/gpt-oss-20b-MXFP4-Q4", false),
+            ("gpt-oss-20b-MXFP4-Q8", "mlx-community/gpt-oss-20b-MXFP4-Q8", false),
         ]
         return models
     }()
@@ -78,6 +82,56 @@ public struct MLXModelRegistry {
     /// Default bundled model (ships with the app)
     public static let bundledModelName = "gemma-4-e2b-it-4bit"
     public static let bundledModelRepo = "mlx-community/gemma-4-e2b-it-4bit"
+}
+
+// MARK: - MLX Crash Sentinel
+//
+// MLX runs the actual numerics in C++. When something goes wrong inside
+// the backend (NaN logits, vocab mismatch, tensor shape mismatch, etc.)
+// the failure path calls `_assertionFailure` → SIGTRAP, which Swift CANNOT
+// catch with do/try/catch. The app simply dies.
+//
+// Workaround: write a sentinel to UserDefaults BEFORE crossing the C++
+// boundary, clear it on successful return. On next launch, if the
+// sentinel is still set, we know the previous run trapped inside MLX —
+// disable local inference until the user explicitly re-enables it.
+enum MLXCrashGuard {
+    private static let inProgressKey = "ari.mlx.inferenceInProgress"
+    private static let disabledKey = "ari.mlx.disabledAfterCrash"
+
+    /// True if the previous launch trapped inside MLX. Cleared once the
+    /// user re-enables inference via MLXCrashGuard.userOverrideEnable().
+    static var isDisabledAfterCrash: Bool {
+        get { UserDefaults.standard.bool(forKey: disabledKey) }
+        set { UserDefaults.standard.set(newValue, forKey: disabledKey) }
+    }
+
+    /// Wrap a call that crosses into MLX C++. If the call traps, the
+    /// sentinel survives in UserDefaults; next launch picks it up.
+    static func guarded<T>(_ body: () async throws -> T) async rethrows -> T {
+        UserDefaults.standard.set(true, forKey: inProgressKey)
+        UserDefaults.standard.synchronize()
+        defer {
+            UserDefaults.standard.set(false, forKey: inProgressKey)
+        }
+        return try await body()
+    }
+
+    /// Called once at app startup. If the in-progress flag survived the
+    /// last process exit, the previous run trapped inside MLX — flip the
+    /// "disabled after crash" sticky flag.
+    static func checkOnLaunch() {
+        if UserDefaults.standard.bool(forKey: inProgressKey) {
+            UserDefaults.standard.set(true, forKey: disabledKey)
+            UserDefaults.standard.set(false, forKey: inProgressKey)
+            print("⚠️ MLXCrashGuard: previous run trapped inside MLX — local inference disabled until user override")
+        }
+    }
+
+    /// User clicked "Re-enable local inference" — clear the sticky flag.
+    static func userOverrideEnable() {
+        UserDefaults.standard.set(false, forKey: disabledKey)
+    }
 }
 
 // MARK: - MLX Inference Engine
@@ -206,6 +260,16 @@ public class MLXInferenceEngine: ObservableObject {
                     return
                 }
 
+                // Refuse to call into MLX if the previous run trapped
+                // inside the C++ backend — that's the only way to keep the
+                // app from re-trapping on every send. User clears the flag
+                // via Settings → Local model → Re-enable local inference.
+                if MLXCrashGuard.isDisabledAfterCrash {
+                    continuation.yield("Local inference is disabled because the previous run crashed inside MLX. Open Settings → Local model and tap Re-enable local inference, or switch to a cloud model.")
+                    continuation.finish()
+                    return
+                }
+
                 do {
                     // Build chat messages
                     var chatMessages: [MLXLMCommon.Chat.Message] = []
@@ -230,29 +294,33 @@ public class MLXInferenceEngine: ObservableObject {
                     // Prepare and generate inside container.perform. Wrap
                     // the non-Sendable `[Chat.Message]` in a SendableBox so
                     // the @Sendable container.perform closure can capture it
-                    // without Swift 6 errors.
+                    // without Swift 6 errors. Outer MLXCrashGuard.guarded
+                    // sets a UserDefaults sentinel so if MLX traps the next
+                    // launch knows to skip local inference automatically.
                     let chatMessagesBox = LLM.SendableBox(value: chatMessages)
-                    let _ = try await container.perform { context in
-                        let userInput = UserInput(chat: chatMessagesBox.value)
-                        let mlxInput = try await context.processor.prepare(input: userInput)
+                    try await MLXCrashGuard.guarded {
+                        let _ = try await container.perform { context in
+                            let userInput = UserInput(chat: chatMessagesBox.value)
+                            let mlxInput = try await context.processor.prepare(input: userInput)
 
-                        var tokenCount = 0
-                        let stream = try MLXLMCommon.generate(
-                            input: mlxInput,
-                            cache: nil,
-                            parameters: generateConfig,
-                            context: context
-                        )
-                        for await generation in stream {
-                            if self.shouldStop || Task.isCancelled {
-                                break
-                            }
-                            if let text = generation.chunk, !text.isEmpty {
-                                continuation.yield(text)
-                            }
-                            tokenCount += 1
-                            if tokenCount >= maxTokens {
-                                break
+                            var tokenCount = 0
+                            let stream = try MLXLMCommon.generate(
+                                input: mlxInput,
+                                cache: nil,
+                                parameters: generateConfig,
+                                context: context
+                            )
+                            for await generation in stream {
+                                if self.shouldStop || Task.isCancelled {
+                                    break
+                                }
+                                if let text = generation.chunk, !text.isEmpty {
+                                    continuation.yield(text)
+                                }
+                                tokenCount += 1
+                                if tokenCount >= maxTokens {
+                                    break
+                                }
                             }
                         }
                     }
@@ -341,6 +409,12 @@ public class MLXInferenceEngine: ObservableObject {
                     return
                 }
 
+                if MLXCrashGuard.isDisabledAfterCrash {
+                    continuation.yield("Local inference is disabled because the previous run crashed inside MLX. Open Settings → Local model and tap Re-enable local inference, or switch to a cloud model.")
+                    continuation.finish()
+                    return
+                }
+
                 do {
                     // Build chat messages with image for VLM
                     guard let ciImage = CIImage(data: imageData) else {
@@ -365,29 +439,33 @@ public class MLXInferenceEngine: ObservableObject {
                     // Prepare and generate inside container.perform. Wrap
                     // the non-Sendable `[Chat.Message]` in a SendableBox so
                     // the @Sendable container.perform closure can capture it
-                    // without Swift 6 errors.
+                    // without Swift 6 errors. MLXCrashGuard sets a sentinel
+                    // so a trap inside the C++ backend doesn't poison every
+                    // subsequent launch — see definition near top of file.
                     let chatMessagesBox = LLM.SendableBox(value: chatMessages)
-                    let _ = try await container.perform { context in
-                        let userInput = UserInput(chat: chatMessagesBox.value)
-                        let mlxInput = try await context.processor.prepare(input: userInput)
+                    try await MLXCrashGuard.guarded {
+                        let _ = try await container.perform { context in
+                            let userInput = UserInput(chat: chatMessagesBox.value)
+                            let mlxInput = try await context.processor.prepare(input: userInput)
 
-                        var tokenCount = 0
-                        let stream = try MLXLMCommon.generate(
-                            input: mlxInput,
-                            cache: nil,
-                            parameters: generateConfig,
-                            context: context
-                        )
-                        for await generation in stream {
-                            if self.shouldStop || Task.isCancelled {
-                                break
-                            }
-                            if let text = generation.chunk, !text.isEmpty {
-                                continuation.yield(text)
-                            }
-                            tokenCount += 1
-                            if tokenCount >= maxTokens {
-                                break
+                            var tokenCount = 0
+                            let stream = try MLXLMCommon.generate(
+                                input: mlxInput,
+                                cache: nil,
+                                parameters: generateConfig,
+                                context: context
+                            )
+                            for await generation in stream {
+                                if self.shouldStop || Task.isCancelled {
+                                    break
+                                }
+                                if let text = generation.chunk, !text.isEmpty {
+                                    continuation.yield(text)
+                                }
+                                tokenCount += 1
+                                if tokenCount >= maxTokens {
+                                    break
+                                }
                             }
                         }
                     }
@@ -438,10 +516,51 @@ public enum MLXInferenceError: LocalizedError {
 // MARK: - Model Download Manager
 
 /// Handles downloading MLX models from HuggingFace Hub
+/// Posted on the main queue when a downloadModel call succeeds. The
+/// notification's `object` is the model name (String). Consumers (e.g.
+/// the chat header indicator) refresh their on-disk state on this.
+public extension Notification.Name {
+    static let mlxModelDownloadFinished = Notification.Name("Ari.MLXModelDownloadFinished")
+}
+
 public class MLXModelDownloader: ObservableObject {
     public static let shared = MLXModelDownloader()
 
+    /// Fire-and-forget download that's GUARANTEED to outlive whatever view
+    /// kicked it off. The actual work runs in a `Task.detached` rooted at
+    /// the process — dismissing the Model Management sheet (or any other
+    /// caller) doesn't tear it down. Progress stays visible via the
+    /// shared instance's @Published `activeDownloads` / `activeDownloadSpeeds`,
+    /// which any observer (chat header pill, etc.) can subscribe to.
+    public static func startDownload(repoID: String, modelName: String) {
+        Task.detached {
+            do {
+                _ = try await MLXModelDownloader.shared.downloadModel(
+                    repoID: repoID,
+                    modelName: modelName
+                )
+                await MainActor.run {
+                    NotificationCenter.default.post(
+                        name: .mlxModelDownloadFinished,
+                        object: modelName
+                    )
+                    TemplateAutoAssignment.assignTemplateIfNeeded(forModel: modelName)
+                }
+            } catch is CancellationError {
+                // User cancelled via the × button — already cleaned up
+            } catch {
+                print("❌ Model download failed for \(modelName): \(error)")
+            }
+        }
+    }
+
     @Published public var activeDownloads: [String: Double] = [:]
+
+    /// Per-model download speed in bytes/second. Set by the progress callback
+    /// from HubApi's `.throughputKey` user-info entry. Surfaced in the UI so
+    /// users see motion even while a single 5GB safetensors file creeps from
+    /// 0% to 1% over 30 seconds. Cleared on completion / cancel.
+    @Published public var activeDownloadSpeeds: [String: Double] = [:]
 
     /// Models whose last download attempt failed. Key = model name, value = human-readable reason.
     /// Cleared when the user retries or cancels, or when a fresh download starts.
@@ -455,6 +574,12 @@ public class MLXModelDownloader: ObservableObject {
     /// Lets retryDownload() restart custom-URL downloads without the UI needing to re-pass the URL.
     /// Mutated only from MainActor.
     @MainActor private var lastRepoIDs: [String: String] = [:]
+
+    /// Public accessor for the most recent repoID associated with a model
+    /// name. Used by the Resume button to re-trigger a partial download.
+    @MainActor public func lastRepoID(for modelName: String) -> String? {
+        lastRepoIDs[modelName]
+    }
 
     /// User-supplied Hugging Face access token (for gated models like Gemma).
     /// Read from the iCloud Keychain at download time so updates take effect immediately for new downloads.
@@ -481,29 +606,63 @@ public class MLXModelDownloader: ObservableObject {
         return docs.appendingPathComponent("huggingface").appendingPathComponent("models")
     }
 
+    /// Name of the success marker file the downloader writes when ALL files
+    /// for a repo have landed. Absence of this file = partial download, even
+    /// if other heuristics (config.json + some safetensors) would suggest
+    /// otherwise. Critical for our custom URLSession downloader which writes
+    /// atomically per file — interrupted multi-shard downloads leave the
+    /// dir with config.json + some-but-not-all shards and no .incomplete
+    /// markers (the old heuristic would mark them as complete).
+    static let completeMarkerFilename = ".ari-download-complete"
+
     /// Check if a model directory has both config.json and weight files (safetensors or GGUF)
     /// and no in-progress `.incomplete` markers left by swift-transformers' Hub.
+    /// PREFERS the explicit `.ari-download-complete` marker file when present —
+    /// our downloader writes it only after every file has successfully landed.
     private static func isCompleteModelDirectory(_ dir: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path) else {
             return false
         }
+        // Fast path: explicit marker from a successful run.
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent(completeMarkerFilename).path) {
+            return true
+        }
         guard let contents = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
             return false
         }
-        // Reject dirs with partial-download markers — Hub leaves these mid-download
-        // and renames them on completion. A dir with one shard done + others still
-        // `.incomplete` would otherwise pass the weight-file check below.
+        // Reject dirs with partial-download markers — swift-transformers Hub
+        // leaves these mid-download and renames them on completion.
         if contents.contains(where: { $0.pathExtension == "incomplete" }) {
             return false
         }
+        // Multi-shard verification: model.safetensors.index.json names every
+        // shard via its weight_map; if any are missing the model is partial.
+        let indexURL = dir.appendingPathComponent("model.safetensors.index.json")
+        if let data = try? Data(contentsOf: indexURL),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let weightMap = json["weight_map"] as? [String: String] {
+            let shardNames = Set(weightMap.values)
+            for shard in shardNames {
+                if !FileManager.default.fileExists(atPath: dir.appendingPathComponent(shard).path) {
+                    return false
+                }
+            }
+            return true
+        }
+        // No shard index → single-file model. config.json + a weight file is enough.
         return contents.contains { $0.pathExtension == "safetensors" || $0.pathExtension == "gguf" }
     }
 
     /// True when a directory looks like a partially-downloaded model — config.json present
-    /// but either an `.incomplete` marker is still on disk, or no weight files have landed yet.
-    /// Used by the management UI so users can see and delete stuck downloads.
+    /// but either an `.incomplete` marker is still on disk, or no weight files have landed yet,
+    /// or the shard manifest references files that are missing.
+    /// Used by the management UI so users can see and delete (or resume) stuck downloads.
     private static func isPartialModelDirectory(_ dir: URL) -> Bool {
         guard FileManager.default.fileExists(atPath: dir.appendingPathComponent("config.json").path) else {
+            return false
+        }
+        // Explicit success marker takes precedence — already complete.
+        if FileManager.default.fileExists(atPath: dir.appendingPathComponent(completeMarkerFilename).path) {
             return false
         }
         guard let contents = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
@@ -511,7 +670,20 @@ public class MLXModelDownloader: ObservableObject {
         }
         let hasIncomplete = contents.contains { $0.pathExtension == "incomplete" }
         let hasWeights = contents.contains { $0.pathExtension == "safetensors" || $0.pathExtension == "gguf" }
-        return hasIncomplete || !hasWeights
+        if hasIncomplete || !hasWeights { return true }
+        // Multi-shard model with a missing shard.
+        let indexURL = dir.appendingPathComponent("model.safetensors.index.json")
+        if let data = try? Data(contentsOf: indexURL),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let weightMap = json["weight_map"] as? [String: String] {
+            let shardNames = Set(weightMap.values)
+            for shard in shardNames {
+                if !FileManager.default.fileExists(atPath: dir.appendingPathComponent(shard).path) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     /// Resolve a model directory, checking mlx-models/ first then the Hub cache
@@ -560,13 +732,19 @@ public class MLXModelDownloader: ObservableObject {
     /// delete + retry. Loaders (resolveModelDirectory / isModelDownloaded) still
     /// reject partials.
     public func listDownloadedModels() -> [(name: String, size: String)] {
-        var seen = Set<String>()
-        var results: [(name: String, size: String)] = []
+        listDownloadedModelsDetailed().map { ($0.name, $0.size) }
+    }
 
-        func entry(name: String, dir: URL, partial: Bool) -> (name: String, size: String) {
+    /// Same data as listDownloadedModels but exposes the partial flag so the
+    /// UI can badge interrupted downloads + offer Resume.
+    public func listDownloadedModelsDetailed() -> [(name: String, size: String, isPartial: Bool)] {
+        var seen = Set<String>()
+        var results: [(name: String, size: String, isPartial: Bool)] = []
+
+        func entry(name: String, dir: URL, partial: Bool) -> (name: String, size: String, isPartial: Bool) {
             let totalSize = Self.directorySize(dir)
             let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(totalSize), countStyle: .file)
-            return (name: name, size: partial ? "\(sizeStr) • Partial" : sizeStr)
+            return (name: name, size: partial ? "\(sizeStr) • Partial" : sizeStr, isPartial: partial)
         }
 
         // Scan mlx-models/ (symlinks)
@@ -617,9 +795,27 @@ public class MLXModelDownloader: ObservableObject {
     public func deleteModel(_ modelName: String) throws {
         let fm = FileManager.default
         var didDelete = false
+        var pathsToPrune: Set<String> = []
 
-        // 1. Remove the symlink (or real dir) in mlx-models/
+        // 1. mlx-models/<name> may be a SYMLINK pointing into the Hub cache.
+        // Resolve it FIRST so we can wipe the real target on disk too.
         let symlinkDir = Self.modelsDirectory.appendingPathComponent(modelName)
+        if let link = try? fm.destinationOfSymbolicLink(atPath: symlinkDir.path) {
+            // Symlink stores a relative path; normalize against the parent.
+            let target: URL = {
+                let candidate = URL(fileURLWithPath: link)
+                if candidate.path.hasPrefix("/") { return candidate }
+                return symlinkDir.deletingLastPathComponent()
+                    .appendingPathComponent(link)
+                    .standardized
+            }()
+            if fm.fileExists(atPath: target.path) {
+                try? fm.removeItem(at: target)
+                pathsToPrune.insert(target.deletingLastPathComponent().path)
+                didDelete = true
+            }
+        }
+
         if fm.fileExists(atPath: symlinkDir.path) {
             try fm.removeItem(at: symlinkDir)
             didDelete = true
@@ -630,19 +826,60 @@ public class MLXModelDownloader: ObservableObject {
             let hubDir = Self.hubCacheDirectory.appendingPathComponent(entry.repoID)
             if fm.fileExists(atPath: hubDir.path) {
                 try fm.removeItem(at: hubDir)
+                pathsToPrune.insert(hubDir.deletingLastPathComponent().path)
                 didDelete = true
             }
         }
 
-        // 3. Fallback: scan Hub cache org dirs for any folder with this name.
-        // Catches custom models and partial downloads (rejected by resolveModelDirectory).
-        if let orgs = try? fm.contentsOfDirectory(at: Self.hubCacheDirectory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+        // 3. Fallback: scan Hub cache org dirs for ANY folder named modelName.
+        // Catches custom models, mismatched repoIDs, and partial downloads.
+        if let orgs = try? fm.contentsOfDirectory(at: Self.hubCacheDirectory, includingPropertiesForKeys: nil, options: []) {
             for orgDir in orgs {
                 let candidate = orgDir.appendingPathComponent(modelName)
                 if fm.fileExists(atPath: candidate.path) {
                     try fm.removeItem(at: candidate)
+                    pathsToPrune.insert(orgDir.path)
                     didDelete = true
                 }
+            }
+        }
+
+        // 4. NUKE the HubCache content-addressed blobs. The actual file
+        // contents live there — Library/Caches/huggingface/hub/models--<owner>--<repo>/
+        // for sandboxed apps, ~/.cache/huggingface/hub/ otherwise. Without
+        // this, the snapshot dir + symlink disappear but multi-GB blobs
+        // remain on disk forever (the leak the user keeps reporting).
+        let blobCandidates: [URL] = {
+            var out: [URL] = []
+            let cacheBase = HubCache.default.cacheDirectory
+            // Registry-known repoID first
+            if let entry = MLXModelRegistry.availableModels.first(where: { $0.name == modelName }) {
+                let dashed = entry.repoID.replacingOccurrences(of: "/", with: "--")
+                out.append(cacheBase.appendingPathComponent("models--\(dashed)"))
+            }
+            // Custom URL downloads — scan cache base for any "models--*--<modelName>"
+            if let contents = try? fm.contentsOfDirectory(at: cacheBase, includingPropertiesForKeys: nil, options: []) {
+                for entry in contents {
+                    let name = entry.lastPathComponent
+                    if name.hasPrefix("models--") && name.hasSuffix("--\(modelName)") {
+                        out.append(entry)
+                    }
+                }
+            }
+            return out
+        }()
+        for blobDir in blobCandidates {
+            if fm.fileExists(atPath: blobDir.path) {
+                try? fm.removeItem(at: blobDir)
+                didDelete = true
+            }
+        }
+
+        // 4. Prune now-empty org / cache parent directories so the file
+        // tree doesn't accumulate empty huggingface/models/<owner>/ shells.
+        for path in pathsToPrune.sorted(by: { $0.count > $1.count }) {
+            if let contents = try? fm.contentsOfDirectory(atPath: path), contents.isEmpty {
+                try? fm.removeItem(atPath: path)
             }
         }
 
@@ -700,35 +937,73 @@ public class MLXModelDownloader: ObservableObject {
                     "*.safetensors", "*.json", "tokenizer.*", "*.txt", "*.model"
                 ]
 
-                let byteMapper: ByteWeightedProgressMapper?
-                do {
-                    let metadata = try await hub.getFileMetadata(from: repo, matching: matching)
-                    let sizes = metadata.map { $0.size ?? 0 }
-                    byteMapper = ByteWeightedProgressMapper(fileSizes: sizes)
-                } catch {
-                    // Metadata fetch failed (network blip / gated head-only restriction).
-                    // Fall through to raw file-count weighting — still works, just steppier.
-                    byteMapper = nil
+                // Resolve the on-disk snapshot location HubApi would write to,
+                // so our custom downloader puts files where MLXLLM expects them.
+                let repoDest = hub.localRepoLocation(repo)
+
+                // Get file list + sizes from HubApi. getFilenames and
+                // getFileMetadata both iterate the same internal listing, so
+                // metadata[i] corresponds to filenames[i] — pair them by index.
+                let filenames = try await hub.getFilenames(from: repo, matching: matching)
+                let metadata = try await hub.getFileMetadata(from: repo, matching: matching)
+                let endpoint = URL(string: "https://huggingface.co")!
+                let plannedFiles: [HFRepoDownloader.File] = zip(filenames, metadata).compactMap { pair in
+                    let (filename, meta) = pair
+                    guard !filename.isEmpty else { return nil }
+                    // FileMetadata.location may be an LFS CDN URL; if absent
+                    // fall back to the canonical resolve endpoint.
+                    let remote: URL = {
+                        if !meta.location.isEmpty, let u = URL(string: meta.location) { return u }
+                        return endpoint
+                            .appendingPathComponent(repoID)
+                            .appendingPathComponent("resolve")
+                            .appendingPathComponent("main")
+                            .appendingPathComponent(filename)
+                    }()
+                    let destination = repoDest.appendingPathComponent(filename)
+                    return HFRepoDownloader.File(
+                        remoteURL: remote,
+                        destination: destination,
+                        expectedSize: Int64(max(meta.size ?? 0, 0))
+                    )
                 }
 
-                // Throttle MainActor publishes so we don't flood the runloop —
-                // URLSession can fire progress callbacks many times per second,
-                // and each Task { @MainActor in ... } is a context switch. We
-                // only publish when the byte-weighted fraction has moved by at
-                // least 0.1% (one tick at three-decimal precision). The mapper
-                // already produces a smooth value; this just rate-limits noise.
-                let publishThreshold = 0.001
-                let lastPublished = LockedDouble(value: -1.0)
-                let localURL = try await hub.snapshot(from: repo, matching: matching) { progress in
-                    let fraction = byteMapper?.mapProgress(progress) ?? progress.fractionCompleted
-                    let prev = lastPublished.value
-                    if prev < 0 || abs(fraction - prev) >= publishThreshold || fraction >= 1.0 {
-                        lastPublished.value = fraction
-                        Task { @MainActor in
-                            self.activeDownloads[modelName] = fraction
+                // Skip files that already exist on disk with correct size —
+                // resume support after a partial download.
+                let filesToDownload = plannedFiles.filter { file in
+                    guard let attrs = try? FileManager.default.attributesOfItem(atPath: file.destination.path),
+                          let onDisk = attrs[.size] as? Int64 else { return true }
+                    return onDisk != file.expectedSize
+                }
+
+                // Custom URLSession-backed downloader gives us true byte-level
+                // progress via URLSessionDownloadDelegate.didWriteData —
+                // bypasses HubApi's bridge quantization which made the first
+                // ~1% of every shard invisible to the UI.
+                let smoothedSpeed = LockedDouble(value: -1.0)
+                let downloader = HFRepoDownloader { bytesDone, totalBytes, bps in
+                    let fraction = totalBytes > 0
+                        ? min(max(Double(bytesDone) / Double(totalBytes), 0), 1)
+                        : 0
+                    if let bps = bps, bps > 0, bps.isFinite {
+                        let clamped = min(bps, 500.0 * 1024.0 * 1024.0)
+                        let prev = smoothedSpeed.value
+                        smoothedSpeed.value = prev < 0 ? clamped : prev * 0.6 + clamped * 0.4
+                    }
+                    let publishSpeed = smoothedSpeed.value
+                    Task { @MainActor in
+                        self.activeDownloads[modelName] = max(self.activeDownloads[modelName] ?? 0, fraction)
+                        if publishSpeed > 0 {
+                            self.activeDownloadSpeeds[modelName] = publishSpeed
                         }
                     }
                 }
+                try await downloader.download(
+                    files: filesToDownload,
+                    hfToken: Self.huggingFaceToken,
+                    cancellationCheck: { Task.isCancelled }
+                )
+                let localURL = repoDest
 
                 try Task.checkCancellation()
 
@@ -739,8 +1014,18 @@ public class MLXModelDownloader: ObservableObject {
 
                 Self.ensureChatTemplate(at: destDir.resolvingSymlinksInPath())
 
+                // Write the explicit success marker so future launches can
+                // tell a complete download from one interrupted mid-run.
+                // Crucially placed AFTER all files landed + chat template
+                // patched, so a marker existing implies the model is
+                // genuinely ready to load.
+                let markerURL = destDir.resolvingSymlinksInPath()
+                    .appendingPathComponent(Self.completeMarkerFilename)
+                let markerPayload = "completed:\(Date().timeIntervalSince1970):\(repoID)"
+                try? markerPayload.data(using: .utf8)?.write(to: markerURL)
+
                 await MainActor.run {
-                    self.activeDownloads.removeValue(forKey: modelName)
+                    self.activeDownloads.removeValue(forKey: modelName); self.activeDownloadSpeeds.removeValue(forKey: modelName)
                     self.downloadTasks.removeValue(forKey: modelName)
                 }
                 return destDir.path
@@ -749,7 +1034,7 @@ public class MLXModelDownloader: ObservableObject {
                 // Cancellation cleanup: wipe partial files so the slot is clean for a retry
                 try? self.deleteModel(modelName)
                 await MainActor.run {
-                    self.activeDownloads.removeValue(forKey: modelName)
+                    self.activeDownloads.removeValue(forKey: modelName); self.activeDownloadSpeeds.removeValue(forKey: modelName)
                     self.downloadTasks.removeValue(forKey: modelName)
                     // Don't record cancellation as a failure — the user asked for it
                     self.failedDownloads.removeValue(forKey: modelName)
@@ -758,7 +1043,7 @@ public class MLXModelDownloader: ObservableObject {
             } catch let urlErr as URLError where urlErr.code == .cancelled {
                 try? self.deleteModel(modelName)
                 await MainActor.run {
-                    self.activeDownloads.removeValue(forKey: modelName)
+                    self.activeDownloads.removeValue(forKey: modelName); self.activeDownloadSpeeds.removeValue(forKey: modelName)
                     self.downloadTasks.removeValue(forKey: modelName)
                     self.failedDownloads.removeValue(forKey: modelName)
                 }
@@ -766,7 +1051,7 @@ public class MLXModelDownloader: ObservableObject {
             } catch {
                 let message = error.localizedDescription
                 await MainActor.run {
-                    self.activeDownloads.removeValue(forKey: modelName)
+                    self.activeDownloads.removeValue(forKey: modelName); self.activeDownloadSpeeds.removeValue(forKey: modelName)
                     self.downloadTasks.removeValue(forKey: modelName)
                     self.failedDownloads[modelName] = message
                 }
@@ -784,7 +1069,7 @@ public class MLXModelDownloader: ObservableObject {
     public func cancelDownload(_ modelName: String) {
         downloadTasks[modelName]?.cancel()
         downloadTasks.removeValue(forKey: modelName)
-        activeDownloads.removeValue(forKey: modelName)
+        activeDownloads.removeValue(forKey: modelName); activeDownloadSpeeds.removeValue(forKey: modelName)
         failedDownloads.removeValue(forKey: modelName)
         // Cleanup partial files off the main thread — directory walks can be slow
         Task.detached { [weak self] in
@@ -797,7 +1082,7 @@ public class MLXModelDownloader: ObservableObject {
     @MainActor
     public func clearFailedDownload(_ modelName: String) {
         failedDownloads.removeValue(forKey: modelName)
-        activeDownloads.removeValue(forKey: modelName)
+        activeDownloads.removeValue(forKey: modelName); activeDownloadSpeeds.removeValue(forKey: modelName)
         Task.detached { [weak self] in
             try? self?.deleteModel(modelName)
         }
@@ -870,26 +1155,50 @@ public class MLXModelDownloader: ObservableObject {
             return
         }
 
+        // Common chat templates extracted so the prefix-fallback below can
+        // reach them too. Qwen 3.5/3.6 = ChatML with vision; Qwen 2/3 = plain
+        // ChatML; Gemma 3/3n/4/4n = <start_of_turn> markers.
+        let chatMLWithVision = """
+        {%- if messages[0]["role"] == "system" %}{{- "<|im_start|>system\\n" + messages[0]["content"] + "<|im_end|>\\n" }}{%- else %}{{- "<|im_start|>system\\nYou are a helpful assistant.<|im_end|>\\n" }}{%- endif %}{%- for message in messages %}{%- if message["role"] == "user" or (message["role"] == "system" and not loop.first) %}{{- "<|im_start|>" + message["role"] + "\\n" }}{%- if message["content"] is string %}{{- message["content"] }}{%- elif message["content"] is iterable %}{%- for item in message["content"] %}{%- if item["type"] == "text" %}{{- item["text"] }}{%- elif item["type"] == "image" %}{{- "<|vision_start|><|image_pad|><|vision_end|>" }}{%- elif item["type"] == "video" %}{{- "<|vision_start|><|video_pad|><|vision_end|>" }}{%- endif %}{%- endfor %}{%- endif %}{{- "<|im_end|>\\n" }}{%- elif message["role"] == "assistant" %}{{- "<|im_start|>assistant\\n" }}{%- if message["content"] is string %}{{- message["content"] }}{%- elif message["content"] is iterable %}{%- for item in message["content"] %}{%- if item["type"] == "text" %}{{- item["text"] }}{%- endif %}{%- endfor %}{%- endif %}{{- "<|im_end|>\\n" }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- "<|im_start|>assistant\\n" }}{%- endif %}
+        """
+        let chatMLPlain = """
+        {%- if messages[0]["role"] == "system" %}{{- "<|im_start|>system\\n" + messages[0]["content"] + "<|im_end|>\\n" }}{%- else %}{{- "<|im_start|>system\\nYou are a helpful assistant.<|im_end|>\\n" }}{%- endif %}{%- for message in messages %}{%- if message["role"] != "system" or not loop.first %}{{- "<|im_start|>" + message["role"] + "\\n" + message["content"] + "<|im_end|>\\n" }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- "<|im_start|>assistant\\n" }}{%- endif %}
+        """
+        let gemmaTemplate = """
+        {{- bos_token }}{%- for message in messages %}{%- if message["role"] == "system" %}{{- "<start_of_turn>system\\n" + message["content"] + "<end_of_turn>\\n" }}{%- elif message["role"] == "user" %}{{- "<start_of_turn>user\\n" }}{%- if message["content"] is string %}{{- message["content"] }}{%- elif message["content"] is iterable %}{%- for item in message["content"] %}{%- if item["type"] == "text" %}{{- item["text"] }}{%- elif item["type"] == "image" %}{{- "<start_of_image>" }}{%- endif %}{%- endfor %}{%- endif %}{{- "<end_of_turn>\\n" }}{%- elif message["role"] == "assistant" %}{{- "<start_of_turn>model\\n" + message["content"] + "<end_of_turn>\\n" }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- "<start_of_turn>model\\n" }}{%- endif %}
+        """
+
+        // OpenAI Harmony — gpt-oss-20b's chat protocol. Uses
+        // <|start|>role<|message|>content<|end|> with system/developer/user/
+        // assistant roles. The "final" channel marker scopes the assistant's
+        // user-facing answer (vs analysis/commentary channels).
+        let harmonyTemplate = """
+        {%- for message in messages %}{%- if message["role"] == "system" %}{{- "<|start|>system<|message|>" + message["content"] + "<|end|>" }}{%- elif message["role"] == "user" %}{{- "<|start|>user<|message|>" + message["content"] + "<|end|>" }}{%- elif message["role"] == "assistant" %}{{- "<|start|>assistant<|channel|>final<|message|>" + message["content"] + "<|end|>" }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- "<|start|>assistant" }}{%- endif %}
+        """
+
         let template: String?
-        switch modelType {
-        case "qwen3_5", "qwen3_5_moe", "qwen3_6", "qwen3_6_moe":
-            // Qwen 3.5 / 3.6 ChatML template with vision token support.
-            // Qwen 3.6 reuses the same special tokens and add_generation_prompt
-            // semantics — same template covers both family members.
-            template = """
-            {%- if messages[0]["role"] == "system" %}{{- "<|im_start|>system\\n" + messages[0]["content"] + "<|im_end|>\\n" }}{%- else %}{{- "<|im_start|>system\\nYou are a helpful assistant.<|im_end|>\\n" }}{%- endif %}{%- for message in messages %}{%- if message["role"] == "user" or (message["role"] == "system" and not loop.first) %}{{- "<|im_start|>" + message["role"] + "\\n" }}{%- if message["content"] is string %}{{- message["content"] }}{%- elif message["content"] is iterable %}{%- for item in message["content"] %}{%- if item["type"] == "text" %}{{- item["text"] }}{%- elif item["type"] == "image" %}{{- "<|vision_start|><|image_pad|><|vision_end|>" }}{%- elif item["type"] == "video" %}{{- "<|vision_start|><|video_pad|><|vision_end|>" }}{%- endif %}{%- endfor %}{%- endif %}{{- "<|im_end|>\\n" }}{%- elif message["role"] == "assistant" %}{{- "<|im_start|>assistant\\n" }}{%- if message["content"] is string %}{{- message["content"] }}{%- elif message["content"] is iterable %}{%- for item in message["content"] %}{%- if item["type"] == "text" %}{{- item["text"] }}{%- endif %}{%- endfor %}{%- endif %}{{- "<|im_end|>\\n" }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- "<|im_start|>assistant\\n" }}{%- endif %}
-            """
-        case "qwen3", "qwen2", "qwen2_5":
-            // Standard ChatML template
-            template = """
-            {%- if messages[0]["role"] == "system" %}{{- "<|im_start|>system\\n" + messages[0]["content"] + "<|im_end|>\\n" }}{%- else %}{{- "<|im_start|>system\\nYou are a helpful assistant.<|im_end|>\\n" }}{%- endif %}{%- for message in messages %}{%- if message["role"] != "system" or not loop.first %}{{- "<|im_start|>" + message["role"] + "\\n" + message["content"] + "<|im_end|>\\n" }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- "<|im_start|>assistant\\n" }}{%- endif %}
-            """
-        case "gemma3", "gemma3n":
-            // Gemma chat template (used by Gemma 3, 3n, and 4)
-            template = """
-            {{- bos_token }}{%- for message in messages %}{%- if message["role"] == "system" %}{{- "<start_of_turn>system\\n" + message["content"] + "<end_of_turn>\\n" }}{%- elif message["role"] == "user" %}{{- "<start_of_turn>user\\n" }}{%- if message["content"] is string %}{{- message["content"] }}{%- elif message["content"] is iterable %}{%- for item in message["content"] %}{%- if item["type"] == "text" %}{{- item["text"] }}{%- elif item["type"] == "image" %}{{- "<start_of_image>" }}{%- endif %}{%- endfor %}{%- endif %}{{- "<end_of_turn>\\n" }}{%- elif message["role"] == "assistant" %}{{- "<start_of_turn>model\\n" + message["content"] + "<end_of_turn>\\n" }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- "<start_of_turn>model\\n" }}{%- endif %}
-            """
-        default:
+        // Prefix match so newer variants get covered automatically without
+        // another release. The chat formats stay stable across minor model
+        // revisions; the model_type string is what drifts (gemma3 → gemma4,
+        // qwen3_6 → qwen3_7, etc.).
+        let lowered = modelType.lowercased()
+        if lowered.hasPrefix("gemma") {
+            // Gemma 3 / 3n / 4 / 4e / PaliGemma — same <start_of_turn> protocol.
+            template = gemmaTemplate
+        } else if lowered.hasPrefix("paligemma") {
+            template = gemmaTemplate
+        } else if lowered.hasPrefix("qwen3_5") || lowered.hasPrefix("qwen3_6")
+                    || lowered.hasPrefix("qwen3_7") || lowered.hasPrefix("qwen3.5")
+                    || lowered.hasPrefix("qwen3.6") {
+            // Qwen 3.5+ — ChatML with vision tokens.
+            template = chatMLWithVision
+        } else if lowered.hasPrefix("qwen") {
+            // Qwen 2 / 2.5 / 3 — plain ChatML.
+            template = chatMLPlain
+        } else if lowered.hasPrefix("gpt_oss") || lowered.hasPrefix("gpt-oss") {
+            // OpenAI gpt-oss — Harmony channel-based protocol.
+            template = harmonyTemplate
+        } else {
             template = nil
         }
 
@@ -942,6 +1251,175 @@ public class MLXModelDownloader: ObservableObject {
 // Assumption: snapshot() iterates files in the same order that
 // getFileMetadata() returns them. As of swift-transformers 1.3.3 both
 // honor the API's deterministic file listing, so the orderings align.
+// MARK: - Byte-accurate URLSession downloader
+//
+// We can't get byte-level progress out of HubApi.snapshot — its bridge
+// quantizes per-file progress to whole-percent steps, so the first
+// 1% of any shard (30+ MB on a 3 GB file) reads as 0 to our progress
+// callback. Drive our own URLSession.downloadTask path so we see every
+// chunk via URLSessionDownloadDelegate.didWriteData.
+final class HFRepoDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    struct File {
+        let remoteURL: URL
+        let destination: URL
+        let expectedSize: Int64
+    }
+
+    typealias ProgressCallback = (_ bytesDone: Int64, _ totalBytes: Int64, _ bps: Double?) -> Void
+
+    private let onProgress: ProgressCallback
+    private var session: URLSession!
+    private let lock = NSLock()
+    private var completedBytesByPriorFiles: Int64 = 0
+    private var currentFileBytes: Int64 = 0
+    private var totalBytes: Int64 = 0
+    private var lastSampleTime: TimeInterval = 0
+    private var lastSampleBytes: Int64 = 0
+    private var pending: [Int: CheckedContinuation<URL, Error>] = [:]
+    private var destinations: [Int: URL] = [:]
+
+    init(onProgress: @escaping ProgressCallback) {
+        self.onProgress = onProgress
+        super.init()
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 90
+        config.timeoutIntervalForResource = 0  // unbounded — big shards
+        config.waitsForConnectivity = true
+        self.session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }
+
+    func download(
+        files: [File],
+        hfToken: String?,
+        cancellationCheck: @escaping () -> Bool
+    ) async throws {
+        totalBytes = files.reduce(Int64(0)) { $0 + $1.expectedSize }
+        completedBytesByPriorFiles = 0
+        currentFileBytes = 0
+        lastSampleTime = ProcessInfo.processInfo.systemUptime
+        lastSampleBytes = 0
+
+        for file in files {
+            if cancellationCheck() { throw CancellationError() }
+            currentFileBytes = 0
+            try await downloadSingle(file: file, hfToken: hfToken)
+            // Bank this file's bytes into the prior pool — but ZERO the
+            // current-file counter FIRST so the next emitProgress doesn't
+            // count the same bytes in both sides of (priorPool + current).
+            // That double-count was the source of the visible "jump
+            // forward then hang while the bar waited for real progress
+            // to catch up" you reported.
+            currentFileBytes = 0
+            completedBytesByPriorFiles += file.expectedSize
+            emitProgress(force: true)
+        }
+    }
+
+    private func downloadSingle(file: File, hfToken: String?) async throws {
+        var request = URLRequest(url: file.remoteURL)
+        if let hfToken = hfToken, !hfToken.isEmpty {
+            request.setValue("Bearer \(hfToken)", forHTTPHeaderField: "Authorization")
+        }
+        let tempURL: URL = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
+            let task = session.downloadTask(with: request)
+            lock.lock()
+            pending[task.taskIdentifier] = continuation
+            destinations[task.taskIdentifier] = file.destination
+            lock.unlock()
+            task.resume()
+        }
+        // Move the system temp file into our destination atomically.
+        try FileManager.default.createDirectory(at: file.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: file.destination.path) {
+            try? FileManager.default.removeItem(at: file.destination)
+        }
+        try FileManager.default.moveItem(at: tempURL, to: file.destination)
+    }
+
+    // MARK: URLSessionDownloadDelegate
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        currentFileBytes = totalBytesWritten
+        emitProgress(force: false)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let id = downloadTask.taskIdentifier
+        // We need to MOVE the system temp file BEFORE the delegate returns —
+        // URLSession deletes it as soon as didFinishDownloadingTo unwinds.
+        // Move into our own scratch path here; the awaiting downloadSingle()
+        // does a final rename to the real destination.
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("hf-\(id)-\(UUID().uuidString).part")
+        do {
+            try FileManager.default.moveItem(at: location, to: scratch)
+        } catch {
+            lock.lock()
+            let continuation = pending.removeValue(forKey: id)
+            destinations.removeValue(forKey: id)
+            lock.unlock()
+            continuation?.resume(throwing: error)
+            return
+        }
+        lock.lock()
+        let continuation = pending.removeValue(forKey: id)
+        destinations.removeValue(forKey: id)
+        lock.unlock()
+        continuation?.resume(returning: scratch)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error = error else { return }
+        let id = task.taskIdentifier
+        lock.lock()
+        let continuation = pending.removeValue(forKey: id)
+        destinations.removeValue(forKey: id)
+        lock.unlock()
+        continuation?.resume(throwing: error)
+    }
+
+    private func emitProgress(force: Bool) {
+        let bytesDone = completedBytesByPriorFiles + currentFileBytes
+        let now = ProcessInfo.processInfo.systemUptime
+        let dt = now - lastSampleTime
+        var bps: Double? = nil
+        if dt >= 0.2 {
+            let delta = Double(bytesDone - lastSampleBytes)
+            if delta > 0 {
+                bps = delta / dt
+            }
+            lastSampleTime = now
+            lastSampleBytes = bytesDone
+        }
+        onProgress(bytesDone, totalBytes, bps)
+    }
+}
+
+extension MLXModelDownloader {
+    /// Recursive sum of every regular file's size under `root`. Includes
+    /// partial `<filename>.<etag>.incomplete` files inside
+    /// `repoDestination/.cache/huggingface/download/` — that's where
+    /// swift-transformers stages bytes during download. Crucially does
+    /// NOT pass `.skipsHiddenFiles` because `.cache` starts with a dot,
+    /// and the entire in-progress payload lives under it.
+    fileprivate static func bytesOnDisk(in root: URL) -> Int64 {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root.path) else { return 0 }
+        guard let enumerator = fm.enumerator(
+            at: root,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: []
+        ) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in enumerator {
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]) else { continue }
+            if values.isRegularFile == true {
+                total += Int64(values.fileSize ?? 0)
+            }
+        }
+        return total
+    }
+}
+
 /// Tiny lock around a Double for throttled progress publishes. The download
 /// callback can fire on arbitrary threads; we use this to track the last
 /// published fraction without crossing the actor boundary on every tick.

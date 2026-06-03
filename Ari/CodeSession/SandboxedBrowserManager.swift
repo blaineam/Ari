@@ -95,6 +95,16 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         self.webView = WKWebView(frame: .zero, configuration: config)
         super.init()
 
+        // Web Inspector — opt in so a developer can attach Safari's
+        // Inspector to the sandboxed WebView (Safari → Develop →
+        // [This Mac] → Ari → Ari Browser). Requires macOS 13.3+ / iOS 16.4+.
+        // Defaults to false on releases for users who haven't enabled
+        // Safari's Develop menu, but is a single bool flip so we always
+        // enable it.
+        if #available(macOS 13.3, iOS 16.4, *) {
+            self.webView.isInspectable = true
+        }
+
         userContent.add(self, name: "ariConsole")
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -112,11 +122,73 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         return host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
     }
 
-    /// Load a URL. Returns false (and records `lastBlockedURL`) if the URL fails
-    /// the loopback test — the WebView never sees a non-loopback navigation.
+    /// Trusted CDN allow-list — popular package CDNs whose top-level
+    /// navigations and subresource loads (script / link / img) are
+    /// permitted in addition to loopback. Goal: workspace pages can
+    /// pull React/Vue/Tailwind/etc. without needing to vendor the
+    /// scripts locally, while keeping the surface narrow enough that
+    /// arbitrary outbound traffic is still blocked.
+    ///
+    /// The list mixes the highest-popularity package CDNs (jsDelivr,
+    /// unpkg, cdnjs, esm.sh, Skypack) with widely-used framework
+    /// scriptfile CDNs (Tailwind Play CDN, ajax.googleapis, jQuery,
+    /// Bootstrap). Subdomains of these hosts are also matched.
+    static let builtinTrustedCDNHosts: [String] = [
+        "cdn.jsdelivr.net",
+        "fastly.jsdelivr.net",
+        "unpkg.com",
+        "cdnjs.cloudflare.com",
+        "esm.sh",
+        "cdn.skypack.dev",
+        "ga.jspm.io",
+        "jspm.dev",
+        "cdn.tailwindcss.com",
+        "code.jquery.com",
+        "ajax.googleapis.com",
+        "stackpath.bootstrapcdn.com",
+        "maxcdn.bootstrapcdn.com",
+        "fonts.googleapis.com",
+        "fonts.gstatic.com"
+    ]
+
+    private static let userCDNHostsDefaultsKey = "ari.browser.userTrustedCDNHosts"
+
+    /// User-extended CDN allow-list. Persisted to UserDefaults. The
+    /// browser allows hosts in builtinTrustedCDNHosts ∪ userTrustedCDNHosts.
+    static func userTrustedCDNHosts() -> [String] {
+        (UserDefaults.standard.array(forKey: userCDNHostsDefaultsKey) as? [String])?
+            .map { $0.lowercased() } ?? []
+    }
+
+    static func setUserTrustedCDNHosts(_ hosts: [String]) {
+        let cleaned = hosts
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .filter { !$0.isEmpty }
+        UserDefaults.standard.set(cleaned, forKey: userCDNHostsDefaultsKey)
+    }
+
+    /// Returns true if the URL is a loopback OR points at a trusted CDN
+    /// (built-in or user-added). Matches by exact host or by suffix so
+    /// e.g. `assets.cdn.jsdelivr.net` matches `cdn.jsdelivr.net`.
+    static func isAllowed(_ url: URL) -> Bool {
+        if isLoopback(url) { return true }
+        guard url.scheme == "http" || url.scheme == "https" else { return false }
+        guard let host = url.host?.lowercased() else { return false }
+        let trusted = builtinTrustedCDNHosts + userTrustedCDNHosts()
+        for entry in trusted {
+            if host == entry || host.hasSuffix("." + entry) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Load a URL. Returns false (and records `lastBlockedURL`) if the URL
+    /// fails the allow-list check (loopback OR trusted CDN). The WebView
+    /// never sees a forbidden navigation.
     @discardableResult
     func load(_ urlString: String) -> Bool {
-        guard let url = URL(string: urlString), Self.isLoopback(url) else {
+        guard let url = URL(string: urlString), Self.isAllowed(url) else {
             lastBlockedURL = urlString
             return false
         }
@@ -127,6 +199,23 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     }
 
     func reload() { webView.reload() }
+
+    /// Suspend until the page has finished loading OR `timeoutSeconds`
+    /// elapses. Used by the agentic browser_screenshot tool so it doesn't
+    /// fire while WebKit is still mid-render (which is why the AI was
+    /// describing things that weren't actually visible in the capture).
+    @MainActor
+    func waitForPageLoad(timeoutSeconds: Double = 4.0) async {
+        // Already idle? Done.
+        if !isLoading { return }
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while isLoading && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 80_000_000) // 80 ms
+        }
+        // Even after isLoading flips false, give a brief render budget so
+        // late-painting CSS / web fonts / first-paint images settle.
+        try? await Task.sleep(nanoseconds: 180_000_000)
+    }
     func stopLoading() { webView.stopLoading() }
     func goBack() { if webView.canGoBack { webView.goBack() } }
     func goForward() { if webView.canGoForward { webView.goForward() } }
@@ -354,7 +443,7 @@ extension SandboxedBrowserManager: WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let url = navigationAction.request.url {
-            if Self.isLoopback(url) {
+            if Self.isAllowed(url) {
                 decisionHandler(.allow); return
             }
             // Allow `about:blank` (used internally) but nothing else.

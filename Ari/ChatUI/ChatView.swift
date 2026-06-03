@@ -560,8 +560,41 @@ struct AriMessageMediaItem: MediaItem {
     }
 }
 
+/// Lock-protected boolean used to make sure only the FIRST candidate type
+/// identifier in the folder-drop race actually adds the workspace.
+/// Multiple `loadItem` callbacks may all resolve to the same directory at
+/// roughly the same time (e.g. when a Finder drop advertises both
+/// `public.file-url` and `public.folder`); compareAndSet returns true
+/// exactly once, the rest become no-ops.
+private final class AtomicFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+    func compareAndSet() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !fired else { return false }
+        fired = true
+        return true
+    }
+}
+
+/// Preference value used by the jump-to-bottom button. The bottom anchor of
+/// the messages scroll view publishes its `maxY` in the scroll's local
+/// coordinate space; the same coordinate space's known viewport height is
+/// then compared. When the anchor sits below the visible area we know the
+/// user has scrolled up and the jump button should appear.
+private struct MessagesBottomVisiblePreferenceKey: PreferenceKey {
+    static var defaultValue: Bool = true
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = nextValue()
+    }
+}
+
 struct ChatView: View {
     @ObservedObject var chatModel: ChatModel = ChatModel.shared
+    /// Shared MLX downloader — observed so the chat header pill auto-updates
+    /// when downloads kicked off from Model Management make progress, even
+    /// after that sheet has been dismissed.
+    @ObservedObject var mlxDownloader: MLXModelDownloader = MLXModelDownloader.shared
     @ObservedObject var bot: Bot
     @StateObject var remoteCodeSessionMonitor = RemoteCodeSessionMonitor()
     @Environment(\.scenePhase) private var scenePhase
@@ -685,6 +718,13 @@ struct ChatView: View {
     @State private var showingDocumentPicker = false
     @State private var showingDevicePickerSheet = false
     @State private var showingCodeSessionSheet = false
+    /// macOS only: address bar text for the inline browser pane.
+    @State private var inlineBrowserAddress: String = ""
+    /// macOS only: independent visibility for sidebar panels. Both default
+    /// to OFF — the sidebar only appears when the user opts in. Not every
+    /// code session needs a browser, and the activity list can stand alone.
+    @State private var sidebarShowsBrowser: Bool = false
+    @State private var sidebarShowsActivity: Bool = false
     // CodeSessionManager is cross-platform — both macOS and iOS need the
     // observed object so the menu label can reflect "Active" / iOS toggles
     // can render correctly. Drag/drop feedback state remains macOS-only.
@@ -717,6 +757,11 @@ struct ChatView: View {
 
     @FocusState private var inputFocused: Bool
     @State private var scrollID = UUID()
+    /// True when the bottom anchor of the messages scroll view is visible.
+    /// Drives the floating "jump to bottom" button — hidden when at bottom,
+    /// shown when scrolled up so the user can snap back to the latest
+    /// message without manually flicking down through a long conversation.
+    @State private var isAtScrollBottom: Bool = true
     @State private var isProcessingTranscription = false
     @State private var scrollDebounceWorkItem: DispatchWorkItem?
     private let synthesizer: AVSpeechSynthesizer = .init()
@@ -796,19 +841,71 @@ struct ChatView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
+                #if os(macOS)
+                // When a code session is active for THIS conversation, split
+                // the workspace: chat on the leading edge, a drag-to-resize
+                // sidebar on the trailing edge containing the sandboxed
+                // browser + live tool-call list. Native NSSplitView via
+                // SwiftUI's HSplitView so the divider is real and persistent
+                // across launches.
+                let sessionActive = codeSessionManager.isActive
+                    && codeSessionManager.activeConversationID == chatModel.current?.id
+                let sidebarVisible = sessionActive && (sidebarShowsBrowser || sidebarShowsActivity)
+                if sidebarVisible {
+                    HSplitView {
+                        VStack(spacing: 0) {
+                            headerView.zIndex(2.0)
+                            messagesScrollView.zIndex(1.0)
+                            if shouldShowSuggestedPrompts {
+                                suggestedPromptsView.zIndex(1.0)
+                            }
+                            mlxDownloadStatusBar.zIndex(2.0)
+                            dispatchQueueStatusBar.zIndex(2.0)
+                            inputSection.zIndex(2.0)
+                        }
+                        .frame(minWidth: 440, idealWidth: 720)
+                        // Whole chat column accepts folder drops — adding an
+                        // additional workspace to the running session is the
+                        // common case once one is already active.
+                        .onDrop(of: [.fileURL, .folder], isTargeted: nil) { providers in
+                            _ = handleDroppedItems(providers)
+                            return true
+                        }
+
+                        codeSessionSidebar
+                            .frame(minWidth: 320, idealWidth: 460, maxWidth: 900)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        headerView.zIndex(2.0)
+                        messagesScrollView.zIndex(1.0)
+                        if shouldShowSuggestedPrompts {
+                            suggestedPromptsView.zIndex(1.0)
+                        }
+                        mlxDownloadStatusBar.zIndex(2.0)
+                        dispatchQueueStatusBar.zIndex(2.0)
+                        inputSection.zIndex(2.0)
+                    }
+                    // No session yet — let the user drop a folder anywhere
+                    // on the chat to start one. Eliminates the trap where
+                    // the only drop target was the tiny input field area.
+                    .onDrop(of: [.fileURL, .folder], isTargeted: nil) { providers in
+                        _ = handleDroppedItems(providers)
+                        return true
+                    }
+                }
+                #else
                 VStack(spacing: 0) {
                     headerView.zIndex(2.0)
                     messagesScrollView.zIndex(1.0)
-                    // Only show suggested prompts if:
-                    // 1. Only default message exists (no user messages)
-                    // 2. No text in input field
-                    // 3. No image selected
                     if shouldShowSuggestedPrompts {
                         suggestedPromptsView.zIndex(1.0)
                     }
+                    mlxDownloadStatusBar.zIndex(2.0)
                     dispatchQueueStatusBar.zIndex(2.0)
                     inputSection.zIndex(2.0)
                 }
+                #endif
                 
                 // Status bar background fade for iOS only
                 #if os(iOS)
@@ -865,6 +962,23 @@ struct ChatView: View {
                     remoteCodeSessionMonitor?.handleCodeSessionSignal(payloadData: payloadData)
                 }
             }
+
+            #if os(macOS)
+            // Agentic loop just called browser_open → reveal the Browser
+            // panel in the sidebar so the user can follow what the bot is
+            // looking at. NotificationCenter (vs an inline .onReceive
+            // modifier) keeps the body's modifier chain inside the
+            // SwiftUI type-checker's complexity budget.
+            NotificationCenter.default.addObserver(
+                forName: .ariAgentOpenedBrowser,
+                object: nil,
+                queue: .main
+            ) { _ in
+                MainActor.assumeIsolated {
+                    handleAgentOpenedBrowser()
+                }
+            }
+            #endif
 
             // Wire up the dispatch execution callback
             dispatchProcessor.onExecutePrompt = { queuedPrompt, conversationID in
@@ -1609,12 +1723,14 @@ struct ChatView: View {
             }
         }
         #endif
-        // Code Session sheet — both platforms. CodeSessionView has separate
-        // macOS / iOS implementations behind #if guards, but the entry point
-        // (showingCodeSessionSheet) is shared.
+        // Code Session sheet — macOS only. Hidden on iOS until model
+        // tool-use quality + browser hosting are ready (see also the
+        // gated menu Button in handleNewChat).
+        #if os(macOS)
         .sheet(isPresented: $showingCodeSessionSheet) {
             CodeSessionView()
         }
+        #endif
         #if os(macOS)
         .onChange(of: showingExportFolderPicker) { _, newValue in
             if newValue {
@@ -1753,10 +1869,7 @@ struct ChatView: View {
                 executeQuery()
             }
         } message: {
-            let providerToShow = !useSelectedModel && pendingIsImageRequest ? pendingCloudProvider : selectedCloudProvider
-            return Text(pendingIsImageRequest ?
-                "Your image generation request will be sent to \(providerToShow.rawValue)'s servers and is subject to their Terms of Service and Privacy Policy. Generated images and prompts may be used for model training unless you've opted out through the provider's settings." :
-                "Your request will be sent to \(providerToShow.rawValue)'s servers and is subject to their Terms of Service and Privacy Policy. Your data may be used for model training unless you've opted out through the provider's settings.")
+            Text(privacyAlertMessageBody())
         }
         .modifier(ModelSwitchAlertsModifier(
             showingQueueRunningWarning: $showingQueueRunningWarning,
@@ -2355,9 +2468,15 @@ struct ChatView: View {
             }
             #endif
 
-            // Code Session is available on both macOS and iOS. iOS gets a subset
-            // (file ops + browser + libgit2 reads/writes; no run_command / git_stash)
-            // but the entry point is the same.
+            // Code Session is macOS-only for now. Current LLMs struggle with
+            // Ari's plain-JSON tool format on iOS — they fall back to
+            // run_command (which iOS doesn't support because there's no
+            // shell), the WKWebView host story is fragile, and overall the
+            // UX isn't ready. Bring this back when there's a more stable
+            // path. The underlying CodeSessionManager / tools still build on
+            // iOS for remote-dispatch scenarios; we just hide the entry
+            // point and the activation toggles.
+            #if os(macOS)
             Button(action: {
                 showingCodeSessionSheet = true
             }) {
@@ -2367,26 +2486,26 @@ struct ChatView: View {
                 )
             }
 
-            #if os(macOS)
-
-            if codeSessionManager.workspaceURL != nil {
-                Toggle(isOn: Binding(
-                    get: { codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id },
-                    set: { newValue in
-                        if newValue {
-                            if codeSessionManager.workspaceURL != nil {
-                                codeSessionManager.activateSession(chatModel: chatModel)
-                            } else if let convID = chatModel.current?.id {
-                                codeSessionManager.selectWorkspace(for: convID, chatModel: chatModel)
-                            }
-                        } else {
-                            codeSessionManager.deactivateWorkspace(chatModel: chatModel)
-                        }
-                    }
-                )) {
-                    Label("Code Mode", systemImage: "terminal")
+            // Independent show/hide toggles for the sidebar panels. Only
+            // surfaced while a code session is active for THIS conversation —
+            // otherwise there's nothing for them to show.
+            if codeSessionManager.isActive,
+               codeSessionManager.activeConversationID == chatModel.current?.id {
+                Toggle(isOn: $sidebarShowsBrowser) {
+                    Label("Sidebar: Browser", systemImage: "safari")
+                }
+                Toggle(isOn: $sidebarShowsActivity) {
+                    Label("Sidebar: Tool Activity", systemImage: "list.bullet.rectangle")
                 }
             }
+            #endif
+
+            #if os(macOS)
+
+            // (The standalone "Code Mode" toggle was removed — it duplicated the
+            // "Code Session..." button above. Activation/deactivation lives
+            // inside the Code Session sheet and on the inline sidebar's
+            // green/grey dot, so users have one canonical entry point.)
 
             Divider()
 
@@ -2944,6 +3063,24 @@ struct ChatView: View {
                     Color.clear
                         .frame(height: 1)
                         .id("bottom")
+                        .background(
+                            // GeometryReader on the bottom anchor reports
+                            // whether it sits within the scroll viewport.
+                            // .named("messagesScrollContainer") below scopes
+                            // the coordinate space so frame.maxY is relative
+                            // to the visible area, not the global window.
+                            GeometryReader { geo in
+                                let containerHeight = geo.bounds(of: .named("messagesScrollContainer"))?.height ?? .infinity
+                                let anchorMaxY = geo.frame(in: .named("messagesScrollContainer")).maxY
+                                // 120pt grace so jiggle from streaming
+                                // / spinner doesn't toggle the button.
+                                let visible = anchorMaxY <= containerHeight + 120
+                                Color.clear.preference(
+                                    key: MessagesBottomVisiblePreferenceKey.self,
+                                    value: visible
+                                )
+                            }
+                        )
                 }
                 .onAppear {
                     scrollToBottom(with: proxy)
@@ -3012,6 +3149,43 @@ struct ChatView: View {
             #endif
             .scrollClipDisabled(true)
             .ignoresSafeArea(edges: [.top, .bottom])
+            // Named coordinate space lets the bottom anchor's GeometryReader
+            // measure its frame relative to the visible scroll area.
+            .coordinateSpace(name: "messagesScrollContainer")
+            .onPreferenceChange(MessagesBottomVisiblePreferenceKey.self) { visible in
+                if isAtScrollBottom != visible {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        isAtScrollBottom = visible
+                    }
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !isAtScrollBottom {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            proxy.scrollTo("bottom", anchor: .bottom)
+                        }
+                    } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                Circle()
+                                    .fill(Color.gray.opacity(0.18))
+                                    .overlay(
+                                        Circle().stroke(Color.gray.opacity(0.32), lineWidth: 0.5)
+                                    )
+                            )
+                            .glassEffect(.regular, in: .circle)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Jump to latest message")
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 14)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                }
+            }
         }
         .id(chatModel.current?.id) // Force recreation when conversation changes
         ) // AnyView
@@ -3147,6 +3321,459 @@ struct ChatView: View {
         default: return "wrench"
         }
     }
+    #endif
+
+    // MARK: - Code Session Sidebar (macOS)
+    //
+    // Draggable HSplitView sidebar shown to the right of the conversation
+    // whenever a code session is active for the current chat. Layout:
+    //   header strip (workspace name, server :port, iter counter, gear)
+    //   VSplitView (resizable vertically):
+    //     browser (top)
+    //     tool-call activity list (bottom)
+    // The gear icon in the header strip opens the full CodeSessionView
+    // sheet (workspaces, security/command lists, git, skills, etc.).
+    #if os(macOS)
+    /// Inline thumbnail for a browser_screenshot tool result. The output
+    /// string is one of:
+    ///   - "![browser_screenshot](data:image/png;base64,...)" (fallback)
+    ///   - "[screenshot saved: <filename> ... attached to the conversation]"
+    /// Both resolve to an NSImage we display at a fixed thumb height.
+    @ViewBuilder
+    private func sidebarScreenshotThumbnail(output: String) -> some View {
+        let image: NSImage? = {
+            // Saved-to-disk form: pull filename out of the marker string,
+            // load from Documents/GeneratedImages/. Try both the public and
+            // private subdirectories — the marker doesn't disambiguate
+            // and a screenshot taken in a private conversation lives in
+            // PrivateGeneratedImages.
+            if let savedRange = output.range(of: "screenshot saved: ") {
+                let after = output[savedRange.upperBound...]
+                if let endRange = after.range(of: " ") {
+                    let filename = String(after[..<endRange.lowerBound])
+                    // ImageEncryptionHelper.saveGeneratedImage uses iCloud
+                    // Documents when iCloud is available; fall back to the
+                    // local sandbox Documents for older installs.
+                    var roots: [URL] = [Storage.getURL(for: .cloud)]
+                    let local = Storage.getURL(for: .documents)
+                    if local.path != roots.first?.path { roots.append(local) }
+                    for docs in roots {
+                        for sub in ["GeneratedImages", "PrivateGeneratedImages"] {
+                            let url = docs.appendingPathComponent(sub).appendingPathComponent(filename)
+                            if let img = NSImage(contentsOf: url) { return img }
+                        }
+                    }
+                }
+            }
+            // Data-URL fallback.
+            if let dataMarker = output.range(of: "base64,") {
+                let payload = String(output[dataMarker.upperBound...])
+                let cleaned = payload.trimmingCharacters(in: CharacterSet(charactersIn: ")\n "))
+                if let data = Data(base64Encoded: cleaned, options: .ignoreUnknownCharacters),
+                   let img = NSImage(data: data) {
+                    return img
+                }
+            }
+            return nil
+        }()
+        if let image = image {
+            Image(nsImage: image)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(maxHeight: 140)
+                .cornerRadius(4)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 4)
+                        .stroke(Color.secondary.opacity(0.3), lineWidth: 0.5)
+                )
+        } else {
+            Text(output.replacingOccurrences(of: "\n", with: " "))
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+                .lineLimit(2)
+                .truncationMode(.tail)
+        }
+    }
+
+    @ViewBuilder
+    private var codeSessionSidebar: some View {
+        VStack(spacing: 0) {
+            sidebarHeaderStrip
+            Divider()
+            if sidebarShowsBrowser && sidebarShowsActivity {
+                VSplitView {
+                    sidebarBrowserSection
+                        .frame(minHeight: 180, idealHeight: 320)
+                    sidebarActivityList
+                        .frame(minHeight: 160)
+                }
+            } else if sidebarShowsBrowser {
+                sidebarBrowserSection
+            } else if sidebarShowsActivity {
+                sidebarActivityList
+            }
+        }
+        .background(Color(NSColor.windowBackgroundColor))
+    }
+
+    /// Capsule pill toggle — tinted accent when on, gray glass when off.
+    private func sidebarToggleButton(
+        icon: String,
+        label: String,
+        isOn: Binding<Bool>,
+        accent: Color
+    ) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.12)) { isOn.wrappedValue.toggle() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .semibold))
+                Text(label)
+                    .font(.system(size: 10, weight: .medium))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .foregroundColor(isOn.wrappedValue ? .white : .primary)
+            .background(
+                Group {
+                    if isOn.wrappedValue {
+                        Capsule().fill(accent)
+                    } else {
+                        Capsule()
+                            .fill(Color.gray.opacity(0.12))
+                            .overlay(Capsule().stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
+                    }
+                }
+            )
+        }
+        .buttonStyle(.plain)
+        .help(isOn.wrappedValue ? "Hide \(label)" : "Show \(label)")
+    }
+
+    /// Small circular icon button used for gear / inspector / close actions.
+    private func sidebarCircleButton(
+        icon: String,
+        tint: Color = .secondary,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(tint)
+                .frame(width: 22, height: 22)
+                .background(
+                    Circle()
+                        .fill(Color.gray.opacity(0.12))
+                        .overlay(Circle().stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
+                )
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    @ViewBuilder
+    private var sidebarHeaderStrip: some View {
+        let session = codeSessionManager
+        HStack(spacing: 6) {
+            // Workspace + server status pill (read-only status, NOT a button)
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left.forwardslash.chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundColor(.accentColor)
+                if let workspace = session.workspaceURLs.first {
+                    Text(workspace.lastPathComponent)
+                        .font(.system(size: 10, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } else {
+                    Text("Code Session")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                if LocalHTTPServer.shared.isRunning {
+                    Text(":\(LocalHTTPServer.shared.boundPort)")
+                        .font(.system(size: 9))
+                        .foregroundColor(.green)
+                }
+                if session.currentIterationCount > 0 {
+                    Text("· iter \(session.currentIterationCount)")
+                        .font(.system(size: 9))
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                Capsule()
+                    .fill(Color.gray.opacity(0.08))
+                    .overlay(Capsule().stroke(Color.gray.opacity(0.18), lineWidth: 0.5))
+            )
+
+            Spacer(minLength: 4)
+
+            sidebarToggleButton(
+                icon: "safari",
+                label: "Browser",
+                isOn: $sidebarShowsBrowser,
+                accent: .accentColor
+            )
+            sidebarToggleButton(
+                icon: "list.bullet.rectangle",
+                label: "Activity",
+                isOn: $sidebarShowsActivity,
+                accent: .accentColor
+            )
+            sidebarCircleButton(
+                icon: "slider.horizontal.3",
+                tint: .secondary,
+                help: "Code Session settings"
+            ) {
+                showingCodeSessionSheet = true
+            }
+            sidebarCircleButton(
+                icon: "xmark",
+                tint: .secondary,
+                help: "Hide sidebar"
+            ) {
+                withAnimation(.easeInOut(duration: 0.12)) {
+                    sidebarShowsBrowser = false
+                    sidebarShowsActivity = false
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private var sidebarBrowserSection: some View {
+        let session = codeSessionManager
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                // Back / forward — circular icon buttons matching the
+                // sidebar header's circle button style.
+                sidebarCircleButton(icon: "chevron.left", help: "Back") {
+                    SandboxedBrowserManager.shared.goBack()
+                }
+                sidebarCircleButton(icon: "chevron.right", help: "Forward") {
+                    SandboxedBrowserManager.shared.goForward()
+                }
+                sidebarCircleButton(icon: "arrow.clockwise", help: "Reload") {
+                    SandboxedBrowserManager.shared.reload()
+                }
+
+                // Pill-shaped address bar.
+                TextField("loopback URL or workspace path", text: $inlineBrowserAddress)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 10))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(
+                        Capsule()
+                            .fill(Color.gray.opacity(0.08))
+                            .overlay(Capsule().stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
+                    )
+                    .onSubmit { loadInlineBrowserAddress() }
+
+                sidebarCircleButton(icon: "arrow.right", help: "Go") {
+                    loadInlineBrowserAddress()
+                }
+
+                // Server start/stop using the same pill toggle aesthetic.
+                if LocalHTTPServer.shared.isRunning {
+                    Button {
+                        LocalHTTPServer.shared.stop()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "circle.fill")
+                                .font(.system(size: 6))
+                            Text("Serve :\(LocalHTTPServer.shared.boundPort)")
+                                .font(.system(size: 9, weight: .medium))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .foregroundColor(.white)
+                        .background(Capsule().fill(.green))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Stop loopback server")
+                } else if let first = session.workspaceURLs.first {
+                    Button {
+                        try? LocalHTTPServer.shared.start(port: 0, servingRoot: first)
+                    } label: {
+                        Text("Serve")
+                            .font(.system(size: 10, weight: .medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule()
+                                    .fill(Color.gray.opacity(0.12))
+                                    .overlay(Capsule().stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .help("Serve the active workspace over loopback")
+                }
+
+                sidebarCircleButton(
+                    icon: "ladybug",
+                    tint: .accentColor,
+                    help: "Inspect in Safari (Develop → This Mac → Ari → Ari Browser)"
+                ) {
+                    openSafariForInspector()
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            SandboxedBrowserView()
+                .frame(minHeight: 200, idealHeight: 320)
+        }
+    }
+
+    /// Submit the address-bar value to the sandboxed browser. Mirrors the
+    /// agentic `browser_open` tool's normalization: workspace-relative
+    /// paths and bare-host inputs auto-route through the loopback server
+    /// (starting it if needed), so a user typing `index.html` or
+    /// `localhost:8080` lands on the right page instead of failing
+    /// URL.isAllowed and being dropped silently.
+    private func loadInlineBrowserAddress() {
+        let raw = inlineBrowserAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return }
+
+        // Bare loopback shorthand without scheme: `localhost`, `127.0.0.1:8080`, etc.
+        // Prepending http:// satisfies isAllowed's loopback check.
+        let lowered = raw.lowercased()
+        let hasScheme = lowered.hasPrefix("http://") || lowered.hasPrefix("https://")
+        if !hasScheme {
+            if lowered.hasPrefix("localhost") || lowered.hasPrefix("127.0.0.1") || lowered.hasPrefix("[::1]") {
+                _ = SandboxedBrowserManager.shared.load("http://" + raw)
+                return
+            }
+
+            // Otherwise treat as a workspace-relative path — auto-start the
+            // loopback server pointing at the first workspace, then load
+            // http://127.0.0.1:port/<path>. Async because NWListener's
+            // .ready state transition is asynchronous.
+            Task { @MainActor in
+                guard let first = codeSessionManager.workspaceURLs.first else {
+                    SandboxedBrowserManager.shared.lastBlockedURL = raw
+                    return
+                }
+                let port = await LocalHTTPServer.shared.startAndWaitForReady(
+                    port: 0,
+                    servingRoot: first
+                )
+                guard let port = port else {
+                    SandboxedBrowserManager.shared.lastBlockedURL = raw
+                    return
+                }
+                let path = raw.hasPrefix("/") ? raw : "/" + raw
+                _ = SandboxedBrowserManager.shared.load("http://127.0.0.1:\(port)\(path)")
+            }
+            return
+        }
+
+        _ = SandboxedBrowserManager.shared.load(raw)
+    }
+
+    /// Pop Safari open so the user can attach the Web Inspector. WKWebView's
+    /// isInspectable is set true in SandboxedBrowserManager.init, so once
+    /// Safari is up the user goes Develop → [Mac Name] → Ari → Ari Browser.
+    private func openSafariForInspector() {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
+    @ViewBuilder
+    private var sidebarActivityList: some View {
+        let session = codeSessionManager
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Tool activity")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.secondary)
+                Spacer()
+                Text("\(session.executedResults.count) calls")
+                    .font(.system(size: 10))
+                    .foregroundColor(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Color.gray.opacity(0.05))
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    if session.executedResults.isEmpty {
+                        Text("No tools have run yet. They'll appear here as the AI uses them.")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                    } else {
+                        ForEach(session.executedResults) { r in
+                            HStack(alignment: .top, spacing: 6) {
+                                Image(systemName: r.success ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(r.success ? .green : .red)
+                                    .padding(.top, 2)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 4) {
+                                        Text(r.tool)
+                                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                        if let summary = r.paramSummary, !summary.isEmpty {
+                                            Text(summary)
+                                                .font(.system(size: 11))
+                                                .foregroundColor(.secondary)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                        }
+                                    }
+                                    // Screenshots: render the actual image
+                                    // inline. browser_screenshot's output is
+                                    // either a markdown data URL or a
+                                    // "[screenshot saved: NAME ...]" string;
+                                    // both branches resolve to a real image.
+                                    if r.tool == "browser_screenshot", r.success {
+                                        sidebarScreenshotThumbnail(output: r.output)
+                                    }
+                                    if !r.success, let err = r.error, !err.isEmpty {
+                                        Text(err.replacingOccurrences(of: "\n", with: " "))
+                                            .font(.system(size: 10))
+                                            .foregroundColor(.red.opacity(0.8))
+                                            .lineLimit(2)
+                                            .truncationMode(.tail)
+                                    }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 2)
+                        }
+                        if let current = session.currentToolName {
+                            HStack(alignment: .top, spacing: 6) {
+                                ProgressView()
+                                    .scaleEffect(0.55)
+                                    .frame(width: 10, height: 10)
+                                    .padding(.top, 2)
+                                Text("\(current) \(session.currentToolSummary ?? "")")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 2)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .frame(minHeight: 100)
+        }
+    }
+
     #endif
 
     // MARK: - Suggested Prompts View
@@ -3745,6 +4372,79 @@ struct ChatView: View {
         chatModel.current?.remoteDispatchIsSticky == true &&
         chatModel.current?.remoteDispatchWorkspacePath != nil &&
         chatModel.current?.remoteDispatchTargetDeviceID != DeviceIdentification.deviceID
+    }
+
+    /// Persistent indicator for in-flight MLX model downloads. Visible in
+    /// the chat above the input whenever any downloads are running, so the
+    /// user doesn't lose visibility after dismissing Model Management.
+    /// Tap → opens the Model Management sheet.
+    @ViewBuilder
+    private var mlxDownloadStatusBar: some View {
+        let downloads = mlxDownloader.activeDownloads.sorted(by: { $0.key < $1.key })
+        if !downloads.isEmpty {
+            Button {
+                showingModelDownload = true
+            } label: {
+                VStack(spacing: 4) {
+                    ForEach(downloads, id: \.key) { entry in
+                        let modelName = entry.key
+                        let progress = entry.value
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 11))
+                                .foregroundColor(.accentColor)
+                            Text(modelName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            ProgressView(value: progress)
+                                .progressViewStyle(.linear)
+                                .animation(.linear(duration: 0.6), value: progress)
+                                .frame(maxWidth: 140)
+                            Text(String(format: "%.1f%%", progress * 100))
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundColor(.secondary)
+                                .frame(width: 44, alignment: .trailing)
+                            if let bps = mlxDownloader.activeDownloadSpeeds[modelName], bps > 0 {
+                                Text(mlxDownloadStatusRateString(bps))
+                                    .font(.system(size: 9))
+                                    .foregroundColor(.secondary.opacity(0.7))
+                                    .frame(width: 60, alignment: .trailing)
+                            }
+                            Button {
+                                mlxDownloader.cancelDownload(modelName)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Cancel download")
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule()
+                        .fill(Color.accentColor.opacity(0.08))
+                        .overlay(Capsule().stroke(Color.accentColor.opacity(0.18), lineWidth: 0.5))
+                )
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// Pinned-MB/s display used by mlxDownloadStatusBar — keeps the unit
+    /// from bouncing between B/s ↔ KB/s ↔ MB/s.
+    private func mlxDownloadStatusRateString(_ bps: Double) -> String {
+        guard bps > 0, bps.isFinite else { return "" }
+        let mb = bps / (1024.0 * 1024.0)
+        if mb >= 100 { return String(format: "%.0f MB/s", mb) }
+        if mb >= 1 { return String(format: "%.1f MB/s", mb) }
+        return String(format: "%.2f MB/s", mb)
     }
 
     @ViewBuilder
@@ -5141,82 +5841,87 @@ struct ChatView: View {
         for (index, provider) in providers.enumerated() {
             print("📦 Provider \(index + 1): registeredTypeIdentifiers = \(provider.registeredTypeIdentifiers)")
 
-            // Check for folder/directory drops → add as workspace (macOS code session)
+            // macOS: try EVERY drop as a potential workspace. Two failure
+            // modes we've hit historically:
+            //   1) Sync-wait via DispatchGroup deadlocked NSItemProvider's
+            //      main-queue callback.
+            //   2) We only checked `UTType.fileURL.identifier`, but
+            //      `public.folder` does NOT conform to `public.file-url` —
+            //      they're separate UTType branches (folder → directory →
+            //      item ; file-url → url → data → item). Modern Finder
+            //      drops of folders often register ONLY `public.folder`,
+            //      so the workspace branch never ran.
+            //
+            // Strategy: try every known directory-shaped identifier the
+            // provider advertises (.fileURL, .folder, .directory) and
+            // each registered identifier. The first loadItem that yields
+            // a URL whose on-disk type is a directory wins. Fully async
+            // (no DispatchGroup.wait).
             #if os(macOS)
-            let isFolderDrop = provider.hasItemConformingToTypeIdentifier(UTType.folder.identifier)
-                || provider.registeredTypeIdentifiers.contains(where: {
-                    UTType($0)?.conforms(to: .folder) == true || UTType($0)?.conforms(to: .directory) == true
-                })
-
-            if isFolderDrop {
-                print("📁 Provider \(index + 1) is a folder/directory")
-                // Determine the best type identifier to load with.
-                // public.folder and public.file-url are in DIFFERENT UTType branches,
-                // so loadItem(forTypeIdentifier: .fileURL) fails if the provider only has .folder.
-                // Try file-url first (most reliable URL extraction), then folder, then first registered type.
-                let loadTypeId: String
+            let candidateIdentifiers: [String] = {
+                var ids: [String] = []
                 if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                    loadTypeId = UTType.fileURL.identifier
-                } else if provider.hasItemConformingToTypeIdentifier(UTType.folder.identifier) {
-                    loadTypeId = UTType.folder.identifier
-                } else {
-                    loadTypeId = provider.registeredTypeIdentifiers.first ?? UTType.fileURL.identifier
+                    ids.append(UTType.fileURL.identifier)
                 }
-                print("📁 Loading folder with type: \(loadTypeId)")
-
-                provider.loadItem(forTypeIdentifier: loadTypeId, options: nil) { item, error in
+                if provider.hasItemConformingToTypeIdentifier(UTType.folder.identifier) {
+                    ids.append(UTType.folder.identifier)
+                }
+                if provider.hasItemConformingToTypeIdentifier(UTType.directory.identifier) {
+                    ids.append(UTType.directory.identifier)
+                }
+                // Throw in any unrecognized registered identifier as a last
+                // resort — covers exotic Finder type advertisements.
+                for raw in provider.registeredTypeIdentifiers where !ids.contains(raw) {
+                    ids.append(raw)
+                }
+                return ids
+            }()
+            print("📁 Provider \(index + 1) candidate type identifiers for workspace check: \(candidateIdentifiers)")
+            // Race the identifiers via a shared latch so only the first
+            // directory-bearing resolution triggers addWorkspace. Avoids
+            // adding the same workspace twice when .fileURL AND .folder
+            // both resolve to the same path.
+            let workspaceAdded = AtomicFlag()
+            for typeIdentifier in candidateIdentifiers {
+                provider.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, error in
                     if let error = error {
-                        print("❌ Failed to load folder URL (type: \(loadTypeId)): \(error.localizedDescription)")
-                        Task { @MainActor in
-                            self.codeSessionFeedbackMessage = "Could not load folder: \(error.localizedDescription)"
-                            self.codeSessionFeedbackIsError = true
-                        }
+                        print("📁 Provider \(index + 1) loadItem(\(typeIdentifier)) error: \(error.localizedDescription)")
                         return
                     }
-
-                    // Extract URL from the item — Finder drops can provide Data, URL, or String
-                    let folderURL = Self.extractURL(from: item)
-
-                    guard let url = folderURL else {
-                        print("❌ Could not resolve folder URL from dropped item (type: \(type(of: item as Any)))")
-                        Task { @MainActor in
-                            self.codeSessionFeedbackMessage = "Could not resolve folder path from drop"
-                            self.codeSessionFeedbackIsError = true
-                        }
+                    guard let url = Self.extractURL(from: item) else {
+                        print("📁 Provider \(index + 1) loadItem(\(typeIdentifier)) returned non-URL item: \(type(of: item as Any))")
                         return
                     }
-
-                    // Start security-scoped access if available (needed in sandbox)
                     let accessing = url.startAccessingSecurityScopedResource()
-
                     var isDir: ObjCBool = false
                     let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
-
-                    if !exists || !isDir.boolValue {
+                    guard exists && isDir.boolValue else {
                         if accessing { url.stopAccessingSecurityScopedResource() }
-                        print("⚠️ Dropped item is not a directory: \(url.path) (exists: \(exists), isDir: \(isDir.boolValue))")
-                        Task { @MainActor in
-                            self.codeSessionFeedbackMessage = "'\(url.lastPathComponent)' is not a valid folder"
-                            self.codeSessionFeedbackIsError = true
-                        }
                         return
                     }
-
-                    // Stop temporary access — addWorkspace will create its own bookmark
                     if accessing { url.stopAccessingSecurityScopedResource() }
-
+                    guard workspaceAdded.compareAndSet() else { return }
+                    print("📁 Provider \(index + 1) [\(typeIdentifier)] resolved to directory: \(url.path) — adding workspace")
                     Task { @MainActor in
                         guard let convID = self.chatModel.current?.id else {
-                            self.codeSessionFeedbackMessage = "No active conversation for workspace"
+                            self.codeSessionFeedbackMessage = "No active conversation — start a new chat first, then drop the folder."
                             self.codeSessionFeedbackIsError = true
                             print("❌ No active conversation for workspace drop")
                             return
                         }
                         self.codeSessionManager.addWorkspace(url, for: convID, chatModel: self.chatModel)
+                        self.codeSessionFeedbackMessage = "Added workspace '\(url.lastPathComponent)' — code session active"
+                        self.codeSessionFeedbackIsError = false
+                        // Auto-open the Activity panel so the user gets
+                        // immediate visual confirmation the code session is
+                        // live — otherwise the sidebar defaults are both off
+                        // and the drop feels like a no-op.
+                        withAnimation(.easeInOut(duration: 0.15)) {
+                            self.sidebarShowsActivity = true
+                        }
                         print("✅ Added dropped folder as workspace: \(url.lastPathComponent)")
                     }
                 }
-                continue
             }
             #endif
 
@@ -5773,6 +6478,9 @@ struct ChatView: View {
         // MARK: Code Session Ephemeral Loop — intercept BEFORE updating conv.messages
         // When code session is active and the response has tool calls, we suppress adding
         // the intermediate response to chat history and instead run the agentic loop task.
+        // macOS-only: iOS code sessions are hidden (see toolbar gate + tool-prompt
+        // injection gate). Letting the loop fire on iOS would just spin on
+        // tools that don't really work yet (run_command especially).
         #if os(macOS)
         if codeSessionManager.isActive {
             let parsedCalls = ToolCallParser.parse(from: botResponseContent)
@@ -5804,15 +6512,15 @@ struct ChatView: View {
         // When code session is active, never write raw tool-call JSON to conv.messages.
         // If the response contains tool calls, use a placeholder so the chat history stays clean.
         // handleToolCallsIfNeeded (called below) will launch the agentic loop to process them.
-        #if os(macOS)
         let normalPathContent: String
+        #if os(macOS)
         if codeSessionManager.isActive && !ToolCallParser.parse(from: botResponseContent).isEmpty {
             normalPathContent = "🔧 Running code session..."
         } else {
             normalPathContent = botResponseContent
         }
         #else
-        let normalPathContent = botResponseContent
+        normalPathContent = botResponseContent
         #endif
 
         await MainActor.run {
@@ -5859,6 +6567,10 @@ struct ChatView: View {
         }
 
         // MARK: Agentic Tool Call Detection (fallback for approval-required tools)
+        // macOS-only — Code Session entry point is hidden on iOS, so this
+        // fallback shouldn't fire either. Without the gate, syncs from a
+        // dispatcher Mac could put an iOS device into a tool-execution loop
+        // that ends in run_command "shell not available" thrashing.
         #if os(macOS)
         let didHandleToolCalls = await handleToolCallsIfNeeded(conversationID: conversationID, bot: conversationBot)
         if didHandleToolCalls {
@@ -6004,10 +6716,38 @@ struct ChatView: View {
         }
     }
 
-    #if os(macOS)
+    /// Extract every `screenshot saved: <filename> ` token from a tool
+    /// result blob. browser_screenshot returns one such marker per call;
+    /// a single agentic round can produce multiple if the model calls the
+    /// tool more than once. Filenames are loaded by the caller from
+    /// Documents/GeneratedImages or PrivateGeneratedImages.
+    static func extractScreenshotFilenames(from text: String) -> [String] {
+        var results: [String] = []
+        var remaining = Substring(text)
+        let needle = "screenshot saved: "
+        while let range = remaining.range(of: needle) {
+            let after = remaining[range.upperBound...]
+            // Filename ends at the next whitespace (the marker continues
+            // with "(~N KB) — already attached..." so a space terminates).
+            if let endRange = after.firstIndex(where: { $0.isWhitespace }) {
+                let filename = String(after[..<endRange])
+                if !filename.isEmpty { results.append(filename) }
+                remaining = after[endRange...]
+            } else {
+                let filename = String(after).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !filename.isEmpty { results.append(filename) }
+                break
+            }
+        }
+        return results
+    }
+
     /// Detect and process tool calls from the bot response (agentic loop)
     /// Returns `true` if tool calls were found (auto-executed or queued for approval),
     /// meaning the caller should NOT destroy the bot instance.
+    /// Cross-platform — iOS code sessions need the same agentic loop. Two
+    /// macOS-specific call sites inside (NotificationManager + [NSImage]())
+    /// stay locally gated.
     @discardableResult
     private func handleToolCallsIfNeeded(conversationID: UUID, bot conversationBot: Bot) async -> Bool {
         let codeSession = codeSessionManager
@@ -6213,6 +6953,17 @@ struct ChatView: View {
                 conversationsLoading.remove(convID)
                 loading = false
             }
+            // Recompute "diff since here" change flags so MessageView's
+            // per-turn button hides when the workspace ended up identical
+            // to the snapshot (no actual changes since that point) and
+            // appears only on anchors that produced real edits.
+            // ConversationSnapshotManager is the whole-file #if os(macOS)
+            // so the refresh has to be gated too.
+            #if os(macOS)
+            Task.detached {
+                await ConversationSnapshotManager.shared.refreshChangeFlags()
+            }
+            #endif
         }
 
         while !Task.isCancelled {
@@ -6249,9 +7000,75 @@ struct ChatView: View {
             // Auto-compact history if it's getting too long (prevents context window overflow)
             await compactHistoryIfNeeded(bot: conversationBot)
 
-            // Call bot.respond() with tool results — internally appends to history
-            // handleBotResponse() streaming updates are suppressed by agenticLoopTask != nil guard
-            await conversationBot.respond(to: result, with: [NSImage](), conversationID: conversationID)
+            // Collect screenshot PNGs from this round's tool results so the
+            // next bot turn ACTUALLY SEES them — vision-capable models can
+            // reason about pixels; text-only models would only see the
+            // text marker. Filenames are extracted from the saved-marker
+            // string that executeBrowserScreenshot returns, then loaded
+            // from Documents/GeneratedImages (or PrivateGeneratedImages
+            // for private conversations). Falls back to an empty array
+            // for text-only models so we don't waste bytes / context.
+            let screenshotFilenames = Self.extractScreenshotFilenames(from: result)
+            let canSendVision = modelSupportsVision()
+
+            // Resolve the actual directory the screenshots were SAVED to.
+            // ImageEncryptionHelper.saveGeneratedImage uses iCloud Documents
+            // when iCloud is available (not the local sandbox Documents).
+            // The previous code looked in Storage.getURL(for: .documents),
+            // which is local-only, so files were never found and the bot
+            // received an empty image array — leading to hallucinated
+            // screenshot descriptions. Search BOTH directories: prefer the
+            // iCloud-aware path (Storage.cloud) and fall back to the
+            // local path for safety / older installs.
+            let candidateDocsRoots: [URL] = {
+                var roots: [URL] = []
+                roots.append(Storage.getURL(for: .cloud))
+                let local = Storage.getURL(for: .documents)
+                if local.path != roots.first?.path { roots.append(local) }
+                return roots
+            }()
+
+            #if os(macOS)
+            var nsImages: [NSImage] = []
+            if canSendVision, !screenshotFilenames.isEmpty {
+                outer: for name in screenshotFilenames {
+                    for docs in candidateDocsRoots {
+                        for sub in ["GeneratedImages", "PrivateGeneratedImages"] {
+                            let url = docs.appendingPathComponent(sub).appendingPathComponent(name)
+                            if let img = NSImage(contentsOf: url) {
+                                nsImages.append(img)
+                                continue outer
+                            }
+                        }
+                    }
+                    print("⚠️ Agentic loop: failed to load screenshot '\(name)' from any candidate docs root")
+                }
+                if !nsImages.isEmpty {
+                    print("🖼 Agentic loop: feeding \(nsImages.count)/\(screenshotFilenames.count) screenshot image(s) into vision model")
+                }
+            }
+            await conversationBot.respond(to: result, with: nsImages, conversationID: conversationID)
+            #else
+            var uiImages: [UIImage] = []
+            if canSendVision, !screenshotFilenames.isEmpty {
+                outer: for name in screenshotFilenames {
+                    for docs in candidateDocsRoots {
+                        for sub in ["GeneratedImages", "PrivateGeneratedImages"] {
+                            let url = docs.appendingPathComponent(sub).appendingPathComponent(name)
+                            if let data = try? Data(contentsOf: url), let img = UIImage(data: data) {
+                                uiImages.append(img)
+                                continue outer
+                            }
+                        }
+                    }
+                    print("⚠️ Agentic loop: failed to load screenshot '\(name)' from any candidate docs root")
+                }
+                if !uiImages.isEmpty {
+                    print("🖼 Agentic loop: feeding \(uiImages.count) screenshot image(s) into vision model")
+                }
+            }
+            await conversationBot.respond(to: result, with: uiImages, conversationID: conversationID)
+            #endif
 
             if Task.isCancelled { break }
 
@@ -6298,7 +7115,12 @@ struct ChatView: View {
 
             if toolCalls.isEmpty {
                 // No tool calls in this response — it's the final answer; write it to chat
-                await agenticLoopWriteFinal(conversationID: conversationID, response: response, bot: conversationBot)
+                // Prepend a code-session activity summary so the tool history
+                // persists in the conversation transcript instead of being
+                // discarded with the code session sidebar.
+                let activity = await MainActor.run { renderCodeSessionActivitySummary(codeSession: codeSession) }
+                let enriched = activity.isEmpty ? response : "\(activity)\n\n---\n\n\(response)"
+                await agenticLoopWriteFinal(conversationID: conversationID, response: enriched, bot: conversationBot)
                 finishedCleanly = true
                 break
             }
@@ -6366,8 +7188,13 @@ struct ChatView: View {
                     return "🔧 Running code session...\nStep \(iter)/\(maxIter) · \(toolSummary) · \(tokenStr)\(costStr)"
                 }
                 await agenticLoopWritePlaceholder(conversationID: conversationID, content: enrichedPlaceholder, bot: conversationBot)
-                // Also write code session sync file for the status bar on iOS
+                // Also write code session sync file for the status bar on iOS.
+                // The sync file is only produced when this device is the
+                // remote-dispatch SOURCE (a Mac that dispatched the session)
+                // so the writer only exists on macOS — call is a no-op on iOS.
+                #if os(macOS)
                 await MainActor.run { writeCodeSessionSyncFile(conversationID: conversationID) }
+                #endif
             }
 
             // If plan_submit was approved, write the plan into conv.messages now so the user can see it
@@ -6507,7 +7334,11 @@ struct ChatView: View {
         // Ephemeral bot — same pattern as executeSubAgent in CodeSessionManager.
         // Uses the currently selected cloud model; history is discarded after.
         let summaryBot = Bot(nil, false, nil, false, history: [], forceCloudModel: true)
+        #if os(macOS)
         await summaryBot.respond(to: summaryPrompt, with: [NSImage](), conversationID: nil)
+        #else
+        await summaryBot.respond(to: summaryPrompt, with: [UIImage](), conversationID: nil)
+        #endif
         let summary = await MainActor.run {
             let out = summaryBot.selectedModelClient.output
             return out.isEmpty ? summaryBot.response : out
@@ -6560,6 +7391,38 @@ struct ChatView: View {
         }
     }
 
+    /// Render a compact, collapsible-feeling markdown summary of every tool
+    /// call that ran during this agentic loop. Surfaced at the top of the
+    /// final assistant message so the conversation transcript records WHAT
+    /// the model actually did — the code-session sidebar is ephemeral, but
+    /// users still want to see "Read X, Wrote Y, ran git status" when they
+    /// scroll back later. Pulls from codeSession.executedResults, which the
+    /// loop accumulates as each tool finishes.
+    private func renderCodeSessionActivitySummary(codeSession: CodeSessionManager) -> String {
+        let results = codeSession.executedResults
+        guard !results.isEmpty else { return "" }
+        var lines: [String] = []
+        lines.append("**🛠 Code session activity** (\(results.count) tool call\(results.count == 1 ? "" : "s"))")
+        lines.append("")
+        for r in results {
+            let marker = r.success ? "✓" : "✗"
+            let label: String
+            if let summary = r.paramSummary, !summary.isEmpty {
+                label = "`\(r.tool)` — \(summary)"
+            } else {
+                label = "`\(r.tool)`"
+            }
+            var line = "- \(marker) \(label)"
+            if !r.success, let err = r.error, !err.isEmpty {
+                let oneLine = err.replacingOccurrences(of: "\n", with: " ")
+                let short = oneLine.count > 120 ? String(oneLine.prefix(117)) + "..." : oneLine
+                line += " — \(short)"
+            }
+            lines.append(line)
+        }
+        return lines.joined(separator: "\n")
+    }
+
     /// Replace the running placeholder with the final LLM response and scroll into view.
     private func agenticLoopWriteFinal(conversationID: UUID, response: String, bot conversationBot: Bot) async {
         await MainActor.run {
@@ -6593,7 +7456,6 @@ struct ChatView: View {
             }
         }
     }
-    #endif
 
     // MARK: - Remote Dispatch Execution
 
@@ -8140,8 +9002,80 @@ struct ChatView: View {
         print("   ✅ Blocked action resumed")
     }
 
+    #if os(macOS)
+    /// Wraps a long-lived NotificationCenter observer for
+    /// `.ariAgentOpenedBrowser` so the chat's main modifier chain can
+    /// react without adding yet another `.onReceive` link (which tipped
+    /// the SwiftUI type-checker over its complexity budget). Attached via
+    /// `.modifier(AgentBrowserOpenedListener(onFire:))`.
+    private struct AgentBrowserOpenedListener: ViewModifier {
+        let onFire: () -> Void
+        @State private var observer: NSObjectProtocol?
+        func body(content: Content) -> some View {
+            content
+                .onAppear {
+                    guard observer == nil else { return }
+                    observer = NotificationCenter.default.addObserver(
+                        forName: .ariAgentOpenedBrowser,
+                        object: nil,
+                        queue: .main
+                    ) { _ in
+                        onFire()
+                    }
+                }
+                .onDisappear {
+                    if let observer = observer {
+                        NotificationCenter.default.removeObserver(observer)
+                    }
+                    observer = nil
+                }
+        }
+    }
+    #endif
+
+    /// Body text for the cloud-data privacy alert. Lives outside the
+    /// view body's expression tree because long string ternaries inside
+    /// SwiftUI .alert{...}message{...} chains exceed the Swift type-checker's
+    /// expression-complexity budget.
+    private func privacyAlertMessageBody() -> String {
+        let providerToShow = !useSelectedModel && pendingIsImageRequest ? pendingCloudProvider : selectedCloudProvider
+        if pendingIsImageRequest {
+            return "Your image generation request will be sent to \(providerToShow.rawValue)'s servers and is subject to their Terms of Service and Privacy Policy. Generated images and prompts may be used for model training unless you've opted out through the provider's settings."
+        }
+        return "Your request will be sent to \(providerToShow.rawValue)'s servers and is subject to their Terms of Service and Privacy Policy. Your data may be used for model training unless you've opted out through the provider's settings."
+    }
+
+    /// Auto-reveal the Browser panel of the code-session sidebar when the
+    /// agentic loop calls browser_open. Pulled out of the .onReceive closure
+    /// because the inline body grew the SwiftUI view body past the
+    /// type-checker's reasonable budget.
+    #if os(macOS)
+    private func handleAgentOpenedBrowser() {
+        guard codeSessionManager.isActive,
+              codeSessionManager.activeConversationID == chatModel.current?.id
+        else { return }
+        withAnimation(.easeInOut(duration: 0.15)) {
+            sidebarShowsBrowser = true
+        }
+    }
+    #endif
+
     func stop() {
         print("🛑 Stop called - cleaning up state")
+        // If the user typed prompts while the bot was responding, those
+        // queued user-typed prompts should pick up where the cancelled
+        // response left off — not get tossed. Capture them BEFORE we tear
+        // down conversation state so we can re-fire them after cleanup.
+        // Note: this batches multiple queued user-typed prompts into one
+        // combined turn (per the existing drain logic). Templated and
+        // repeat-execution flows live in chatModel.repeatExecutionTasks /
+        // templateExecutionTasks — those WILL be cancelled here as before.
+        let convToContinue: UUID? = chatModel.current?.id
+        let pendingQueuedPrompts: [QueuedPromptItem] = {
+            guard let id = convToContinue else { return [] }
+            return queuedPrompts[id] ?? []
+        }()
+
         bot.stop()
         bot.working = false  // Immediately mark as not working for UI update
         // Also stop any running code session agentic loop
@@ -8198,8 +9132,22 @@ struct ChatView: View {
                 self.voiceManager.startListening()
             }
         }
+
+        // If user-typed prompts were queued behind the bot we just stopped,
+        // immediately fire them as the next turn (batched into one prompt).
+        // Without this the queue would sit until the user manually sends
+        // again. Short delay so the cancellation has settled and the
+        // model client is ready to accept a new request.
+        if let convID = convToContinue, !pendingQueuedPrompts.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                // Re-check: user may have cleared the queue while we were stopping.
+                guard let stillQueued = self.queuedPrompts[convID], !stillQueued.isEmpty else { return }
+                guard self.chatModel.current?.id == convID else { return }
+                self.drainNextQueuedPromptIfPossible(for: convID)
+            }
+        }
     }
-    
+
     func deleteMessage(_ message: Message) {
         guard var conversation = chatModel.current else { return }
 
@@ -9345,28 +10293,37 @@ struct ChatView: View {
         inputFocused = true
     }
 
-    /// Pop and send the next queued prompt for the given conversation, if any.
+    /// Drain user-typed queued prompts and send them as ONE combined turn.
     /// Only fires when the user is still viewing the same conversation.
+    ///
+    /// Batching applies ONLY to this queue (user-typed text submitted while
+    /// the bot was responding). Templated and repeat-execution flows use
+    /// chatModel.repeatExecutionProgress / templateExecutionProgress, which
+    /// are entirely separate task-based systems we don't touch here — so
+    /// "batch all" can't accidentally collapse a user's intentional sequence
+    /// of templated runs.
     private func drainNextQueuedPromptIfPossible(for conversationID: UUID) {
         guard chatModel.current?.id == conversationID else { return }
-        guard var queue = queuedPrompts[conversationID], !queue.isEmpty else { return }
-        let next = queue.removeFirst()
-        if queue.isEmpty {
+        guard let queue = queuedPrompts[conversationID], !queue.isEmpty else { return }
+        // Don't clobber something the user is actively typing.
+        guard inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+        // Combine every queued item into a single prompt. Two newlines per
+        // item read as separate paragraphs without a heavy divider. Drop
+        // empties just in case.
+        let combined = queue
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
+        guard !combined.isEmpty else {
             queuedPrompts.removeValue(forKey: conversationID)
-        } else {
-            queuedPrompts[conversationID] = queue
+            return
         }
-        // Only auto-send if the input is empty — don't clobber something the user just started typing.
-        if inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            inputText = next.text
-            print("▶️ Draining queued prompt for conversation \(conversationID): \(next.text.prefix(40))")
-            queryLLM()
-        } else {
-            // Input has new content — put the queued item back at the head so the user can decide.
-            var restoredQueue = queuedPrompts[conversationID] ?? []
-            restoredQueue.insert(next, at: 0)
-            queuedPrompts[conversationID] = restoredQueue
-        }
+
+        queuedPrompts.removeValue(forKey: conversationID)
+        inputText = combined
+        print("▶️ Draining \(queue.count) queued prompt\(queue.count == 1 ? "" : "s") for conversation \(conversationID) as one turn")
+        queryLLM()
     }
 
     func queryLLM() {
@@ -11074,11 +12031,11 @@ struct ChatView: View {
         var finalPrompt = prompt
 
         // Inject Code Session tool definitions when Code Mode is active.
-        // Cross-platform — iOS code sessions need the same tool surface visible
-        // to the model (subset on iOS: no run_command / git_stash / git writes
-        // requiring shell, but the model only learns that when it tries one and
-        // gets ShellNotAvailableError back — still better than the model having
-        // no idea any tools exist at all).
+        // macOS-only for now — current LLMs misbehave with Ari's tool format on
+        // iOS (fall back to run_command, hang on browser screenshots, etc.).
+        // The Code Session entry point is hidden on iOS too. Re-enable once
+        // tool-use quality and WKWebView hosting are more reliable.
+        #if os(macOS)
         if codeSessionManager.isActive {
             let codeSession = codeSessionManager
             let toolPrompt = codeSession.getSystemPromptAddition()
@@ -11094,6 +12051,7 @@ struct ChatView: View {
                 }
             }
         }
+        #endif
 
         // Add document contents to the prompt if any are attached
         if !attachedDocumentContents.isEmpty {

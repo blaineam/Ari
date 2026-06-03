@@ -871,7 +871,13 @@ class Bot: LLM {
                 // (see handleTextGeneration). Keeping history clean prevents
                 // the synthetic prompt from being fed to local models on other
                 // devices when the conversation syncs.
-                history.append(Chat(role: .user, content: LLM.sanitizeHistoryContent(input)))
+                // imageDataArray is also stashed so future turns' history
+                // loops can re-emit the image bytes as vision content.
+                history.append(Chat(
+                    role: .user,
+                    content: LLM.sanitizeHistoryContent(input),
+                    imageDataArray: imageDataArray.isEmpty ? nil : imageDataArray
+                ))
                 history.append(Chat(role: .bot, content: response))
                 print("🤖 BOT: Updated history - total entries: \(history.count)")
             } catch {
@@ -1105,7 +1111,18 @@ class Bot: LLM {
                 // (see handleTextGeneration). Keeping history clean prevents
                 // the synthetic prompt from being fed to local models on other
                 // devices when the conversation syncs.
-                history.append(Chat(role: .user, content: LLM.sanitizeHistoryContent(input)))
+                //
+                // Attach this turn's image bytes to the Chat so subsequent
+                // respond() calls' history loops can re-emit them as vision
+                // content. Without this the model loses sight of images
+                // attached to earlier turns and ends up reasoning purely
+                // from text — which is why follow-ups about screenshots
+                // appeared to hallucinate.
+                history.append(Chat(
+                    role: .user,
+                    content: LLM.sanitizeHistoryContent(input),
+                    imageDataArray: imageDataArray.isEmpty ? nil : imageDataArray
+                ))
                 history.append(Chat(role: .bot, content: response))
                 print("🤖 BOT: Updated history - total entries: \(history.count)")
             } catch {

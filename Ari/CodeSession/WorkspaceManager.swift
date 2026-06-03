@@ -28,6 +28,14 @@ class WorkspaceManager {
     /// Cached at init so we always compare against the true filesystem path.
     private let resolvedWorkspacePath: String
 
+    /// The non-symlink-resolved workspace path — needed alongside
+    /// resolvedWorkspacePath because URL.appendingPathComponent(...).standardized
+    /// does NOT follow symlinks, but on Darwin /var → /private/var is a
+    /// symlink. iOS UIDocumentPicker / iCloud Drive URLs frequently surface
+    /// the /var form, so we ALSO accept the standardized-but-unresolved
+    /// workspace path as a valid prefix anchor.
+    private let standardizedWorkspacePath: String
+
     init(url: URL, bookmark: Data? = nil) {
         self.workspaceURL = url
         self.bookmark = bookmark
@@ -35,6 +43,7 @@ class WorkspaceManager {
         // workspace URL itself so that comparisons are always against the
         // real filesystem location.
         self.resolvedWorkspacePath = url.resolvingSymlinksInPath().path
+        self.standardizedWorkspacePath = url.standardized.path
     }
 
     // MARK: - Security Scoped Access
@@ -134,10 +143,17 @@ class WorkspaceManager {
         let fullURL = workspaceURL.appendingPathComponent(cleaned).standardized
         let candidatePath = fullURL.path
 
-        // Prefix check — must use resolvedWorkspacePath + "/" to prevent
-        // /workspace-evil/… matching /workspace
-        guard candidatePath == resolvedWorkspacePath
-                || candidatePath.hasPrefix(resolvedWorkspacePath + "/") else {
+        // Prefix check — must match against the workspace path EITHER with
+        // symlinks resolved (e.g. /private/var/…) OR not (/var/…). Required
+        // because URL.standardized doesn't follow symlinks and Darwin's
+        // /var → /private/var symlink makes a single-anchor comparison fail
+        // every iOS UIDocumentPicker workspace. Use "+ /" suffix to prevent
+        // /workspace-evil/… matching /workspace.
+        let anchors = [resolvedWorkspacePath, standardizedWorkspacePath]
+        let matched = anchors.contains { anchor in
+            candidatePath == anchor || candidatePath.hasPrefix(anchor + "/")
+        }
+        guard matched else {
             throw WorkspaceError.pathOutsideWorkspace(relativePath)
         }
 
@@ -149,16 +165,21 @@ class WorkspaceManager {
     private func verifyResolvedPath(_ url: URL, relativePath: String) throws {
         // resolvingSymlinksInPath follows every symlink in every component
         let resolved = url.resolvingSymlinksInPath().path
+        let anchors = [resolvedWorkspacePath, standardizedWorkspacePath]
 
-        guard resolved == resolvedWorkspacePath
-                || resolved.hasPrefix(resolvedWorkspacePath + "/") else {
+        let matchedResolved = anchors.contains { anchor in
+            resolved == anchor || resolved.hasPrefix(anchor + "/")
+        }
+        guard matchedResolved else {
             throw WorkspaceError.symlinkOutsideWorkspace(relativePath)
         }
 
         // Double-check with NSString's method (uses realpath(3) underneath)
         let realpath = (url.path as NSString).resolvingSymlinksInPath
-        guard realpath == resolvedWorkspacePath
-                || realpath.hasPrefix(resolvedWorkspacePath + "/") else {
+        let matchedRealpath = anchors.contains { anchor in
+            realpath == anchor || realpath.hasPrefix(anchor + "/")
+        }
+        guard matchedRealpath else {
             throw WorkspaceError.symlinkOutsideWorkspace(relativePath)
         }
     }
@@ -169,14 +190,18 @@ class WorkspaceManager {
     private func verifyAncestorsAreConfined(_ url: URL, relativePath: String) throws {
         let fm = FileManager.default
         var current = url.deletingLastPathComponent().standardized
+        let anchors = [resolvedWorkspacePath, standardizedWorkspacePath]
+        let shortestAnchor = anchors.map { $0.count }.min() ?? 0
 
         // Walk up until we hit the workspace root or filesystem root
-        while current.path.count >= resolvedWorkspacePath.count {
+        while current.path.count >= shortestAnchor {
             if fm.fileExists(atPath: current.path) {
                 // This ancestor exists — verify it resolves inside workspace
                 let resolved = current.resolvingSymlinksInPath().path
-                guard resolved == resolvedWorkspacePath
-                        || resolved.hasPrefix(resolvedWorkspacePath + "/") else {
+                let matched = anchors.contains { anchor in
+                    resolved == anchor || resolved.hasPrefix(anchor + "/")
+                }
+                guard matched else {
                     throw WorkspaceError.symlinkOutsideWorkspace(relativePath)
                 }
                 // Once we've confirmed an existing ancestor is safe, ancestors
@@ -198,14 +223,21 @@ class WorkspaceManager {
     private func verifyAllComponentsConfined(_ url: URL) throws {
         let fm = FileManager.default
 
-        // Get the relative portion: strip the workspace prefix
+        // Get the relative portion: strip whichever workspace anchor prefix matches.
         let fullPath = url.standardized.path
-        guard fullPath.hasPrefix(resolvedWorkspacePath + "/") else { return }
-        let relative = String(fullPath.dropFirst(resolvedWorkspacePath.count + 1))
+        let anchor: String
+        if fullPath.hasPrefix(resolvedWorkspacePath + "/") {
+            anchor = resolvedWorkspacePath
+        } else if fullPath.hasPrefix(standardizedWorkspacePath + "/") {
+            anchor = standardizedWorkspacePath
+        } else {
+            return
+        }
+        let relative = String(fullPath.dropFirst(anchor.count + 1))
         let components = relative.split(separator: "/")
 
         // Check each prefix path
-        var buildPath = resolvedWorkspacePath
+        var buildPath = anchor
         for component in components {
             buildPath += "/\(component)"
 
@@ -224,8 +256,11 @@ class WorkspaceManager {
                     let resolvedDest = URL(fileURLWithPath: dest, relativeTo: URL(fileURLWithPath: parent))
                         .standardized.resolvingSymlinksInPath().path
 
-                    guard resolvedDest == resolvedWorkspacePath
-                            || resolvedDest.hasPrefix(resolvedWorkspacePath + "/") else {
+                    let anchors = [resolvedWorkspacePath, standardizedWorkspacePath]
+                    let matched = anchors.contains { a in
+                        resolvedDest == a || resolvedDest.hasPrefix(a + "/")
+                    }
+                    guard matched else {
                         throw WorkspaceError.symlinkOutsideWorkspace(
                             String(component)
                         )
@@ -235,8 +270,11 @@ class WorkspaceManager {
 
             // Also verify the cumulative resolved path
             let cumulativeResolved = URL(fileURLWithPath: buildPath).resolvingSymlinksInPath().path
-            guard cumulativeResolved == resolvedWorkspacePath
-                    || cumulativeResolved.hasPrefix(resolvedWorkspacePath + "/") else {
+            let anchors = [resolvedWorkspacePath, standardizedWorkspacePath]
+            let matched = anchors.contains { a in
+                cumulativeResolved == a || cumulativeResolved.hasPrefix(a + "/")
+            }
+            guard matched else {
                 throw WorkspaceError.symlinkOutsideWorkspace(
                     String(component)
                 )
@@ -339,7 +377,11 @@ class WorkspaceManager {
         // Verify the target path is still confined BEFORE moving the temp file into place
         // Re-resolve to catch any symlink substitution that occurred after initial validation
         let resolvedTarget = url.resolvingSymlinksInPath().path
-        guard resolvedTarget == resolvedWorkspacePath || resolvedTarget.hasPrefix(resolvedWorkspacePath + "/") else {
+        let writeAnchors = [resolvedWorkspacePath, standardizedWorkspacePath]
+        let writeMatched = writeAnchors.contains { a in
+            resolvedTarget == a || resolvedTarget.hasPrefix(a + "/")
+        }
+        guard writeMatched else {
             try? FileManager.default.removeItem(at: tempURL)
             throw WorkspaceError.symlinkOutsideWorkspace(relativePath)
         }

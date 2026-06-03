@@ -1212,17 +1212,39 @@ class CodeSessionManager: ObservableObject {
         - `rebase` (optional): "true" to use `--rebase` instead of merge
 
         ### browser_open
-        Navigate the in-app sandboxed browser to a URL. ONLY accepts loopback URLs
-        (http://127.0.0.1:..., http://localhost:..., http://[::1]:...). All other
-        hosts are silently rejected — the browser cannot reach the internet.
-        Useful for previewing static workspace artifacts or local dev servers.
-        {"tool": "browser_open", "url": "http://127.0.0.1:8000"}
-        {"tool": "browser_open", "url": "http://localhost:3000/about"}
-        - `url` (required): loopback URL to navigate to
+        Navigate the in-app sandboxed browser to a URL.
+
+        Allowed targets:
+          1. A workspace-relative path: "index.html", "/about.html", "src/page.html".
+             The local loopback server is auto-started against the first
+             workspace if it isn't running, and the path is served from disk.
+             This is the EASIEST way to preview a workspace artifact — DO NOT
+             pass file:// URLs (WKWebView rejects them).
+          2. Loopback URLs: http://127.0.0.1:PORT, http://localhost:PORT, http://[::1]:PORT.
+          3. Trusted-CDN URLs from the allow-list (jsdelivr, unpkg, cdnjs,
+             esm.sh, cdn.tailwindcss.com, code.jquery.com, googleapis, etc.).
+             For loading external libraries inside a loopback page.
+
+        {"tool": "browser_open", "url": "index.html"}                       // preferred — auto-serves from workspace
+        {"tool": "browser_open", "url": "/about.html"}                      // same
+        {"tool": "browser_open", "url": "http://127.0.0.1:8000"}            // explicit loopback
+        {"tool": "browser_open", "url": "http://localhost:3000/about"}      // dev server already running
+        {"tool": "browser_open", "url": "https://cdn.jsdelivr.net/npm/react@18"}  // CDN allowed
+        - `url` (required): workspace-relative path, loopback URL, or trusted CDN URL.
 
         ### browser_screenshot
-        Capture the current page in the sandboxed browser as a base64-encoded PNG,
-        returned as a markdown data-URL image. Auto-approved (read-only).
+        Capture the current page in the sandboxed browser as a PNG.
+        - The screenshot is **saved to disk and automatically attached to the
+          conversation as an image** — the user sees it inline in chat.
+        - If you are a vision-capable model (Claude, GPT-5, Gemini, Opus 4.x,
+          Sonnet 4.x, Grok-4.x, Gemma-4, Qwen-VL, etc.), the screenshot PNG
+          bytes are **passed to your NEXT turn as a real vision input**, NOT
+          just as text. Reason from the pixels you'll actually see, not from
+          the filename marker.
+        - You receive a SHORT confirmation string with the saved filename and
+          size. DO NOT re-emit the image bytes in your reply; the user can
+          already see it.
+        - Auto-approved (read-only).
         {"tool": "browser_screenshot"}
 
         ### browser_get_page_text
@@ -4143,24 +4165,160 @@ class CodeSessionManager: ObservableObject {
     // open internet.
 
     private func executeBrowserOpen(url: String) async throws -> String {
-        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        var requested = url.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 1. file:// URLs are blocked by WKWebView's loopback policy.
+        //    If the file:// path is INSIDE a workspace, convert it to a
+        //    relative path so the auto-start-server branch can serve it.
+        if requested.lowercased().hasPrefix("file://"),
+           let fileURL = URL(string: requested) {
+            let filePath = fileURL.path
+            for ws in workspaceURLs {
+                let wsPath = ws.path
+                if filePath == wsPath || filePath.hasPrefix(wsPath + "/") {
+                    let rel = filePath == wsPath
+                        ? ""
+                        : String(filePath.dropFirst(wsPath.count + 1))
+                    requested = "/" + rel
+                    break
+                }
+            }
+        }
+
+        // 2. Bare workspace-relative paths (e.g. "index.html", "/index.html",
+        //    "src/index.html"). Anything without a scheme is treated as a
+        //    workspace path and routed through the loopback server.
+        let lowered = requested.lowercased()
+        let hasScheme = lowered.hasPrefix("http://") || lowered.hasPrefix("https://")
+        let needsServer = !hasScheme
+
+        // 3. Auto-start the loopback server when we have a workspace and it
+        //    isn't already running. NWListener.start is async (the state
+        //    update handler fires .ready later), so we MUST wait for the
+        //    listener to actually bind before constructing the URL —
+        //    otherwise the very first browser_open after auto-start fails
+        //    while the listener is still spinning up.
+        let port: UInt16? = await {
+            let server = await MainActor.run { LocalHTTPServer.shared }
+            if await MainActor.run(body: { server.isRunning }) {
+                return await MainActor.run { server.boundPort }
+            }
+            guard let first = self.workspaceURLs.first else { return nil }
+            return await server.startAndWaitForReady(port: 0, servingRoot: first)
+        }()
+        if needsServer {
+            guard let port = port else {
+                return "[browser_open] could not start the loopback server. Add a workspace first (drop a folder onto the chat or use the Code Session sheet), then retry."
+            }
+            let path = requested.hasPrefix("/") ? requested : "/" + requested
+            requested = "http://127.0.0.1:\(port)\(path)"
+        }
+
+        let trimmed = requested
         let ok = await MainActor.run { SandboxedBrowserManager.shared.load(trimmed) }
         if !ok {
-            return "[browser_open] rejected: \(trimmed) is not a loopback URL. The sandboxed browser only loads http://127.0.0.1, http://localhost, or http://[::1]."
+            return "[browser_open] rejected: \(trimmed). Allowed: loopback (http://127.0.0.1, http://localhost, http://[::1]) and the trusted-CDN allow-list (jsdelivr, unpkg, cdnjs, esm.sh, tailwind, jquery, googleapis, etc.)."
         }
-        // Wait briefly for navigation to start producing useful state.
-        try await Task.sleep(nanoseconds: 300_000_000)
+        // Announce to any chat UI listening that the agent has navigated the
+        // sandboxed browser — ChatView auto-reveals the Browser sidebar panel
+        // on this so the user can see what the bot is looking at without
+        // having to manually toggle it on. UserInfo carries the loaded URL.
+        await MainActor.run {
+            NotificationCenter.default.post(
+                name: .ariAgentOpenedBrowser,
+                object: nil,
+                userInfo: ["url": trimmed]
+            )
+        }
+        // Wait until WebKit actually finishes loading the page before
+        // returning. Otherwise the very next tool call (often
+        // browser_screenshot) fires against a half-rendered page and the
+        // model ends up describing visuals that aren't actually there.
+        // `waitForPageLoad` is @MainActor + async; awaiting it directly
+        // hops to the main actor for the property reads.
+        await SandboxedBrowserManager.shared.waitForPageLoad()
         let title = await MainActor.run { SandboxedBrowserManager.shared.pageTitle }
         return "Loaded \(trimmed)" + (title.isEmpty ? "" : " — title: \(title)")
     }
 
     private func executeBrowserScreenshot() async throws -> String {
-        let base64 = await SandboxedBrowserManager.shared.screenshotPNGBase64()
-        guard let base64 = base64 else {
-            return "[browser_screenshot] failed: WebView could not produce a snapshot"
+        // Defensive: if a navigation is still mid-flight (common when the
+        // AI fires browser_open immediately followed by browser_screenshot),
+        // wait until WebKit finishes loading first. Otherwise the snapshot
+        // captures a blank or half-rendered page and the model invents
+        // content for it.
+        await SandboxedBrowserManager.shared.waitForPageLoad()
+
+        // Bound takeSnapshot — WKWebView can silently never call its
+        // completion handler if the webview isn't hosted in a window yet
+        // (e.g. user invoked browser_screenshot before opening the Code
+        // Session sheet). Wrap with a 5s timeout so the agentic loop
+        // surfaces a clear failure instead of hanging forever on
+        // "Running code session...".
+        let base64: String? = await withTaskGroup(of: String?.self) { group in
+            group.addTask { await SandboxedBrowserManager.shared.screenshotPNGBase64() }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
-        // Return as data URL — easy for the LLM to recognize and downstream
-        // markdown rendering to display inline.
+        guard let base64 = base64 else {
+            return "[browser_screenshot] failed: WebView could not produce a snapshot. Open the Code Session sidebar (which hosts the browser) before calling browser_screenshot, OR call browser_open first to load a page."
+        }
+        guard let pngData = Data(base64Encoded: base64) else {
+            return "[browser_screenshot] failed: produced base64 was not valid PNG data"
+        }
+
+        // Save the PNG to GeneratedImages and inject it as an assistant
+        // Message attachment so the screenshot persists in the conversation
+        // transcript instead of bloating the tool-result text with a
+        // multi-megabyte data URL.
+        let (filename, pageURL): (String?, String) = await MainActor.run {
+            let url = SandboxedBrowserManager.shared.currentURL
+            let isPrivate = self.activeConversationID.flatMap { convID in
+                ChatModel.shared.privateConversations.first(where: { $0.id == convID })
+            } != nil
+            do {
+                let name = try ImageEncryptionHelper.shared.saveGeneratedImage(
+                    data: pngData,
+                    isPrivate: isPrivate,
+                    userPrompt: "browser_screenshot of \(url.isEmpty ? "(no URL)" : url)",
+                    modelName: "Ari Sandboxed Browser"
+                )
+                return (name, url)
+            } catch {
+                print("⚠️ browser_screenshot: failed to persist PNG: \(error)")
+                return (nil, url)
+            }
+        }
+
+        if let filename = filename {
+            await MainActor.run {
+                guard let convID = self.activeConversationID,
+                      var conv = ChatModel.shared.conversations.first(where: { $0.id == convID })
+                        ?? ChatModel.shared.privateConversations.first(where: { $0.id == convID })
+                else { return }
+                var msg = Message(
+                    content: "🖼 Screenshot of \(pageURL.isEmpty ? "the sandboxed browser" : pageURL)",
+                    isCurrentUser: false
+                )
+                msg.imageFilename = filename
+                conv.messages.append(msg)
+                ChatModel.shared.update(conv)
+                if ChatModel.shared.current?.id == conv.id {
+                    ChatModel.shared.current = conv
+                }
+            }
+            let kb = max(1, pngData.count / 1024)
+            return "[screenshot saved: \(filename) (~\(kb) KB) — already attached to the conversation. Do not re-include the image data in your reply; the user can see it inline.]"
+        }
+
+        // Save failed — fall back to inline data URL so the AI still has
+        // SOMETHING visual to reason about. Downstream renderers (the
+        // DataURLImageProvider) will display it.
         return "![browser_screenshot](data:image/png;base64,\(base64))"
     }
 
@@ -4432,4 +4590,10 @@ extension Notification.Name {
     /// present a UIDocumentPicker (UIKit pickers can't be presented from a
     /// non-View context). The iOS CodeSessionView observes this.
     static let ariRequestWorkspacePickerIOS = Notification.Name("AriRequestWorkspacePickerIOS")
+
+    /// Posted when the agentic loop calls browser_open. ChatView listens
+    /// to auto-reveal the Browser panel of the code-session sidebar so the
+    /// user can see what the bot just navigated to.
+    /// userInfo: ["url": String]
+    static let ariAgentOpenedBrowser = Notification.Name("AriAgentOpenedBrowser")
 }
