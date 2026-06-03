@@ -139,6 +139,13 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            // Screenshot automation: show the demo conversation immediately with
+            // a no-model cloud Bot (skip the heavy MLX load) and no privacy blur.
+            if AriScreenshotMode.isActive {
+                if bot == nil { bot = Bot(nil, false, nil, false, forceCloudModel: true) }
+                showPrivacyBlur = false
+                return
+            }
             if bot == nil {
                 if useSelectedModel {
                     bot = Bot(nil, false, nil, false, forceCloudModel: true)

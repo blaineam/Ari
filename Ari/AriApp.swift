@@ -89,6 +89,21 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Screenshot automation: size the window to a clean 16:10 (1440×900 pt →
+        // 2880×1800 px Retina, the standard APP_DESKTOP size) and center it, then
+        // skip entitlement-dependent push registration. Demo UI needs nothing else.
+        if AriScreenshotMode.isActive {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if let w = NSApplication.shared.windows.first(where: { $0.isVisible }) {
+                    // Compact window so the UI is dense and the text reads large once
+                    // the window is scaled up to fill the App Store frame.
+                    w.setContentSize(NSSize(width: 1040, height: 700))
+                    w.center()
+                }
+            }
+            return
+        }
+
         // Register for silent push notifications (CloudKit signals)
         NSApplication.shared.registerForRemoteNotifications()
 
@@ -243,6 +258,13 @@ struct AriApp: App {
 
         // Track app launch for rating prompt
         AppStoreRatingManager.shared.incrementLaunchCount()
+
+        // Screenshot builds run unsigned with no iCloud/push entitlements. Skip every
+        // entitlement- or network-dependent service below — CloudKit (CKContainer init
+        // traps without the iCloud container entitlement), remote approval monitoring,
+        // and notification authorization (which pops a permission alert over the UI).
+        // The demo UI never needs any of them.
+        if AriScreenshotMode.isActive { return }
 
         #if os(macOS)
         // Initialize notification manager (sets UNUserNotificationCenter delegate) and

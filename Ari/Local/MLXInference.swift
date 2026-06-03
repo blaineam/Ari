@@ -8,12 +8,14 @@
 
 import Foundation
 import CoreImage
+#if !SCREENSHOT_BUILD
 import MLX
 import MLXRandom
 import MLXLLM
 import MLXVLM
 import MLXLMCommon
 import MLXHuggingFace
+#endif
 // `Hub` (from swift-transformers) is used directly by `downloadModel` below.
 // The `#hubDownloader()` macro from MLXHuggingFace looked clean but only
 // reported `Progress.fractionCompleted` per-file, which made multi-shard
@@ -136,6 +138,10 @@ enum MLXCrashGuard {
 
 // MARK: - MLX Inference Engine
 
+// The full MLX-backed inference engine is excluded from the no-MLX
+// `AriScreenshots` target. Nothing outside this file references it, and the
+// screenshot build never performs local inference.
+#if !SCREENSHOT_BUILD
 /// Core inference engine wrapping MLX Swift's MLXLLM/MLXVLM libraries
 /// Provides streaming text generation with support for both text and vision models
 @MainActor
@@ -186,7 +192,11 @@ public class MLXInferenceEngine: ObservableObject {
         // mlx-swift-lm 3.x: loadContainer takes (from: URL, using: TokenizerLoader).
         // We hand it the model directory directly; the macro produces a
         // TokenizerLoader backed by swift-transformers' AutoTokenizer.
+#if !SCREENSHOT_BUILD
         let tokenizerLoader = #huggingFaceTokenizerLoader()
+#else
+        let tokenizerLoader = AriScreenshotTokenizerLoader()
+#endif
         let configuration = ModelConfiguration(directory: modelURL)
 
         if isVLM {
@@ -209,7 +219,11 @@ public class MLXInferenceEngine: ObservableObject {
 
         print("🔄 [MLX] Loading model from repo: \(repoID), isVLM: \(isVLM)")
 
+#if !SCREENSHOT_BUILD
         let tokenizerLoader = #huggingFaceTokenizerLoader()
+#else
+        let tokenizerLoader = AriScreenshotTokenizerLoader()
+#endif
         let repoURL = URL(fileURLWithPath: repoID)
         let configuration = ModelConfiguration(directory: repoURL)
 
@@ -490,6 +504,7 @@ public class MLXInferenceEngine: ObservableObject {
         generationTask = nil
     }
 }
+#endif
 
 // MARK: - Errors
 

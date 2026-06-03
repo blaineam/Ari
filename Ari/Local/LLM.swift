@@ -1,5 +1,6 @@
 import Foundation
 import CoreImage
+#if !SCREENSHOT_BUILD
 import MLX
 import MLXRandom
 import MLXLLM
@@ -10,6 +11,7 @@ import MLXHuggingFace
 // types — `#huggingFaceTokenizerLoader()` expands at the call site into code
 // that calls `Tokenizers.AutoTokenizer`, so the module must be in scope here.
 import Tokenizers
+#endif
 
 #if os(iOS)
 import UIKit
@@ -679,6 +681,9 @@ open class LLM: ObservableObject {
         isVLMHint: Bool,
         cacheKey: String
     ) async -> ModelContainer? {
+        #if SCREENSHOT_BUILD
+        return nil
+        #else
         var actualPath = modelPath
         let isGGUF = actualPath.hasSuffix(".gguf")
         let loadLog = NSHomeDirectory() + "/ari_model_load.log"
@@ -715,7 +720,11 @@ open class LLM: ObservableObject {
         // `#huggingFaceTokenizerLoader()` macro produces a TokenizerLoader
         // backed by swift-transformers' AutoTokenizer.
         let loadDirectory = isGGUF ? resolvedURL.deletingLastPathComponent() : resolvedURL
+        #if !SCREENSHOT_BUILD
         let tokenizerLoader = #huggingFaceTokenizerLoader()
+        #else
+        let tokenizerLoader = AriScreenshotTokenizerLoader()
+        #endif
 
         try? "Loading model: isVLMHint=\(isVLMHint), path=\(actualPath)\n".write(toFile: loadLog, atomically: true, encoding: .utf8)
         print("🔄 [MLX] Loading model: \(actualPath), isVLM hint: \(isVLMHint)")
@@ -796,6 +805,7 @@ open class LLM: ObservableObject {
         print("📊 [MLX mem] post-load active=\(snap.activeMemory / 1024 / 1024)MB peak=\(snap.peakMemory / 1024 / 1024)MB cache=\(snap.cacheMemory / 1024 / 1024)MB")
 
         return container
+        #endif
     }
 
 
@@ -1320,6 +1330,9 @@ open class LLM: ObservableObject {
         self.shouldContinuePredicting = true
         self.clearRepetitionTracking()
 
+        #if SCREENSHOT_BUILD
+        return AsyncStream { $0.finish() }
+        #else
         return AsyncStream { continuation in
             Task { [weak self] in
                 // Wait for model loading to complete before accessing the container
@@ -1464,6 +1477,7 @@ open class LLM: ObservableObject {
                 continuation.finish()
             }
         }
+        #endif
     }
 
     private var input: String = ""
@@ -1774,6 +1788,7 @@ open class LLM: ObservableObject {
 
         nonisolated(unsafe) var generatedOutput = ""
 
+        #if !SCREENSHOT_BUILD
         do {
             // Build chat messages with image for VLM
             guard let ciImage = CIImage(data: imageData) else {
@@ -1851,6 +1866,7 @@ open class LLM: ObservableObject {
                 generatedOutput = "Error: \(error.localizedDescription)"
             }
         }
+        #endif
 
         guard !Task.isCancelled else { return }
 
@@ -2319,3 +2335,26 @@ private extension String {
         return String(content[Range(match.range, in: content)!])
     }
 }
+
+// MARK: - Screenshot-build MLX shims
+//
+// Opaque stand-ins for the two MLX types that appear in `LLM`'s stored-property
+// and method signatures (`ModelContainer`, `Memory`). Every real MLX *call site*
+// is excluded from the screenshot build via `#if !SCREENSHOT_BUILD`, so these
+// are only ever used to satisfy the type checker — never exercised at runtime.
+// Entirely invisible to the shipping Ari build: `SCREENSHOT_BUILD` is defined
+// only for the `AriScreenshots` target, where MLX is not linked.
+#if SCREENSHOT_BUILD
+final class ModelContainer {}
+
+enum Memory {
+    struct Snapshot {
+        var activeMemory = 0
+        var peakMemory = 0
+        var cacheMemory = 0
+    }
+    static var cacheLimit = 0
+    static func clearCache() {}
+    static func snapshot() -> Snapshot { Snapshot() }
+}
+#endif

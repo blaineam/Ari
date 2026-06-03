@@ -942,6 +942,19 @@ struct ChatView: View {
             }
         }
         .onAppear {
+            // Screenshot automation: route to the requested scene once the UI settles.
+            // Sheets/drawer are driven by their existing @State so the real views render.
+            if AriScreenshotMode.isActive {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    switch AriScreenshotMode.scene {
+                    case "sidebar":          isDrawerOpen = true
+                    case "model-management": showingModelDownload = true
+                    case "api-settings":     showingAPISettings = true
+                    default:                 break // chat / image / vision render inline
+                    }
+                }
+            }
+
             // ChatModel loads automatically in init, don't reload here
             setupInitialState()
             setupVoiceManager()

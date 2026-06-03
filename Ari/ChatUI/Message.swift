@@ -191,6 +191,7 @@ struct Message: Identifiable, Hashable, Codable {
     // Helper method to get the correct subdirectory based on privacy flag
     func getImageURL(isPrivate: Bool) -> URL? {
         guard let filename = imageFilename else { return remoteImageURL }
+        if filename.hasPrefix("\(ariScreenshotAssetScheme)://") { return URL(string: filename) }
         guard let docsDir = Self.getDocumentsDirectory() else { return nil }
         let subdirectory = isPrivate ? "PrivateGeneratedImages" : "GeneratedImages"
         return docsDir.appendingPathComponent(subdirectory).appendingPathComponent(filename)
@@ -198,12 +199,17 @@ struct Message: Identifiable, Hashable, Codable {
 
     func getUserImageURL(isPrivate: Bool) -> URL? {
         guard let filename = userImageFilename else { return nil }
+        if filename.hasPrefix("\(ariScreenshotAssetScheme)://") { return URL(string: filename) }
         guard let docsDir = Self.getDocumentsDirectory() else { return nil }
         let subdirectory = isPrivate ? "PrivateUserImages" : "UserImages"
         return docsDir.appendingPathComponent(subdirectory).appendingPathComponent(filename)
     }
 
     func getUserImageURLs(isPrivate: Bool) -> [URL]? {
+        if let filename = userImageFilename, filename.hasPrefix("\(ariScreenshotAssetScheme)://"),
+           let u = URL(string: filename) {
+            return [u]
+        }
         if let filenames = userImageFilenames, !filenames.isEmpty {
             guard let docsDir = Self.getDocumentsDirectory() else { return nil }
             let subdirectory = isPrivate ? "PrivateUserImages" : "UserImages"
@@ -479,3 +485,69 @@ enum DataSource {
         Message(content: "I'm an Al language model called Ari, here to assist and answer your questions to the best of my abilities. I'm designed to provide helpful and informative responses based on the input that you provide. Feel free to ask me anything!", isCurrentUser: false),
     ]
 }
+
+// MARK: - Screenshot automation (gated; inert in normal use)
+
+/// App Store screenshot automation. When `-AriScreenshotMode` is passed (or the
+/// `AriScreenshotMode` default is set), the app shows canned demo conversations
+/// and never reads real/iCloud data, runs live MLX inference, or touches
+/// Keychain/API keys. `-AriScreenshotScene <name>` selects the scene.
+enum AriScreenshotMode {
+    static let isActive: Bool = {
+        ProcessInfo.processInfo.arguments.contains("-AriScreenshotMode")
+            || UserDefaults.standard.bool(forKey: "AriScreenshotMode")
+    }()
+
+    static var scene: String {
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-AriScreenshotScene"), i + 1 < args.count {
+            return args[i + 1]
+        }
+        return UserDefaults.standard.string(forKey: "AriScreenshotScene") ?? "chat"
+    }
+}
+
+/// Canned, entirely fictional demo conversations for screenshots.
+enum AriDemoData {
+    static func conversation(for scene: String) -> Conversation {
+        var convo = Conversation()
+        switch scene {
+        case "image":
+            convo.title = "Image Generation"
+            convo.messages = [
+                Message(content: "How can I help?", isCurrentUser: false),
+                Message(content: "Generate an image of an owl in a wizard outfit", isCurrentUser: true),
+                imageMessage(content: "Image generated and saved successfully!", asset: "demo-owl-wizard")
+            ]
+        case "vision":
+            convo.title = "Vision Input"
+            convo.messages = [
+                Message(content: "How can I help?", isCurrentUser: false),
+                imageMessage(content: "What is significant about this bird, what makes its species unique?",
+                             asset: "demo-barn-owl", isCurrentUser: true),
+                Message(content: "This is a Barn Owl (Tyto alba). A few things make it stand out:\n\n• Global range: one of the most widespread birds on Earth.\n• Heart-shaped facial disc that funnels faint sounds to its ears.\n• Silent flight: specialised feathers muffle the air so prey rarely hears it.\n• Voice: a long, eerie screech instead of a hoot.\n\nIt's also a famously effective natural rodent controller.",
+                        isCurrentUser: false)
+            ]
+        default: // "chat" — fresh home state (greeting + suggestion chips)
+            convo.title = "New Chat"
+            convo.messages = [Message(content: "How can I help?", isCurrentUser: false)]
+        }
+        return convo
+    }
+
+    private static func imageMessage(content: String, asset: String, isCurrentUser: Bool = false) -> Message {
+        var m = Message(content: content, isCurrentUser: isCurrentUser)
+        // User-attached images render via the user-image path (getUserImageURLs);
+        // AI-generated images via the generated-image path (getImageURL).
+        if isCurrentUser {
+            m.userImageFilename = "screenshot-asset://\(asset)"
+        } else {
+            m.imageFilename = "screenshot-asset://\(asset)"
+        }
+        return m
+    }
+}
+
+/// Asset-catalog scheme used by screenshot demo data so canned images load from
+/// the bundle instead of the documents directory. `LocalImageView` resolves it.
+let ariScreenshotAssetScheme = "screenshot-asset"

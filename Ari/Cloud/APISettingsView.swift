@@ -78,7 +78,7 @@ struct APISettingsViewiOS: View {
     var body: some View {
         NavigationView {
             Form {
-                Text("Use this page to enter your own API Credentials for your own AI Provider Accounts. Ari Helper does not collect any data from you. Using cloud and networked models makes connections to these services directly. Using this frature does not unlock any additional functionality that cannot be achieved with free and open source models through local, ollama, or draw things models.")
+                Text("Use this page to enter your own API Credentials for your own AI Provider Accounts. Ari Helper does not collect any data from you. Using cloud and networked models makes connections to these services directly. Using this feature does not unlock any additional functionality that cannot be achieved with free and open source models through local, Ollama, or Draw Things models.")
                 Section(header:
                     HStack {
                         Image(systemName: "brain.head.profile")

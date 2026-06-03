@@ -98,3 +98,6 @@ iOSInjectionProject/
 # Bundled MLX model weights (too large for git)
 Ari/Local/gemma-4-e2b-it-4bit/
 *.safetensors
+.build-screenshots-iphone/
+.build-screenshots-mac/
+default.profraw

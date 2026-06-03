@@ -8,7 +8,9 @@
 import Foundation
 import SwiftUI
 import Combine
+#if !SCREENSHOT_BUILD
 import MLX
+#endif
 
 private extension String {
     func append(toFile path: String) throws {

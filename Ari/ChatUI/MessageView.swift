@@ -81,6 +81,18 @@ struct LocalImageView: View {
             }
         }
         .onAppear {
+            // Screenshot demo data: resolve `screenshot-asset://<name>` to a bundled
+            // asset-catalog image so canned image/vision scenes render real artwork.
+            if url.scheme == ariScreenshotAssetScheme {
+                let name = url.host ?? url.lastPathComponent
+                #if os(macOS)
+                if let img = NSImage(named: name) { self.loadedImage = Image(nsImage: img) }
+                #else
+                if let img = UIImage(named: name) { self.loadedImage = Image(uiImage: img) }
+                #endif
+                self.isLoading = false
+                return
+            }
             // Fast path: serve from cache with no loading flash.
             if let cached = Self.imageCache.object(forKey: cacheKey) {
                 #if os(macOS)
@@ -573,7 +585,7 @@ struct MessageView: View {
                 if userImageURLs.count == 1 {
                     // Single image - use existing layout
                     let userImageURL = userImageURLs[0]
-                    if userImageURL.isFileURL {
+                    if userImageURL.isFileURL || userImageURL.scheme == ariScreenshotAssetScheme {
                         LocalImageView(
                             url: userImageURL,
                             width: 200,
@@ -636,7 +648,7 @@ struct MessageView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(Array(userImageURLs.enumerated()), id: \.offset) { index, userImageURL in
-                                if userImageURL.isFileURL {
+                                if userImageURL.isFileURL || userImageURL.scheme == ariScreenshotAssetScheme {
                                     LocalImageView(
                                         url: userImageURL,
                                         width: 120,
@@ -727,7 +739,7 @@ struct MessageView: View {
             if let imageURL = currentMessage.getImageURL(isPrivate: isPrivate) {
                 VStack(alignment: .leading, spacing: 8) {
                     // For local files, use LocalImageView for proper iCloud handling
-                    if imageURL.isFileURL {
+                    if imageURL.isFileURL || imageURL.scheme == ariScreenshotAssetScheme {
                         LocalImageView(
                             url: imageURL,
                             width: 250,

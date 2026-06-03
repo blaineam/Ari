@@ -335,6 +335,16 @@ class ChatModel: ObservableObject {
 
     /// Load conversations asynchronously, keeping the main thread free
     func loadConversationsAsync() async {
+        // Screenshot automation: never read real/iCloud conversations — stage the
+        // canned demo conversation for the requested scene.
+        if AriScreenshotMode.isActive {
+            let convo = AriDemoData.conversation(for: AriScreenshotMode.scene)
+            await MainActor.run {
+                self.conversations = [convo]
+                self.current = convo
+            }
+            return
+        }
         // Do all file I/O on background queue
         let result: (regular: [Conversation], private_: [Conversation], isPerFile: Bool) = await withCheckedContinuation { continuation in
             fileIOQueue.async { [self] in
@@ -493,6 +503,7 @@ class ChatModel: ObservableObject {
 
     /// Reloads conversations from iCloud after URL resolution (fixes race condition)
     private func reloadFromiCloudIfNeeded() {
+        if AriScreenshotMode.isActive { return }   // never pull real iCloud data in screenshot mode
         print("☁️ iCloud URL resolved - checking if reload needed...")
 
         // Re-run full async load which will now pick up the iCloud directory
