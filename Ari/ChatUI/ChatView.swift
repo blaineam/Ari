@@ -560,6 +560,85 @@ struct AriMessageMediaItem: MediaItem {
     }
 }
 
+/// Dedicated subview for the in-flight MLX download status pill.
+/// Owns its own @ObservedObject on the downloader singleton so download
+/// progress publishes only re-render this small row, not the whole
+/// ChatView body (which observes 7+ other singletons). Hiding when empty
+/// returns EmptyView, so it costs nothing when no download is active.
+private struct MLXDownloadStatusPill: View {
+    let openModelManagement: () -> Void
+    @ObservedObject private var downloader = MLXModelDownloader.shared
+
+    var body: some View {
+        let downloads = downloader.activeDownloads.sorted(by: { $0.key < $1.key })
+        if downloads.isEmpty {
+            EmptyView()
+        } else {
+            Button(action: openModelManagement) {
+                VStack(spacing: 4) {
+                    ForEach(downloads, id: \.key) { entry in
+                        row(modelName: entry.key, progress: entry.value)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule()
+                        .fill(Color.accentColor.opacity(0.08))
+                        .overlay(Capsule().stroke(Color.accentColor.opacity(0.18), lineWidth: 0.5))
+                )
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private func row(modelName: String, progress: Double) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 11))
+                .foregroundColor(.accentColor)
+            Text(modelName)
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            ProgressView(value: progress)
+                .progressViewStyle(.linear)
+                .animation(.linear(duration: 0.6), value: progress)
+                .frame(maxWidth: 140)
+            Text(String(format: "%.1f%%", progress * 100))
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(.secondary)
+                .frame(width: 44, alignment: .trailing)
+            if let bps = downloader.activeDownloadSpeeds[modelName], bps > 0 {
+                Text(rateString(bps))
+                    .font(.system(size: 9))
+                    .foregroundColor(.secondary.opacity(0.7))
+                    .frame(width: 60, alignment: .trailing)
+            }
+            Button {
+                downloader.cancelDownload(modelName)
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// Pinned-MB/s display — keeps unit from bouncing B/s↔KB/s↔MB/s.
+    private func rateString(_ bps: Double) -> String {
+        guard bps > 0, bps.isFinite else { return "" }
+        let mb = bps / (1024.0 * 1024.0)
+        if mb >= 100 { return String(format: "%.0f MB/s", mb) }
+        if mb >= 1 { return String(format: "%.1f MB/s", mb) }
+        return String(format: "%.2f MB/s", mb)
+    }
+}
+
 /// Lock-protected boolean used to make sure only the FIRST candidate type
 /// identifier in the folder-drop race actually adds the workspace.
 /// Multiple `loadItem` callbacks may all resolve to the same directory at
@@ -591,10 +670,6 @@ private struct MessagesBottomVisiblePreferenceKey: PreferenceKey {
 
 struct ChatView: View {
     @ObservedObject var chatModel: ChatModel = ChatModel.shared
-    /// Shared MLX downloader — observed so the chat header pill auto-updates
-    /// when downloads kicked off from Model Management make progress, even
-    /// after that sheet has been dismissed.
-    @ObservedObject var mlxDownloader: MLXModelDownloader = MLXModelDownloader.shared
     @ObservedObject var bot: Bot
     @StateObject var remoteCodeSessionMonitor = RemoteCodeSessionMonitor()
     @Environment(\.scenePhase) private var scenePhase
@@ -3073,15 +3148,17 @@ struct ChatView: View {
                     }
                     #endif
 
+                    // macOS-only: GeometryReader on the bottom anchor +
+                    // PreferenceKey wire feed the floating jump-to-bottom
+                    // button. On iOS this fires on every layout pass during
+                    // streaming and the cumulative cost was making the chat
+                    // visibly lag — iOS users typically scroll directly, so
+                    // skip the feature there entirely.
+                    #if os(macOS)
                     Color.clear
                         .frame(height: 1)
                         .id("bottom")
                         .background(
-                            // GeometryReader on the bottom anchor reports
-                            // whether it sits within the scroll viewport.
-                            // .named("messagesScrollContainer") below scopes
-                            // the coordinate space so frame.maxY is relative
-                            // to the visible area, not the global window.
                             GeometryReader { geo in
                                 let containerHeight = geo.bounds(of: .named("messagesScrollContainer"))?.height ?? .infinity
                                 let anchorMaxY = geo.frame(in: .named("messagesScrollContainer")).maxY
@@ -3094,6 +3171,11 @@ struct ChatView: View {
                                 )
                             }
                         )
+                    #else
+                    Color.clear
+                        .frame(height: 1)
+                        .id("bottom")
+                    #endif
                 }
                 .onAppear {
                     scrollToBottom(with: proxy)
@@ -4387,77 +4469,18 @@ struct ChatView: View {
         chatModel.current?.remoteDispatchTargetDeviceID != DeviceIdentification.deviceID
     }
 
-    /// Persistent indicator for in-flight MLX model downloads. Visible in
-    /// the chat above the input whenever any downloads are running, so the
-    /// user doesn't lose visibility after dismissing Model Management.
-    /// Tap → opens the Model Management sheet.
-    @ViewBuilder
+    /// Persistent indicator for in-flight MLX model downloads. Renders as
+    /// the dedicated MLXDownloadStatusPill subview so the @ObservedObject
+    /// hookup to MLXModelDownloader.shared stays SCOPED to this row only.
+    /// Previously this lived on ChatView itself, which meant EVERY
+    /// download-progress publish (5+ Hz during an active download, plus
+    /// every speed sample) re-evaluated the whole chat body — taps on the
+    /// cog menu, conversation menu, and model picker felt sluggish on iOS
+    /// because the body churn was constant.
     private var mlxDownloadStatusBar: some View {
-        let downloads = mlxDownloader.activeDownloads.sorted(by: { $0.key < $1.key })
-        if !downloads.isEmpty {
-            Button {
-                showingModelDownload = true
-            } label: {
-                VStack(spacing: 4) {
-                    ForEach(downloads, id: \.key) { entry in
-                        let modelName = entry.key
-                        let progress = entry.value
-                        HStack(spacing: 8) {
-                            Image(systemName: "arrow.down.circle.fill")
-                                .font(.system(size: 11))
-                                .foregroundColor(.accentColor)
-                            Text(modelName)
-                                .font(.system(size: 11, weight: .semibold))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            ProgressView(value: progress)
-                                .progressViewStyle(.linear)
-                                .animation(.linear(duration: 0.6), value: progress)
-                                .frame(maxWidth: 140)
-                            Text(String(format: "%.1f%%", progress * 100))
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundColor(.secondary)
-                                .frame(width: 44, alignment: .trailing)
-                            if let bps = mlxDownloader.activeDownloadSpeeds[modelName], bps > 0 {
-                                Text(mlxDownloadStatusRateString(bps))
-                                    .font(.system(size: 9))
-                                    .foregroundColor(.secondary.opacity(0.7))
-                                    .frame(width: 60, alignment: .trailing)
-                            }
-                            Button {
-                                mlxDownloader.cancelDownload(modelName)
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Cancel download")
-                        }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    Capsule()
-                        .fill(Color.accentColor.opacity(0.08))
-                        .overlay(Capsule().stroke(Color.accentColor.opacity(0.18), lineWidth: 0.5))
-                )
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    /// Pinned-MB/s display used by mlxDownloadStatusBar — keeps the unit
-    /// from bouncing between B/s ↔ KB/s ↔ MB/s.
-    private func mlxDownloadStatusRateString(_ bps: Double) -> String {
-        guard bps > 0, bps.isFinite else { return "" }
-        let mb = bps / (1024.0 * 1024.0)
-        if mb >= 100 { return String(format: "%.0f MB/s", mb) }
-        if mb >= 1 { return String(format: "%.1f MB/s", mb) }
-        return String(format: "%.2f MB/s", mb)
+        MLXDownloadStatusPill(openModelManagement: {
+            showingModelDownload = true
+        })
     }
 
     @ViewBuilder
