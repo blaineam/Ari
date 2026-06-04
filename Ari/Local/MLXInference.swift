@@ -1292,6 +1292,12 @@ final class HFRepoDownloader: NSObject, URLSessionDownloadDelegate, @unchecked S
     private var lastSampleBytes: Int64 = 0
     private var pending: [Int: CheckedContinuation<URL, Error>] = [:]
     private var destinations: [Int: URL] = [:]
+    /// The URLSessionDownloadTask currently in flight. Tracked so a Swift
+    /// Task cancellation (from the user tapping Cancel) can propagate down
+    /// to the URLSession layer — `withCheckedThrowingContinuation` alone
+    /// won't deliver cancellation, the multi-GB shard would keep streaming
+    /// until done. Files download serially so a single slot is enough.
+    private var currentURLTask: URLSessionDownloadTask?
 
     init(onProgress: @escaping ProgressCallback) {
         self.onProgress = onProgress
@@ -1335,14 +1341,45 @@ final class HFRepoDownloader: NSObject, URLSessionDownloadDelegate, @unchecked S
         if let hfToken = hfToken, !hfToken.isEmpty {
             request.setValue("Bearer \(hfToken)", forHTTPHeaderField: "Authorization")
         }
-        let tempURL: URL = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
-            let task = session.downloadTask(with: request)
-            lock.lock()
-            pending[task.taskIdentifier] = continuation
-            destinations[task.taskIdentifier] = file.destination
-            lock.unlock()
-            task.resume()
-        }
+        // withTaskCancellationHandler bridges Swift Task cancellation down to
+        // the URLSession layer. Without it, the user tapping Cancel only
+        // sets the Swift Task's cancellation bit — the multi-GB shard would
+        // keep streaming until done because the awaiting continuation can't
+        // know its parent Task was cancelled. The onCancel handler grabs
+        // currentURLTask under the lock and calls .cancel() on it, which
+        // delivers URLError.cancelled to didCompleteWithError → continuation
+        // throw → propagates up as URLError.cancelled (already handled by
+        // downloadModel's catch).
+        let tempURL: URL = try await withTaskCancellationHandler(
+            operation: {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
+                    let task = session.downloadTask(with: request)
+                    lock.lock()
+                    pending[task.taskIdentifier] = continuation
+                    destinations[task.taskIdentifier] = file.destination
+                    currentURLTask = task
+                    lock.unlock()
+                    // If cancellation arrived between Task creation and our
+                    // registration, cancel immediately so the delegate fires
+                    // didCompleteWithError instead of running the full shard.
+                    if Task.isCancelled {
+                        task.cancel()
+                    } else {
+                        task.resume()
+                    }
+                }
+            },
+            onCancel: { [self] in
+                self.lock.lock()
+                let task = self.currentURLTask
+                self.lock.unlock()
+                task?.cancel()
+            }
+        )
+        // Clear the in-flight slot now that this file finished or threw.
+        lock.lock()
+        currentURLTask = nil
+        lock.unlock()
         // Move the system temp file into our destination atomically.
         try FileManager.default.createDirectory(at: file.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         if FileManager.default.fileExists(atPath: file.destination.path) {
