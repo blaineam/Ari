@@ -1,0 +1,115 @@
+# Ari — App Store metadata
+
+<!-- Pulled from App Store Connect. Edit, then: rocket meta Ari -->
+
+## name
+Ari Helper
+
+## subtitle
+Private & Offline AI Assistant
+
+## description
+Introducing Ari - Your Easy-to-Use AI Assistant!
+
+Meet Ari, your personal AI assistant, right on your device! Similar to ChatGPT-5 and other popular AI assistants, Ari operates entirely offline, meaning no need for an internet connection. 
+
+Your privacy is our priority – Ari doesn't collect any of your personal data.
+
+Ari can be initiated anywhere thanks to Siri and App Intents:
+1. Simply activate Siri and say "Ask Ari" 
+2. then Siri will ask you for your question. 
+3. A few moments later Ari will relay its answer over Siri.
+
+Enjoy the convenience of Ari's built-in Text-to-Speech feature, utilizing your device's default voice or the premium Ava Voice for an even better experience.
+
+Copying responses is a breeze with Ari – simply long-press any message within the app.
+
+You can Retry a prompt by long pressing any message you sent the AI even across models.
+
+Ari also supports code syntax highlighting and copying of single code blocks in its AI responses.
+
+Want to jump between conversations you've had with Ari, Now you can with the Previous Chats menu that syncs your conversation history with other apple devices connected to your iCloud Drive.
+
+You can now download and run additional .gguf models in addition to the already bundled local model. There are a few tested models with simple download buttons, or you can paste a url to a specific model you want to use.
+
+Ari can even interact with self hosted models from Ollama running on your Mac or Generate Images with DrawThings over gRPC.
+
+In addition to local and self hosted privacy focused models, Ari can also communicate with a handful of models in the cloud by making use of each clouds api with your own supplied api keys for the services you want to use.
+
+The supported clouds are:
+
+OpenAI:
+GPT-5.5
+GPT-5.4 Pro
+GPT-5.4
+GPT-5.2 Pro
+GPT-5.2
+GPT-5.1
+GPT-5
+GPT-5 Mini
+GPT-5 Nano
+GPT Image 1.5
+GPT Image 1
+
+Grok (xAI):
+Grok Imagine Image
+Grok Imagine Image (Quality)
+Grok Imagine Video
+Grok 4.3
+Grok 4.20 (Reasoning)
+Grok 4.20 (Non-Reasoning)
+Grok 4.20 Multi-Agent
+
+Anthropic Claude:
+Claude Opus 4.7
+Claude Opus 4.6
+Claude Sonnet 4.6
+Claude Sonnet 4.5
+Claude Opus 4.5
+Claude Opus 4.1
+Claude Haiku 4.5
+
+Google Gemini:
+Gemini 3.1 Pro (Preview)
+Gemini 3 Flash (Preview)
+Gemini 3.1 Flash Lite
+Gemini 3 Pro Image (Preview)
+Imagen 4
+Gemini 2.5 Pro
+Gemini 2.5 Flash
+Gemini 2.5 Flash Lite
+Veo 3.1 (Video)
+
+AWS Bedrock models.
+
+For cloud models that support image input, those models can be fed images from the Choose Photo main menu option now for multimodal support.
+
+You can also import text document like source code files into a prompt so the ai can analyze them. this works for any text input models.
+
+Any time you start interacting with a cloud AI model a privacy prompt is shown to remind you sending data to a cloud provider is subject to that cloud providers privacy policy and terms of service.
+
+Note: Because Ari now syncs via iCloud, to ensure your conversations remain privately yours and fully encrypted, Please ensure you enable Advanced Data Protection in your Device's iCloud settings. Failure to enable this feature simply means your conversations with Ari are not fully encrypted but still are only accessible to those who have access to your iCloud account.
+
+Powered by Gemma 4 2B LLM, an open-source technology from HuggingFace(Google), ensuring top-notch performance and reliability.
+
+Download Ari now and experience the simplicity and efficiency of having an AI assistant at your fingertips!
+
+## keywords
+GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, api, private llm
+
+## promotional_text
+One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
+
+## whats_new
+5.4.0 is a major step up for agentic coding. The AI can now drive a sandboxed in-app browser, take screenshots of your local dev server, edit files between turns in a TreeSitter-powered editor, and run real git operations via libgit2 — including push and pull with your saved Personal Access Token, in-memory anonymous remotes so no token ever lands in your .git/config, plus stash, amend, and force push.
+
+Local model downloads also got a polish pass. Multi-shard MLX repos finally show smooth byte-accurate progress instead of the old staircase. Add a Hugging Face token to unlock gated models like Gemma. Cancel + retry buttons on every in-flight download, with proper partial-file cleanup.
+
+## marketing_url
+https://wemiller.com/apps/ari-helper/
+
+## support_url
+https://wemiller.com
+
+## privacy_policy_url
+https://wemiller.com/privacy/
