@@ -6,6 +6,7 @@ import Security
 // MARK: - Model Selection State
 enum ModelProvider: String, CaseIterable, Codable {
     case local = "Local"
+    case appleIntelligence = "Apple Intelligence"
     case openai = "OpenAI"
     case anthropic = "Anthropic"
     case grok = "Grok"
@@ -16,9 +17,10 @@ enum ModelProvider: String, CaseIterable, Codable {
 
     /// Whether this provider is considered "private" (data never leaves user-controlled infrastructure).
     /// Used by Fortress Mode to determine which providers are allowed.
+    /// Apple Intelligence runs the system foundation model on-device, so it qualifies.
     var isPrivateProvider: Bool {
         switch self {
-        case .local, .ollama, .drawThings, .bedrock:
+        case .local, .appleIntelligence, .ollama, .drawThings, .bedrock:
             return true
         case .openai, .anthropic, .grok, .gemini:
             return false

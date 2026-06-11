@@ -5,6 +5,7 @@
 //  Fortress Mode prevents the app from communicating with third-party cloud AI providers.
 //  When enabled, only privacy-preserving providers are allowed:
 //  - Local (on-device MLX models)
+//  - Apple Intelligence (on-device system foundation model)
 //  - Ollama (self-hosted)
 //  - Draw Things (self-hosted)
 //  - AWS Bedrock (user's own AWS account, including GovCloud)
@@ -93,13 +94,13 @@ final class FortressMode: ObservableObject {
     /// Get a user-facing message explaining why a provider is blocked
     func blockedMessage(for provider: ModelProvider) -> String {
         if isAdminLocked {
-            return "**Fortress Mode is active (admin-enforced).**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. Only local models, Ollama, Draw Things, and AWS Bedrock are allowed.\n\nContact your system administrator to change this setting."
+            return "**Fortress Mode is active (admin-enforced).**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. Only local models, Apple Intelligence, Ollama, Draw Things, and AWS Bedrock are allowed.\n\nContact your system administrator to change this setting."
         }
-        return "**Fortress Mode is active.**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. Only local models, Ollama, Draw Things, and AWS Bedrock are allowed.\n\nYou can disable Fortress Mode in Settings → API Settings."
+        return "**Fortress Mode is active.**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. Only local models, Apple Intelligence, Ollama, Draw Things, and AWS Bedrock are allowed.\n\nYou can disable Fortress Mode in Settings → API Settings."
     }
 
     /// Get the list of allowed providers in fortress mode
-    static let allowedProviders: [ModelProvider] = [.local, .ollama, .drawThings, .bedrock]
+    static let allowedProviders: [ModelProvider] = [.local, .appleIntelligence, .ollama, .drawThings, .bedrock]
 
     /// Filters available Bedrock regions based on fortress mode settings
     func allowedBedrockRegions() -> [AWSBedrockRegion] {

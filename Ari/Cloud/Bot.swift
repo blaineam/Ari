@@ -126,9 +126,11 @@ class Bot: LLM {
         providerLock.lock()
         defer { providerLock.unlock() }
 
-        // Cloud providers can handle unlimited parallel requests
+        // Cloud providers can handle unlimited parallel requests.
+        // Apple Intelligence requests are queued by the system daemon, so it
+        // doesn't need app-side serialization either.
         switch provider {
-        case .openai, .anthropic, .grok, .gemini, .bedrock:
+        case .openai, .anthropic, .grok, .gemini, .bedrock, .appleIntelligence:
             return true
         case .local, .ollama, .drawThings:
             // Resource-limited providers: only allow one at a time
@@ -150,8 +152,8 @@ class Bot: LLM {
         switch provider {
         case .local, .ollama, .drawThings:
             busyProviders[provider] = conversationID
-        case .openai, .anthropic, .grok, .gemini, .bedrock:
-            break // Cloud providers don't need tracking
+        case .openai, .anthropic, .grok, .gemini, .bedrock, .appleIntelligence:
+            break // Cloud + system-managed providers don't need tracking
         }
     }
 
@@ -442,7 +444,7 @@ class Bot: LLM {
             case .gemini: self.instanceSelectedGeminiModel = model
             case .ollama: self.instanceSelectedOllamaModel = model
             case .bedrock: self.instanceSelectedBedrockModel = model
-            case .local, .drawThings: break
+            case .local, .appleIntelligence, .drawThings: break
             }
         }
 
@@ -608,6 +610,14 @@ class Bot: LLM {
                         useFIPS: bedrockUseFIPS,
                         bearerToken: BedrockAuth.mode == .bearerToken ? BedrockAuth.bearerToken : nil
                     )
+
+                case .appleIntelligence:
+                    // Apple's on-device foundation model (FoundationModels framework).
+                    // Text-only for now — image input arrives with the OS 27 SDK.
+                    // Falls back to the local engine automatically when unavailable.
+                    lastUsedProvider = .appleIntelligence
+                    lastUsedModel = "Apple Intelligence"
+                    response = try await respondWithAppleIntelligence(to: input)
 
                 case .local:
                     // User explicitly selected local model - use it
@@ -841,6 +851,14 @@ class Bot: LLM {
                         useFIPS: bedrockUseFIPS,
                         bearerToken: BedrockAuth.mode == .bearerToken ? BedrockAuth.bearerToken : nil
                     )
+
+                case .appleIntelligence:
+                    // Apple's on-device foundation model (FoundationModels framework).
+                    // Text-only for now — image input arrives with the OS 27 SDK.
+                    // Falls back to the local engine automatically when unavailable.
+                    lastUsedProvider = .appleIntelligence
+                    lastUsedModel = "Apple Intelligence"
+                    response = try await respondWithAppleIntelligence(to: input)
 
                 case .local:
                     // User explicitly selected local model - use it
@@ -1082,6 +1100,14 @@ class Bot: LLM {
                         bearerToken: BedrockAuth.mode == .bearerToken ? BedrockAuth.bearerToken : nil
                     )
 
+                case .appleIntelligence:
+                    // Apple's on-device foundation model (FoundationModels framework).
+                    // Text-only for now — image input arrives with the OS 27 SDK.
+                    // Falls back to the local engine automatically when unavailable.
+                    lastUsedProvider = .appleIntelligence
+                    lastUsedModel = "Apple Intelligence"
+                    response = try await respondWithAppleIntelligence(to: input)
+
                 case .local:
                     // User explicitly selected local model - use it
                     lastUsedProvider = .local
@@ -1209,6 +1235,59 @@ class Bot: LLM {
         }
     }
     
+    // MARK: - Apple Intelligence (Foundation Models)
+
+    /// Respond using Apple's on-device foundation model via the swappable
+    /// ChatModelBackend protocol, streaming deltas into the cloud-output
+    /// pipeline so the existing chat UI updates live. When the system model
+    /// is unavailable (ineligible device, Apple Intelligence off, model still
+    /// downloading) this surfaces the reason and automatically falls back to
+    /// Ari's existing local inference engine.
+    @MainActor
+    private func respondWithAppleIntelligence(to input: String) async throws -> String {
+        guard let foundation = ChatBackendSelector.foundationModelsBackend() else {
+            throw ChatBackendError.unavailable(.deviceNotEligible)
+        }
+
+        let backendHistory = ChatBackendMessage.from(history)
+
+        switch foundation.availability {
+        case .available:
+            lastUsedModel = foundation.displayName
+            var assembled = ""
+            for try await delta in foundation.streamResponse(
+                to: input,
+                history: backendHistory,
+                instructions: AriPersona.instructions
+            ) {
+                assembled += delta
+                await selectedModelClient.setOutput(to: assembled)
+            }
+            return assembled
+
+        case .unavailable(let reason):
+            // Automatic fallback to the existing on-device engine.
+            let fallback = LocalEngineBackend()
+            guard fallback.availability.isAvailable else {
+                throw ChatBackendError.message(
+                    "**Apple Intelligence is unavailable.** \(reason.userMessage)\n\n\(ChatBackendUnavailableReason.modelNotDownloaded.userMessage)"
+                )
+            }
+            lastUsedModel = "\(fallback.displayName) (Apple Intelligence fallback)"
+            var assembled = "_\(reason.userMessage) Answering with \(fallback.displayName) instead._\n\n"
+            await selectedModelClient.setOutput(to: assembled)
+            for try await delta in fallback.streamResponse(
+                to: input,
+                history: backendHistory,
+                instructions: AriPersona.instructions
+            ) {
+                assembled += delta
+                await selectedModelClient.setOutput(to: assembled)
+            }
+            return assembled
+        }
+    }
+
     private func formatErrorMessage(_ error: Error, provider: ModelProvider) -> String {
         var message = "❌ An error occurred"
         
@@ -1228,8 +1307,15 @@ class Bot: LLM {
             message += " with Draw Things"
         case .bedrock:
             message += " with AWS Bedrock"
+        case .appleIntelligence:
+            message += " with Apple Intelligence"
         case .local:
             message += " with local model"
+        }
+
+        // Backend errors already carry a complete, user-facing explanation.
+        if let backendError = error as? ChatBackendError {
+            return "\(message):\n\n\(backendError.errorDescription ?? "Unknown error")"
         }
         
         message += ":\n\n"
