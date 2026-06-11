@@ -1,8 +1,31 @@
 Ari Changelog
 =============
 
-v5.5.0 (build 549, 2026-06-10)
+v5.5.0 (build 550, 2026-06-11)
 --------------------
+Spotlight search for conversations
++ Regular conversations are now indexed in system Spotlight (title +
+  transcript, capped at 32k chars, debounced on save) — tap a result to
+  jump straight to that conversation
++ New per-conversation Private toggle ("Move to Private" / "Remove from
+  Private" in the conversation menu). Private conversations are NEVER
+  indexed — transcript, title, and media. Marking a conversation private
+  purges its Spotlight items immediately and moves its media into the
+  encrypted store; deleting a conversation purges its items
++ Single engine-level shouldIndex() gate — every indexing path funnels
+  through one privacy check (private / Fortress Mode / screenshot runs)
++ Fortress Mode now suspends ALL conversation indexing and purges the
+  Spotlight index while active (the OS index lives outside the app's
+  encrypted container); disabling it rebuilds the index from current
+  non-private conversations
++ One-shot migration on first launch builds the index from existing
+  non-private conversations
++ "Open Conversation" Siri/Shortcuts intent with a searchable
+  conversation picker (same entities Spotlight indexes)
++ Hermetic unit tests for the privacy gate, immediate purge on
+  mark-private/delete, debounced coalescing, fortress + launch
+  maintenance — Spotlight index mocked, never touched in tests
+
 Apple Intelligence chat (Foundation Models)
 + Chat with Apple's on-device foundation model directly in the app — no
   Siri required. New "Apple Intelligence" entry at the top of the Select

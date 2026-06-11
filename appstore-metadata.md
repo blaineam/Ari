@@ -103,7 +103,9 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-5.5.0 brings Apple Intelligence chat. On supported devices Ari can now talk to Apple's on-device foundation model directly in the app — streaming answers, full conversation history, and text-to-speech, with zero data leaving your device and no API key. If Apple Intelligence is off or still downloading, Ari explains why and falls back to its built-in local model automatically. The "Ask Ari" Siri shortcut uses it too when available.
+5.5.0 brings Apple Intelligence chat and Spotlight search. Your regular conversations now show up in system Spotlight — search any phrase you remember and jump straight back into the chat, or use the new "Open Conversation" Siri shortcut. A new per-conversation Private toggle keeps anything sensitive completely out of the index (private chats, their titles, and media are never indexed, and Fortress Mode suspends indexing entirely).
+
+On supported devices Ari can now talk to Apple's on-device foundation model directly in the app — streaming answers, full conversation history, and text-to-speech, with zero data leaving your device and no API key. If Apple Intelligence is off or still downloading, Ari explains why and falls back to its built-in local model automatically. The "Ask Ari" Siri shortcut uses it too when available.
 
 5.4.0 is a major step up for agentic coding. The AI can now drive a sandboxed in-app browser, take screenshots of your local dev server, edit files between turns in a TreeSitter-powered editor, and run real git operations via libgit2 — including push and pull with your saved Personal Access Token, in-memory anonymous remotes so no token ever lands in your .git/config, plus stash, amend, and force push.
 
