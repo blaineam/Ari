@@ -79,6 +79,7 @@ struct APISettingsViewiOS: View {
         NavigationView {
             Form {
                 Text("Use this page to enter your own API Credentials for your own AI Provider Accounts. Ari Helper does not collect any data from you. Using cloud and networked models makes connections to these services directly. Using this feature does not unlock any additional functionality that cannot be achieved with free and open source models through local, Ollama, or Draw Things models.")
+                AppleIntelligenceSettingsSection()
                 Section(header:
                     HStack {
                         Image(systemName: "brain.head.profile")
@@ -1224,6 +1225,7 @@ struct APISettingsViewMacOS: View {
             ScrollView {
                 VStack(spacing: 20) {
                     fortressModeSection
+                    appleIntelligenceSection
                     openAISection
                     grokSection
                     anthropicSection
@@ -1318,6 +1320,27 @@ struct APISettingsViewMacOS: View {
             KeychainManager.shared.delete(forKey: key)
         } else {
             KeychainManager.shared.setString(value, forKey: key)
+        }
+    }
+
+    // MARK: - Apple Intelligence Section
+
+    private var appleIntelligenceSection: some View {
+        Group {
+            if ChatBackendSelector.supportsFoundationModels {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Image(systemName: "apple.intelligence")
+                            .font(.title3)
+                        Text("Apple Intelligence")
+                            .font(.headline)
+                    }
+                    AppleIntelligenceStatusRow()
+                }
+                .padding(16)
+                .background(Color.secondary.opacity(0.1))
+                .cornerRadius(12)
+            }
         }
     }
 
@@ -2251,3 +2274,55 @@ struct APISettingsViewMacOS: View {
     }
 }
 #endif // os(macOS)
+
+
+// MARK: - Apple Intelligence status (shared between iOS and macOS settings)
+
+/// Availability status for the system on-device foundation model.
+/// No credentials needed — everything runs on-device.
+struct AppleIntelligenceStatusRow: View {
+    var body: some View {
+        let availability = ChatBackendSelector.foundationModelsBackend()?.availability
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Apple's on-device foundation model (FoundationModels framework). Private by design: prompts never leave this device and no API key is required.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            HStack(spacing: 6) {
+                switch availability {
+                case .available:
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("Ready — select \"Apple Intelligence\" from the model menu in chat.")
+                        .font(.caption)
+                case .unavailable(let reason):
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.yellow)
+                    Text(reason.userMessage)
+                        .font(.caption)
+                case nil:
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundColor(.secondary)
+                    Text("Not supported by this version of the operating system.")
+                        .font(.caption)
+                }
+            }
+        }
+    }
+}
+
+/// Form section wrapper used by the iOS settings form.
+struct AppleIntelligenceSettingsSection: View {
+    var body: some View {
+        if ChatBackendSelector.supportsFoundationModels {
+            Section(header:
+                HStack {
+                    Image(systemName: "apple.intelligence")
+                    Text("Apple Intelligence")
+                        .font(.headline)
+                }
+            ) {
+                AppleIntelligenceStatusRow()
+            }
+        }
+    }
+}
