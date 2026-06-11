@@ -1446,6 +1446,7 @@ struct ChatView: View {
             showingCodeSessionSheet = true
         }
         #endif
+        .modifier(ExternalConversationOpenModifier(onOpen: handleExternalConversationOpen))
         .onChange(of: useSelectedModel) { _, _ in
             // Update prompts when switching between local and cloud models
             updateSuggestedPrompts()
@@ -5862,6 +5863,33 @@ struct ChatView: View {
                 }
 
                 Divider()
+            }
+
+            // Privacy toggle. Moving to Private purges the conversation's
+            // Spotlight items immediately (ChatModel.setPrivacy); moving back
+            // re-indexes it through the engine-level gate.
+            if conversation.isPrivate {
+                Button(action: {
+                    withAnimation {
+                        chatModel.setPrivacy(conversation, isPrivate: false)
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "lock.open")
+                        Text("Remove from Private")
+                    }
+                }
+            } else {
+                Button(action: {
+                    withAnimation {
+                        chatModel.setPrivacy(conversation, isPrivate: true)
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "lock.fill")
+                        Text("Move to Private")
+                    }
+                }
             }
 
             Button(action: {
@@ -12630,6 +12658,17 @@ struct ChatView: View {
             }
         }
         return conversation.title
+    }
+
+    /// Conversation opened from Spotlight / OpenConversation intent —
+    /// ChatModel already selected it; mirror the conversationRow tap work
+    /// (history sync, close drawer, clear unread badge).
+    private func handleExternalConversationOpen() {
+        bot.history = chatModel.current?.history ?? []
+        isDrawerOpen = false
+        if let current = chatModel.current, current.hasUnreadMessages {
+            clearUnreadMessages(for: current.id)
+        }
     }
 
     private func clearUnreadMessages(for conversationID: UUID) {

@@ -9,6 +9,7 @@ import SwiftUI
 import StoreKit
 import UserNotifications
 import CloudKit
+import CoreSpotlight
 #if os(macOS)
 import AppKit
 #endif
@@ -340,6 +341,17 @@ struct AriApp: App {
                 #if DIRECT_DISTRIBUTION
                 .tesseraGateIfNeeded(AriLicense.shared)
                 #endif
+                // Spotlight result tapped → deep-link into that conversation.
+                // Only regular conversations are ever indexed (see
+                // ConversationSpotlightIndexer.shouldIndex), so this can never
+                // bypass the private-conversation biometric gate.
+                .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                    guard let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                          let conversationID = ConversationSpotlightIndexer.conversationID(fromUniqueIdentifier: identifier) else {
+                        return
+                    }
+                    ChatModel.shared.openConversation(withID: conversationID)
+                }
         }
     }
 }

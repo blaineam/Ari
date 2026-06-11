@@ -452,6 +452,9 @@ class ChatModel: ObservableObject {
             // Still just the placeholder — that's our fresh install
             print("✅ Fresh install — starting with new conversation")
         }
+
+        // Spotlight launch maintenance + resolve parked deep links
+        didFinishLoadingConversations()
     }
 
     /// Load all conversations from per-file storage (background-safe, does NOT touch @Published)
@@ -1110,6 +1113,17 @@ class ChatModel: ObservableObject {
             }
         }
 
+        // Spotlight: keep the OS index in sync with every save. This is the
+        // engine-level choke point — scheduleIndex() applies the shouldIndex()
+        // privacy gate (private/fortress → purge instead of index) and
+        // debounces rapid updates (streaming tokens, drafts).
+        for convo in conversationsToSave {
+            ConversationSpotlightIndexer.shared.scheduleIndex(convo)
+        }
+        for deletion in deletionsToProcess {
+            ConversationSpotlightIndexer.shared.purge(conversationID: deletion.id)
+        }
+
         // Snapshot index data if needed
         var indexEntries: [ConversationIndexEntry]?
         if indexNeedsUpdate {
@@ -1388,6 +1402,9 @@ if let contents = contents {
 
         // Track deleted ID to prevent resurrection during merge
         deletedConversationIDs.insert(conversation.id)
+
+        // USER POLICY: deleting a conversation purges its Spotlight items immediately
+        ConversationSpotlightIndexer.shared.purge(conversationID: conversation.id)
 
         // Delete per-file immediately
         if usingPerFileStorage {
@@ -1842,6 +1859,84 @@ if let contents = contents {
         }
     }
 
+    /// Toggle a conversation's Private flag, moving it between the regular and
+    /// private (encrypted) stores. USER POLICY: marking a conversation private
+    /// purges all of its Spotlight items IMMEDIATELY; making it public again
+    /// re-indexes it. Media files (images/videos/documents) are migrated
+    /// between the plaintext and encrypted storage directories.
+    public func setPrivacy(_ conversation: Conversation, isPrivate newValue: Bool) {
+        guard conversation.isPrivate != newValue else { return }
+
+        var convo = conversation
+        let wasPrivate = convo.isPrivate
+
+        // Migrate media/attachments between plaintext and encrypted stores
+        for message in convo.messages {
+            ImageEncryptionHelper.shared.migrateMessageMedia(message: message, toPrivate: newValue)
+        }
+
+        // Delete the old per-file representation (extension/encryption differ)
+        if usingPerFileStorage {
+            deleteConversationFile(id: convo.id, isPrivate: wasPrivate)
+        }
+
+        convo.isPrivate = newValue
+        convo.lastModified = Date()
+
+        if newValue {
+            // Regular → Private
+            conversations.removeAll { $0.id == convo.id }
+            privateConversations.insert(convo, at: 0)
+
+            // USER POLICY: purge ALL indexed items for this conversation NOW —
+            // not on the next debounced save.
+            ConversationSpotlightIndexer.shared.purge(conversationID: convo.id)
+        } else {
+            // Private → Regular
+            privateConversations.removeAll { $0.id == convo.id }
+            conversations.insert(convo, at: 0)
+
+            // Now indexable again (still passes through the shouldIndex gate)
+            ConversationSpotlightIndexer.shared.scheduleIndex(convo)
+        }
+
+        if current?.id == convo.id {
+            current = convo
+        }
+
+        privateConversationsNeedSave = true
+        dirtyConversationIDs.insert(convo.id)
+        save()
+    }
+
+    /// Open a conversation by ID (Spotlight result tap / OpenConversation
+    /// intent). Only regular conversations are reachable this way — private
+    /// conversations are never indexed and stay behind the biometric gate.
+    /// If conversations haven't finished loading yet (cold launch), the
+    /// request is parked and resolved by loadConversationsAsync().
+    public func openConversation(withID id: UUID) {
+        if let convo = conversations.first(where: { $0.id == id }) {
+            pendingExternalOpenID = nil
+            select(convo)
+            NotificationCenter.default.post(name: .conversationOpenedExternally, object: nil)
+        } else {
+            pendingExternalOpenID = id
+        }
+    }
+
+    /// Deep-link target waiting for conversations to finish loading.
+    private var pendingExternalOpenID: UUID?
+
+    /// Called once conversations are loaded: resolve a parked deep link and
+    /// run Spotlight launch maintenance (one-shot rebuild / fortress purge).
+    private func didFinishLoadingConversations() {
+        ConversationSpotlightIndexer.shared.performLaunchMaintenance(conversations: conversations)
+        if let pending = pendingExternalOpenID {
+            pendingExternalOpenID = nil
+            openConversation(withID: pending)
+        }
+    }
+
     public func addPrivateConversation() {
         var newConversation = Conversation()
         newConversation.isPrivate = true
@@ -1857,6 +1952,10 @@ if let contents = contents {
 
         // Track deleted ID to prevent resurrection during merge
         deletedPrivateConversationIDs.insert(conversation.id)
+
+        // Private conversations are never indexed, but purge defensively so a
+        // deleted conversation can never leave anything behind in Spotlight.
+        ConversationSpotlightIndexer.shared.purge(conversationID: conversation.id)
 
         // Delete per-file immediately
         if usingPerFileStorage {

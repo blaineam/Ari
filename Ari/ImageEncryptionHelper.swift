@@ -446,6 +446,78 @@ class ImageEncryptionHelper {
         }
     }
 
+    // MARK: - Privacy Migration
+
+    /// Moves all media/attachments referenced by a message between the
+    /// plaintext and encrypted storage directories when a conversation's
+    /// Private flag is toggled (encrypting on the way in, decrypting on the
+    /// way out). Best-effort: missing files are skipped, failures leave the
+    /// source file in place so nothing is lost.
+    func migrateMessageMedia(message: Message, toPrivate: Bool) {
+        var userImageFilenames: [String] = []
+        if let filename = message.userImageFilename { userImageFilenames.append(filename) }
+        if let filenames = message.userImageFilenames { userImageFilenames.append(contentsOf: filenames) }
+        for filename in userImageFilenames {
+            migrateFile(filename: filename, regularSubdirectory: "UserImages",
+                        privateSubdirectory: "PrivateUserImages", toPrivate: toPrivate)
+        }
+
+        if let filename = message.imageFilename {
+            migrateFile(filename: filename, regularSubdirectory: "GeneratedImages",
+                        privateSubdirectory: "PrivateGeneratedImages", toPrivate: toPrivate)
+        }
+
+        if let filename = message.videoFilename {
+            migrateFile(filename: filename, regularSubdirectory: "GeneratedVideos",
+                        privateSubdirectory: "PrivateGeneratedVideos", toPrivate: toPrivate)
+        }
+
+        if let filename = message.videoThumbnailFilename {
+            migrateFile(filename: filename, regularSubdirectory: "GeneratedVideos",
+                        privateSubdirectory: "PrivateGeneratedVideos", toPrivate: toPrivate)
+        }
+
+        if let filenames = message.attachedDocumentFilenames {
+            for filename in filenames {
+                migrateFile(filename: filename, regularSubdirectory: "AttachedDocuments",
+                            privateSubdirectory: "PrivateAttachedDocuments", toPrivate: toPrivate)
+            }
+        }
+    }
+
+    /// Moves a single file between the regular (plaintext) and private
+    /// (encrypted) subdirectories, transforming its contents to match.
+    private func migrateFile(filename: String, regularSubdirectory: String,
+                             privateSubdirectory: String, toPrivate: Bool) {
+        // Screenshot demo assets live in the asset catalog, not on disk
+        guard !filename.hasPrefix("\(ariScreenshotAssetScheme)://") else { return }
+
+        let documentsURL = getDocumentsDirectory()
+        let sourceURL = documentsURL
+            .appendingPathComponent(toPrivate ? regularSubdirectory : privateSubdirectory)
+            .appendingPathComponent(filename)
+        let destinationURL = documentsURL
+            .appendingPathComponent(toPrivate ? privateSubdirectory : regularSubdirectory)
+            .appendingPathComponent(filename)
+
+        guard FileManager.default.fileExists(atPath: sourceURL.path) else { return }
+
+        do {
+            try FileManager.default.createDirectory(
+                at: destinationURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            let data = try Data(contentsOf: sourceURL)
+            let transformed: Data = toPrivate
+                ? try EncryptionManager.shared.encrypt(data)
+                : try EncryptionManager.shared.decrypt(data)
+            try transformed.write(to: destinationURL, options: [.atomic, .completeFileProtection])
+            try FileManager.default.removeItem(at: sourceURL)
+        } catch {
+            print("⚠️ [PrivacyMigration] Failed to migrate \(filename): \(error)")
+        }
+    }
+
     // MARK: - Cleanup
 
     /// Cleans up image and video files for a message
