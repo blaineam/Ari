@@ -239,6 +239,7 @@
 		WA00000300000011WSESS002 /* WatchSessionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = WA00000300000001WSESS001 /* WatchSessionClient.swift */; };
 		WA00000400000011WSPKR002 /* WatchSpeaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = WA00000400000001WSPKR001 /* WatchSpeaker.swift */; };
 		WA00000500000011WASSET02 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = WA00000500000001WASSET01 /* Assets.xcassets */; };
+		WA00000600000011WICON002 /* Ari.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0DA924242E78C5B000912461 /* Ari.icon */; };
 		WG00000100000011WWIDG002 /* AriWatchWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = WG00000100000001WWIDG001 /* AriWatchWidget.swift */; };
 		WA00009900000011WPROD002 /* AriWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = WA00009900000001WPROD001 /* AriWatch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		WG00009900000011WXPRD002 /* AriWatchWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = WG00009900000001WXPRD001 /* AriWatchWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -1069,6 +1070,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				WA00000500000011WASSET02 /* Assets.xcassets in Resources */,
+				WA00000600000011WICON002 /* Ari.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2129,6 +2131,7 @@
 		WACONFIG0000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 552;
@@ -2156,6 +2159,7 @@
 		WACONFIG0000000000000002 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 552;
@@ -2183,6 +2187,7 @@
 		WACONFIG0000000000000003 /* Release-Direct */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 552;
