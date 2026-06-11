@@ -187,9 +187,12 @@ final class ChatBackendTests: XCTestCase {
     // MARK: Transcript mapping
 
     func testChatBackendMessageMapsChatHistoryRoles() {
+        // Fully qualified: the test target declares its own local `Chat`
+        // helper type (TestHelpers/MockProtocols.swift) that would shadow
+        // the app's Chat here.
         let chats = [
-            Chat(role: .user, content: "hi"),
-            Chat(role: .bot, content: "hello"),
+            Ari.Chat(role: .user, content: "hi"),
+            Ari.Chat(role: .bot, content: "hello"),
         ]
         let mapped = ChatBackendMessage.from(chats)
         XCTAssertEqual(mapped, [

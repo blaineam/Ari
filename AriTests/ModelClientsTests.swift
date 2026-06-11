@@ -36,13 +36,16 @@ final class ModelClientsTests: XCTestCase {
     func testModelProviderAllCases() {
         let allCases = ModelProvider.allCases
 
-        XCTAssertEqual(allCases.count, 6)
+        XCTAssertEqual(allCases.count, 9)
         XCTAssertTrue(allCases.contains(.local))
+        XCTAssertTrue(allCases.contains(.appleIntelligence))
         XCTAssertTrue(allCases.contains(.openai))
         XCTAssertTrue(allCases.contains(.anthropic))
         XCTAssertTrue(allCases.contains(.grok))
+        XCTAssertTrue(allCases.contains(.gemini))
         XCTAssertTrue(allCases.contains(.ollama))
         XCTAssertTrue(allCases.contains(.drawThings))
+        XCTAssertTrue(allCases.contains(.bedrock))
     }
 
     // MARK: - ModelError Tests

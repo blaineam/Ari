@@ -445,9 +445,8 @@ final class ArrayExtensionTests: XCTestCase {
 
     func testMoveAdjacentElements() {
         var array = [1, 2, 3, 4, 5]
-        array.move(2, to: 1) // Move 2 to position of 1
+        array.move(2, to: 0) // Move element 2 (index 1) to index 0 — adjacent indices use swap
 
-        // Adjacent elements use swap
         XCTAssertEqual(array, [2, 1, 3, 4, 5])
     }
 
