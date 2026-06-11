@@ -2,12 +2,34 @@
 //  AppIntents.swift
 //  Ari
 //
-//  Extracted from ChatView.swift
+//  Ari's full App Intents capability catalog.
+//
+//  Every inference-running intent takes a dynamic Model parameter
+//  (ModelEntity, resolved live from what is actually available on this
+//  device) and routes through the SAME pipelines the app uses:
+//  ChatModelBackend (Apple Intelligence / local engine), LLM (local MLX),
+//  and CloudModelClient (cloud providers + image generation). There are no
+//  intent-only inference paths.
+//
+//  PRIVACY RULES (match the in-app semantics, do not weaken):
+//  - ConversationEntity queries only ever surface REGULAR conversations
+//    (ConversationSpotlightIndexer.shouldIndex is the gate).
+//  - Intents may never read or write PRIVATE conversation content —
+//    private conversations are not resolvable as intent parameters at all,
+//    and AppIntentPrivacyPolicy.canTarget is enforced again at perform time.
+//  - Secrets (API keys / tokens / passphrases) live in the Keychain and are
+//    structurally excluded from the settings catalog; GetSetting refuses
+//    any secret-looking key as defense in depth.
+//  - Fortress Mode blocks the same providers it blocks in-app, and
+//    admin-locked Fortress settings cannot be changed via SetSetting.
 //
 
 import Foundation
 import AppIntents
 import CoreSpotlight
+import AVFoundation
+import PDFKit
+import UniformTypeIdentifiers
 
 // MARK: - Helper Functions
 
@@ -32,7 +54,588 @@ private func getLocalModelPath(for modelName: String) -> String {
     return ""
 }
 
-// MARK: - App Enum Definitions
+// MARK: - Intent Errors
+
+/// User-facing intent error. Shortcuts shows `localizedStringResource`;
+/// LocalizedError conformance covers any other presentation path.
+enum AriIntentError: Error, LocalizedError, CustomLocalizedStringResourceConvertible, Equatable {
+    case message(String)
+
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .message(let text): return "\(text)"
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .message(let text): return text
+        }
+    }
+}
+
+// MARK: - Privacy Policy
+
+/// Single decision point for which conversations App Intents may touch.
+///
+/// DOCUMENTED CHOICE: intents can NEVER read or write a private
+/// conversation — not even append when explicitly targeted. Private
+/// conversations sit behind the app's biometric gate and encrypted store;
+/// Shortcuts/Siri run outside that gate, so surfacing them as resolvable
+/// entities (a precondition for explicit targeting) would already leak
+/// their titles. This matches the Spotlight policy (never index private)
+/// and ConversationEntityQuery (never resolve private).
+enum AppIntentPrivacyPolicy {
+    static func canTarget(_ conversation: Conversation) -> Bool {
+        !conversation.isPrivate
+    }
+
+    static func resolvable(_ conversations: [Conversation]) -> [Conversation] {
+        conversations.filter(canTarget)
+    }
+}
+
+// MARK: - Model Display Names
+
+/// Human-readable names for model identifiers, shared by ModelEntity and
+/// the intents' dialogs. Mirrors the names used in the in-app pickers.
+enum ModelDisplayName {
+    static func openAI(_ modelId: String) -> String {
+        switch modelId {
+        case "gpt-5.5": return "GPT-5.5"
+        case "gpt-5.4": return "GPT-5.4"
+        case "gpt-5.4-pro": return "GPT-5.4 Pro"
+        case "gpt-5.2": return "GPT-5.2"
+        case "gpt-5.2-pro": return "GPT-5.2 Pro"
+        case "gpt-5.1": return "GPT-5.1"
+        case "gpt-5": return "GPT-5"
+        case "gpt-5-mini": return "GPT-5 Mini"
+        case "gpt-5-nano": return "GPT-5 Nano"
+        case "gpt-image-1.5": return "GPT Image 1.5"
+        case "gpt-image-1": return "GPT Image 1"
+        default: return modelId
+        }
+    }
+
+    static func grok(_ modelId: String) -> String {
+        switch modelId {
+        case "grok-4.3": return "Grok 4.3"
+        case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
+        case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
+        case "grok-4.20-multi-agent-0309": return "Grok 4.20 Multi-Agent"
+        case "grok-imagine-image": return "Grok Imagine Image"
+        case "grok-imagine-image-quality": return "Grok Imagine Image (Quality)"
+        case "grok-imagine-video": return "Grok Imagine Video"
+        default: return modelId
+        }
+    }
+
+    static func anthropic(_ modelId: String) -> String {
+        switch modelId {
+        case "claude-opus-4-7": return "Claude Opus 4.7"
+        case "claude-opus-4-6": return "Claude Opus 4.6"
+        case "claude-sonnet-4-6": return "Claude Sonnet 4.6"
+        case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
+        case "claude-opus-4-5-20251101": return "Claude Opus 4.5"
+        case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
+        case "claude-haiku-4-5-20251001": return "Claude Haiku 4.5"
+        default: return modelId
+        }
+    }
+
+    static func gemini(_ modelId: String) -> String {
+        switch modelId {
+        case "gemini-3.1-pro-preview": return "Gemini 3.1 Pro (Preview)"
+        case "gemini-3-flash-preview": return "Gemini 3 Flash (Preview)"
+        case "gemini-3.1-flash-lite": return "Gemini 3.1 Flash Lite"
+        case "gemini-3-pro-image-preview": return "Gemini 3 Pro Image (Preview)"
+        case "imagen-4": return "Imagen 4"
+        case "gemini-2.5-pro": return "Gemini 2.5 Pro"
+        case "gemini-2.5-flash": return "Gemini 2.5 Flash"
+        case "gemini-2.5-flash-lite": return "Gemini 2.5 Flash Lite"
+        case "veo-3.1-generate-preview": return "Veo 3.1 (Video)"
+        default: return modelId
+        }
+    }
+
+    static func name(provider: ModelProvider, modelID: String) -> String {
+        switch provider {
+        case .openai: return openAI(modelID)
+        case .grok: return grok(modelID)
+        case .anthropic: return anthropic(modelID)
+        case .gemini: return gemini(modelID)
+        case .bedrock: return BedrockModelInfo.displayName(for: modelID)
+        case .appleIntelligence: return "Apple Intelligence"
+        case .drawThings: return "Draw Things (\(modelID))"
+        case .local, .ollama: return modelID
+        }
+    }
+}
+
+// MARK: - Model Catalog (dynamic, testable)
+
+/// Everything the catalog needs to know about the current device/config.
+/// A protocol so unit tests can drive the (pure) catalog logic with mocks —
+/// no Keychain, no MLX, no FoundationModels.
+protocol ModelCatalogDataSource {
+    func hasAPIKey(_ provider: ModelProvider) -> Bool
+    var bedrockConfigured: Bool { get }
+    var appleIntelligenceAvailable: Bool { get }
+    var fortressModeEnabled: Bool { get }
+    /// Fully-downloaded MLX model directory names (bundled model first).
+    func downloadedLocalModelNames() -> [String]
+    var configuredOllamaModel: String { get }
+    var drawThingsServerConfigured: Bool { get }
+    var selectedDrawThingsModel: String { get }
+    /// Current in-app selection (used for the default model).
+    var useSelectedModel: Bool { get }
+    var selectedProvider: ModelProvider { get }
+    func selectedModelID(for provider: ModelProvider) -> String
+}
+
+/// Production data source backed by the app's real state.
+struct LiveModelCatalogDataSource: ModelCatalogDataSource {
+    func hasAPIKey(_ provider: ModelProvider) -> Bool {
+        let keychainKey: String?
+        switch provider {
+        case .openai: keychainKey = KeychainManager.openAIAPIKey
+        case .anthropic: keychainKey = KeychainManager.anthropicAPIKey
+        case .grok: keychainKey = KeychainManager.grokAPIKey
+        case .gemini: keychainKey = KeychainManager.geminiAPIKey
+        default: keychainKey = nil
+        }
+        guard let keychainKey else { return false }
+        let value = KeychainManager.shared.getString(forKey: keychainKey)
+        return value?.isEmpty == false
+    }
+
+    var bedrockConfigured: Bool { BedrockAuth.hasCredentials }
+
+    var appleIntelligenceAvailable: Bool {
+        ChatBackendSelector.foundationModelsBackend()?.availability.isAvailable == true
+    }
+
+    var fortressModeEnabled: Bool { FortressMode.shared.isEnabled }
+
+    func downloadedLocalModelNames() -> [String] {
+        var names = [MLXModelRegistry.bundledModelName]
+        for model in MLXModelDownloader.shared.listDownloadedModelsDetailed()
+        where !model.isPartial && model.name != MLXModelRegistry.bundledModelName {
+            names.append(model.name)
+        }
+        return names
+    }
+
+    var configuredOllamaModel: String {
+        UserDefaults.standard.string(forKey: "SelectedOllamaModel") ?? "llama3.2"
+    }
+
+    var drawThingsServerConfigured: Bool {
+        !(UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "").isEmpty
+    }
+
+    var selectedDrawThingsModel: String {
+        let stored = UserDefaults.standard.string(forKey: "SelectedDrawThingsModel") ?? ""
+        return stored.isEmpty ? "draw-things" : stored
+    }
+
+    var useSelectedModel: Bool { UserDefaults.standard.bool(forKey: "UseSelectedModel") }
+
+    var selectedProvider: ModelProvider {
+        ModelProvider(rawValue: UserDefaults.standard.string(forKey: "SelectedCloudProvider") ?? "Local") ?? .local
+    }
+
+    func selectedModelID(for provider: ModelProvider) -> String {
+        let defaults = UserDefaults.standard
+        switch provider {
+        case .local:
+            return defaults.string(forKey: "SelectedLocalModel") ?? MLXModelRegistry.bundledModelName
+        case .appleIntelligence:
+            return ModelCatalog.appleIntelligenceModelID
+        case .openai:
+            return defaults.string(forKey: "SelectedOpenAIModel") ?? "gpt-5.5"
+        case .anthropic:
+            return defaults.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-4-6"
+        case .grok:
+            return defaults.string(forKey: "SelectedGrokModel") ?? "grok-4.3"
+        case .gemini:
+            return defaults.string(forKey: "SelectedGeminiModel") ?? "gemini-2.5-flash"
+        case .ollama:
+            return configuredOllamaModel
+        case .bedrock:
+            return defaults.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-6-v1:0"
+        case .drawThings:
+            return selectedDrawThingsModel
+        }
+    }
+}
+
+/// Pure catalog logic: which models exist right now, and which one is the
+/// default. Resolved live on every entity query, so newly downloaded local
+/// models / newly configured providers appear in Shortcuts automatically.
+enum ModelCatalog {
+    static let appleIntelligenceModelID = "apple-intelligence"
+
+    /// Production data source. Swappable in tests if a test ever needs to
+    /// exercise the live wrapper (catalog tests should pass mocks directly).
+    nonisolated(unsafe) static var liveSource: ModelCatalogDataSource = LiveModelCatalogDataSource()
+
+    static func entityID(provider: ModelProvider, modelID: String) -> String {
+        "\(provider.rawValue)::\(modelID)"
+    }
+
+    static func parseEntityID(_ id: String) -> (provider: ModelProvider, modelID: String)? {
+        guard let range = id.range(of: "::") else { return nil }
+        guard let provider = ModelProvider(rawValue: String(id[..<range.lowerBound])) else { return nil }
+        let modelID = String(id[range.upperBound...])
+        guard !modelID.isEmpty else { return nil }
+        return (provider, modelID)
+    }
+
+    /// True when the model generates images rather than chat text.
+    static func isImageGenerationModel(provider: ModelProvider, modelID: String) -> Bool {
+        switch provider {
+        case .openai: return modelID.hasPrefix("gpt-image-")
+        case .grok: return modelID.hasPrefix("grok-imagine-image")
+        case .gemini: return modelID == "gemini-3-pro-image-preview" || modelID == "imagen-4"
+        case .drawThings: return true
+        default: return false
+        }
+    }
+
+    /// Every model currently available, in display order: Apple Intelligence,
+    /// local MLX models, then configured cloud providers. Fortress Mode
+    /// filters out blocked (non-private) providers, same as the app does.
+    static func entities(from source: ModelCatalogDataSource) -> [ModelEntity] {
+        var result: [ModelEntity] = []
+        let fortress = source.fortressModeEnabled
+
+        func allowed(_ provider: ModelProvider) -> Bool {
+            !fortress || provider.isPrivateProvider
+        }
+
+        func append(_ provider: ModelProvider, _ modelID: String) {
+            result.append(ModelEntity(
+                id: entityID(provider: provider, modelID: modelID),
+                providerRawValue: provider.rawValue,
+                modelID: modelID,
+                displayName: ModelDisplayName.name(provider: provider, modelID: modelID)
+            ))
+        }
+
+        if source.appleIntelligenceAvailable {
+            append(.appleIntelligence, appleIntelligenceModelID)
+        }
+
+        for name in source.downloadedLocalModelNames() {
+            append(.local, name)
+        }
+
+        if allowed(.openai), source.hasAPIKey(.openai) {
+            for model in ModelSelectionHelper.openAIModels { append(.openai, model) }
+        }
+        if allowed(.anthropic), source.hasAPIKey(.anthropic) {
+            for model in ModelSelectionHelper.anthropicModels { append(.anthropic, model) }
+        }
+        if allowed(.grok), source.hasAPIKey(.grok) {
+            for model in ModelSelectionHelper.grokModels { append(.grok, model) }
+        }
+        if allowed(.gemini), source.hasAPIKey(.gemini) {
+            for model in ModelSelectionHelper.geminiModels { append(.gemini, model) }
+        }
+        if allowed(.ollama) {
+            append(.ollama, source.configuredOllamaModel)
+        }
+        if allowed(.bedrock), source.bedrockConfigured {
+            for model in BedrockModelInfo.availableModels { append(.bedrock, model.modelID) }
+        }
+        if allowed(.drawThings), source.drawThingsServerConfigured {
+            append(.drawThings, source.selectedDrawThingsModel)
+        }
+
+        return result
+    }
+
+    /// The default model = the app's current selection, when it is present
+    /// in the catalog; otherwise the first available model.
+    static func defaultEntity(from source: ModelCatalogDataSource) -> ModelEntity? {
+        let all = entities(from: source)
+        let provider: ModelProvider = source.useSelectedModel ? source.selectedProvider : .local
+        let modelID = source.selectedModelID(for: provider)
+        let wantedID = entityID(provider: provider, modelID: modelID)
+        if let match = all.first(where: { $0.id == wantedID }) {
+            return match
+        }
+        // Selection not currently available (key removed, model deleted,
+        // fortress) — fall back to the first available model.
+        return all.first
+    }
+}
+
+// MARK: - Model Entity
+
+/// AppEntity for "a model Ari can run right now": Apple Intelligence (when
+/// available), each fully-downloaded local MLX model, and every configured
+/// cloud provider's models. Queried live, so the list in Shortcuts always
+/// matches the app.
+struct ModelEntity: AppEntity, Identifiable {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "AI Model")
+    static let defaultQuery = ModelEntityQuery()
+
+    /// "<provider rawValue>::<model id>"
+    var id: String
+    var providerRawValue: String
+    var modelID: String
+    var displayName: String
+
+    var provider: ModelProvider? { ModelProvider(rawValue: providerRawValue) }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(
+            title: "\(displayName)",
+            subtitle: "\(providerRawValue)"
+        )
+    }
+}
+
+struct ModelEntityQuery: EntityQuery, EntityStringQuery {
+    @MainActor
+    private func catalog() -> [ModelEntity] {
+        ModelCatalog.entities(from: ModelCatalog.liveSource)
+    }
+
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [ModelEntity] {
+        let all = catalog()
+        return identifiers.compactMap { id in all.first(where: { $0.id == id }) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [ModelEntity] {
+        catalog()
+    }
+
+    @MainActor
+    func entities(matching string: String) async throws -> [ModelEntity] {
+        catalog().filter {
+            $0.displayName.localizedCaseInsensitiveContains(string)
+                || $0.modelID.localizedCaseInsensitiveContains(string)
+                || $0.providerRawValue.localizedCaseInsensitiveContains(string)
+        }
+    }
+
+    @MainActor
+    func defaultResult() async -> ModelEntity? {
+        ModelCatalog.defaultEntity(from: ModelCatalog.liveSource)
+    }
+}
+
+// MARK: - Intent Model Router
+
+/// THE single inference entry point for App Intents. Routes to the exact
+/// same pipelines the app's Bot uses: ChatModelBackend for Apple
+/// Intelligence (with local-engine fallback), LLM for local MLX models, and
+/// CloudModelClient's streaming requests for cloud providers. Applies the
+/// same Fortress Mode gates as Bot.respond.
+@MainActor
+enum IntentModelRouter {
+    struct ResolvedModel {
+        let provider: ModelProvider
+        let modelID: String
+        let displayName: String
+    }
+
+    /// Resolve the user's chosen ModelEntity (or the current app selection
+    /// when nil) into a concrete provider + model.
+    static func resolve(_ entity: ModelEntity?) -> ResolvedModel {
+        if let entity, let provider = entity.provider {
+            return ResolvedModel(provider: provider, modelID: entity.modelID, displayName: entity.displayName)
+        }
+        if let fallback = ModelCatalog.defaultEntity(from: ModelCatalog.liveSource),
+           let provider = fallback.provider {
+            return ResolvedModel(provider: provider, modelID: fallback.modelID, displayName: fallback.displayName)
+        }
+        let bundled = MLXModelRegistry.bundledModelName
+        return ResolvedModel(provider: .local, modelID: bundled, displayName: bundled)
+    }
+
+    /// Run a single text response through the app's pipelines.
+    static func respond(
+        to prompt: String,
+        model: ResolvedModel,
+        history: [Chat] = [],
+        imageDataArray: [Data] = []
+    ) async throws -> String {
+        // Fortress Mode: same provider gate as Bot.respond.
+        guard FortressMode.shared.isProviderAllowed(model.provider) else {
+            throw AriIntentError.message(FortressMode.shared.blockedMessage(for: model.provider))
+        }
+
+        let client = CloudModelClient()
+
+        switch model.provider {
+        case .appleIntelligence:
+            // System foundation model via the swappable backend protocol,
+            // local-engine fallback when unavailable — same as Bot.
+            let backendHistory = ChatBackendMessage.from(history)
+            if let foundation = ChatBackendSelector.foundationModelsBackend(),
+               foundation.availability.isAvailable {
+                return try await foundation.respond(
+                    to: prompt,
+                    history: backendHistory,
+                    instructions: AriPersona.instructions
+                )
+            }
+            let fallback = LocalEngineBackend()
+            guard fallback.availability.isAvailable else {
+                throw AriIntentError.message(
+                    "Apple Intelligence is unavailable on this device and no local model is downloaded. Go to Settings → Model Management in Ari to download one."
+                )
+            }
+            return try await fallback.respond(
+                to: prompt,
+                history: backendHistory,
+                instructions: AriPersona.instructions
+            )
+
+        case .local:
+            let path = getLocalModelPath(for: model.modelID)
+            guard !path.isEmpty else {
+                throw AriIntentError.message(
+                    "\(model.displayName) is not downloaded. Go to Settings → Model Management in Ari to download it."
+                )
+            }
+            let llm = LLM(from: path, history: history)
+            await llm.respond(to: prompt)
+            return llm.output
+
+        case .openai:
+            guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !apiKey.isEmpty else {
+                throw AriIntentError.message("Please set your OpenAI API key in Ari's settings.")
+            }
+            // Image models can't chat — same coercion Bot applies.
+            let chatModel = model.modelID.hasPrefix("gpt-image-") ? "gpt-5.5" : model.modelID
+            return try await client.makeOpenAIRequestStreaming(
+                prompt: prompt,
+                model: chatModel,
+                apiKey: apiKey,
+                history: history,
+                imageDataArray: imageDataArray
+            )
+
+        case .anthropic:
+            guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !apiKey.isEmpty else {
+                throw AriIntentError.message("Please set your Anthropic API key in Ari's settings.")
+            }
+            return try await client.makeAnthropicRequestStreaming(
+                prompt: prompt,
+                model: model.modelID,
+                apiKey: apiKey,
+                history: history,
+                imageDataArray: imageDataArray
+            )
+
+        case .grok:
+            guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !apiKey.isEmpty else {
+                throw AriIntentError.message("Please set your Grok API key in Ari's settings.")
+            }
+            let chatModel = model.modelID.hasPrefix("grok-imagine-") ? "grok-4.3" : model.modelID
+            return try await client.makeGrokRequestStreaming(
+                prompt: prompt,
+                model: chatModel,
+                apiKey: apiKey,
+                history: history,
+                imageDataArray: imageDataArray
+            )
+
+        case .gemini:
+            guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !apiKey.isEmpty else {
+                throw AriIntentError.message("Please set your Gemini API key in Ari's settings.")
+            }
+            let chatModel = ["imagen-4", "veo-3.1-generate-preview", "gemini-3-pro-image-preview"].contains(model.modelID)
+                ? "gemini-2.5-flash" : model.modelID
+            return try await client.makeGeminiRequestStreaming(
+                prompt: prompt,
+                model: chatModel,
+                apiKey: apiKey,
+                history: history,
+                imageDataArray: imageDataArray
+            )
+
+        case .ollama:
+            let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
+            return try await client.makeOllamaRequestStreaming(
+                prompt: prompt,
+                model: model.modelID,
+                baseURL: baseURL,
+                history: history,
+                imageDataArray: imageDataArray
+            )
+
+        case .bedrock:
+            guard BedrockAuth.hasCredentials else {
+                throw AriIntentError.message("Please configure your AWS Bedrock credentials in Ari's settings.")
+            }
+            let regionStr = UserDefaults.standard.string(forKey: "SelectedBedrockRegion") ?? "us-east-1"
+            let region = AWSBedrockRegion(rawValue: regionStr) ?? .usEast1
+            // Same GovCloud-only gate as Bot.respond.
+            guard FortressMode.shared.isRegionAllowed(region) else {
+                throw AriIntentError.message(
+                    "Fortress Mode (GovCloud-only) is active. The selected region \(region.displayName) is not a GovCloud region."
+                )
+            }
+            let useFIPS = UserDefaults.standard.bool(forKey: "BedrockUseFIPS")
+            return try await client.makeBedrockRequestStreaming(
+                prompt: prompt,
+                model: model.modelID,
+                credentials: BedrockAuth.mode == .iamCredentials ? AWSCredentials.fromKeychain() : nil,
+                region: region,
+                history: history,
+                useFIPS: useFIPS,
+                bearerToken: BedrockAuth.mode == .bearerToken ? BedrockAuth.bearerToken : nil
+            )
+
+        case .drawThings:
+            throw AriIntentError.message(
+                "Draw Things only generates images. Use the Generate Image intent instead."
+            )
+        }
+    }
+}
+
+// MARK: - Conversation Writing (intents → ChatModel)
+
+/// Appends an intent-produced exchange to a REGULAR conversation through
+/// ChatModel (which handles persistence, sync, and Spotlight re-indexing).
+@MainActor
+enum IntentConversationWriter {
+    static func append(
+        question: String,
+        response: String,
+        model: IntentModelRouter.ResolvedModel,
+        to conversationID: UUID
+    ) {
+        guard var conversation = ChatModel.shared.conversations.first(where: { $0.id == conversationID }),
+              AppIntentPrivacyPolicy.canTarget(conversation) else {
+            return
+        }
+        if conversation.title == "New Chat" {
+            conversation.title = String(question.prefix(50))
+        }
+        let userMessage = Message(content: question, isCurrentUser: true)
+        var botMessage = Message(content: response, isCurrentUser: false)
+        botMessage.generatedByProvider = model.provider
+        botMessage.generatedByModel = model.modelID
+        conversation.messages.append(userMessage)
+        conversation.messages.append(botMessage)
+        conversation.history.append(Chat(role: .user, content: question))
+        conversation.history.append(Chat(role: .bot, content: response))
+        ChatModel.shared.update(conversation)
+    }
+}
+
+// MARK: - App Enum Definitions (legacy AskAri parameters, kept so existing
+// user shortcuts don't break; the dynamic Model parameter supersedes them)
 
 enum AIProviderEnum: String, AppEnum {
     case appleIntelligence = "Apple Intelligence"
@@ -53,6 +656,18 @@ enum AIProviderEnum: String, AppEnum {
         .local: "Local",
         .bedrock: "AWS Bedrock"
     ]
+
+    var modelProvider: ModelProvider {
+        switch self {
+        case .appleIntelligence: return .appleIntelligence
+        case .openai: return .openai
+        case .anthropic: return .anthropic
+        case .grok: return .grok
+        case .ollama: return .ollama
+        case .local: return .local
+        case .bedrock: return .bedrock
+        }
+    }
 }
 
 enum OpenAIModelEnum: String, AppEnum {
@@ -214,15 +829,29 @@ struct OpenConversation: AppIntent {
     }
 }
 
-// MARK: - App Intent
+// MARK: - Ask Ari Intent
 
 struct AskAri: AppIntent {
     static var title: LocalizedStringResource = "Ask Ari"
-    static var description = IntentDescription("Ask Ari your AI assistant a question and get a response")
+    static var description = IntentDescription(
+        "Ask Ari a question and get a response. Pick any available model and optionally continue an existing conversation."
+    )
 
     @Parameter(title: "Question")
     var question: String
 
+    /// Dynamic model selection — every model currently available on this
+    /// device. Takes precedence over the legacy provider/model parameters.
+    @Parameter(title: "Model")
+    var model: ModelEntity?
+
+    /// Optional conversation to continue: its history is used as context and
+    /// the exchange is appended to it. Regular conversations only.
+    @Parameter(title: "Conversation")
+    var conversation: ConversationEntity?
+
+    // Legacy parameters (pre-5.6 shortcuts) — still honored when no Model
+    // is chosen.
     @Parameter(title: "AI Provider", default: nil)
     var providerOverride: AIProviderEnum?
 
@@ -238,245 +867,127 @@ struct AskAri: AppIntent {
     @Parameter(title: "Ollama Model (enter name)", default: nil)
     var ollamaModel: String?
 
+    static var parameterSummary: some ParameterSummary {
+        Summary("Ask \(\.$question)") {
+            \.$model
+            \.$conversation
+            \.$providerOverride
+            \.$openaiModel
+            \.$anthropicModel
+            \.$grokModel
+            \.$ollamaModel
+        }
+    }
+
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        // Check if prompt is requesting image generation
+        // Image generation prompts should use the dedicated intent.
         if isImageGenerationRequest(question) {
-            let response = "Ari cannot process image generation requests using App Intents including from Siri or Shortcuts. Please try your prompt from inside the Ari app directly."
+            let response = "This looks like an image request. Use Ari's \"Generate Image\" shortcut action instead — it returns the image as a file."
             return .result(value: response, dialog: IntentDialog(stringLiteral: response))
         }
-        
-        // Determine which provider and model to use
-        let useCloudModel: Bool
-        let provider: ModelProvider
 
-        // Check if provider override is specified
-        if let providerEnum = providerOverride {
-            // Override with specified provider
-            switch providerEnum {
-            case .appleIntelligence:
-                provider = .appleIntelligence
-            case .openai:
-                provider = .openai
-            case .anthropic:
-                provider = .anthropic
-            case .grok:
-                provider = .grok
-            case .ollama:
-                provider = .ollama
-            case .local:
-                provider = .local
-            case .bedrock:
-                provider = .bedrock
-            }
-            useCloudModel = provider != .local
+        // Model precedence: Model parameter > legacy enums > app selection.
+        let resolved: IntentModelRouter.ResolvedModel
+        if let model {
+            resolved = IntentModelRouter.resolve(model)
+        } else if let legacy = legacyResolution() {
+            resolved = legacy
         } else {
-            // Use settings from UserDefaults
-            useCloudModel = UserDefaults.standard.bool(forKey: "UseSelectedModel")
-            provider = ModelProvider(rawValue: UserDefaults.standard.string(forKey: "SelectedCloudProvider") ?? "local") ?? .local
+            resolved = IntentModelRouter.resolve(nil)
         }
 
-        var modelDisplayName: String = ""
-        var response: String = ""
-
-        if useCloudModel {
-            // Use CloudModelClient directly instead of Bot class
-            let client = CloudModelClient()
-            
-            do {
-                switch provider {
-                case .openai:
-                    // Use model override if provided, otherwise use settings
-                    var modelId: String
-                    if let override = openaiModel {
-                        modelId = override.rawValue
-                    } else {
-                        modelId = UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-5.5"
-                    }
-                    modelDisplayName = getOpenAIDisplayName(modelId)
-                    
-                    guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !apiKey.isEmpty else {
-                        response = "Please set your OpenAI API key in the app settings"
-                        return .result(value: response, dialog: IntentDialog(stringLiteral: response))
-                    }
-                    response = try await client.makeOpenAIRequest(
-                        prompt: question,
-                        model: modelId,
-                        apiKey: apiKey,
-                        history: []
-                    )
-                    
-                case .grok:
-                    // Use model override if provided, otherwise use settings
-                    var modelId: String
-                    if let override = grokModel {
-                        modelId = override.rawValue
-                    } else {
-                        modelId = UserDefaults.standard.string(forKey: "SelectedGrokModel") ?? "grok-4.3"
-                    }
-                    modelDisplayName = getGrokDisplayName(modelId)
-                    
-                    guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !apiKey.isEmpty else {
-                        response = "Please set your Grok API key in the app settings"
-                        return .result(value: response, dialog: IntentDialog(stringLiteral: response))
-                    }
-                    response = try await client.makeGrokRequest(
-                        prompt: question,
-                        model: modelId,
-                        apiKey: apiKey,
-                        history: []
-                    )
-                    
-                case .anthropic:
-                    // Use model override if provided, otherwise use settings
-                    let modelId: String
-                    if let override = anthropicModel {
-                        modelId = override.rawValue
-                    } else {
-                        modelId = UserDefaults.standard.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-4-6"
-                    }
-                    modelDisplayName = getAnthropicDisplayName(modelId)
-                    guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !apiKey.isEmpty else {
-                        response = "Please set your Anthropic API key in the app settings"
-                        return .result(value: response, dialog: IntentDialog(stringLiteral: response))
-                    }
-                    response = try await client.makeAnthropicRequest(
-                        prompt: question,
-                        model: modelId,
-                        apiKey: apiKey,
-                        history: []
-                    )
-
-                case .gemini:
-                    // Use settings for Gemini model
-                    let modelId = UserDefaults.standard.string(forKey: "SelectedGeminiModel") ?? "gemini-2.5-flash"
-                    modelDisplayName = getGeminiDisplayName(modelId)
-                    guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !apiKey.isEmpty else {
-                        response = "Please set your Gemini API key in the app settings"
-                        return .result(value: response, dialog: IntentDialog(stringLiteral: response))
-                    }
-                    response = try await client.makeGeminiRequest(
-                        prompt: question,
-                        model: modelId,
-                        apiKey: apiKey,
-                        history: []
-                    )
-
-                case .ollama:
-                    // Use model override if provided, otherwise use settings
-                    let modelId: String
-                    if let override = ollamaModel, !override.isEmpty {
-                        modelId = override
-                    } else {
-                        modelId = UserDefaults.standard.string(forKey: "SelectedOllamaModel") ?? "llama3.2"
-                    }
-                    modelDisplayName = modelId
-                    let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? "http://localhost:11434"
-                    response = try await client.makeOllamaRequest(
-                        prompt: question,
-                        model: modelId,
-                        baseURL: baseURL,
-                        history: []
-                    )
-                    
-                case .bedrock:
-                    let modelId = UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-6-v1:0"
-                    modelDisplayName = BedrockModelInfo.displayName(for: modelId)
-                    guard BedrockAuth.hasCredentials else {
-                        response = "Please configure your AWS Bedrock credentials in the app settings"
-                        return .result(value: response, dialog: IntentDialog(stringLiteral: response))
-                    }
-                    let regionStr = UserDefaults.standard.string(forKey: "SelectedBedrockRegion") ?? "us-east-1"
-                    let region = AWSBedrockRegion(rawValue: regionStr) ?? .usEast1
-                    let useFIPS = UserDefaults.standard.bool(forKey: "BedrockUseFIPS")
-                    response = try await client.makeBedrockRequest(
-                        prompt: question,
-                        model: modelId,
-                        credentials: BedrockAuth.mode == .iamCredentials ? AWSCredentials.fromKeychain() : nil,
-                        region: region,
-                        history: [],
-                        useFIPS: useFIPS,
-                        bearerToken: BedrockAuth.mode == .bearerToken ? BedrockAuth.bearerToken : nil
-                    )
-
-                case .drawThings:
-                    // Draw Things is image generation only, fallback to App Intents model
-                    let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-4-e2b-it-4bit"
-
-                    // Get model path using helper that handles iOS mmap issue
-                    let modelPath = getLocalModelPath(for: appIntentsModel)
-
-                    if appIntentsModel == "gemma-4-e2b-it-4bit" {
-                        modelDisplayName = "Gemma 4 E2B (Fallback from Draw Things)"
-                    } else {
-                        let cleanName = appIntentsModel
-                            .replacingOccurrences(of: "-4bit", with: "")
-                            .replacingOccurrences(of: "-", with: " ")
-                            .replacingOccurrences(of: "_", with: " ")
-                        modelDisplayName = "\(cleanName) (Fallback from Draw Things)"
-                    }
-
-                    let llm = LLM(from: modelPath)
-                    await llm.respond(to: question)
-                    response = llm.output
-                    
-                case .appleIntelligence:
-                    // Apple's on-device foundation model, via the swappable
-                    // ChatModelBackend protocol. defaultBackend() falls back
-                    // to the existing local engine when the system model is
-                    // unavailable (ineligible device, Apple Intelligence off,
-                    // model still downloading).
-                    let backend = ChatBackendSelector.defaultBackend()
-                    modelDisplayName = backend.displayName
-                    response = try await backend.respond(
-                        to: question,
-                        history: [],
-                        instructions: AriPersona.instructions
-                    )
-
-                case .local:
-                    // Shouldn't happen but handle it
-                    modelDisplayName = "Local Model"
-                    response = "Local model selected but cloud model expected"
-                }
-            } catch {
-                response = "Error: \(error.localizedDescription)"
+        // Conversation targeting: regular conversations only. The entity
+        // query never surfaces private conversations; the policy check here
+        // is defense in depth.
+        var history: [Chat] = []
+        if let conversation {
+            guard let target = ChatModel.shared.conversations.first(where: { $0.id == conversation.id }),
+                  AppIntentPrivacyPolicy.canTarget(target) else {
+                throw AriIntentError.message("That conversation isn't available to Shortcuts.")
             }
-        } else {
-            // On-device path, routed through the swappable ChatModelBackend
-            // protocol. When the user explicitly asked for "Local" we honor
-            // that and use the existing engine; otherwise the default backend
-            // picks Apple's on-device foundation model when it's available
-            // and falls back to the local engine when it isn't.
-            let backend: ChatModelBackend = (providerOverride == .local)
-                ? LocalEngineBackend()
-                : ChatBackendSelector.defaultBackend()
-            modelDisplayName = backend.displayName
-            do {
-                response = try await backend.respond(
-                    to: question,
-                    history: [],
-                    instructions: AriPersona.instructions
-                )
-            } catch {
-                response = "Error: \(error.localizedDescription)"
-            }
+            history = target.history
         }
-        
-        // Prefix with model name
-        let formattedResponse = "Using model: \(modelDisplayName)\n\n\(response)"
-        
-        return .result(value: formattedResponse, dialog: IntentDialog(stringLiteral: formattedResponse))
+
+        let response: String
+        do {
+            response = try await IntentModelRouter.respond(to: question, model: resolved, history: history)
+        } catch let error as AriIntentError {
+            // Keep the long-standing AskAri behavior of returning friendly
+            // error text rather than failing the shortcut.
+            let text = error.errorDescription ?? "An error occurred."
+            return .result(value: text, dialog: IntentDialog(stringLiteral: text))
+        } catch {
+            let text = "Error: \(error.localizedDescription)"
+            return .result(value: text, dialog: IntentDialog(stringLiteral: text))
+        }
+
+        if let conversation {
+            IntentConversationWriter.append(
+                question: question,
+                response: response,
+                model: resolved,
+                to: conversation.id
+            )
+        }
+
+        // Return the raw response so it chains cleanly in Shortcuts; the
+        // spoken/visible dialog still names the model.
+        let dialog = "Using model: \(resolved.displayName)\n\n\(response)"
+        return .result(value: response, dialog: IntentDialog(stringLiteral: dialog))
     }
-    
+
+    /// Map the pre-5.6 provider/model enum parameters onto the router.
+    private func legacyResolution() -> IntentModelRouter.ResolvedModel? {
+        func make(_ provider: ModelProvider, _ modelID: String) -> IntentModelRouter.ResolvedModel {
+            IntentModelRouter.ResolvedModel(
+                provider: provider,
+                modelID: modelID,
+                displayName: ModelDisplayName.name(provider: provider, modelID: modelID)
+            )
+        }
+        if let providerEnum = providerOverride {
+            let provider = providerEnum.modelProvider
+            switch provider {
+            case .openai:
+                return make(.openai, openaiModel?.rawValue ?? UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-5.5")
+            case .anthropic:
+                return make(.anthropic, anthropicModel?.rawValue ?? UserDefaults.standard.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-4-6")
+            case .grok:
+                return make(.grok, grokModel?.rawValue ?? UserDefaults.standard.string(forKey: "SelectedGrokModel") ?? "grok-4.3")
+            case .ollama:
+                let name = (ollamaModel?.isEmpty == false ? ollamaModel : nil)
+                    ?? UserDefaults.standard.string(forKey: "SelectedOllamaModel") ?? "llama3.2"
+                return make(.ollama, name)
+            case .appleIntelligence:
+                return make(.appleIntelligence, ModelCatalog.appleIntelligenceModelID)
+            case .local:
+                let name = UserDefaults.standard.string(forKey: "AppIntentsModel")
+                    ?? UserDefaults.standard.string(forKey: "SelectedLocalModel")
+                    ?? MLXModelRegistry.bundledModelName
+                return make(.local, name)
+            case .bedrock:
+                return make(.bedrock, UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-6-v1:0")
+            case .gemini, .drawThings:
+                return nil // never reachable from AIProviderEnum
+            }
+        }
+        // Model-only legacy overrides.
+        if let m = openaiModel { return make(.openai, m.rawValue) }
+        if let m = anthropicModel { return make(.anthropic, m.rawValue) }
+        if let m = grokModel { return make(.grok, m.rawValue) }
+        if let m = ollamaModel, !m.isEmpty { return make(.ollama, m) }
+        return nil
+    }
+
     // Check if the prompt is requesting image generation
     private func isImageGenerationRequest(_ prompt: String) -> Bool {
         let lowercased = prompt.lowercased()
-        
+
         // Image generation keywords
         let imageKeywords = ["generate", "create", "make", "draw", "design", "render", "produce", "paint", "sketch", "illustrate"]
         let imageNouns = ["image", "picture", "photo", "photograph", "illustration", "drawing", "artwork", "art", "painting", "sketch", "design", "graphic", "visual", "poster", "portrait", "landscape"]
-        
+
         // Check for image generation patterns
         for keyword in imageKeywords {
             for noun in imageNouns {
@@ -489,7 +1000,7 @@ struct AskAri: AppIntent {
                 }
             }
         }
-        
+
         // Check for specific image generation phrases
         let imageGenPhrases = [
             "generate an image",
@@ -507,85 +1018,993 @@ struct AskAri: AppIntent {
             "sketch a",
             "illustrate a"
         ]
-        
+
         for phrase in imageGenPhrases {
             if lowercased.contains(phrase) {
                 return true
             }
         }
-        
+
         return false
     }
-    
-    // Helper functions to get display names
-    private func getOpenAIDisplayName(_ modelId: String) -> String {
-        switch modelId {
-        case "gpt-5.5": return "GPT-5.5"
-        case "gpt-5.4": return "GPT-5.4"
-        case "gpt-5.4-pro": return "GPT-5.4 Pro"
-        case "gpt-5.2": return "GPT-5.2"
-        case "gpt-5.2-pro": return "GPT-5.2 Pro"
-        case "gpt-5.1": return "GPT-5.1"
-        case "gpt-5": return "GPT-5"
-        case "gpt-5-mini": return "GPT-5 Mini"
-        case "gpt-5-nano": return "GPT-5 Nano"
-        case "gpt-image-1.5": return "GPT Image 1.5"
-        case "gpt-image-1": return "GPT Image 1"
-        default: return modelId
-        }
-    }
+}
 
-    private func getGrokDisplayName(_ modelId: String) -> String {
-        switch modelId {
-        case "grok-4.3": return "Grok 4.3"
-        case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
-        case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
-        case "grok-4.20-multi-agent-0309": return "Grok 4.20 Multi-Agent"
-        case "grok-imagine-image": return "Grok Imagine Image"
-        case "grok-imagine-image-quality": return "Grok Imagine Image (Quality)"
-        case "grok-imagine-video": return "Grok Imagine Video"
-        default: return modelId
-        }
-    }
+// MARK: - Start Conversation Intent
 
-    private func getAnthropicDisplayName(_ modelId: String) -> String {
-        switch modelId {
-        case "claude-opus-4-7": return "Claude Opus 4.7"
-        case "claude-opus-4-6": return "Claude Opus 4.6"
-        case "claude-sonnet-4-6": return "Claude Sonnet 4.6"
-        case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
-        case "claude-opus-4-5-20251101": return "Claude Opus 4.5"
-        case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
-        case "claude-haiku-4-5-20251001": return "Claude Haiku 4.5"
-        default: return modelId
-        }
-    }
+struct StartConversation: AppIntent {
+    static var title: LocalizedStringResource = "Start Conversation"
+    static var description = IntentDescription(
+        "Starts a new Ari conversation, optionally with a chosen model and an initial prompt. Returns the conversation for chaining."
+    )
 
-    private func getGeminiDisplayName(_ modelId: String) -> String {
-        switch modelId {
-        case "gemini-3.1-pro-preview": return "Gemini 3.1 Pro (Preview)"
-        case "gemini-3-flash-preview": return "Gemini 3 Flash (Preview)"
-        case "gemini-3.1-flash-lite": return "Gemini 3.1 Flash Lite"
-        case "gemini-3-pro-image-preview": return "Gemini 3 Pro Image (Preview)"
-        case "imagen-4": return "Imagen 4"
-        case "gemini-2.5-pro": return "Gemini 2.5 Pro"
-        case "gemini-2.5-flash": return "Gemini 2.5 Flash"
-        case "gemini-2.5-flash-lite": return "Gemini 2.5 Flash Lite"
-        case "veo-3.1-generate-preview": return "Veo 3.1 (Video)"
-        default: return modelId
-        }
-    }
+    @Parameter(title: "Initial Prompt")
+    var prompt: String?
+
+    @Parameter(title: "Model")
+    var model: ModelEntity?
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Ask \(\.$question)") {
-            \.$providerOverride
-            \.$openaiModel
-            \.$anthropicModel
-            \.$grokModel
-            \.$ollamaModel
+        Summary("Start a conversation") {
+            \.$prompt
+            \.$model
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<ConversationEntity> & ProvidesDialog {
+        let resolved = IntentModelRouter.resolve(model)
+
+        var conversation = Conversation(
+            selectedProvider: resolved.provider,
+            selectedModel: resolved.modelID
+        )
+        if let prompt, !prompt.isEmpty {
+            conversation.title = String(prompt.prefix(50))
+        }
+        ChatModel.shared.add(conversation)
+        // add() may reuse an existing empty conversation instead of
+        // inserting; whatever it selected is the conversation we own now.
+        let created = ChatModel.shared.current ?? conversation
+
+        var dialogText = "Started a new conversation using \(resolved.displayName)."
+        if let prompt, !prompt.isEmpty {
+            let response = try await IntentModelRouter.respond(to: prompt, model: resolved, history: [])
+            IntentConversationWriter.append(
+                question: prompt,
+                response: response,
+                model: resolved,
+                to: created.id
+            )
+            dialogText = response
+        }
+
+        let finalConversation = ChatModel.shared.conversations.first(where: { $0.id == created.id }) ?? created
+        return .result(
+            value: ConversationEntity(from: finalConversation),
+            dialog: IntentDialog(stringLiteral: dialogText)
+        )
+    }
+}
+
+// MARK: - Image Pipeline (generation + editing)
+
+/// Shared plumbing for GenerateImage / EditImage. Uses the SAME
+/// CloudModelClient.generateImage path the app's chat uses (OpenAI
+/// gpt-image, Grok Imagine, Gemini image models, Draw Things gRPC).
+@MainActor
+enum IntentImagePipeline {
+    struct ImageProviderResolution {
+        let provider: ModelProvider
+        let apiKey: String
+        let displayName: String
+    }
+
+    static func resolveProvider(_ entity: ModelEntity?, editing: Bool) throws -> ImageProviderResolution {
+        let fortress = FortressMode.shared
+
+        func key(_ keychainKey: String) -> String? {
+            let value = KeychainManager.shared.getString(forKey: keychainKey)
+            return value?.isEmpty == false ? value : nil
+        }
+        let drawThingsConfigured = !(UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "").isEmpty
+
+        if let entity, let provider = entity.provider {
+            guard fortress.isProviderAllowed(provider) else {
+                throw AriIntentError.message(fortress.blockedMessage(for: provider))
+            }
+            switch provider {
+            case .openai:
+                guard let apiKey = key(KeychainManager.openAIAPIKey) else {
+                    throw AriIntentError.message("Please set your OpenAI API key in Ari's settings.")
+                }
+                return ImageProviderResolution(provider: .openai, apiKey: apiKey, displayName: entity.displayName)
+            case .grok:
+                guard let apiKey = key(KeychainManager.grokAPIKey) else {
+                    throw AriIntentError.message("Please set your Grok API key in Ari's settings.")
+                }
+                return ImageProviderResolution(provider: .grok, apiKey: apiKey, displayName: entity.displayName)
+            case .gemini:
+                guard let apiKey = key(KeychainManager.geminiAPIKey) else {
+                    throw AriIntentError.message("Please set your Gemini API key in Ari's settings.")
+                }
+                return ImageProviderResolution(provider: .gemini, apiKey: apiKey, displayName: entity.displayName)
+            case .drawThings:
+                guard !editing else {
+                    throw AriIntentError.message("Draw Things doesn't support image editing in Ari. Pick a GPT Image, Grok Imagine, or Gemini image model.")
+                }
+                guard drawThingsConfigured else {
+                    throw AriIntentError.message("Draw Things isn't configured. Set the server URL in Ari's settings.")
+                }
+                return ImageProviderResolution(provider: .drawThings, apiKey: "local", displayName: entity.displayName)
+            default:
+                throw AriIntentError.message(
+                    "\(entity.displayName) can't \(editing ? "edit" : "generate") images. Pick a GPT Image, Grok Imagine, Gemini image, or Draw Things model."
+                )
+            }
+        }
+
+        // No model chosen: same fallback order the app's chat uses
+        // (Draw Things → Grok → OpenAI, plus Gemini), skipping providers
+        // Fortress Mode blocks or that can't edit.
+        if !editing, fortress.isProviderAllowed(.drawThings), drawThingsConfigured {
+            return ImageProviderResolution(provider: .drawThings, apiKey: "local", displayName: "Draw Things")
+        }
+        if fortress.isProviderAllowed(.grok), let apiKey = key(KeychainManager.grokAPIKey) {
+            return ImageProviderResolution(provider: .grok, apiKey: apiKey, displayName: "Grok Imagine")
+        }
+        if fortress.isProviderAllowed(.openai), let apiKey = key(KeychainManager.openAIAPIKey) {
+            return ImageProviderResolution(provider: .openai, apiKey: apiKey, displayName: "GPT Image")
+        }
+        if fortress.isProviderAllowed(.gemini), let apiKey = key(KeychainManager.geminiAPIKey) {
+            return ImageProviderResolution(provider: .gemini, apiKey: apiKey, displayName: "Gemini")
+        }
+        throw AriIntentError.message(
+            fortress.isEnabled
+                ? "Fortress Mode is active — only Draw Things is available for image generation, and it isn't configured."
+                : "Please configure Draw Things, Grok, OpenAI, or Gemini for image generation in Ari's settings."
+        )
+    }
+
+    /// Run generation/editing and return the image as an IntentFile.
+    static func run(prompt: String, inputImages: [Data], entity: ModelEntity?) async throws -> (file: IntentFile, providerName: String) {
+        let resolution = try resolveProvider(entity, editing: !inputImages.isEmpty)
+        let client = CloudModelClient()
+        guard let url = await client.generateImage(
+            from: prompt,
+            apiKey: resolution.apiKey,
+            provider: resolution.provider,
+            inputImageDataArray: inputImages
+        ) else {
+            throw AriIntentError.message(client.lastImageGenerationError ?? "Image generation failed. Please try again.")
+        }
+
+        let data: Data
+        if url.isFileURL {
+            data = try Data(contentsOf: url)
+            TempFileManager.shared.cleanup(url)
+        } else {
+            (data, _) = try await PinnedSession.shared.data(from: url)
+        }
+
+        let isJPEG = data.starts(with: [0xFF, 0xD8])
+        let file = IntentFile(
+            data: data,
+            filename: isJPEG ? "ari-image.jpg" : "ari-image.png",
+            type: isJPEG ? .jpeg : .png
+        )
+        return (file, resolution.displayName)
+    }
+}
+
+struct GenerateImage: AppIntent {
+    static var title: LocalizedStringResource = "Generate Image"
+    static var description = IntentDescription(
+        "Generates an image with Ari using Draw Things, Grok Imagine, GPT Image, or Gemini. Returns the image file."
+    )
+
+    @Parameter(title: "Prompt")
+    var prompt: String
+
+    @Parameter(title: "Model")
+    var model: ModelEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Generate an image of \(\.$prompt)") {
+            \.$model
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> & ProvidesDialog {
+        let (file, providerName) = try await IntentImagePipeline.run(prompt: prompt, inputImages: [], entity: model)
+        return .result(
+            value: file,
+            dialog: IntentDialog(stringLiteral: "Generated an image with \(providerName).")
+        )
+    }
+}
+
+struct EditImage: AppIntent {
+    static var title: LocalizedStringResource = "Edit Image"
+    static var description = IntentDescription(
+        "Edits an image with Ari using GPT Image, Grok Imagine, or Gemini image models. Returns the edited image file."
+    )
+
+    @Parameter(title: "Image", supportedContentTypes: [.image])
+    var image: IntentFile
+
+    @Parameter(title: "Instruction")
+    var instruction: String
+
+    @Parameter(title: "Model")
+    var model: ModelEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Edit \(\.$image) with \(\.$instruction)") {
+            \.$model
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> & ProvidesDialog {
+        let imageData = try image.loadData()
+        let (file, providerName) = try await IntentImagePipeline.run(
+            prompt: instruction,
+            inputImages: [imageData],
+            entity: model
+        )
+        return .result(
+            value: file,
+            dialog: IntentDialog(stringLiteral: "Edited the image with \(providerName).")
+        )
+    }
+}
+
+extension IntentFile {
+    /// Read the file's bytes, handling security-scoped URLs from Shortcuts.
+    func loadData() throws -> Data {
+        if let url = fileURL {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return try Data(contentsOf: url)
+        }
+        return data
+    }
+}
+
+// MARK: - Document Analysis
+
+/// App-side text extraction for AnalyzeDocuments: PDFs via PDFKit, anything
+/// else as text with encoding fallbacks. Pure + capped, so it is unit
+/// testable and can't blow up a prompt with a 50 MB file.
+enum IntentDocumentTextExtractor {
+    static let perFileCharacterCap = 60_000
+    static let totalCharacterCap = 180_000
+
+    static func extractText(filename: String, data: Data) -> String? {
+        if filename.lowercased().hasSuffix(".pdf") || data.starts(with: Data("%PDF-".utf8)) {
+            guard let pdf = PDFDocument(data: data) else { return nil }
+            let text = pdf.string ?? ""
+            return text.isEmpty ? nil : text
+        }
+        if let text = String(data: data, encoding: .utf8) { return text }
+        if let text = String(data: data, encoding: .utf16) { return text }
+        return String(data: data, encoding: .isoLatin1)
+    }
+
+    /// Combine documents into the same "--- File: name ---" context block
+    /// the in-app attachment flow produces, with per-file and total caps.
+    static func promptContext(documents: [(name: String, text: String)]) -> String {
+        var context = ""
+        for document in documents {
+            var text = document.text
+            if text.count > perFileCharacterCap {
+                text = String(text.prefix(perFileCharacterCap)) + "\n[…truncated]"
+            }
+            context += "\n--- File: \(document.name) ---\n"
+            context += text
+            context += "\n--- End of \(document.name) ---\n"
+            if context.count > totalCharacterCap {
+                context = String(context.prefix(totalCharacterCap)) + "\n[…additional documents truncated]"
+                break
+            }
+        }
+        return context
+    }
+}
+
+struct AnalyzeDocuments: AppIntent {
+    static var title: LocalizedStringResource = "Analyze Documents"
+    static var description = IntentDescription(
+        "Analyzes one or more documents (PDF, text, source code) with Ari and returns the analysis."
+    )
+
+    @Parameter(
+        title: "Documents",
+        supportedContentTypes: [.pdf, .plainText, .text, .json, .xml, .yaml, .html, .sourceCode, .commaSeparatedText]
+    )
+    var files: [IntentFile]
+
+    @Parameter(title: "Task", description: "What to do with the documents, e.g. \"Summarize the key obligations\"")
+    var task: String
+
+    @Parameter(title: "Model")
+    var model: ModelEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Analyze \(\.$files): \(\.$task)") {
+            \.$model
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        guard !files.isEmpty else {
+            throw AriIntentError.message("Attach at least one document to analyze.")
+        }
+
+        var documents: [(name: String, text: String)] = []
+        var unreadable: [String] = []
+        for file in files {
+            let name = file.filename
+            guard let data = try? file.loadData(),
+                  let text = IntentDocumentTextExtractor.extractText(filename: name, data: data) else {
+                unreadable.append(name)
+                continue
+            }
+            documents.append((name: name, text: text))
+        }
+        guard !documents.isEmpty else {
+            throw AriIntentError.message("Couldn't extract text from: \(unreadable.joined(separator: ", ")). Ari can analyze PDFs and text-based files.")
+        }
+
+        let context = IntentDocumentTextExtractor.promptContext(documents: documents)
+        var prompt = "\(task)\n\(context)"
+        if !unreadable.isEmpty {
+            prompt += "\n(Note: the following attachments could not be read and are not included: \(unreadable.joined(separator: ", ")))"
+        }
+
+        let resolved = IntentModelRouter.resolve(model)
+        let response = try await IntentModelRouter.respond(to: prompt, model: resolved, history: [])
+        return .result(
+            value: response,
+            dialog: IntentDialog(stringLiteral: response)
+        )
+    }
+}
+
+// MARK: - Code Session (macOS) / Remote Dispatch to Mac (iOS)
+
+#if os(macOS)
+/// macOS only: queue a task for the code session in the current
+/// conversation's workspace. Executes through the SAME dispatch-queue
+/// pipeline remote devices use (DispatchQueueProcessor → ChatView's
+/// agentic loop), so tool calls, approvals, and workspace rules all apply.
+/// Opens the app because the agentic loop runs in the chat UI.
+struct RunCodeSession: AppIntent {
+    static var title: LocalizedStringResource = "Run Code Session Task"
+    static var description = IntentDescription(
+        "Runs a coding task in Ari's code session using the active workspace (macOS)."
+    )
+    static let openAppWhenRun: Bool = true
+
+    @Parameter(title: "Task")
+    var task: String
+
+    @Parameter(title: "Model")
+    var model: ModelEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Run code session task \(\.$task)") {
+            \.$model
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        // Find a regular conversation with a code session workspace —
+        // prefer the current one.
+        let candidates = AppIntentPrivacyPolicy.resolvable(ChatModel.shared.conversations)
+        var target: Conversation?
+        if let current = ChatModel.shared.current,
+           AppIntentPrivacyPolicy.canTarget(current),
+           !current.codeSessionWorkspacePaths.isEmpty {
+            target = current
+        } else {
+            target = candidates.first(where: { !$0.codeSessionWorkspacePaths.isEmpty })
+        }
+        guard let conversation = target else {
+            throw AriIntentError.message(
+                "No conversation has a code session workspace yet. Open Ari, enable Code Mode in a conversation, and add a workspace folder first."
+            )
+        }
+
+        var prompt = QueuedPrompt(prompt: task)
+        prompt.conversationID = conversation.id
+        prompt.codeSessionIsActive = true
+        prompt.codeSessionWorkspacePaths = conversation.codeSessionWorkspacePaths
+        prompt.targetDeviceID = DeviceIdentification.deviceID
+        if let model, let provider = model.provider {
+            prompt.selectedProvider = provider.rawValue
+            prompt.selectedModel = model.modelID
+        }
+        DispatchQueueProcessor.shared.enqueue(prompt)
+
+        let message = "Code session task queued in “\(conversation.title)” — Ari is opening to run it."
+        return .result(value: message, dialog: IntentDialog(stringLiteral: message))
+    }
+}
+#endif
+
+#if os(iOS)
+/// A registered Mac in the Ari Helpers network (iCloud device registry).
+struct MacDeviceEntity: AppEntity, Identifiable {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Mac")
+    static let defaultQuery = MacDeviceEntityQuery()
+
+    var id: String
+    var name: String
+    var isOnline: Bool
+
+    init(from device: DeviceInfo) {
+        self.id = device.id
+        self.name = device.name
+        self.isOnline = device.isOnline
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(
+            title: "\(name)",
+            subtitle: isOnline ? "Online" : "Offline",
+            image: .init(systemName: "desktopcomputer")
+        )
+    }
+}
+
+struct MacDeviceEntityQuery: EntityQuery, EntityStringQuery {
+    @MainActor
+    private func macs() async -> [DeviceInfo] {
+        await AriHelpersRegistry.shared.refreshRegistry()
+        return AriHelpersRegistry.shared.registeredDevices.filter { $0.platform == .macOS }
+    }
+
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [MacDeviceEntity] {
+        await macs().filter { identifiers.contains($0.id) }.map(MacDeviceEntity.init(from:))
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [MacDeviceEntity] {
+        await macs().map(MacDeviceEntity.init(from:))
+    }
+
+    @MainActor
+    func entities(matching string: String) async throws -> [MacDeviceEntity] {
+        await macs()
+            .filter { $0.name.localizedCaseInsensitiveContains(string) }
+            .map(MacDeviceEntity.init(from:))
+    }
+}
+
+/// iOS variant of RunCodeSession: dispatch the task to a Mac through Ari's
+/// EXISTING iCloud dispatch queue + CloudKit signal transport (the same one
+/// the in-app "send to device" flow uses). No new transport is invented.
+struct DispatchToMac: AppIntent {
+    static var title: LocalizedStringResource = "Dispatch Task to Mac"
+    static var description = IntentDescription(
+        "Sends a prompt or coding task to one of your Macs running Ari via the remote dispatch queue."
+    )
+
+    @Parameter(title: "Task")
+    var task: String
+
+    @Parameter(title: "Mac")
+    var device: MacDeviceEntity?
+
+    @Parameter(title: "Model")
+    var model: ModelEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Dispatch \(\.$task) to \(\.$device)") {
+            \.$model
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        // Resolve the target Mac (explicit pick, or the first online Mac).
+        let targetID: String
+        let targetName: String
+        if let device {
+            targetID = device.id
+            targetName = device.name
+        } else {
+            await AriHelpersRegistry.shared.refreshRegistry()
+            guard let mac = AriHelpersRegistry.shared.registeredDevices
+                .first(where: { $0.platform == .macOS && $0.isOnline }) else {
+                throw AriIntentError.message("No Mac running Ari is currently online in your device network.")
+            }
+            targetID = mac.id
+            targetName = mac.name
+        }
+
+        // Target conversation: current regular conversation, or a fresh one.
+        let conversationID: UUID
+        if let current = ChatModel.shared.current, AppIntentPrivacyPolicy.canTarget(current) {
+            conversationID = current.id
+        } else {
+            var conversation = Conversation()
+            conversation.title = String(task.prefix(50))
+            ChatModel.shared.add(conversation)
+            conversationID = (ChatModel.shared.current ?? conversation).id
+        }
+
+        var prompt = QueuedPrompt(prompt: task)
+        prompt.conversationID = conversationID
+        prompt.targetDeviceID = targetID
+        if let model, let provider = model.provider {
+            prompt.selectedProvider = provider.rawValue
+            prompt.selectedModel = model.modelID
+        }
+        DispatchQueueProcessor.shared.enqueue(prompt)
+
+        let message = "Task dispatched to \(targetName). The result will appear in the conversation when it completes."
+        return .result(value: message, dialog: IntentDialog(stringLiteral: message))
+    }
+}
+#endif
+
+// MARK: - Speak Response (TTS)
+
+/// A system speech voice, surfaced as a dynamic entity.
+struct SpeechVoiceEntity: AppEntity, Identifiable {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Voice")
+    static let defaultQuery = SpeechVoiceEntityQuery()
+
+    var id: String   // AVSpeechSynthesisVoice identifier
+    var name: String
+    var language: String
+
+    init(from voice: AVSpeechSynthesisVoice) {
+        self.id = voice.identifier
+        self.name = voice.name
+        self.language = voice.language
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)", subtitle: "\(language)")
+    }
+}
+
+struct SpeechVoiceEntityQuery: EntityQuery, EntityStringQuery {
+    private func allVoices() -> [SpeechVoiceEntity] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .sorted { ($0.language, $0.name) < ($1.language, $1.name) }
+            .map(SpeechVoiceEntity.init(from:))
+    }
+
+    func entities(for identifiers: [String]) async throws -> [SpeechVoiceEntity] {
+        allVoices().filter { identifiers.contains($0.id) }
+    }
+
+    func suggestedEntities() async throws -> [SpeechVoiceEntity] {
+        allVoices()
+    }
+
+    func entities(matching string: String) async throws -> [SpeechVoiceEntity] {
+        allVoices().filter {
+            $0.name.localizedCaseInsensitiveContains(string)
+                || $0.language.localizedCaseInsensitiveContains(string)
         }
     }
 }
+
+/// Keeps the synthesizer alive across the intent's lifetime (a deallocated
+/// AVSpeechSynthesizer stops mid-utterance). Same voice-selection behavior
+/// as the in-app SpeechManager when no voice is chosen.
+@MainActor
+final class IntentSpeechController {
+    static let shared = IntentSpeechController()
+    private let synthesizer = AVSpeechSynthesizer()
+    private init() {}
+
+    func speak(_ text: String, voiceIdentifier: String?) {
+        let utterance = AVSpeechUtterance(string: text)
+        if let voiceIdentifier, let voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier) {
+            utterance.voice = voice
+        } else {
+            // Match SpeechManager's default: best-quality English voice.
+            utterance.voice = AVSpeechSynthesisVoice.speechVoices().filter {
+                $0.language.contains("en")
+            }.sorted { lhs, rhs in
+                lhs.language.count < rhs.language.count
+            }.sorted { lhs, rhs in
+                lhs.quality.rawValue > rhs.quality.rawValue
+            }.first ?? AVSpeechSynthesisVoice(language: UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first)
+        }
+        utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.25)
+        synthesizer.stopSpeaking(at: .immediate)
+        synthesizer.speak(utterance)
+    }
+}
+
+struct SpeakResponse: AppIntent {
+    static var title: LocalizedStringResource = "Speak Response"
+    static var description = IntentDescription(
+        "Speaks text aloud with Ari's text-to-speech. With no text, speaks Ari's latest response in the current conversation."
+    )
+
+    @Parameter(title: "Text", description: "Leave empty to speak Ari's last response")
+    var text: String?
+
+    @Parameter(title: "Voice")
+    var voice: SpeechVoiceEntity?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Speak \(\.$text)") {
+            \.$voice
+        }
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        let toSpeak: String
+        if let text, !text.isEmpty {
+            toSpeak = text
+        } else {
+            guard let current = ChatModel.shared.current else {
+                throw AriIntentError.message("There's no conversation to read from. Pass text to speak instead.")
+            }
+            // PRIVACY: private conversation content is never exposed to
+            // Shortcuts — not even audio.
+            guard AppIntentPrivacyPolicy.canTarget(current) else {
+                throw AriIntentError.message("The current conversation is private. Private conversation content isn't available to Shortcuts.")
+            }
+            guard let last = current.messages.last(where: { !$0.isCurrentUser && !$0.content.isEmpty })?.content else {
+                throw AriIntentError.message("Ari hasn't responded in the current conversation yet.")
+            }
+            toSpeak = last
+        }
+
+        IntentSpeechController.shared.speak(toSpeak, voiceIdentifier: voice?.id)
+        return .result(value: toSpeak, dialog: IntentDialog(stringLiteral: "Speaking."))
+    }
+}
+
+// MARK: - Settings (Get / Set)
+
+/// Curated, ALLOWLISTED settings exposed to Shortcuts.
+///
+/// SECRETS POLICY: API keys / tokens / passphrases live exclusively in the
+/// Keychain (KeychainManager) and are structurally excluded — this catalog
+/// only bridges non-secret UserDefaults keys. `isSecretKey` is an extra
+/// pattern-based guard enforced by GetSetting/SetSetting, and a unit test
+/// asserts the catalog can never contain a secret-looking key.
+struct AriSettingDefinition: Identifiable, Hashable, Sendable {
+    enum Kind: Hashable, Sendable {
+        case boolean
+        case choice([String])
+        case text
+        case url
+    }
+
+    let id: String          // UserDefaults key
+    let displayName: String
+    let kind: Kind
+    let defaultValue: String
+    /// Routed through FortressMode's setters (admin-lockable via MDM).
+    var fortressManaged: Bool = false
+}
+
+enum AriSettingsCatalog {
+    static let all: [AriSettingDefinition] = [
+        AriSettingDefinition(
+            id: "UseSelectedModel",
+            displayName: "Use Cloud Model",
+            kind: .boolean,
+            defaultValue: "false"
+        ),
+        AriSettingDefinition(
+            id: "SelectedCloudProvider",
+            displayName: "Selected Provider",
+            kind: .choice(ModelProvider.allCases.map(\.rawValue)),
+            defaultValue: ModelProvider.local.rawValue
+        ),
+        AriSettingDefinition(
+            id: "SelectedLocalModel",
+            displayName: "Selected Local Model",
+            kind: .text,
+            defaultValue: "gemma-4-e2b-it-4bit"
+        ),
+        AriSettingDefinition(
+            id: "AppIntentsModel",
+            displayName: "Siri/Shortcuts Local Model",
+            kind: .text,
+            defaultValue: "gemma-4-e2b-it-4bit"
+        ),
+        AriSettingDefinition(
+            id: "SelectedOpenAIModel",
+            displayName: "OpenAI Model",
+            kind: .choice(ModelSelectionHelper.openAIModels),
+            defaultValue: "gpt-5.5"
+        ),
+        AriSettingDefinition(
+            id: "SelectedAnthropicModel",
+            displayName: "Anthropic Model",
+            kind: .choice(ModelSelectionHelper.anthropicModels),
+            defaultValue: "claude-sonnet-4-6"
+        ),
+        AriSettingDefinition(
+            id: "SelectedGrokModel",
+            displayName: "Grok Model",
+            kind: .choice(ModelSelectionHelper.grokModels),
+            defaultValue: "grok-4.3"
+        ),
+        AriSettingDefinition(
+            id: "SelectedGeminiModel",
+            displayName: "Gemini Model",
+            kind: .choice(ModelSelectionHelper.geminiModels),
+            defaultValue: "gemini-2.5-flash"
+        ),
+        AriSettingDefinition(
+            id: "SelectedOllamaModel",
+            displayName: "Ollama Model",
+            kind: .text,
+            defaultValue: "llama3.2"
+        ),
+        AriSettingDefinition(
+            id: "SelectedBedrockModel",
+            displayName: "Bedrock Model",
+            kind: .choice(BedrockModelInfo.availableModels.map(\.modelID)),
+            defaultValue: "anthropic.claude-sonnet-4-6-v1:0"
+        ),
+        AriSettingDefinition(
+            id: "SelectedBedrockRegion",
+            displayName: "Bedrock Region",
+            kind: .choice(AWSBedrockRegion.allCases.map(\.rawValue)),
+            defaultValue: "us-east-1"
+        ),
+        AriSettingDefinition(
+            id: "BedrockUseFIPS",
+            displayName: "Bedrock FIPS Endpoints",
+            kind: .boolean,
+            defaultValue: "false"
+        ),
+        AriSettingDefinition(
+            id: "Ollama_Base_URL",
+            displayName: "Ollama Server URL",
+            kind: .url,
+            defaultValue: "http://localhost:11434"
+        ),
+        AriSettingDefinition(
+            id: "DrawThings_Server_URL",
+            displayName: "Draw Things Server URL",
+            kind: .url,
+            defaultValue: ""
+        ),
+        AriSettingDefinition(
+            id: "ImageGeneration_Size",
+            displayName: "Image Generation Size",
+            kind: .text,
+            defaultValue: "1024x1024"
+        ),
+        AriSettingDefinition(
+            id: "FortressMode_Enabled",
+            displayName: "Fortress Mode",
+            kind: .boolean,
+            defaultValue: "false",
+            fortressManaged: true
+        ),
+        AriSettingDefinition(
+            id: "FortressMode_GovCloudOnly",
+            displayName: "Fortress Mode: GovCloud Only",
+            kind: .boolean,
+            defaultValue: "false",
+            fortressManaged: true
+        )
+    ]
+
+    /// Pattern guard: anything that smells like credential material is
+    /// refused even if it somehow ended up in a catalog/identifier.
+    static let secretKeyPatterns = ["key", "token", "secret", "passphrase", "password", "credential"]
+
+    static func isSecretKey(_ key: String) -> Bool {
+        let lowered = key.lowercased()
+        return secretKeyPatterns.contains { lowered.contains($0) }
+    }
+
+    static func definition(for id: String) -> AriSettingDefinition? {
+        all.first { $0.id == id }
+    }
+
+    /// Normalized value ready to store, or a thrown validation error.
+    enum NormalizedValue: Equatable {
+        case boolean(Bool)
+        case string(String)
+    }
+
+    static func normalize(_ raw: String, for definition: AriSettingDefinition) throws -> NormalizedValue {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch definition.kind {
+        case .boolean:
+            switch trimmed.lowercased() {
+            case "true", "yes", "on", "1": return .boolean(true)
+            case "false", "no", "off", "0": return .boolean(false)
+            default:
+                throw AriIntentError.message("\(definition.displayName) needs a true/false value, got “\(raw)”.")
+            }
+        case .choice(let options):
+            if let match = options.first(where: { $0.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+                return .string(match)
+            }
+            throw AriIntentError.message(
+                "“\(raw)” isn't a valid \(definition.displayName). Valid values: \(options.joined(separator: ", "))."
+            )
+        case .url:
+            guard let url = URL(string: trimmed),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https",
+                  url.host != nil else {
+                throw AriIntentError.message("\(definition.displayName) needs a valid http(s) URL, got “\(raw)”.")
+            }
+            return .string(trimmed)
+        case .text:
+            guard !trimmed.isEmpty else {
+                throw AriIntentError.message("\(definition.displayName) can't be empty.")
+            }
+            return .string(trimmed)
+        }
+    }
+}
+
+struct AriSettingEntity: AppEntity, Identifiable {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Ari Setting")
+    static let defaultQuery = AriSettingEntityQuery()
+
+    var id: String
+    var displayName: String
+
+    init(from definition: AriSettingDefinition) {
+        self.id = definition.id
+        self.displayName = definition.displayName
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(displayName)", subtitle: "\(id)")
+    }
+}
+
+struct AriSettingEntityQuery: EntityQuery, EntityStringQuery {
+    func entities(for identifiers: [String]) async throws -> [AriSettingEntity] {
+        AriSettingsCatalog.all
+            .filter { identifiers.contains($0.id) }
+            .map(AriSettingEntity.init(from:))
+    }
+
+    func suggestedEntities() async throws -> [AriSettingEntity] {
+        AriSettingsCatalog.all.map(AriSettingEntity.init(from:))
+    }
+
+    func entities(matching string: String) async throws -> [AriSettingEntity] {
+        AriSettingsCatalog.all
+            .filter {
+                $0.displayName.localizedCaseInsensitiveContains(string)
+                    || $0.id.localizedCaseInsensitiveContains(string)
+            }
+            .map(AriSettingEntity.init(from:))
+    }
+}
+
+struct GetSetting: AppIntent {
+    static var title: LocalizedStringResource = "Get Ari Setting"
+    static var description = IntentDescription(
+        "Reads one of Ari's settings. Secrets (API keys, tokens) are never readable."
+    )
+
+    @Parameter(title: "Setting")
+    var setting: AriSettingEntity
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Get \(\.$setting)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        guard let definition = AriSettingsCatalog.definition(for: setting.id),
+              !AriSettingsCatalog.isSecretKey(definition.id) else {
+            throw AriIntentError.message("That setting isn't readable from Shortcuts.")
+        }
+
+        let defaults = UserDefaults.standard
+        let value: String
+        switch definition.id {
+        // Fortress flags have computed state (admin lock / MDM overrides
+        // the raw default), so read through FortressMode.
+        case "FortressMode_Enabled":
+            value = FortressMode.shared.isEnabled ? "true" : "false"
+        case "FortressMode_GovCloudOnly":
+            value = FortressMode.shared.isGovCloudOnly ? "true" : "false"
+        default:
+            switch definition.kind {
+            case .boolean:
+                if defaults.object(forKey: definition.id) == nil {
+                    value = definition.defaultValue
+                } else {
+                    value = defaults.bool(forKey: definition.id) ? "true" : "false"
+                }
+            case .choice, .text, .url:
+                value = defaults.string(forKey: definition.id) ?? definition.defaultValue
+            }
+        }
+
+        return .result(
+            value: value,
+            dialog: IntentDialog(stringLiteral: "\(definition.displayName): \(value.isEmpty ? "(not set)" : value)")
+        )
+    }
+}
+
+struct SetSetting: AppIntent {
+    static var title: LocalizedStringResource = "Set Ari Setting"
+    static var description = IntentDescription(
+        "Changes one of Ari's settings. Values are validated; admin-locked Fortress Mode settings can't be changed."
+    )
+
+    @Parameter(title: "Setting")
+    var setting: AriSettingEntity
+
+    @Parameter(title: "Value")
+    var value: String
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Set \(\.$setting) to \(\.$value)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        guard let definition = AriSettingsCatalog.definition(for: setting.id),
+              !AriSettingsCatalog.isSecretKey(definition.id) else {
+            throw AriIntentError.message("That setting can't be changed from Shortcuts.")
+        }
+
+        let normalized = try AriSettingsCatalog.normalize(value, for: definition)
+
+        if definition.fortressManaged {
+            // Fortress settings respect the MDM/admin lock and go through
+            // FortressMode so side effects (Spotlight purge/rebuild) fire.
+            guard !FortressMode.shared.isAdminLocked else {
+                throw AriIntentError.message("Fortress Mode is locked by your administrator and can't be changed.")
+            }
+            guard case .boolean(let enabled) = normalized else {
+                throw AriIntentError.message("\(definition.displayName) needs a true/false value.")
+            }
+            if definition.id == "FortressMode_Enabled" {
+                FortressMode.shared.setEnabled(enabled)
+            } else {
+                FortressMode.shared.setGovCloudOnly(enabled)
+            }
+        } else {
+            switch normalized {
+            case .boolean(let flag):
+                UserDefaults.standard.set(flag, forKey: definition.id)
+            case .string(let string):
+                UserDefaults.standard.set(string, forKey: definition.id)
+            }
+        }
+
+        let storedDescription: String
+        switch normalized {
+        case .boolean(let flag): storedDescription = flag ? "true" : "false"
+        case .string(let string): storedDescription = string
+        }
+        return .result(
+            value: storedDescription,
+            dialog: IntentDialog(stringLiteral: "\(definition.displayName) is now \(storedDescription).")
+        )
+    }
+}
+
+// MARK: - App Shortcuts
 
 final class AppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
@@ -598,6 +2017,16 @@ final class AppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Ask Ari",
             systemImageName: "bubble.left.and.bubble.right"
+        )
+        AppShortcut(
+            intent: StartConversation(),
+            phrases: [
+                "Start a conversation in \(.applicationName)",
+                "New \(.applicationName) conversation",
+                "Start a new chat in \(.applicationName)"
+            ],
+            shortTitle: "Start Conversation",
+            systemImageName: "plus.bubble"
         )
         AppShortcut(
             intent: OpenConversation(),
