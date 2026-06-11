@@ -291,6 +291,9 @@ struct AriApp: App {
 
         // Set up remote approval monitoring on iOS (polls for Mac approval requests)
         #if os(iOS)
+        // Apple Watch remote: receive watch questions over WCSession and
+        // answer them through the same router App Intents use.
+        PhoneWatchSessionManager.shared.activate()
         RemoteApprovalManager.shared.registerNotificationCategories()
         RemoteApprovalManager.shared.setupNotificationDelegate()
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
@@ -348,6 +351,17 @@ struct AriApp: App {
                 .onContinueUserActivity(CSSearchableItemActionType) { activity in
                     guard let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
                           let conversationID = ConversationSpotlightIndexer.conversationID(fromUniqueIdentifier: identifier) else {
+                        return
+                    }
+                    ChatModel.shared.openConversation(withID: conversationID)
+                }
+                // "Continue on iPhone" handoff from the Apple Watch remote.
+                // The watch only ever hands off the dedicated regular
+                // "Apple Watch" conversation; openConversation can't reach
+                // private conversations (they live in a separate list).
+                .onContinueUserActivity(WatchRelayActivity.continueOnPhone) { activity in
+                    guard let idString = activity.userInfo?[WatchRelayActivity.conversationIDKey] as? String,
+                          let conversationID = UUID(uuidString: idString) else {
                         return
                     }
                     ChatModel.shared.openConversation(withID: conversationID)

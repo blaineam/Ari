@@ -1,0 +1,356 @@
+//
+//  WatchRelayProtocol.swift
+//  Ari
+//
+//  Wire protocol shared by the iPhone app and the Apple Watch remote.
+//  The watch runs NO model — it sends prompts to the paired iPhone over
+//  WCSession and renders the streamed reply. Everything in this file is
+//  pure Swift (Foundation only, no WatchConnectivity import) so the
+//  framing, chunking, reassembly, and queue-drain logic is unit testable
+//  on any platform.
+//
+//  Framing (WCSession messages are property-list dictionaries):
+//
+//  Watch → iPhone question (sendMessage when reachable, transferUserInfo
+//  when not):
+//      { t: "ask", id: <uuid>, p: <prompt> }
+//
+//  iPhone → watch reply: a series of sequence-numbered chunks. When the
+//  phone was reached via sendMessage the chunks arrive as live messages;
+//  for queued questions they arrive as queued userInfo transfers. Either
+//  way the watch coalesces them with WatchChunkAssembler:
+//      { t: "chunk", id: <uuid>, seq: <Int>, x: <text>,
+//        f: <Bool final>, e: <Bool error>,
+//        c: <conversation uuid, final only>, m: <model name, final only> }
+//
+
+import Foundation
+
+// MARK: - Message keys / types
+
+enum WatchRelayKey {
+    static let type = "t"
+    static let requestID = "id"
+    static let prompt = "p"
+    static let sequence = "seq"
+    static let text = "x"
+    static let isFinal = "f"
+    static let isError = "e"
+    static let conversationID = "c"
+    static let modelName = "m"
+}
+
+enum WatchRelayMessageType {
+    static let ask = "ask"
+    static let ack = "ack"
+    static let chunk = "chunk"
+}
+
+/// Handoff activity used by "Continue on iPhone".
+enum WatchRelayActivity {
+    static let continueOnPhone = "com.blaineam.Ari.watch.continueOnPhone"
+    static let conversationIDKey = "conversationID"
+}
+
+// MARK: - Request
+
+struct WatchRelayRequest: Equatable {
+    let id: UUID
+    let prompt: String
+
+    init(id: UUID = UUID(), prompt: String) {
+        self.id = id
+        self.prompt = prompt
+    }
+
+    var dictionary: [String: Any] {
+        [
+            WatchRelayKey.type: WatchRelayMessageType.ask,
+            WatchRelayKey.requestID: id.uuidString,
+            WatchRelayKey.prompt: prompt
+        ]
+    }
+
+    init?(dictionary: [String: Any]) {
+        guard dictionary[WatchRelayKey.type] as? String == WatchRelayMessageType.ask,
+              let idString = dictionary[WatchRelayKey.requestID] as? String,
+              let id = UUID(uuidString: idString),
+              let prompt = dictionary[WatchRelayKey.prompt] as? String,
+              !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        self.id = id
+        self.prompt = prompt
+    }
+}
+
+// MARK: - Response chunk
+
+struct WatchRelayChunk: Equatable {
+    let requestID: UUID
+    let sequence: Int
+    let text: String
+    let isFinal: Bool
+    let isError: Bool
+    /// Regular conversation the exchange landed in (final chunk only).
+    let conversationID: UUID?
+    /// Display name of the model that answered (final chunk only).
+    let modelName: String?
+
+    init(
+        requestID: UUID,
+        sequence: Int,
+        text: String,
+        isFinal: Bool,
+        isError: Bool = false,
+        conversationID: UUID? = nil,
+        modelName: String? = nil
+    ) {
+        self.requestID = requestID
+        self.sequence = sequence
+        self.text = text
+        self.isFinal = isFinal
+        self.isError = isError
+        self.conversationID = conversationID
+        self.modelName = modelName
+    }
+
+    var dictionary: [String: Any] {
+        var dict: [String: Any] = [
+            WatchRelayKey.type: WatchRelayMessageType.chunk,
+            WatchRelayKey.requestID: requestID.uuidString,
+            WatchRelayKey.sequence: sequence,
+            WatchRelayKey.text: text,
+            WatchRelayKey.isFinal: isFinal,
+            WatchRelayKey.isError: isError
+        ]
+        if let conversationID {
+            dict[WatchRelayKey.conversationID] = conversationID.uuidString
+        }
+        if let modelName {
+            dict[WatchRelayKey.modelName] = modelName
+        }
+        return dict
+    }
+
+    init?(dictionary: [String: Any]) {
+        guard dictionary[WatchRelayKey.type] as? String == WatchRelayMessageType.chunk,
+              let idString = dictionary[WatchRelayKey.requestID] as? String,
+              let requestID = UUID(uuidString: idString),
+              let sequence = dictionary[WatchRelayKey.sequence] as? Int,
+              let text = dictionary[WatchRelayKey.text] as? String else {
+            return nil
+        }
+        self.requestID = requestID
+        self.sequence = sequence
+        self.text = text
+        self.isFinal = dictionary[WatchRelayKey.isFinal] as? Bool ?? false
+        self.isError = dictionary[WatchRelayKey.isError] as? Bool ?? false
+        if let convoString = dictionary[WatchRelayKey.conversationID] as? String {
+            self.conversationID = UUID(uuidString: convoString)
+        } else {
+            self.conversationID = nil
+        }
+        self.modelName = dictionary[WatchRelayKey.modelName] as? String
+    }
+}
+
+// MARK: - Chunker (phone side)
+
+/// Splits a completed response into sequence-numbered chunks small enough
+/// for WCSession's payload limit (~65 KB; we stay far below it so a chunk
+/// always fits alongside its envelope).
+enum WatchRelayChunker {
+    static let defaultChunkLength = 2_000
+
+    static func chunks(
+        requestID: UUID,
+        responseText: String,
+        isError: Bool = false,
+        conversationID: UUID? = nil,
+        modelName: String? = nil,
+        maxChunkLength: Int = defaultChunkLength
+    ) -> [WatchRelayChunk] {
+        let length = max(1, maxChunkLength)
+        var pieces: [String] = []
+        var remainder = Substring(responseText)
+        while remainder.count > length {
+            pieces.append(String(remainder.prefix(length)))
+            remainder = remainder.dropFirst(length)
+        }
+        pieces.append(String(remainder)) // may be "" for an empty response
+
+        return pieces.enumerated().map { index, piece in
+            let isLast = index == pieces.count - 1
+            return WatchRelayChunk(
+                requestID: requestID,
+                sequence: index,
+                text: piece,
+                isFinal: isLast,
+                isError: isError,
+                conversationID: isLast ? conversationID : nil,
+                modelName: isLast ? modelName : nil
+            )
+        }
+    }
+}
+
+// MARK: - Assembler (watch side)
+
+/// Coalesces sequence-numbered chunks back into the full response. Chunks
+/// may arrive out of order (live messages racing queued transfers) and may
+/// be duplicated (retries); both are handled. One assembler tracks any
+/// number of concurrent request IDs.
+struct WatchChunkAssembler {
+    struct AssembledResponse: Equatable {
+        let requestID: UUID
+        let text: String
+        let isError: Bool
+        let conversationID: UUID?
+        let modelName: String?
+    }
+
+    private struct Partial {
+        var chunks: [Int: WatchRelayChunk] = [:]
+        var finalSequence: Int?
+    }
+
+    private var partials: [UUID: Partial] = [:]
+
+    /// Text received so far for a request, in sequence order (for live
+    /// progressive rendering before the final chunk lands).
+    func partialText(for requestID: UUID) -> String {
+        guard let partial = partials[requestID] else { return "" }
+        return partial.chunks.keys.sorted().compactMap { partial.chunks[$0]?.text }.joined()
+    }
+
+    /// Ingest a chunk. Returns the fully assembled response once every
+    /// sequence number up to the final chunk has arrived, else nil.
+    mutating func ingest(_ chunk: WatchRelayChunk) -> AssembledResponse? {
+        var partial = partials[chunk.requestID] ?? Partial()
+        // Duplicates: first arrival wins.
+        if partial.chunks[chunk.sequence] == nil {
+            partial.chunks[chunk.sequence] = chunk
+        }
+        if chunk.isFinal {
+            partial.finalSequence = chunk.sequence
+        }
+        partials[chunk.requestID] = partial
+
+        guard let finalSequence = partial.finalSequence,
+              partial.chunks.count == finalSequence + 1 else {
+            return nil
+        }
+        // All sequences 0...final present?
+        for sequence in 0...finalSequence where partial.chunks[sequence] == nil {
+            return nil
+        }
+
+        let ordered = (0...finalSequence).compactMap { partial.chunks[$0] }
+        let finalChunk = partial.chunks[finalSequence]
+        partials.removeValue(forKey: chunk.requestID)
+        return AssembledResponse(
+            requestID: chunk.requestID,
+            text: ordered.map(\.text).joined(),
+            isError: finalChunk?.isError ?? false,
+            conversationID: finalChunk?.conversationID,
+            modelName: finalChunk?.modelName
+        )
+    }
+
+    mutating func discard(requestID: UUID) {
+        partials.removeValue(forKey: requestID)
+    }
+}
+
+// MARK: - Pending-question queue (watch side)
+
+/// Tracks questions the watch has sent (live or queued while the iPhone
+/// was unreachable) until their answers arrive. Pure state machine so the
+/// drain logic is unit testable.
+struct WatchPendingQuestionQueue {
+    struct Pending: Equatable {
+        let request: WatchRelayRequest
+        let sentLive: Bool
+    }
+
+    private(set) var pending: [Pending] = []
+
+    var isEmpty: Bool { pending.isEmpty }
+
+    mutating func enqueue(_ request: WatchRelayRequest, sentLive: Bool) {
+        guard !pending.contains(where: { $0.request.id == request.id }) else { return }
+        pending.append(Pending(request: request, sentLive: sentLive))
+    }
+
+    /// An answer arrived: drop the matching question. Returns the resolved
+    /// request, or nil for an unknown/already-drained ID (stale duplicate).
+    @discardableResult
+    mutating func resolve(requestID: UUID) -> WatchRelayRequest? {
+        guard let index = pending.firstIndex(where: { $0.request.id == requestID }) else {
+            return nil
+        }
+        return pending.remove(at: index).request
+    }
+
+    /// Questions that were queued (not sent live) — e.g. to surface a
+    /// "waiting for iPhone" indicator per question.
+    var queuedRequests: [WatchRelayRequest] {
+        pending.filter { !$0.sentLive }.map(\.request)
+    }
+}
+
+// MARK: - Wrist brevity instruction
+
+/// The watch remote asks the model for concise answers. The suffix rides
+/// on the prompt itself because the relay reuses IntentModelRouter, whose
+/// cloud paths take no separate system-instruction parameter.
+enum WatchPromptDecorator {
+    static let brevitySuffix = "\n\n[You are being read on an Apple Watch screen. Keep the answer brief — a few sentences at most, no headings or long lists. The user can continue on iPhone for detail.]"
+
+    static func decorate(_ prompt: String) -> String {
+        prompt + brevitySuffix
+    }
+}
+
+// MARK: - Conversation choice policy (phone side)
+
+/// DOCUMENTED CHOICE: every watch exchange lands in one dedicated REGULAR
+/// "Apple Watch" conversation rather than whatever conversation is open in
+/// the app. The current conversation could be private (the watch must
+/// never touch private content), and silently injecting wrist questions
+/// into an unrelated open chat would corrupt its context. A stable Watch
+/// conversation also gives the "Continue on iPhone" handoff a fixed home.
+/// Pure decision logic — caller persists/creates as told.
+enum WatchConversationPolicy {
+    static let title = "Apple Watch"
+
+    enum Choice: Equatable {
+        case use(UUID)
+        case createNew
+    }
+
+    /// Pick the conversation for a watch exchange.
+    /// - Parameters:
+    ///   - storedID: previously used Watch-conversation ID, if any.
+    ///   - conversations: snapshots of (id, title, isPrivate) for the
+    ///     REGULAR conversation list.
+    static func choose(
+        storedID: UUID?,
+        conversations: [(id: UUID, title: String, isPrivate: Bool)]
+    ) -> Choice {
+        // The stored conversation must still exist and must be regular.
+        // (A private conversation can never be targeted, even if an ID
+        // somehow points at one — defense in depth.)
+        if let storedID,
+           let match = conversations.first(where: { $0.id == storedID }),
+           !match.isPrivate {
+            return .use(match.id)
+        }
+        // Fall back to an existing non-private "Apple Watch" conversation.
+        if let byTitle = conversations.first(where: { $0.title == title && !$0.isPrivate }) {
+            return .use(byTitle.id)
+        }
+        return .createNew
+    }
+}
