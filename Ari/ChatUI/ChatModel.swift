@@ -1411,16 +1411,21 @@ if let contents = contents {
             deleteConversationFile(id: conversation.id, isPrivate: conversation.isPrivate)
         }
 
-        if let cid = current?.id, cid == conversation.id {
-           if conversations.count > 1 {
-               current = conversations.first(where: { $0.id != conversation.id })
-           } else {
-               add(Conversation())
-               return // add() will save for us
-           }
-        }
+        let wasCurrent = current?.id == conversation.id
         self.conversations.removeAll { $0.id == conversation.id }
         dirtyConversationIDs.insert(conversation.id) // Triggers index update
+
+        if conversations.isEmpty {
+            // The model always keeps at least one conversation. The deleted one
+            // is already out of the array, so add() can't reuse it as an
+            // "existing empty" conversation.
+            add(Conversation())
+            return // add() will save for us
+        }
+
+        if wasCurrent {
+            current = conversations.first
+        }
         save()
     }
     
