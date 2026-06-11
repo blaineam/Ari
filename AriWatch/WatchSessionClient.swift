@@ -83,7 +83,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
                 WatchChatMessage(id: UUID(), kind: .user,
                                  text: "What bird screeches at night instead of hooting?"),
                 WatchChatMessage(id: UUID(), kind: .assistant,
-                                 text: "That's most likely a Barn Owl — it gives a long, eerie screech rather than a hoot. They hunt silently at night, so the screech is often the only clue one is around.",
+                                 text: "That's most likely a Barn Owl — it gives a long, eerie screech rather than a hoot.",
                                  modelName: "Apple Intelligence"),
             ]
         }

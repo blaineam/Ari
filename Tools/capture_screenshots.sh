@@ -39,7 +39,7 @@ APP=$(find "$DD/Build/Products" -name "AriScreenshots.app" -maxdepth 3 | head -1
 # Strip the bundled multi-GB local model from the install candidate — the
 # screenshot scenes never run inference and the copy/install otherwise takes
 # minutes (see screenshot-constraints memory).
-for model_dir in "$APP"/*gemma* "$APP"/Models "$APP"/*.gguf; do
+for model_dir in "$APP"/*gemma*(N) "$APP"/Models(N) "$APP"/*.gguf(N); do
   [[ -e "$model_dir" ]] && { echo "  – stripping $(basename "$model_dir") from .app"; rm -rf "$model_dir"; }
 done
 
