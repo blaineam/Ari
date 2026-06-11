@@ -1,6 +1,52 @@
 Ari Changelog
 =============
 
+v5.6.0 (build 551, 2026-06-11)
+--------------------
+Full Shortcuts / App Intents capability catalog
++ New dynamic "AI Model" parameter on every intent: pick Apple
+  Intelligence (when available), any downloaded local MLX model, or any
+  configured cloud provider's models. The list is resolved live, so new
+  downloads and newly-added API keys show up in Shortcuts automatically;
+  the default is whatever the app currently has selected. Fortress Mode
+  hides blocked providers from the list, same as in-app
++ Ask Ari: choose the model dynamically and optionally continue an
+  existing conversation — its history is used as context and the
+  exchange is appended (visible in the app, synced, Spotlight-indexed).
+  Returns the raw response text for clean chaining. Existing shortcuts
+  using the old provider/model dropdowns keep working
++ Start Conversation (model?, initial prompt?) — returns the
+  conversation for chaining into Open Conversation / Ask Ari
++ Generate Image / Edit Image — image file in/out via the same engines
+  the app uses (Draw Things, Grok Imagine, GPT Image, Gemini image
+  models). Editing supports GPT Image, Grok Imagine, and Gemini
++ Analyze Documents — PDFs and text/source files are extracted
+  app-side (PDFKit), capped, and analyzed with any model
++ Run Code Session Task (macOS) — queues a coding task for the active
+  code-session workspace through the existing dispatch pipeline
++ Dispatch Task to Mac (iOS) — sends a prompt or coding task to one of
+  your Macs over the existing iCloud dispatch queue, with a Mac picker
++ Speak Response — text-to-speech for any text or Ari's latest
+  response, with a system-voice picker
++ Get/Set Ari Setting — a curated, validated allowlist of settings
+  (provider/model selections, server URLs, Fortress Mode). Secrets
+  (API keys, tokens, passphrases) are never readable or writable;
+  admin-locked Fortress Mode settings can't be changed
++ Privacy: intents can never read or write private conversations —
+  they aren't resolvable as Shortcuts parameters at all, and Speak
+  Response refuses private content. Fortress Mode gates apply to every
+  intent exactly as they do in-app
++ All inference routes through the app's existing pipelines
+  (ChatModelBackend / local engine / cloud clients) — no intent-only
+  inference paths
++ 32 new hermetic unit tests (mocked catalog/data sources; no
+  Keychain, MLX, Spotlight, or network)
+
+Notes
++ Video generation (Sora / Grok Imagine Video) intentionally has no
+  intent yet: generation runs minutes-long polling, beyond Shortcuts'
+  execution budget. Planned as a queued background flow
+
 v5.5.0 (build 550, 2026-06-11)
 --------------------
 Spotlight search for conversations

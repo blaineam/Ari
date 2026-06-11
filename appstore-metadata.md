@@ -20,6 +20,8 @@ Ari can be initiated anywhere thanks to Siri and App Intents:
 2. then Siri will ask you for your question. 
 3. A few moments later Ari will relay its answer over Siri.
 
+Power users get a full Shortcuts action catalog: Ask Ari with any available model (Apple Intelligence, downloaded local models, or your configured cloud providers), start conversations, generate and edit images, analyze PDFs and documents, speak responses aloud, read and change Ari's settings, queue code-session tasks on your Mac, and dispatch prompts to other devices — all chainable in the Shortcuts app.
+
 Enjoy the convenience of Ari's built-in Text-to-Speech feature, utilizing your device's default voice or the premium Ava Voice for an even better experience.
 
 Copying responses is a breeze with Ari – simply long-press any message within the app.
@@ -103,6 +105,8 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
+5.6.0 turns Ari into a first-class Shortcuts citizen. Every Ari action now takes a dynamic AI Model parameter — Apple Intelligence, any downloaded local model, or any cloud provider you've configured — resolved live, defaulting to whatever the app has selected. Ask Ari can continue an existing conversation and returns clean text for chaining. New actions: Start Conversation, Generate Image, Edit Image, Analyze Documents (PDFs and text extracted on-device), Speak Response with a voice picker, Get/Set Ari Setting (validated, and secrets are never exposed), Run Code Session Task on macOS, and Dispatch Task to Mac from iOS over your existing device network. Private conversations stay private — Shortcuts can't see or touch them — and Fortress Mode applies everywhere.
+
 5.5.0 brings Apple Intelligence chat and Spotlight search. Your regular conversations now show up in system Spotlight — search any phrase you remember and jump straight back into the chat, or use the new "Open Conversation" Siri shortcut. A new per-conversation Private toggle keeps anything sensitive completely out of the index (private chats, their titles, and media are never indexed, and Fortress Mode suspends indexing entirely).
 
 On supported devices Ari can now talk to Apple's on-device foundation model directly in the app — streaming answers, full conversation history, and text-to-speech, with zero data leaving your device and no API key. If Apple Intelligence is off or still downloading, Ari explains why and falls back to its built-in local model automatically. The "Ask Ari" Siri shortcut uses it too when available.
