@@ -1,6 +1,37 @@
 Ari Changelog
 =============
 
+v5.6.0 (build 552, 2026-06-11)
+--------------------
+Apple Watch app — remote control for Ari on your iPhone
++ New watchOS app embedded in the iOS app: a thin chat remote. The
+  watch runs NO model — questions are sent to the paired iPhone over
+  WatchConnectivity and answered by whatever model the app currently
+  has selected (same single inference path Siri/Shortcuts use)
++ Dictate or scribble a question, watch the answer stream into the
+  transcript as sequence-numbered chunks, and optionally have replies
+  spoken aloud through the watch speaker (toolbar toggle)
++ "Ask Ari" complication / Smart Stack widget (circular, corner,
+  inline, and rectangular families) deep-launches straight into input
++ iPhone unreachable? The question is queued (transferUserInfo) with a
+  clear status line and the answer arrives automatically when the
+  devices reconnect; live streams that drop mid-answer fall back to
+  the queued path so nothing is lost
++ "Continue on iPhone" Handoff: the watch advertises the conversation
+  so long answers can be picked up in the full app
++ Watch exchanges land in a dedicated regular "Apple Watch"
+  conversation on the iPhone (visible, synced, Spotlight-indexed
+  through the existing privacy gate)
++ Privacy: the watch can never read or target conversations — it only
+  receives answers to its own questions, never private content.
+  Fortress Mode active on the iPhone → watch requests get a clear
+  refusal and no inference runs
++ Answers are asked to stay wrist-brief; the full text is always in
+  the conversation on iPhone
++ 23 new hermetic unit tests (wire framing, chunk reassembly, mocked
+  relay router, Fortress/privacy refusals, queue-drain logic — no
+  WCSession, MLX, or network)
+
 v5.6.0 (build 551, 2026-06-11)
 --------------------
 Full Shortcuts / App Intents capability catalog
