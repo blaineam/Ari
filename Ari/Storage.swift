@@ -56,18 +56,12 @@ public class Storage {
         let encoder = JSONEncoder()
         do {
             let data = try encoder.encode(object)
-            if FileManager.default.fileExists(atPath: url.path) {
-                try FileManager.default.removeItem(at: url)
-            }
-
-            // Write data using FileHandle to ensure proper synchronization
-            FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
-            let fileHandle = try FileHandle(forWritingTo: url)
-            defer {
-                try? fileHandle.close()
-            }
-            try fileHandle.write(contentsOf: data)
-            try fileHandle.synchronize() // Force flush to disk
+            // Atomic write (temp file + rename) replaces any existing file in
+            // one step, so concurrent store/retrieve on the same file never
+            // observe a missing or partially-written file. The previous
+            // exists-check + remove + create sequence raced between threads
+            // and crashed in the fatalError below.
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
 
         } catch {
             fatalError(error.localizedDescription)
