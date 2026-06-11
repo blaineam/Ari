@@ -7,6 +7,7 @@
 
 import Foundation
 import AppIntents
+import CoreSpotlight
 
 // MARK: - Helper Functions
 
@@ -117,6 +118,100 @@ enum GrokModelEnum: String, AppEnum {
         .grok4_20_non_reasoning: "Grok 4.20 (Non-Reasoning)",
         .grok4_20_multi_agent: "Grok 4.20 Multi-Agent"
     ]
+}
+
+// MARK: - Conversation Entity (Spotlight / Shortcuts)
+
+/// AppEntity for a chat conversation. Conforms to IndexedEntity so the
+/// entities Siri/Shortcuts resolve are the same objects Core Spotlight
+/// indexes (ConversationSpotlightIndexer attaches this entity to each
+/// CSSearchableItem it submits).
+///
+/// PRIVACY: every accessor below only ever surfaces REGULAR conversations.
+/// Private conversations must never leak through entity queries, suggested
+/// entities, or Spotlight (see ConversationSpotlightIndexer.shouldIndex).
+struct ConversationEntity: AppEntity, IndexedEntity {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Conversation")
+    static let defaultQuery = ConversationEntityQuery()
+
+    var id: UUID
+    var title: String
+    var lastModified: Date
+
+    init(from conversation: Conversation) {
+        self.id = conversation.id
+        self.title = conversation.title
+        self.lastModified = conversation.lastModified
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(
+            title: "\(title)",
+            image: .init(systemName: "bubble.left.and.bubble.right")
+        )
+    }
+
+    /// Attribute set used when the entity itself is indexed. Transcript text
+    /// is attached by ConversationSpotlightIndexer (which owns the privacy
+    /// gate); the entity only carries the title.
+    var attributeSet: CSSearchableItemAttributeSet {
+        let attributes = CSSearchableItemAttributeSet(contentType: .text)
+        attributes.title = title
+        attributes.contentModificationDate = lastModified
+        return attributes
+    }
+}
+
+struct ConversationEntityQuery: EntityQuery, EntityStringQuery {
+    /// All conversations exposed to App Intents — REGULAR ONLY, never private.
+    @MainActor
+    private func indexableConversations() -> [Conversation] {
+        ChatModel.shared.conversations.filter {
+            ConversationSpotlightIndexer.shared.shouldIndex($0)
+        }
+    }
+
+    @MainActor
+    func entities(for identifiers: [UUID]) async throws -> [ConversationEntity] {
+        indexableConversations()
+            .filter { identifiers.contains($0.id) }
+            .map(ConversationEntity.init(from:))
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [ConversationEntity] {
+        indexableConversations()
+            .prefix(10)
+            .map(ConversationEntity.init(from:))
+    }
+
+    @MainActor
+    func entities(matching string: String) async throws -> [ConversationEntity] {
+        indexableConversations()
+            .filter { $0.title.localizedCaseInsensitiveContains(string) }
+            .map(ConversationEntity.init(from:))
+    }
+}
+
+// MARK: - Open Conversation Intent
+
+struct OpenConversation: AppIntent {
+    static let title: LocalizedStringResource = "Open Conversation"
+    static let description = IntentDescription("Opens a conversation in Ari")
+    static let openAppWhenRun: Bool = true
+
+    @Parameter(title: "Conversation")
+    var conversation: ConversationEntity
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Open \(\.$conversation)")
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        ChatModel.shared.openConversation(withID: conversation.id)
+        return .result()
+    }
 }
 
 // MARK: - App Intent
@@ -503,6 +598,15 @@ final class AppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Ask Ari",
             systemImageName: "bubble.left.and.bubble.right"
+        )
+        AppShortcut(
+            intent: OpenConversation(),
+            phrases: [
+                "Open a conversation in \(.applicationName)",
+                "Resume a \(.applicationName) conversation"
+            ],
+            shortTitle: "Open Conversation",
+            systemImageName: "text.magnifyingglass"
         )
     }
 }

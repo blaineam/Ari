@@ -67,6 +67,18 @@ final class FortressMode: ObservableObject {
         }
         objectWillChange.send()
         UserDefaults.standard.set(enabled, forKey: FortressMode.userEnabledKey)
+
+        // Spotlight interplay (documented decision): Fortress Mode is Ari's
+        // maximal-privacy / MDM-enforceable compliance stance, so while it is
+        // active ALL conversation Spotlight indexing is suspended and existing
+        // items are PURGED — the OS-wide Spotlight index lives outside the
+        // app's control, which is inconsistent with a strict-compliance
+        // posture. Disabling Fortress Mode rebuilds the index from current
+        // non-private conversations. The admin-locked (MDM) case is handled
+        // every launch by ConversationSpotlightIndexer.performLaunchMaintenance.
+        Task { @MainActor in
+            ConversationSpotlightIndexer.shared.fortressModeDidChange(enabled: enabled)
+        }
     }
 
     /// Toggle GovCloud-only restriction (only works if not admin-locked)
