@@ -1377,15 +1377,23 @@ final class HFRepoDownloader: NSObject, URLSessionDownloadDelegate, @unchecked S
             }
         )
         // Clear the in-flight slot now that this file finished or threw.
-        lock.lock()
-        currentURLTask = nil
-        lock.unlock()
+        // (Sync helper keeps NSLock.lock()/unlock() out of this async
+        // context — direct calls here were Swift 6 noasync warnings.)
+        clearCurrentURLTask()
         // Move the system temp file into our destination atomically.
         try FileManager.default.createDirectory(at: file.destination.deletingLastPathComponent(), withIntermediateDirectories: true)
         if FileManager.default.fileExists(atPath: file.destination.path) {
             try? FileManager.default.removeItem(at: file.destination)
         }
         try FileManager.default.moveItem(at: tempURL, to: file.destination)
+    }
+
+    /// Synchronous helper so async code never calls NSLock.lock()/unlock()
+    /// directly (Swift 6 noasync). The critical section is tiny and never blocks.
+    private func clearCurrentURLTask() {
+        lock.lock()
+        currentURLTask = nil
+        lock.unlock()
     }
 
     // MARK: URLSessionDownloadDelegate
