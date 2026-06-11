@@ -229,6 +229,19 @@
 		BA00000100000023LOCALEN3 /* LocalEngineBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA00000100000003LOCALEN1 /* LocalEngineBackend.swift */; };
 		B9CB4D44816B9BB342103251 /* CloudKitSignalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */; };
 		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
+		WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
+		WR00000100000012WRELAY03 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
+		WR00000100000013WRELAY04 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
+		WR00000200000011PRELAY02 /* PhoneWatchRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000200000001PRELAY01 /* PhoneWatchRelay.swift */; };
+		WR00000200000012PRELAY03 /* PhoneWatchRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000200000001PRELAY01 /* PhoneWatchRelay.swift */; };
+		WA00000100000011WAPP0002 /* AriWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = WA00000100000001WAPP0001 /* AriWatchApp.swift */; };
+		WA00000200000011WCHAT002 /* WatchChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = WA00000200000001WCHAT001 /* WatchChatView.swift */; };
+		WA00000300000011WSESS002 /* WatchSessionClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = WA00000300000001WSESS001 /* WatchSessionClient.swift */; };
+		WA00000400000011WSPKR002 /* WatchSpeaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = WA00000400000001WSPKR001 /* WatchSpeaker.swift */; };
+		WA00000500000011WASSET02 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = WA00000500000001WASSET01 /* Assets.xcassets */; };
+		WG00000100000011WWIDG002 /* AriWatchWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = WG00000100000001WWIDG001 /* AriWatchWidget.swift */; };
+		WA00009900000011WPROD002 /* AriWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = WA00009900000001WPROD001 /* AriWatch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		WG00009900000011WXPRD002 /* AriWatchWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = WG00009900000001WXPRD001 /* AriWatchWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -245,6 +258,20 @@
 			proxyType = 1;
 			remoteGlobalIDString = 0D0ED0AB2BB2894F009D69C2;
 			remoteInfo = Ari;
+		};
+		WAPROXY010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = WATARGET0000000000000001;
+			remoteInfo = AriWatch;
+		};
+		WGPROXY010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = WGTARGET0000000000000001;
+			remoteInfo = AriWatchWidgetExtension;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -269,10 +296,43 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		WAEMBED00000000000000001 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				WA00009900000011WPROD002 /* AriWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		WGEMBED00000000000000001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				WG00009900000011WXPRD002 /* AriWatchWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		009D4406B24F43FE8E37350C /* DocumentationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentationView.swift; sourceTree = "<group>"; };
+		WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRelayProtocol.swift; sourceTree = "<group>"; };
+		WR00000200000001PRELAY01 /* PhoneWatchRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchRelay.swift; sourceTree = "<group>"; };
+		WA00000100000001WAPP0001 /* AriWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriWatchApp.swift; sourceTree = "<group>"; };
+		WA00000200000001WCHAT001 /* WatchChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchChatView.swift; sourceTree = "<group>"; };
+		WA00000300000001WSESS001 /* WatchSessionClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSessionClient.swift; sourceTree = "<group>"; };
+		WA00000400000001WSPKR001 /* WatchSpeaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSpeaker.swift; sourceTree = "<group>"; };
+		WA00000500000001WASSET01 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		WG00000100000001WWIDG001 /* AriWatchWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriWatchWidget.swift; sourceTree = "<group>"; };
+		WG00000200000001WINFO001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		WA00009900000001WPROD001 /* AriWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AriWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		WG00009900000001WXPRD001 /* AriWatchWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AriWatchWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainManager.swift; sourceTree = "<group>"; };
 		0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriEncryptionProvider.swift; sourceTree = "<group>"; };
 		0A1B2C3D4E5F6A7B8C9D0E6F /* TempFileManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TempFileManager.swift; sourceTree = "<group>"; };
@@ -459,6 +519,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		WAFRAMEWK000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		WGFRAMEWK000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -466,6 +540,8 @@
 			isa = PBXGroup;
 			children = (
 				0D0ED0AE2BB2894F009D69C2 /* Ari */,
+				WAGROUP00000000000000001 /* AriWatch */,
+				WGGROUP00000000000000001 /* AriWatchWidget */,
 				0DDC13C62F0274000066727E /* AriTests */,
 				0DDC13F22F0274130066727E /* AriUITests */,
 				0D0ED0AD2BB2894F009D69C2 /* Products */,
@@ -481,6 +557,8 @@
 				0DDC13C52F0274000066727E /* AriTests.xctest */,
 				0DDC13F12F0274130066727E /* AriUITests.xctest */,
 				0DFFAA5F2FD006BE00286A0D /* AriScreenshots.app */,
+				WA00009900000001WPROD001 /* AriWatch.app */,
+				WG00009900000001WXPRD001 /* AriWatchWidgetExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -490,6 +568,7 @@
 			children = (
 				0D79B6A22F57A4A80025051D /* CodeSession */,
 				0D79B6AB2F57A4A80025051D /* RemoteDispatch */,
+				WRGROUP00000000000000001 /* WatchRelay */,
 				0DMCP000000000000000001 /* MCP */,
 				0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */,
 				0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */,
@@ -680,6 +759,36 @@
 			path = Licensing;
 			sourceTree = "<group>";
 		};
+		WRGROUP00000000000000001 /* WatchRelay */ = {
+			isa = PBXGroup;
+			children = (
+				WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */,
+				WR00000200000001PRELAY01 /* PhoneWatchRelay.swift */,
+			);
+			path = WatchRelay;
+			sourceTree = "<group>";
+		};
+		WAGROUP00000000000000001 /* AriWatch */ = {
+			isa = PBXGroup;
+			children = (
+				WA00000100000001WAPP0001 /* AriWatchApp.swift */,
+				WA00000200000001WCHAT001 /* WatchChatView.swift */,
+				WA00000300000001WSESS001 /* WatchSessionClient.swift */,
+				WA00000400000001WSPKR001 /* WatchSpeaker.swift */,
+				WA00000500000001WASSET01 /* Assets.xcassets */,
+			);
+			path = AriWatch;
+			sourceTree = "<group>";
+		};
+		WGGROUP00000000000000001 /* AriWatchWidget */ = {
+			isa = PBXGroup;
+			children = (
+				WG00000100000001WWIDG001 /* AriWatchWidget.swift */,
+				WG00000200000001WINFO001 /* Info.plist */,
+			);
+			path = AriWatchWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -691,10 +800,12 @@
 				0D0ED0A92BB2894F009D69C2 /* Frameworks */,
 				0D0ED0AA2BB2894F009D69C2 /* Resources */,
 				0D15940D2F3D0C8700B38D52 /* Embed Frameworks */,
+				WAEMBED00000000000000001 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				WADEP0000000000000000001 /* PBXTargetDependency */,
 			);
 			name = Ari;
 			packageProductDependencies = (
@@ -812,6 +923,46 @@
 			productReference = 0DFFAA5F2FD006BE00286A0D /* AriScreenshots.app */;
 			productType = "com.apple.product-type.application";
 		};
+		WATARGET0000000000000001 /* AriWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = WACONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriWatch" */;
+			buildPhases = (
+				WASOURCES000000000000001 /* Sources */,
+				WAFRAMEWK000000000000001 /* Frameworks */,
+				WARESOURC000000000000001 /* Resources */,
+				WGEMBED00000000000000001 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				WGDEP0000000000000000001 /* PBXTargetDependency */,
+			);
+			name = AriWatch;
+			packageProductDependencies = (
+			);
+			productName = AriWatch;
+			productReference = WA00009900000001WPROD001 /* AriWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		WGTARGET0000000000000001 /* AriWatchWidgetExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = WGCONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriWatchWidgetExtension" */;
+			buildPhases = (
+				WGSOURCES000000000000001 /* Sources */,
+				WGFRAMEWK000000000000001 /* Frameworks */,
+				WGRESOURC000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AriWatchWidgetExtension;
+			packageProductDependencies = (
+			);
+			productName = AriWatchWidgetExtension;
+			productReference = WG00009900000001WXPRD001 /* AriWatchWidgetExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -867,6 +1018,8 @@
 				0DDC13C42F0274000066727E /* AriTests */,
 				0DDC13F02F0274130066727E /* AriUITests */,
 				0DFFA9C32FD006BE00286A0D /* AriScreenshots */,
+				WATARGET0000000000000001 /* AriWatch */,
+				WGTARGET0000000000000001 /* AriWatchWidgetExtension */,
 			);
 		};
 /* End PBXProject section */
@@ -911,6 +1064,21 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		WARESOURC000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				WA00000500000011WASSET02 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		WGRESOURC000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -918,6 +1086,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */,
+				WR00000200000011PRELAY02 /* PhoneWatchRelay.swift in Sources */,
 				0A1B2C3D4E5F6A7B8C9D0E1F /* KeychainManager.swift in Sources */,
 				0A1B2C3D4E5F6A7B8C9D0E3F /* AriEncryptionProvider.swift in Sources */,
 				0A1B2C3D4E5F6A7B8C9D0E5F /* TempFileManager.swift in Sources */,
@@ -1022,6 +1192,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				WR00000100000012WRELAY03 /* WatchRelayProtocol.swift in Sources */,
+				WR00000200000012PRELAY03 /* PhoneWatchRelay.swift in Sources */,
 				0DFFA9EA2FD006BE00286A0D /* KeychainManager.swift in Sources */,
 				0DFFA9EB2FD006BE00286A0D /* AriEncryptionProvider.swift in Sources */,
 				0DFFA9EC2FD006BE00286A0D /* TempFileManager.swift in Sources */,
@@ -1108,6 +1280,26 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		WASOURCES000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				WA00000100000011WAPP0002 /* AriWatchApp.swift in Sources */,
+				WA00000200000011WCHAT002 /* WatchChatView.swift in Sources */,
+				WA00000300000011WSESS002 /* WatchSessionClient.swift in Sources */,
+				WA00000400000011WSPKR002 /* WatchSpeaker.swift in Sources */,
+				WR00000100000013WRELAY04 /* WatchRelayProtocol.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		WGSOURCES000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				WG00000100000011WWIDG002 /* AriWatchWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -1120,6 +1312,17 @@
 			isa = PBXTargetDependency;
 			target = 0D0ED0AB2BB2894F009D69C2 /* Ari */;
 			targetProxy = 0DDC13F72F0274130066727E /* PBXContainerItemProxy */;
+		};
+		WADEP0000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = WATARGET0000000000000001 /* AriWatch */;
+			targetProxy = WAPROXY010000000000000001 /* PBXContainerItemProxy */;
+		};
+		WGDEP0000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = WGTARGET0000000000000001 /* AriWatchWidgetExtension */;
+			targetProxy = WGPROXY010000000000000001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1254,7 +1457,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 551;
+				CURRENT_PROJECT_VERSION = 552;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1334,7 +1537,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 551;
+				CURRENT_PROJECT_VERSION = 552;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1470,7 +1673,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 551;
+				CURRENT_PROJECT_VERSION = 552;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1690,7 +1893,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 551;
+				CURRENT_PROJECT_VERSION = 552;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1771,7 +1974,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 551;
+				CURRENT_PROJECT_VERSION = 552;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1852,7 +2055,7 @@
 				CODE_SIGN_ENTITLEMENTS = Ari/Ari.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 551;
+				CURRENT_PROJECT_VERSION = 552;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1923,6 +2126,159 @@
 			};
 			name = "Release-Direct";
 		};
+		WACONFIG0000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 552;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKApplication = YES;
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				MARKETING_VERSION = 5.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		WACONFIG0000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 552;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKApplication = YES;
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				MARKETING_VERSION = 5.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
+		WACONFIG0000000000000003 /* Release-Direct */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 552;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKApplication = YES;
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				MARKETING_VERSION = 5.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = "Release-Direct";
+		};
+		WGCONFIG0000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 552;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriWatchWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Ask Ari";
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 5.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
+				PRODUCT_NAME = AriWatchWidgetExtension;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		WGCONFIG0000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 552;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriWatchWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Ask Ari";
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 5.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
+				PRODUCT_NAME = AriWatchWidgetExtension;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
+		WGCONFIG0000000000000003 /* Release-Direct */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 552;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriWatchWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Ask Ari";
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 5.6.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
+				PRODUCT_NAME = AriWatchWidgetExtension;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = "Release-Direct";
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1972,6 +2328,26 @@
 				0DFFAA5C2FD006BE00286A0D /* Debug */,
 				0DFFAA5D2FD006BE00286A0D /* Release */,
 				0DFFAA5E2FD006BE00286A0D /* Release-Direct */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		WACONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				WACONFIG0000000000000001 /* Debug */,
+				WACONFIG0000000000000002 /* Release */,
+				WACONFIG0000000000000003 /* Release-Direct */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		WGCONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriWatchWidgetExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				WGCONFIG0000000000000001 /* Debug */,
+				WGCONFIG0000000000000002 /* Release */,
+				WGCONFIG0000000000000003 /* Release-Direct */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
