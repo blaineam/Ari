@@ -144,6 +144,9 @@
 		0DFFAA1A2FD006BE00286A0D /* ModelClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8622E5E25E30029A9C6 /* ModelClients.swift */; };
 		0DFFAA1B2FD006BE00286A0D /* AWSSignatureV4.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */; };
 		0DFFAA1C2FD006BE00286A0D /* FortressMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000002FORTRES1 /* FortressMode.swift */; };
+		BA00000100000011BACKEND2 /* ChatModelBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA00000100000001BACKEND1 /* ChatModelBackend.swift */; };
+		BA00000100000012FNDMODL2 /* FoundationModelBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA00000100000002FNDMODL1 /* FoundationModelBackend.swift */; };
+		BA00000100000013LOCALEN2 /* LocalEngineBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA00000100000003LOCALEN1 /* LocalEngineBackend.swift */; };
 		0DFFAA1D2FD006BE00286A0D /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8652E5E25E30029A9C6 /* VoiceManager.swift */; };
 		0DFFAA1E2FD006BE00286A0D /* OpenCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */; };
 		0DFFAA1F2FD006BE00286A0D /* AppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */; };
@@ -219,6 +222,9 @@
 		A1B2C3D4E5F60001AAAA0001 /* iCloudRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60001AAAA0002 /* iCloudRetry.swift */; };
 		AA00000100000004BEDROCK2 /* AWSSignatureV4.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */; };
 		AA00000100000005FORTRES2 /* FortressMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000002FORTRES1 /* FortressMode.swift */; };
+		BA00000100000021BACKEND3 /* ChatModelBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA00000100000001BACKEND1 /* ChatModelBackend.swift */; };
+		BA00000100000022FNDMODL3 /* FoundationModelBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA00000100000002FNDMODL1 /* FoundationModelBackend.swift */; };
+		BA00000100000023LOCALEN3 /* LocalEngineBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA00000100000003LOCALEN1 /* LocalEngineBackend.swift */; };
 		B9CB4D44816B9BB342103251 /* CloudKitSignalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */; };
 		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
 /* End PBXBuildFile section */
@@ -356,6 +362,9 @@
 		A1B2C3D4E5F60001AAAA0002 /* iCloudRetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iCloudRetry.swift; sourceTree = "<group>"; };
 		AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AWSSignatureV4.swift; sourceTree = "<group>"; };
 		AA00000100000002FORTRES1 /* FortressMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FortressMode.swift; sourceTree = "<group>"; };
+		BA00000100000001BACKEND1 /* ChatModelBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModelBackend.swift; sourceTree = "<group>"; };
+		BA00000100000002FNDMODL1 /* FoundationModelBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoundationModelBackend.swift; sourceTree = "<group>"; };
+		BA00000100000003LOCALEN1 /* LocalEngineBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalEngineBackend.swift; sourceTree = "<group>"; };
 		D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreRatingManager.swift; sourceTree = "<group>"; };
 		F0AD2A8ACC1D4937B82F1C48 /* iCloudManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iCloudManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -496,6 +505,7 @@
 				0D685C0A2E6169420073E9B5 /* Local */,
 				0D685C0B2E6169570073E9B5 /* DrawThings */,
 				0D685C0C2E6169A20073E9B5 /* Cloud */,
+				BA00000100000031BACKGRP1 /* Backends */,
 				0D94C8762E5EB06E0029A9C6 /* DocumentPicker.swift */,
 				0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */,
 				0D685C0D2E6169D90073E9B5 /* ChatUI */,
@@ -555,6 +565,16 @@
 				0D94C88F2E5EDDD80029A9C6 /* imageService.pb.swift */,
 			);
 			path = DrawThings;
+			sourceTree = "<group>";
+		};
+		BA00000100000031BACKGRP1 /* Backends */ = {
+			isa = PBXGroup;
+			children = (
+				BA00000100000001BACKEND1 /* ChatModelBackend.swift */,
+				BA00000100000002FNDMODL1 /* FoundationModelBackend.swift */,
+				BA00000100000003LOCALEN1 /* LocalEngineBackend.swift */,
+			);
+			path = Backends;
 			sourceTree = "<group>";
 		};
 		0D685C0C2E6169A20073E9B5 /* Cloud */ = {
@@ -945,6 +965,9 @@
 				0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */,
 				AA00000100000004BEDROCK2 /* AWSSignatureV4.swift in Sources */,
 				AA00000100000005FORTRES2 /* FortressMode.swift in Sources */,
+				BA00000100000021BACKEND3 /* ChatModelBackend.swift in Sources */,
+				BA00000100000022FNDMODL3 /* FoundationModelBackend.swift in Sources */,
+				BA00000100000023LOCALEN3 /* LocalEngineBackend.swift in Sources */,
 				0D94C8682E5E25E30029A9C6 /* VoiceManager.swift in Sources */,
 				0DE8359D2ECFC1D10007EDE8 /* OpenCodeManager.swift in Sources */,
 				0D94C8692E5E25E30029A9C6 /* AppIntents.swift in Sources */,
@@ -1044,6 +1067,9 @@
 				0DFFAA192FD006BE00286A0D /* TextOutputFormat.swift in Sources */,
 				0DFFAA1A2FD006BE00286A0D /* ModelClients.swift in Sources */,
 				0DFFAA1B2FD006BE00286A0D /* AWSSignatureV4.swift in Sources */,
+				BA00000100000011BACKEND2 /* ChatModelBackend.swift in Sources */,
+				BA00000100000012FNDMODL2 /* FoundationModelBackend.swift in Sources */,
+				BA00000100000013LOCALEN2 /* LocalEngineBackend.swift in Sources */,
 				0DFFAA1C2FD006BE00286A0D /* FortressMode.swift in Sources */,
 				0DFFAA1D2FD006BE00286A0D /* VoiceManager.swift in Sources */,
 				0DFFAA1E2FD006BE00286A0D /* OpenCodeManager.swift in Sources */,
