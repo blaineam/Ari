@@ -1928,7 +1928,7 @@ struct ChatView: View {
                     }
                 case .ollama:
                     selectedOllamaModel = pendingCloudModel
-                case .local:
+                case .local, .appleIntelligence:
                     break
                 case .drawThings:
                     // Draw Things doesn't have model selection in the same way
@@ -2636,6 +2636,32 @@ struct ChatView: View {
     // MARK: - Model Selection Menu
     private var modelSelectionMenu: some View {
         Menu("Select Model") {
+            // Apple Intelligence — the system's on-device foundation model
+            // (FoundationModels framework, iOS 26 / macOS 26). Selecting it
+            // while unavailable still works: Bot explains why and falls back
+            // to the local engine automatically.
+            if let appleIntelligenceStatus = ChatBackendSelector.foundationModelsBackend()?.availability {
+                Button(action: {
+                    switchToModel(provider: .appleIntelligence, model: "Apple Intelligence")
+                }) {
+                    HStack {
+                        Label(
+                            appleIntelligenceStatus.isAvailable
+                                ? "Apple Intelligence"
+                                : "Apple Intelligence (Unavailable)",
+                            systemImage: "apple.intelligence"
+                        )
+                        if useSelectedModel && selectedCloudProvider == .appleIntelligence {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
+                }
+
+                Divider()
+            }
+
             // Local Models - always available
             Menu {
                 // Bundled model (always available, cannot be deleted)
@@ -5229,7 +5255,16 @@ struct ChatView: View {
                 }
             }
             .padding(.horizontal, 15)
-            .padding(.bottom, 15)
+            .padding(.bottom, 4)
+
+            // AI disclosure — users must know they're talking to an AI.
+            Text("Ari is an AI assistant. Responses are AI-generated and may contain mistakes.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, 15)
+                .padding(.bottom, 8)
+                .accessibilityLabel("AI disclosure: Ari is an AI assistant. Responses are AI-generated and may contain mistakes.")
         }
     }
     
@@ -6341,6 +6376,8 @@ struct ChatView: View {
             return false // Draw Things is for image generation, not vision input
         case .bedrock:
             return false
+        case .appleIntelligence:
+            return false // Image input arrives with the OS 27 Foundation Models SDK
         }
     }
 
@@ -6431,6 +6468,8 @@ struct ChatView: View {
                 return (.drawThings, selectedDrawThingsModel)
             case .bedrock:
                 return (.bedrock, selectedBedrockModel)
+            case .appleIntelligence:
+                return (.appleIntelligence, "Apple Intelligence")
             case .local:
                 return (.local, selectedLocalModel)
             }
@@ -9230,6 +9269,8 @@ struct ChatView: View {
             return "Draw Things \(model)"
         case .bedrock:
             return "Bedrock \(model)"
+        case .appleIntelligence:
+            return "Apple Intelligence"
         case .local:
             return "Local \(model)"
         }
@@ -9316,6 +9357,8 @@ struct ChatView: View {
             selectedDrawThingsModel = model
         case .bedrock:
             selectedBedrockModel = model
+        case .appleIntelligence:
+            break // No per-provider model storage; the system model is fixed
         case .local:
             // Evict old model from shared cache before loading new one
             // Critical on iPhone: holding two 4B+ models simultaneously causes OOM crash
@@ -9475,6 +9518,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedDrawThingsModel
                 case .bedrock:
                     targetConversation.selectedModel = self.selectedBedrockModel
+                case .appleIntelligence:
+                    targetConversation.selectedModel = "Apple Intelligence"
                 case .local:
                     targetConversation.selectedModel = self.selectedLocalModel
                 }
@@ -9766,6 +9811,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedDrawThingsModel
                 case .bedrock:
                     targetConversation.selectedModel = self.selectedBedrockModel
+                case .appleIntelligence:
+                    targetConversation.selectedModel = "Apple Intelligence"
                 case .local:
                     targetConversation.selectedModel = self.selectedLocalModel
                 }
@@ -9972,6 +10019,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedDrawThingsModel
                 case .bedrock:
                     targetConversation.selectedModel = self.selectedBedrockModel
+                case .appleIntelligence:
+                    targetConversation.selectedModel = "Apple Intelligence"
                 case .local:
                     targetConversation.selectedModel = self.selectedLocalModel
                 }
@@ -10485,6 +10534,7 @@ struct ChatView: View {
         case .ollama: currentConv.selectedModel = selectedOllamaModel
         case .drawThings: currentConv.selectedModel = selectedDrawThingsModel
         case .bedrock: currentConv.selectedModel = selectedBedrockModel
+        case .appleIntelligence: currentConv.selectedModel = "Apple Intelligence"
         case .local: currentConv.selectedModel = selectedLocalModel
         }
         let imageDetectionType = detectImageGenerationType(inputText, conversation: currentConv)
@@ -10746,6 +10796,8 @@ struct ChatView: View {
                         currentConversation.selectedModel = self.selectedDrawThingsModel
                     case .bedrock:
                         currentConversation.selectedModel = self.selectedBedrockModel
+                    case .appleIntelligence:
+                        currentConversation.selectedModel = "Apple Intelligence"
                     case .local:
                         currentConversation.selectedModel = self.selectedLocalModel
                     }
@@ -11081,6 +11133,8 @@ struct ChatView: View {
                         currentConversation.lastUsedModel = "draw-things"
                     case .bedrock:
                         currentConversation.lastUsedModel = selectedBedrockModel
+                    case .appleIntelligence:
+                        currentConversation.lastUsedModel = "Apple Intelligence"
                     }
                 } else {
                     currentConversation.lastUsedProvider = .local
@@ -12398,6 +12452,7 @@ struct ChatView: View {
             case .ollama: selectedOllamaModel
             case .drawThings: selectedDrawThingsModel
             case .bedrock: selectedBedrockModel
+            case .appleIntelligence: "Apple Intelligence"
             case .local: selectedLocalModel
             }
         } else {
@@ -12454,6 +12509,8 @@ struct ChatView: View {
                 return "Gemini: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .gemini)))"
             }
             return "Gemini: \(ModelSelectionHelper.getDisplayName(for: model, provider: .gemini))"
+        case .appleIntelligence:
+            return "Apple Intelligence"
         case .ollama:
             return "Ollama: \(model)"
         case .local:
@@ -12505,6 +12562,8 @@ struct ChatView: View {
             return "sparkles"
         case .ollama:
             return "server.rack"
+        case .appleIntelligence:
+            return "apple.intelligence"
         case .local:
             return "desktopcomputer"
         case .drawThings:
@@ -12545,6 +12604,8 @@ struct ChatView: View {
             return .blue
         case .ollama:
             return .cyan
+        case .appleIntelligence:
+            return .indigo
         case .local:
             return .gray
         case .drawThings:

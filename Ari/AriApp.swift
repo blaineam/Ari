@@ -245,6 +245,21 @@ struct AriApp: App {
         // Patch downloaded models that are missing chat templates
         MLXModelDownloader.patchExistingModels()
 
+        // Default chat backend for fresh installs: prefer Apple's on-device
+        // foundation model when it's available; otherwise keep the existing
+        // local engine. Runs once and never overrides a user's explicit
+        // model choice (only fires when UseSelectedModel was never set).
+        if !AriScreenshotMode.isActive,
+           !UserDefaults.standard.bool(forKey: "AppleIntelligenceDefaultApplied"),
+           UserDefaults.standard.object(forKey: "UseSelectedModel") == nil,
+           let foundation = ChatBackendSelector.foundationModelsBackend(),
+           foundation.availability.isAvailable {
+            UserDefaults.standard.set(true, forKey: "UseSelectedModel")
+            UserDefaults.standard.set(ModelProvider.appleIntelligence.rawValue, forKey: "SelectedCloudProvider")
+            UserDefaults.standard.set(true, forKey: "AppleIntelligenceDefaultApplied")
+            print("✨ Fresh install: defaulting chat backend to Apple Intelligence")
+        }
+
         // Clean up old temp files from previous sessions
         TempFileManager.shared.cleanupOldTempFiles()
 
