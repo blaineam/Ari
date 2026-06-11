@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- macOS variant of Ari.entitlements. The iOS file additionally carries
+	     com.apple.developer.declared-age-range (an iOS-only entitlement that
+	     no macOS provisioning profile can include — Declared Age Range
+	     verification is structurally unavailable on macOS, so the sensitive
+	     content guard has no bypass there) and
+	     com.apple.developer.sensitivecontentanalysis.client (omitted on
+	     macOS so Developer ID "Direct" exports keep signing; the guard
+	     simply reads the analysis policy as disabled). Selected via
+	     CODE_SIGN_ENTITLEMENTS[sdk=macosx*]. Keep the rest in sync. -->
+	<key>aps-environment</key>
+	<string>development</string>
+	<key>com.apple.developer.aps-environment</key>
+	<string>development</string>
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.Ari</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudDocuments</string>
+		<string>CloudKit</string>
+	</array>
+	<key>com.apple.developer.kernel.increased-memory-limit</key>
+	<true/>
+	<key>com.apple.developer.siri</key>
+	<true/>
+	<key>com.apple.developer.ubiquity-container-identifiers</key>
+	<array>
+		<string>iCloud.Ari</string>
+	</array>
+	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
+	<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(TeamIdentifierPrefix)com.blainemiller.Ari</string>
+	</array>
+</dict>
+</plist>

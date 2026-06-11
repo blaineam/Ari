@@ -45,9 +45,48 @@ final class WatchSessionClient: NSObject, ObservableObject {
     private var pendingQueue = WatchPendingQuestionQueue()
     private let speaker = WatchSpeaker()
 
+    /// App Store screenshot automation (mirrors the iOS app's
+    /// AriScreenshotMode): canned fictional transcript, no WCSession, no
+    /// speech. `-AriScreenshotScene queued` shows the offline-queued state.
+    static var isScreenshotMode: Bool {
+        ProcessInfo.processInfo.arguments.contains("-AriScreenshotMode")
+            || UserDefaults.standard.bool(forKey: "AriScreenshotMode")
+    }
+
     override init() {
         super.init()
+        if Self.isScreenshotMode {
+            loadScreenshotDemoData()
+            return
+        }
         activate()
+    }
+
+    private func loadScreenshotDemoData() {
+        let args = ProcessInfo.processInfo.arguments
+        var scene = UserDefaults.standard.string(forKey: "AriScreenshotScene") ?? "chat"
+        if let i = args.firstIndex(of: "-AriScreenshotScene"), i + 1 < args.count {
+            scene = args[i + 1]
+        }
+        switch scene {
+        case "queued":
+            isPhoneReachable = false
+            messages = [
+                WatchChatMessage(id: UUID(), kind: .user,
+                                 text: "Draft a packing list for a weekend of stargazing"),
+                WatchChatMessage(id: UUID(), kind: .status,
+                                 text: "iPhone unreachable — your question is queued and Ari will answer when it reconnects."),
+            ]
+        default: // "chat"
+            isPhoneReachable = true
+            messages = [
+                WatchChatMessage(id: UUID(), kind: .user,
+                                 text: "What bird screeches at night instead of hooting?"),
+                WatchChatMessage(id: UUID(), kind: .assistant,
+                                 text: "That's most likely a Barn Owl — it gives a long, eerie screech rather than a hoot. They hunt silently at night, so the screech is often the only clue one is around.",
+                                 modelName: "Apple Intelligence"),
+            ]
+        }
     }
 
     private func activate() {
