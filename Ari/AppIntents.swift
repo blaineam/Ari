@@ -34,6 +34,7 @@ private func getLocalModelPath(for modelName: String) -> String {
 // MARK: - App Enum Definitions
 
 enum AIProviderEnum: String, AppEnum {
+    case appleIntelligence = "Apple Intelligence"
     case openai = "OpenAI"
     case anthropic = "Anthropic"
     case grok = "Grok"
@@ -43,6 +44,7 @@ enum AIProviderEnum: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "AI Provider")
     static var caseDisplayRepresentations: [AIProviderEnum: DisplayRepresentation] = [
+        .appleIntelligence: "Apple Intelligence",
         .openai: "OpenAI",
         .anthropic: "Anthropic",
         .grok: "Grok",
@@ -157,6 +159,8 @@ struct AskAri: AppIntent {
         if let providerEnum = providerOverride {
             // Override with specified provider
             switch providerEnum {
+            case .appleIntelligence:
+                provider = .appleIntelligence
             case .openai:
                 provider = .openai
             case .anthropic:
@@ -321,6 +325,20 @@ struct AskAri: AppIntent {
                     await llm.respond(to: question)
                     response = llm.output
                     
+                case .appleIntelligence:
+                    // Apple's on-device foundation model, via the swappable
+                    // ChatModelBackend protocol. defaultBackend() falls back
+                    // to the existing local engine when the system model is
+                    // unavailable (ineligible device, Apple Intelligence off,
+                    // model still downloading).
+                    let backend = ChatBackendSelector.defaultBackend()
+                    modelDisplayName = backend.displayName
+                    response = try await backend.respond(
+                        to: question,
+                        history: [],
+                        instructions: AriPersona.instructions
+                    )
+
                 case .local:
                     // Shouldn't happen but handle it
                     modelDisplayName = "Local Model"
@@ -330,25 +348,24 @@ struct AskAri: AppIntent {
                 response = "Error: \(error.localizedDescription)"
             }
         } else {
-            // Local model - always use the App Intents model for Siri/Shortcuts
-            let appIntentsModel = UserDefaults.standard.string(forKey: "AppIntentsModel") ?? "gemma-4-e2b-it-4bit"
-
-            // Get model path using helper that handles iOS mmap issue
-            let modelPath = getLocalModelPath(for: appIntentsModel)
-
-            if appIntentsModel == "gemma-4-e2b-it-4bit" {
-                modelDisplayName = "Gemma 4 E2B"
-            } else {
-                modelDisplayName = appIntentsModel
-                    .replacingOccurrences(of: "-4bit", with: "")
-                    .replacingOccurrences(of: "-", with: " ")
-                    .replacingOccurrences(of: "_", with: " ")
+            // On-device path, routed through the swappable ChatModelBackend
+            // protocol. When the user explicitly asked for "Local" we honor
+            // that and use the existing engine; otherwise the default backend
+            // picks Apple's on-device foundation model when it's available
+            // and falls back to the local engine when it isn't.
+            let backend: ChatModelBackend = (providerOverride == .local)
+                ? LocalEngineBackend()
+                : ChatBackendSelector.defaultBackend()
+            modelDisplayName = backend.displayName
+            do {
+                response = try await backend.respond(
+                    to: question,
+                    history: [],
+                    instructions: AriPersona.instructions
+                )
+            } catch {
+                response = "Error: \(error.localizedDescription)"
             }
-
-            // Create LLM directly
-            let llm = LLM(from: modelPath)
-            await llm.respond(to: question)
-            response = llm.output
         }
         
         // Prefix with model name
