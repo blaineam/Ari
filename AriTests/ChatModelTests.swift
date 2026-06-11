@@ -124,14 +124,18 @@ final class ChatModelTests: XCTestCase {
     }
 
     func testRemoveLastConversationCreatesNew() {
-        // Remove all conversations
-        while chatModel.conversations.count > 0 {
-            chatModel.remove(chatModel.conversations.first!)
+        // Remove every existing conversation ONCE (snapshot iteration).
+        // Removing the last conversation auto-creates/reuses a fresh one, so
+        // a `while count > 0` loop can never reach zero — that version of
+        // this test hung the suite indefinitely.
+        for conversation in chatModel.conversations {
+            chatModel.remove(conversation)
         }
 
         // Should have at least one conversation (auto-created)
         // The remove method should create a new one when removing the last
         XCTAssertNotNil(chatModel.current)
+        XCTAssertGreaterThanOrEqual(chatModel.conversations.count, 1)
     }
 
     // MARK: - Update Conversation Tests

@@ -440,20 +440,37 @@ final class MessageTests: XCTestCase {
     }
 
     func testGetAvailablePromptsWithVisionSupport() {
-        // Set up API key for test
-        UserDefaults.standard.set("test-key", forKey: "OpenAI_API_Key")
+        // getAvailablePrompts shuffles the pooled prompts and returns
+        // prefix(15), so a single draw can legitimately omit all three vision
+        // prompts (this made the test flaky). The contract under test is that
+        // vision prompts ARE in the pool when hasVisionSupport is true —
+        // sample a bounded number of draws; one hit proves pool membership.
+        // P(miss across 50 draws) is negligible and each draw is
+        // microseconds, so this stays fast and effectively deterministic.
+        var hasVisionPrompts = false
+        for _ in 0..<50 {
+            let prompts = getAvailablePrompts(
+                useCloudModel: true,
+                cloudProvider: .openai,
+                hasVisionSupport: true
+            )
+            if prompts.contains(where: { $0.category == .vision }) {
+                hasVisionPrompts = true
+                break
+            }
+        }
+        XCTAssertTrue(hasVisionPrompts,
+                      "Vision prompts must be in the suggestion pool when hasVisionSupport is true")
 
-        let prompts = getAvailablePrompts(
-            useCloudModel: true,
-            cloudProvider: .openai,
-            hasVisionSupport: true
-        )
-
-        // Should include vision prompts
-        let hasVisionPrompts = prompts.contains { $0.category == .vision }
-        XCTAssertTrue(hasVisionPrompts)
-
-        // Cleanup
-        UserDefaults.standard.removeObject(forKey: "OpenAI_API_Key")
+        // The inverse must be strict: never a vision prompt without support.
+        for _ in 0..<10 {
+            let prompts = getAvailablePrompts(
+                useCloudModel: true,
+                cloudProvider: .openai,
+                hasVisionSupport: false
+            )
+            XCTAssertFalse(prompts.contains { $0.category == .vision },
+                           "Vision prompts must never appear without vision support")
+        }
     }
 }
