@@ -30,6 +30,8 @@ Ari also supports code syntax highlighting and copying of single code blocks in 
 
 Want to jump between conversations you've had with Ari, Now you can with the Previous Chats menu that syncs your conversation history with other apple devices connected to your iCloud Drive.
 
+On devices with Apple Intelligence (iOS 26 / macOS 26), Ari can also chat using Apple's on-device foundation model — fully private, no API key, and no internet connection required. Just pick "Apple Intelligence" from the model menu.
+
 You can now download and run additional .gguf models in addition to the already bundled local model. There are a few tested models with simple download buttons, or you can paste a url to a specific model you want to use.
 
 Ari can even interact with self hosted models from Ollama running on your Mac or Generate Images with DrawThings over gRPC.
@@ -101,6 +103,8 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
+5.5.0 brings Apple Intelligence chat. On supported devices Ari can now talk to Apple's on-device foundation model directly in the app — streaming answers, full conversation history, and text-to-speech, with zero data leaving your device and no API key. If Apple Intelligence is off or still downloading, Ari explains why and falls back to its built-in local model automatically. The "Ask Ari" Siri shortcut uses it too when available.
+
 5.4.0 is a major step up for agentic coding. The AI can now drive a sandboxed in-app browser, take screenshots of your local dev server, edit files between turns in a TreeSitter-powered editor, and run real git operations via libgit2 — including push and pull with your saved Personal Access Token, in-memory anonymous remotes so no token ever lands in your .git/config, plus stash, amend, and force push.
 
 Local model downloads also got a polish pass. Multi-shard MLX repos finally show smooth byte-accurate progress instead of the old staircase. Add a Hugging Face token to unlock gated models like Gemma. Cancel + retry buttons on every in-flight download, with proper partial-file cleanup.

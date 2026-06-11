@@ -1,6 +1,36 @@
 Ari Changelog
 =============
 
+v5.5.0 (build 549, 2026-06-10)
+--------------------
+Apple Intelligence chat (Foundation Models)
++ Chat with Apple's on-device foundation model directly in the app — no
+  Siri required. New "Apple Intelligence" entry at the top of the Select
+  Model menu (iOS 26 / macOS 26, Apple Intelligence devices)
++ Swappable ChatModelBackend protocol (streamed deltas + availability +
+  display name) with two implementations: FoundationModelBackend
+  (SystemLanguageModel + LanguageModelSession, transcript rebuilt per
+  conversation) and LocalEngineBackend (existing MLX engine). The protocol
+  mirrors the OS 27 LanguageModel any-provider shape so the fall migration
+  is a thin adapter
++ Availability handling: device-not-eligible / Apple Intelligence off /
+  model-downloading states each surface a helpful message in chat and in
+  Settings -> API Settings, with automatic fallback to the local engine
++ "Ask Ari" Siri/Shortcuts intent now routes through the same backend:
+  Apple Intelligence when available, the existing App Intents local model
+  otherwise. Explicit Local override still forces the local engine, and a
+  new Apple Intelligence provider option was added to the intent
++ Fresh installs default to Apple Intelligence when the system model is
+  available (never overrides an existing model choice)
++ Fortress Mode allows Apple Intelligence (on-device; prompts never leave
+  the device)
++ Streaming, conversation history, text-to-speech / conversation mode, and
+  remote dispatch all work with the new provider unchanged
++ Visible AI disclosure under the chat input bar ("Responses are
+  AI-generated and may contain mistakes")
++ Unit tests for the backend layer with a mock backend (streaming assembly,
+  fallback selection, availability mapping) — no real model needed in CI
+
 v5.4.0 (build 539, 2026-06-01)
 --------------------
 Code session — agentic coding
