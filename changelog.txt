@@ -1,6 +1,45 @@
 Ari Changelog
 =============
 
+v5.6.0 (build 553, 2026-06-11)
+--------------------
+Visual media Spotlight indexing — find chats by what's in their pictures
++ Regular conversations' images (attached + AI-generated) are analyzed
+  on-device with Vision: recognized text (OCR) is merged into the
+  conversation's Spotlight text and high-confidence scene/object labels
+  become Spotlight keywords
++ Every analysis flows through the existing shouldIndex privacy gate
+  AND only reads the plaintext media directories — private/Fortress
+  media is structurally unreachable (encrypted dirs are never touched,
+  plaintext analysis of private media is never persisted)
++ Analyze-once cache keyed by image filename; marking a conversation
+  private (or deleting it) purges its cached analyses immediately;
+  Fortress Mode purges everything
++ New "Index Image Contents" setting (default ON) in Settings ›
+  Images & Search; turning it off purges all visual-derived data and
+  rebuilds the index without it
+
+Sensitive-content guards — flagged images blur before they're shown
++ When the system Sensitive Content Warning is active, every chat
+  image (attached, AI-generated, incoming/remote) is checked on-device
+  with SensitiveContentAnalysis BEFORE display; flagged images get a
+  blurred interstitial with an explicit "Show Anyway" button
++ Private-conversation images are decrypted in memory only for the
+  check; verdicts and reveals are session-only and never persisted
++ Adult bypass via Apple's Declared Age Range: verified 18+ users get
+  a "Skip Sensitive Content Warnings" toggle (default OFF). Minors and
+  unverified users never see the toggle — the guard is always on.
+  macOS has no age verification, so the guard is always on there
++ Verification failures are never persisted (config errors, missing
+  age range, declines each get their own actionable message; retry is
+  always possible)
++ New entitlements: com.apple.developer.sensitivecontentanalysis.client
+  + com.apple.developer.declared-age-range (capabilities registered on
+  the App ID; App Store profiles regenerated)
++ 29 new hermetic unit tests (mocked Vision, mocked SCA, mocked age
+  provider — gate enforcement, analyze-once, purge policy, merge
+  format, bypass matrix, failure persistence rules)
+
 v5.6.0 (build 552, 2026-06-11)
 --------------------
 Apple Watch app — remote control for Ari on your iPhone
