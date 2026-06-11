@@ -76,6 +76,8 @@
 		0D9BDEC32D584D0F008DB7C4 /* RoundedCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */; };
 		0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
 		AA0000010000000CSPOTLIT2 /* ConversationSpotlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSPOTLIT1 /* ConversationSpotlight.swift */; };
+		AA0000010000000CVISIDX02 /* VisualMediaIndexing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CVISIDX01 /* VisualMediaIndexing.swift */; };
+		AA0000010000000CSCAGRD02 /* SensitiveContentGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSCAGRD01 /* SensitiveContentGuard.swift */; };
 		0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
 		0DA924252E78C5B000912461 /* Ari.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0DA924242E78C5B000912461 /* Ari.icon */; };
 		0DAA005430110A0100D7E3F4 /* DataURLImageProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA005330110A0100D7E3F4 /* DataURLImageProvider.swift */; };
@@ -169,6 +171,8 @@
 		0DFFAA2F2FD006BE00286A0D /* MessageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C82BB290FB009D69C2 /* MessageView.swift */; };
 		0DFFAA302FD006BE00286A0D /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
 		AA0000010000000CSPOTLIT3 /* ConversationSpotlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSPOTLIT1 /* ConversationSpotlight.swift */; };
+		AA0000010000000CVISIDX03 /* VisualMediaIndexing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CVISIDX01 /* VisualMediaIndexing.swift */; };
+		AA0000010000000CSCAGRD03 /* SensitiveContentGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSCAGRD01 /* SensitiveContentGuard.swift */; };
 		0DFFAA312FD006BE00286A0D /* ExportFolderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A67C2EA03671004AD636 /* ExportFolderPicker.swift */; };
 		0DFFAA322FD006BE00286A0D /* configuration_generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */; };
 		0DFFAA332FD006BE00286A0D /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
@@ -394,6 +398,8 @@
 		0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundedCorner.swift; sourceTree = "<group>"; };
 		0D9BDEC82D585339008DB7C4 /* ChatModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModel.swift; sourceTree = "<group>"; };
 		AA0000010000000CSPOTLIT1 /* ConversationSpotlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationSpotlight.swift; sourceTree = "<group>"; };
+		AA0000010000000CVISIDX01 /* VisualMediaIndexing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualMediaIndexing.swift; sourceTree = "<group>"; };
+		AA0000010000000CSCAGRD01 /* SensitiveContentGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensitiveContentGuard.swift; sourceTree = "<group>"; };
 		0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
 		0DA924242E78C5B000912461 /* Ari.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Ari.icon; sourceTree = "<group>"; };
 		0DAA005330110A0100D7E3F4 /* DataURLImageProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataURLImageProvider.swift; sourceTree = "<group>"; };
@@ -679,6 +685,8 @@
 				0D94C8612E5E25E30029A9C6 /* ImageViews.swift */,
 				0D9BDEC82D585339008DB7C4 /* ChatModel.swift */,
 				AA0000010000000CSPOTLIT1 /* ConversationSpotlight.swift */,
+				AA0000010000000CVISIDX01 /* VisualMediaIndexing.swift */,
+				AA0000010000000CSCAGRD01 /* SensitiveContentGuard.swift */,
 				0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */,
 				0D9BDEBC2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift */,
 				0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */,
@@ -1165,6 +1173,8 @@
 				0D0ED0C92BB290FB009D69C2 /* MessageView.swift in Sources */,
 				0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */,
 				AA0000010000000CSPOTLIT2 /* ConversationSpotlight.swift in Sources */,
+				AA0000010000000CVISIDX02 /* VisualMediaIndexing.swift in Sources */,
+				AA0000010000000CSCAGRD02 /* SensitiveContentGuard.swift in Sources */,
 				0D85A67D2EA03671004AD636 /* ExportFolderPicker.swift in Sources */,
 				0D685BFC2E5FDEA60073E9B5 /* configuration_generated.swift in Sources */,
 				0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */,
@@ -1271,6 +1281,8 @@
 				0DFFAA2F2FD006BE00286A0D /* MessageView.swift in Sources */,
 				0DFFAA302FD006BE00286A0D /* ChatModel.swift in Sources */,
 				AA0000010000000CSPOTLIT3 /* ConversationSpotlight.swift in Sources */,
+				AA0000010000000CVISIDX03 /* VisualMediaIndexing.swift in Sources */,
+				AA0000010000000CSCAGRD03 /* SensitiveContentGuard.swift in Sources */,
 				0DFFAA312FD006BE00286A0D /* ExportFolderPicker.swift in Sources */,
 				0DFFAA322FD006BE00286A0D /* configuration_generated.swift in Sources */,
 				0DFFAA332FD006BE00286A0D /* Storage.swift in Sources */,

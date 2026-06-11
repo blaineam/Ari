@@ -692,6 +692,23 @@ struct APISettingsViewiOS: View {
                     .padding(.vertical, 4)
                 }
 
+                // MARK: - Images & Search (visual Spotlight indexing + sensitive-content guard)
+                Section(header:
+                    HStack {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .foregroundColor(.purple)
+                        Text("Images & Search")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VisualIndexingSettingsRows()
+                        Divider()
+                        SensitiveContentSettingsRows()
+                    }
+                    .padding(.vertical, 4)
+                }
+
                 // MARK: - AWS Bedrock
                 Section(header:
                     HStack {
@@ -1225,6 +1242,7 @@ struct APISettingsViewMacOS: View {
             ScrollView {
                 VStack(spacing: 20) {
                     fortressModeSection
+                    imagesAndSearchSection
                     appleIntelligenceSection
                     openAISection
                     grokSection
@@ -1916,6 +1934,27 @@ struct APISettingsViewMacOS: View {
                     .font(.caption2)
                     .foregroundColor(.secondary)
             }
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+
+    // MARK: - Images & Search Section (visual Spotlight indexing + sensitive-content guard)
+    private var imagesAndSearchSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .foregroundColor(.purple)
+                    .font(.title3)
+                Text("Images & Search")
+                    .font(.headline)
+                Spacer()
+            }
+
+            VisualIndexingSettingsRows()
+            Divider()
+            SensitiveContentSettingsRows()
         }
         .padding()
         .background(Color(NSColor.controlBackgroundColor))

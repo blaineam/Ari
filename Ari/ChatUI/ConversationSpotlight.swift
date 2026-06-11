@@ -20,10 +20,12 @@
 //     must not leave transcripts in it. When Fortress Mode is disabled the
 //     index is rebuilt from current non-private conversations.
 //
-//  Note: only the conversation title and message text are ever submitted to
-//  Core Spotlight. Media/attachments (images, videos, documents) are never
-//  indexed for ANY conversation, so the "no media for private conversations"
-//  requirement is satisfied structurally, not just by the gate.
+//  Note: only the conversation title, message text, and (for REGULAR
+//  conversations, when "Index image contents" is on) Vision-derived text/
+//  labels from images are ever submitted to Core Spotlight. Raw media files
+//  are never indexed. Visual analysis flows through the same shouldIndex
+//  gate AND only reads the plaintext media directories, so private/Fortress
+//  media is structurally unreachable (see VisualMediaIndexing.swift).
 //
 
 import Foundation
@@ -91,6 +93,8 @@ final class ConversationSpotlightIndexer {
             isFortressModeEnabled: { FortressMode.shared.isEnabled }
         )
     }
+    // Note: makeDefault's VisualMediaIndex comes from VisualMediaIndex
+    // .makeDefault(), which is itself inert under XCTest.
 
     /// Domain for all conversation items — lets us purge everything in one call.
     static let domainIdentifier = "com.ari.conversations"
@@ -111,6 +115,11 @@ final class ConversationSpotlightIndexer {
     private let debounceNanoseconds: UInt64
     private let defaults: UserDefaults
 
+    /// Visual media analysis cache + scheduler (OCR text / scene labels for
+    /// REGULAR conversations' images). Always driven through the shouldIndex
+    /// gate below; inert under XCTest unless a test injects its own.
+    let visualIndex: VisualMediaIndex
+
     // Debounced-update state: conversations waiting to be (re)indexed.
     private var pendingConversations: [UUID: Conversation] = [:]
     private var debounceTask: Task<Void, Never>?
@@ -124,11 +133,20 @@ final class ConversationSpotlightIndexer {
     init(index: ConversationSearchableIndex,
          isFortressModeEnabled: @escaping @MainActor () -> Bool,
          debounceNanoseconds: UInt64 = 1_000_000_000,
-         defaults: UserDefaults = .standard) {
+         defaults: UserDefaults = .standard,
+         visualIndex: VisualMediaIndex? = nil) {
         self.index = index
         self.isFortressModeEnabled = isFortressModeEnabled
         self.debounceNanoseconds = debounceNanoseconds
         self.defaults = defaults
+        self.visualIndex = visualIndex ?? VisualMediaIndex.makeDefault()
+        // New visual analysis results → rebuild that conversation's item so
+        // Spotlight picks up the OCR text / labels. scheduleIndex re-applies
+        // the privacy gate; the second flush finds everything cached, so this
+        // cannot loop.
+        self.visualIndex.onConversationAnalyzed = { [weak self] conversation in
+            self?.scheduleIndex(conversation)
+        }
     }
 
     // MARK: The gate
@@ -193,9 +211,14 @@ final class ConversationSpotlightIndexer {
     func flushPendingIndexUpdates() async {
         let snapshot = pendingConversations
         pendingConversations.removeAll()
-        let items = snapshot.values
-            .filter { shouldIndex($0) }
-            .map { Self.searchableItem(for: $0) }
+        let indexable = snapshot.values.filter { shouldIndex($0) }
+        // Kick visual analysis for gate-passing conversations only (private/
+        // fortress conversations can never reach this point). Completed
+        // analyses re-schedule the conversation, merging the results below.
+        for conversation in indexable {
+            visualIndex.scheduleAnalysis(for: conversation)
+        }
+        let items = indexable.map { item(for: $0) }
         guard !items.isEmpty else { return }
         do {
             try await index.indexItems(items)
@@ -213,9 +236,12 @@ final class ConversationSpotlightIndexer {
         inFlightPurgeTask = Task { await purgeNow(conversationID: conversationID) }
     }
 
-    /// Awaitable purge core (used directly by tests).
+    /// Awaitable purge core (used directly by tests). Also drops the
+    /// conversation's cached visual analyses (USER POLICY: marking private /
+    /// deleting purges EVERYTHING derived from the conversation).
     func purgeNow(conversationID: UUID) async {
         pendingConversations.removeValue(forKey: conversationID)
+        visualIndex.purge(conversationID: conversationID)
         do {
             try await index.deleteItems(withIdentifiers: [Self.uniqueIdentifier(for: conversationID)])
         } catch {
@@ -232,6 +258,7 @@ final class ConversationSpotlightIndexer {
     func purgeAllNow() async {
         debounceTask?.cancel()
         pendingConversations.removeAll()
+        visualIndex.purgeAll()
         do {
             try await index.deleteAllConversationItems()
         } catch {
@@ -252,9 +279,11 @@ final class ConversationSpotlightIndexer {
         } catch {
             print("⚠️ [Spotlight] Rebuild: failed to clear index: \(error)")
         }
-        let items = conversations
-            .filter { shouldIndex($0) }
-            .map { Self.searchableItem(for: $0) }
+        let indexable = conversations.filter { shouldIndex($0) }
+        for conversation in indexable {
+            visualIndex.scheduleAnalysis(for: conversation)
+        }
+        let items = indexable.map { item(for: $0) }
         guard !items.isEmpty else { return }
         do {
             try await index.indexItems(items)
@@ -291,15 +320,63 @@ final class ConversationSpotlightIndexer {
         }
     }
 
+    // MARK: Visual indexing preference ("Index image contents" toggle)
+
+    var isVisualIndexingEnabled: Bool { visualIndex.isEnabled }
+
+    /// Settings hook. Turning the toggle OFF purges every cached analysis and
+    /// rebuilds the index so no visual-derived field remains in Spotlight;
+    /// turning it ON rebuilds, which schedules fresh analysis.
+    func setVisualIndexingEnabled(_ enabled: Bool) {
+        guard enabled != visualIndex.isEnabled else { return }
+        visualIndex.setEnabled(enabled)
+        if !enabled {
+            visualIndex.purgeAll()
+        }
+        let conversations = ChatModel.shared.conversations
+        inFlightRebuildTask = Task { await rebuildIndex(from: conversations) }
+    }
+
     // MARK: Item construction
 
+    /// Instance-side item builder: merges any cached visual analyses (gated
+    /// by the "Index image contents" preference inside `analyses(for:)`).
+    private func item(for conversation: Conversation) -> CSSearchableItem {
+        Self.searchableItem(for: conversation,
+                            visualAnalyses: visualIndex.analyses(for: conversation))
+    }
+
     /// Build the Spotlight item for a conversation: title + transcript text
-    /// only (no media), with the transcript capped to the most recent
-    /// `maxTextContentLength` characters.
-    static func searchableItem(for conversation: Conversation) -> CSSearchableItem {
+    /// (no raw media), with the transcript capped to the most recent
+    /// `maxTextContentLength` characters. When visual analyses are supplied
+    /// (regular conversations only), OCR text is merged into `textContent`
+    /// and scene/object labels into `keywords`.
+    static func searchableItem(for conversation: Conversation,
+                               visualAnalyses: [VisualMediaAnalysis] = []) -> CSSearchableItem {
         let attributes = CSSearchableItemAttributeSet(contentType: .text)
         attributes.title = conversation.title
         attributes.textContent = transcript(for: conversation)
+
+        if !visualAnalyses.isEmpty {
+            let visualText = visualAnalyses
+                .map(\.recognizedText)
+                .filter { !$0.isEmpty }
+                .joined(separator: "\n")
+            if !visualText.isEmpty {
+                let existing = attributes.textContent ?? ""
+                attributes.textContent = existing.isEmpty
+                    ? visualText
+                    : existing + "\n" + visualText
+            }
+            var seen = Set<String>()
+            let keywords = visualAnalyses
+                .flatMap(\.labels)
+                .filter { seen.insert($0).inserted }
+            if !keywords.isEmpty {
+                attributes.keywords = keywords
+            }
+        }
+
         attributes.contentDescription = conversation.messages
             .last(where: { !$0.content.isEmpty })?
             .content

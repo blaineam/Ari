@@ -67,6 +67,12 @@ struct LocalImageView: View {
                         RoundedRectangle(cornerRadius: 20)
                             .stroke(strokeColor, lineWidth: 1)
                     )
+                    // Sensitive-content guard: every locally stored chat image
+                    // (attached, generated, incoming) is checked before display.
+                    // Private media is decrypted in memory only for analysis.
+                    .sensitiveContentShield(key: url.absoluteString) { [url, isPrivate] in
+                        LocalImageView.plaintextData(url: url, isPrivate: isPrivate)
+                    }
             } else if isLoading {
                 ProgressView()
                     .frame(width: width, height: height)
@@ -201,6 +207,20 @@ struct LocalImageView: View {
         } else {
             DispatchQueue.main.async { self.isLoading = false }
         }
+    }
+
+    // MARK: - Sensitive-content analysis support
+
+    /// Plaintext bytes for the sensitive-content analyzer. Private media is
+    /// decrypted IN MEMORY only — nothing derived from it is persisted (the
+    /// guard's verdict cache is session-only). Non-file URLs (screenshot demo
+    /// assets) return nil, so they are never analyzed or shielded.
+    static func plaintextData(url: URL, isPrivate: Bool) -> Data? {
+        guard url.isFileURL, let raw = try? Data(contentsOf: url) else { return nil }
+        if isPrivate {
+            return try? EncryptionManager.shared.decrypt(raw)
+        }
+        return raw
     }
 
     // MARK: - ImageIO downsampling
@@ -628,6 +648,9 @@ struct MessageView: View {
                                 RoundedRectangle(cornerRadius: 20)
                                     .stroke(Color.blue.opacity(0.3), lineWidth: 1)
                             )
+                            .sensitiveContentShield(key: userImageURL.absoluteString) { [userImageURL] in
+                                try? await URLSession.shared.data(from: userImageURL).0
+                            }
                     } placeholder: {
                         ProgressView()
                             .frame(width: 200, height: 200)
@@ -690,6 +713,10 @@ struct MessageView: View {
                                             RoundedRectangle(cornerRadius: 15)
                                                 .stroke(Color.blue.opacity(0.3), lineWidth: 1)
                                         )
+                                        .sensitiveContentShield(key: userImageURL.absoluteString,
+                                                                cornerRadius: 15) { [userImageURL] in
+                                            try? await URLSession.shared.data(from: userImageURL).0
+                                        }
                                 } placeholder: {
                                     ProgressView()
                                         .frame(width: 120, height: 120)
@@ -837,6 +864,9 @@ struct MessageView: View {
                                 RoundedRectangle(cornerRadius: 20)
                                     .stroke(Color.secondary.opacity(0.2), lineWidth: 1)
                             )
+                            .sensitiveContentShield(key: imageURL.absoluteString) { [imageURL] in
+                                try? await URLSession.shared.data(from: imageURL).0
+                            }
                     } placeholder: {
                         ProgressView()
                             .frame(width: 250, height: 250)
