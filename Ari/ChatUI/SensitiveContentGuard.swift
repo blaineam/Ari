@@ -5,7 +5,8 @@
 //  Sensitive-content interstitials for chat media: every image Ari displays
 //  (user-attached, AI-generated, incoming/remote) is checked with the system
 //  SensitiveContentAnalysis framework BEFORE it is shown. Flagged images are
-//  covered by a blurred interstitial with an explicit "Show Anyway" action.
+//  covered by a blurred interstitial; ONLY a Declared-Age-Range-verified
+//  18+ user gets a "Show Anyway" action.
 //
 //  ENTITLEMENTS (both REQUIRED, runtime-failure otherwise — Pinline lesson):
 //    • com.apple.developer.sensitivecontentanalysis.client = [analysis]
@@ -17,8 +18,16 @@
 //  POLICY MATRIX:
 //    • SCA policy disabled in system Settings → no analysis, no interstitials
 //      (the OS owns this switch; Ari only honors it).
-//    • SCA active + image flagged → blurred interstitial w/ "Show Anyway".
-//      Reveals are per-image and session-only — never persisted.
+//    • SCA active + image flagged → blurred interstitial. The "Show Anyway"
+//      reveal affordance exists ONLY for users verified 18+ via the Declared
+//      Age Range API; minors and undetermined/unverified users get the blur
+//      with NO reveal affordance whatsoever. Reveals are per-image and
+//      session-only — never persisted.
+//    • FAIL CLOSED: when analysis cannot run (undecodable data, decrypt
+//      failure, SCA error/throw) the image is treated as flagged. Verified
+//      adults see an error-state card with a manual reveal; everyone else
+//      sees the blur with no reveal. Failures are never cached, so a
+//      transient error can be retried.
 //    • ADULT BYPASS: a user verified 18+ via the Declared Age Range API may
 //      enable "Skip sensitive content warnings" (default OFF). Minors and
 //      unverified users never see the toggle and the guard is always on.
@@ -70,10 +79,24 @@ final class SystemSensitiveImageAnalyzer: SensitiveImageAnalyzing {
         analyzer.analysisPolicy != .disabled
     }
 
+    /// Max pixel dimension fed to SCA. Decoding a full-resolution CGImage
+    /// of a modern 48 MP photo costs ~190 MB; several images analyzed at
+    /// once while a multi-GB local model is resident is a jetsam. SCA is
+    /// reliable on a bounded thumbnail decode.
+    static let analysisMaxPixelSize = 2_048
+
     func isSensitive(imageData: Data) async throws -> Bool {
         let sourceOpts = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithData(imageData as CFData, sourceOpts),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        guard let source = CGImageSourceCreateWithData(imageData as CFData, sourceOpts) else {
+            throw SensitiveAnalysisError()
+        }
+        let thumbOpts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: Self.analysisMaxPixelSize
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) else {
             throw SensitiveAnalysisError()
         }
         let response = try await analyzer.analyzeImage(cgImage)
@@ -223,6 +246,64 @@ struct SystemAdultAgeVerifier: AdultAgeVerifying {
     #endif
 }
 
+// MARK: - Verdict + shield presentation policy (pure, unit-tested)
+
+/// Outcome of analyzing one image.
+enum SensitiveContentVerdict: Equatable, Sendable {
+    /// Analysis ran and the image is fine (or the guard is inactive).
+    case safe
+    /// Analysis ran and flagged the image.
+    case sensitive
+    /// Analysis could NOT run (unreadable data, decrypt failure, SCA
+    /// error). FAIL CLOSED: treated as flagged. Never cached, so a later
+    /// attempt re-runs the analysis.
+    case analysisFailed
+}
+
+/// What the shield overlay should render for a given verdict + policy
+/// state. Pure decision table so the minor/unknown/adult matrix is
+/// unit-testable without SwiftUI.
+enum SensitiveShieldPresentation: Equatable {
+    /// Image shown normally (safe, revealed, or guard inactive/pending).
+    case none
+    /// Blur, "Sensitive Content", NO reveal affordance (minor/unknown).
+    case sensitiveNoReveal
+    /// Blur, "Sensitive Content", "Show Anyway" (verified 18+ only).
+    case sensitiveWithReveal
+    /// Analysis failed; fail closed with NO reveal (minor/unknown).
+    case errorNoReveal
+    /// Analysis failed; error-state card with manual reveal (verified 18+).
+    case errorWithReveal
+
+    var showsRevealButton: Bool {
+        self == .sensitiveWithReveal || self == .errorWithReveal
+    }
+
+    var isShielded: Bool { self != .none }
+
+    /// THE reveal-policy gate: only a verified-18+ user ever gets a reveal
+    /// affordance; minors and undetermined users get blur with no way
+    /// through. Errors fail closed.
+    static func decide(
+        verdict: SensitiveContentVerdict?,
+        guardActive: Bool,
+        revealed: Bool,
+        canReveal: Bool
+    ) -> SensitiveShieldPresentation {
+        guard guardActive, let verdict else { return .none }
+        switch verdict {
+        case .safe:
+            return .none
+        case .sensitive:
+            if revealed && canReveal { return .none }
+            return canReveal ? .sensitiveWithReveal : .sensitiveNoReveal
+        case .analysisFailed:
+            if revealed && canReveal { return .none }
+            return canReveal ? .errorWithReveal : .errorNoReveal
+        }
+    }
+}
+
 // MARK: - Guard center (policy + verdict cache + reveal state)
 
 /// Central policy object for sensitive-content interstitials. All display
@@ -244,8 +325,9 @@ final class SensitiveMediaGuard: ObservableObject {
     private let ageVerifier: AdultAgeVerifying
     private let defaults: UserDefaults
 
-    /// Per-image session verdicts (true = flagged). Never persisted.
-    private(set) var verdicts: [String: Bool] = [:]
+    /// Per-image session verdicts (.safe / .sensitive only — failures are
+    /// never cached so they can be retried). Never persisted.
+    private(set) var verdicts: [String: SensitiveContentVerdict] = [:]
     /// Keys currently being analyzed (dedupes concurrent requests).
     private var inFlight: [String: Task<Bool?, Never>] = [:]
     /// Images the user explicitly revealed via "Show Anyway". Session-only.
@@ -308,18 +390,20 @@ final class SensitiveMediaGuard: ObservableObject {
         !isAdultVerified && ageVerifier.isAvailable
     }
 
-    // MARK: Verdicts (analyze-once per session, failures not cached)
+    // MARK: Verdicts (analyze-once per session, failures fail CLOSED, not cached)
 
-    /// Whether the image behind `key` is sensitive. `false` whenever the
-    /// guard is inactive. Analysis failures return `false` and are NOT
-    /// cached, so a transient error can't permanently mark an image either
-    /// way.
+    /// Verdict for the image behind `key`. `.safe` whenever the guard is
+    /// inactive. When analysis cannot run (no data, decrypt failure, SCA
+    /// throw) the result is `.analysisFailed` — FAIL CLOSED, the display
+    /// surface keeps the image shielded — and is NOT cached, so a
+    /// transient error can't permanently mark an image either way.
     func verdict(forKey key: String,
-                 dataProvider: @escaping @Sendable () async -> Data?) async -> Bool {
-        guard isGuardActive else { return false }
+                 dataProvider: @escaping @Sendable () async -> Data?) async -> SensitiveContentVerdict {
+        guard isGuardActive else { return .safe }
         if let cached = verdicts[key] { return cached }
         if let running = inFlight[key] {
-            return await running.value ?? false
+            guard let flagged = await running.value else { return .analysisFailed }
+            return flagged ? .sensitive : .safe
         }
         let analyzer = self.analyzer
         let task = Task<Bool?, Never>(priority: .userInitiated) {
@@ -329,18 +413,27 @@ final class SensitiveMediaGuard: ObservableObject {
         inFlight[key] = task
         let result = await task.value
         inFlight[key] = nil
-        if let result {
-            verdicts[key] = result
-            return result
-        }
-        return false
+        guard let result else { return .analysisFailed }
+        let verdict: SensitiveContentVerdict = result ? .sensitive : .safe
+        verdicts[key] = verdict
+        return verdict
     }
 
-    // MARK: Reveal state ("Show Anyway", session-only)
+    // MARK: Reveal state ("Show Anyway", session-only, verified 18+ ONLY)
+
+    /// Reveal affordances exist only for verified adults. Minors and
+    /// undetermined users can never reveal a shielded image.
+    var canRevealSensitiveContent: Bool { ageStatus.isAdultVerified }
 
     func isRevealed(_ key: String) -> Bool { revealedKeys.contains(key) }
 
-    func reveal(_ key: String) { revealedKeys.insert(key) }
+    /// No-op unless the user is a verified adult (defense in depth — the
+    /// UI never offers the button to anyone else, but even a stray call
+    /// can't punch through the policy).
+    func reveal(_ key: String) {
+        guard canRevealSensitiveContent else { return }
+        revealedKeys.insert(key)
+    }
 
     // MARK: Age verification
 
@@ -418,46 +511,59 @@ struct SensitiveContentShieldModifier: ViewModifier {
     let dataProvider: @Sendable () async -> Data?
 
     @ObservedObject private var center = SensitiveMediaGuard.shared
-    @State private var isFlagged = false
+    @State private var verdict: SensitiveContentVerdict?
 
-    private var isShielded: Bool {
-        isFlagged && center.isGuardActive && !center.isRevealed(key)
+    private var presentation: SensitiveShieldPresentation {
+        SensitiveShieldPresentation.decide(
+            verdict: verdict,
+            guardActive: center.isGuardActive,
+            revealed: center.isRevealed(key),
+            canReveal: center.canRevealSensitiveContent
+        )
     }
 
     func body(content: Content) -> some View {
         content
             .overlay {
-                if isShielded {
-                    shield
+                let presentation = self.presentation
+                if presentation.isShielded {
+                    shield(for: presentation)
                 }
             }
             .task(id: TaskKey(key: key, guardActive: center.isGuardActive)) {
                 guard center.isGuardActive else {
-                    isFlagged = false
+                    verdict = nil
                     return
                 }
-                isFlagged = await center.verdict(forKey: key, dataProvider: dataProvider)
+                verdict = await center.verdict(forKey: key, dataProvider: dataProvider)
             }
     }
 
-    /// Blurred interstitial covering the image until "Show Anyway".
-    private var shield: some View {
+    /// Blurred interstitial covering the image. The reveal button exists
+    /// ONLY for verified 18+ users (SensitiveShieldPresentation policy);
+    /// analysis failures show an error card and stay closed for everyone
+    /// else.
+    private func shield(for presentation: SensitiveShieldPresentation) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: cornerRadius)
                 .fill(.ultraThinMaterial)
             VStack(spacing: 6) {
-                Image(systemName: "eye.slash.fill")
+                Image(systemName: presentation == .errorWithReveal || presentation == .errorNoReveal
+                      ? "exclamationmark.triangle.fill" : "eye.slash.fill")
                     .font(.title2)
                     .foregroundColor(.secondary)
-                Text("Sensitive Content")
+                Text(shieldTitle(for: presentation))
                     .font(.caption.weight(.semibold))
                     .foregroundColor(.secondary)
-                Button("Show Anyway") {
-                    center.reveal(key)
+                    .multilineTextAlignment(.center)
+                if presentation.showsRevealButton {
+                    Button("Show Anyway") {
+                        center.reveal(key)
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                .font(.caption2.weight(.semibold))
-                .buttonStyle(.bordered)
-                .controlSize(.small)
             }
             .padding(8)
         }
@@ -465,6 +571,15 @@ struct SensitiveContentShieldModifier: ViewModifier {
         // Swallow taps so the underlying open-preview gesture can't fire
         // while the interstitial is up.
         .onTapGesture {}
+    }
+
+    private func shieldTitle(for presentation: SensitiveShieldPresentation) -> String {
+        switch presentation {
+        case .errorWithReveal, .errorNoReveal:
+            return "Couldn't Check Image"
+        default:
+            return "Sensitive Content"
+        }
     }
 
     /// Re-runs the analysis task when the key OR the guard policy changes

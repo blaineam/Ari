@@ -24,6 +24,26 @@ import AppKit
 
 import AVFoundation
 
+// MARK: - Media gallery presentation guard
+
+/// Guards MediaGalleryView presentation against the build-553 crash
+/// (USER QA, crash log Ari-2026-06-11-180954): the MediaStream package
+/// clamps its initial index with `min(max(0, initialIndex), count - 1)`,
+/// which is -1 for an EMPTY item list, then traps subscripting
+/// `mediaItems[currentIndex]` (MediaGalleryView.swift:350) while building
+/// the slideshow controls. Ari must therefore never present the gallery
+/// with zero items, and must clamp any persisted index against the
+/// CURRENT item count (deletions can shrink the list under a stale
+/// `lastViewedMediaIndex`).
+enum MediaGalleryIndexPolicy {
+    /// Safe initial index for presenting a gallery over `itemCount` items.
+    /// nil → nothing can be presented (caller shows an empty state).
+    static func initialIndex(storedIndex: Int?, itemCount: Int) -> Int? {
+        guard itemCount > 0 else { return nil }
+        return min(max(0, storedIndex ?? 0), itemCount - 1)
+    }
+}
+
 // MARK: - Video Media Item for ChatView
 // Defined here to avoid cross-file visibility issues
 struct ChatViewVideoMediaItem: MediaItem {
@@ -15076,6 +15096,16 @@ struct MediaGallerySheetModifier: ViewModifier {
             // showMediaGrid is now properly preserved between opens
             let _ = print("🐛 [galleryContent] Building with showMediaGrid = \(showMediaGrid), lastViewedMediaIndex = \(conversation.lastViewedMediaIndex?.description ?? "nil")")
 
+            // CRASH GUARD (build 553 USER QA crash): never hand the
+            // MediaStream gallery an empty item list — its internal index
+            // clamps to -1 and traps on mediaItems[currentIndex]
+            // (MediaGalleryView.swift:350). A persisted lastViewedMediaIndex
+            // is also clamped against the CURRENT count so deletions can't
+            // leave a stale out-of-range index. See MediaGalleryIndexPolicy.
+            if let safeInitialIndex = MediaGalleryIndexPolicy.initialIndex(
+                storedIndex: conversation.lastViewedMediaIndex,
+                itemCount: mediaItems.count
+            ) {
             #if os(iOS)
             if showMediaGrid {
                 NavigationStack {
@@ -15100,7 +15130,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                                 deleteSelectedMedia(selectedItems)
                             }
                         ],
-                        initialScrollIndex: conversation.lastViewedMediaIndex,
+                        initialScrollIndex: safeInitialIndex,
                         onSelect: { index in
                             if var conversation = chatModel.current {
                                 conversation.lastViewedMediaIndex = index
@@ -15118,7 +15148,7 @@ struct MediaGallerySheetModifier: ViewModifier {
             } else {
                 MediaGalleryView(
                     mediaItems: mediaItems,
-                    initialIndex: conversation.lastViewedMediaIndex ?? 0,
+                    initialIndex: safeInitialIndex,
                     configuration: MediaGalleryConfiguration(
                         slideshowDuration: slideshowDuration,
                         customActions: [
@@ -15147,6 +15177,10 @@ struct MediaGallerySheetModifier: ViewModifier {
                         }
                     }
                 )
+                // Rebuild gallery state when the item count changes (e.g. a
+                // deletion from inside the slideshow) so a stale internal
+                // index can never outlive a shrink of the item list.
+                .id(mediaItems.count)
             }
             #else
             // macOS: No NavigationStack - window has native controls, grid uses overlay toolbar
@@ -15172,7 +15206,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                             deleteSelectedMedia(selectedItems)
                         }
                     ],
-                    initialScrollIndex: conversation.lastViewedMediaIndex,
+                    initialScrollIndex: safeInitialIndex,
                     onSelect: { index in
                         if var conversation = chatModel.current {
                             conversation.lastViewedMediaIndex = index
@@ -15188,7 +15222,7 @@ struct MediaGallerySheetModifier: ViewModifier {
             } else {
                 MediaGalleryView(
                     mediaItems: mediaItems,
-                    initialIndex: conversation.lastViewedMediaIndex ?? 0,
+                    initialIndex: safeInitialIndex,
                     configuration: MediaGalleryConfiguration(
                         slideshowDuration: slideshowDuration,
                         customActions: [
@@ -15213,9 +15247,42 @@ struct MediaGallerySheetModifier: ViewModifier {
                         }
                     }
                 )
+                // Rebuild gallery state when the item count changes (e.g. a
+                // deletion from inside the slideshow) so a stale internal
+                // index can never outlive a shrink of the item list.
+                .id(mediaItems.count)
             }
             #endif
+            } else {
+                emptyMediaGalleryState
+            }
         }
+    }
+
+    /// Shown instead of the gallery when the conversation has no locally
+    /// stored media — the state that crashed build 553 when it reached the
+    /// MediaStream package (see MediaGalleryIndexPolicy).
+    private var emptyMediaGalleryState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "photo.on.rectangle.angled")
+                .font(.largeTitle)
+                .foregroundColor(.secondary)
+            Text("No Media in This Conversation")
+                .font(.headline)
+            Text("Images and videos shared here will appear in this gallery.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+            Button("Done") {
+                showingMediaGallery = false
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(iOS)
+        .background(Color(UIColor.systemBackground))
+        #endif
     }
 
     // Build media items directly to ensure videos are included

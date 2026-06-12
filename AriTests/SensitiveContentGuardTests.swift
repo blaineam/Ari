@@ -6,11 +6,14 @@
 //  interstitials over flagged chat images) and the Declared Age Range adult
 //  bypass:
 //  - guard active only when the system SCA policy is on
-//  - flagged image → interstitial required until "Show Anyway" (session-only)
+//  - flagged image → interstitial; ONLY verified 18+ gets "Show Anyway"
+//    (minors and undetermined users have NO reveal affordance — USER QA fix)
+//  - analysis failures FAIL CLOSED (shielded) and are never cached
 //  - verified 18+ + toggle → guard off; minors/unknown can never bypass
-//  - analyze-once per image per session; analysis failures NOT cached
+//  - analyze-once per image per session
 //  - verification error matrix (config vs not-available vs declined),
 //    failures never persisted as a determination
+//  - MediaGalleryIndexPolicy: the build-553 empty-gallery crash guard
 //
 //  SensitiveContentAnalysis and DeclaredAgeRange are mocked behind their
 //  protocols — these tests never invoke system frameworks.
@@ -77,6 +80,13 @@ final class SensitiveContentGuardTests: XCTestCase {
         )
     }
 
+    /// Guard whose user completed verification with the given outcome.
+    private func makeVerifiedGuard(_ outcome: AriAgeVerificationOutcome) async -> SensitiveMediaGuard {
+        let center = makeGuard(ageOutcome: outcome)
+        await center.requestAdultVerification()
+        return center
+    }
+
     private func provider(_ payload: String?) -> @Sendable () async -> Data? {
         { payload?.data(using: .utf8) }
     }
@@ -88,30 +98,126 @@ final class SensitiveContentGuardTests: XCTestCase {
         let center = makeGuard()
 
         XCTAssertFalse(center.isGuardActive)
-        let flagged = await center.verdict(forKey: "img1", dataProvider: provider("nsfw"))
-        XCTAssertFalse(flagged)
+        let verdict = await center.verdict(forKey: "img1", dataProvider: provider("nsfw"))
+        XCTAssertEqual(verdict, .safe)
         XCTAssertEqual(analyzer.callCount, 0, "No analysis may run while SCA is off")
     }
 
-    func testFlaggedImageRequiresInterstitialUntilRevealed() async {
+    func testFlaggedImageIsShielded() async {
         let center = makeGuard()
 
-        let flagged = await center.verdict(forKey: "img1", dataProvider: provider("nsfw"))
-        XCTAssertTrue(flagged, "Flagged image must be shielded")
-        XCTAssertFalse(center.isRevealed("img1"), "Interstitial stays until 'Show Anyway'")
+        let verdict = await center.verdict(forKey: "img1", dataProvider: provider("nsfw"))
+        XCTAssertEqual(verdict, .sensitive, "Flagged image must be shielded")
+        XCTAssertFalse(center.isRevealed("img1"))
+    }
+
+    func testSafeImageIsNotShielded() async {
+        let center = makeGuard()
+        let verdict = await center.verdict(forKey: "img2", dataProvider: provider("safe"))
+        XCTAssertEqual(verdict, .safe)
+    }
+
+    // MARK: Reveal policy (USER QA: only verified 18+ may reveal)
+
+    func testVerifiedAdultCanRevealPerImage() async {
+        let center = await makeVerifiedGuard(.verifiedAdult)
+        XCTAssertTrue(center.canRevealSensitiveContent)
 
         center.reveal("img1")
         XCTAssertTrue(center.isRevealed("img1"))
         XCTAssertFalse(center.isRevealed("img2"), "Reveals are per-image")
     }
 
-    func testSafeImageIsNotShielded() async {
-        let center = makeGuard()
-        let flagged = await center.verdict(forKey: "img2", dataProvider: provider("safe"))
-        XCTAssertFalse(flagged)
+    func testMinorCanNeverReveal() async {
+        let center = await makeVerifiedGuard(.notAdult)
+        XCTAssertFalse(center.canRevealSensitiveContent)
+
+        center.reveal("img1")
+        XCTAssertFalse(center.isRevealed("img1"),
+                       "reveal() must be a no-op for a determined minor")
     }
 
-    // MARK: Analyze-once / failure handling
+    func testUndeterminedUserCanNeverReveal() {
+        let center = makeGuard()
+        XCTAssertFalse(center.canRevealSensitiveContent)
+
+        center.reveal("img1")
+        XCTAssertFalse(center.isRevealed("img1"),
+                       "reveal() must be a no-op while age is undetermined")
+    }
+
+    // MARK: Shield presentation matrix (pure policy: adult / minor / unknown)
+
+    func testShieldPresentationMatrixForSensitiveVerdict() {
+        // Verified adult → blur WITH "Show Anyway".
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .sensitive, guardActive: true,
+                                               revealed: false, canReveal: true),
+            .sensitiveWithReveal
+        )
+        // Minor or undetermined (canReveal=false) → blur, NO affordance.
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .sensitive, guardActive: true,
+                                               revealed: false, canReveal: false),
+            .sensitiveNoReveal
+        )
+        XCTAssertFalse(SensitiveShieldPresentation.sensitiveNoReveal.showsRevealButton,
+                       "minor/unknown must have NO reveal affordance whatsoever")
+        // Adult revealed → shown.
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .sensitive, guardActive: true,
+                                               revealed: true, canReveal: true),
+            SensitiveShieldPresentation.none
+        )
+        // A reveal bit without adult verification can't punch through.
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .sensitive, guardActive: true,
+                                               revealed: true, canReveal: false),
+            .sensitiveNoReveal
+        )
+    }
+
+    func testShieldPresentationFailsClosedOnAnalysisError() {
+        // Verified adult → error-state card WITH manual reveal.
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .analysisFailed, guardActive: true,
+                                               revealed: false, canReveal: true),
+            .errorWithReveal
+        )
+        // Non-adult → blur with NO reveal (fail closed).
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .analysisFailed, guardActive: true,
+                                               revealed: false, canReveal: false),
+            .errorNoReveal
+        )
+        XCTAssertFalse(SensitiveShieldPresentation.errorNoReveal.showsRevealButton)
+        // Adult manual reveal after the error card.
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .analysisFailed, guardActive: true,
+                                               revealed: true, canReveal: true),
+            SensitiveShieldPresentation.none
+        )
+    }
+
+    func testShieldPresentationHiddenWhenGuardInactiveOrPendingOrSafe() {
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .sensitive, guardActive: false,
+                                               revealed: false, canReveal: false),
+            SensitiveShieldPresentation.none
+        )
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: nil, guardActive: true,
+                                               revealed: false, canReveal: false),
+            SensitiveShieldPresentation.none
+        )
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .safe, guardActive: true,
+                                               revealed: false, canReveal: false),
+            SensitiveShieldPresentation.none
+        )
+    }
+
+    // MARK: Analyze-once / failure handling (fail CLOSED, USER QA crash fix)
 
     func testVerdictIsAnalyzedOncePerSession() async {
         let center = makeGuard()
@@ -123,23 +229,28 @@ final class SensitiveContentGuardTests: XCTestCase {
         XCTAssertEqual(analyzer.callCount, 1, "Session verdict cache violated")
     }
 
-    func testAnalysisFailureIsNotCachedAndFailsOpen() async {
+    func testAnalysisFailureFailsClosedAndIsNotCached() async {
         let center = makeGuard()
 
+        // Crash-shaped input: the analyzer THROWS for this payload.
         let first = await center.verdict(forKey: "imgX", dataProvider: provider("unknown-payload"))
-        XCTAssertFalse(first, "A failed analysis must not block the image")
+        XCTAssertEqual(first, .analysisFailed,
+                       "A failed analysis must FAIL CLOSED (image stays shielded)")
         XCTAssertNil(center.verdicts["imgX"], "Failures are never cached")
 
         // Image becomes analyzable later (e.g. transient decode error fixed).
         analyzer.verdicts["unknown-payload"] = true
         let second = await center.verdict(forKey: "imgX", dataProvider: provider("unknown-payload"))
-        XCTAssertTrue(second, "A later attempt must re-run analysis after a failure")
+        XCTAssertEqual(second, .sensitive,
+                       "A later attempt must re-run analysis after a failure")
     }
 
-    func testMissingDataIsNotCached() async {
+    func testMissingDataFailsClosedAndIsNotCached() async {
         let center = makeGuard()
-        let flagged = await center.verdict(forKey: "imgY", dataProvider: provider(nil))
-        XCTAssertFalse(flagged)
+        // Crash-shaped input: data provider yields nothing (unreadable file,
+        // decrypt-without-passphrase failure, …).
+        let verdict = await center.verdict(forKey: "imgY", dataProvider: provider(nil))
+        XCTAssertEqual(verdict, .analysisFailed, "No data → fail closed, not open")
         XCTAssertEqual(analyzer.callCount, 0)
         XCTAssertNil(center.verdicts["imgY"])
     }
@@ -147,8 +258,7 @@ final class SensitiveContentGuardTests: XCTestCase {
     // MARK: Adult bypass (Declared Age Range)
 
     func testVerifiedAdultWithToggleSkipsInterstitials() async {
-        let center = makeGuard(ageOutcome: .verifiedAdult)
-        await center.requestAdultVerification()
+        let center = await makeVerifiedGuard(.verifiedAdult)
         XCTAssertTrue(center.isAdultVerified)
 
         XCTAssertTrue(center.isGuardActive, "Bypass toggle defaults OFF even for verified adults")
@@ -156,14 +266,13 @@ final class SensitiveContentGuardTests: XCTestCase {
         center.setAdultBypassEnabled(true)
         XCTAssertFalse(center.isGuardActive, "Verified adult + toggle ON → no interstitials")
 
-        let flagged = await center.verdict(forKey: "img1", dataProvider: provider("nsfw"))
-        XCTAssertFalse(flagged)
+        let verdict = await center.verdict(forKey: "img1", dataProvider: provider("nsfw"))
+        XCTAssertEqual(verdict, .safe)
         XCTAssertEqual(analyzer.callCount, 0, "Bypass must skip analysis entirely")
     }
 
     func testMinorCanNeverBypass() async {
-        let center = makeGuard(ageOutcome: .notAdult)
-        await center.requestAdultVerification()
+        let center = await makeVerifiedGuard(.notAdult)
         XCTAssertFalse(center.isAdultVerified)
 
         // Even if the defaults bit were set somehow, the guard stays on.
@@ -254,5 +363,36 @@ final class SensitiveContentGuardTests: XCTestCase {
         center.clearVerificationOutcome()
         XCTAssertNil(center.lastVerificationOutcome)
         XCTAssertNil(center.verificationFeedbackMessage)
+    }
+}
+
+// MARK: - Media gallery crash guard (USER QA: build-553 crash while guarding)
+//
+// Crash log Ari-2026-06-11-180954: presenting the MediaStream gallery with
+// an empty item list made it clamp its index to -1 and trap subscripting
+// mediaItems[currentIndex] (MediaGalleryView.swift:350). ChatView now goes
+// through MediaGalleryIndexPolicy and shows an empty state instead.
+
+final class MediaGalleryIndexPolicyTests: XCTestCase {
+
+    func testEmptyGalleryIsNeverPresented() {
+        XCTAssertNil(MediaGalleryIndexPolicy.initialIndex(storedIndex: nil, itemCount: 0),
+                     "Zero items → no gallery (this exact state crashed build 553)")
+        XCTAssertNil(MediaGalleryIndexPolicy.initialIndex(storedIndex: 3, itemCount: 0))
+        XCTAssertNil(MediaGalleryIndexPolicy.initialIndex(storedIndex: -1, itemCount: 0))
+    }
+
+    func testStaleStoredIndexIsClampedToCurrentCount() {
+        // Deletions can shrink the list under a persisted index.
+        XCTAssertEqual(MediaGalleryIndexPolicy.initialIndex(storedIndex: 9, itemCount: 4), 3)
+        XCTAssertEqual(MediaGalleryIndexPolicy.initialIndex(storedIndex: 4, itemCount: 4), 3)
+    }
+
+    func testValidIndicesPassThrough() {
+        XCTAssertEqual(MediaGalleryIndexPolicy.initialIndex(storedIndex: nil, itemCount: 5), 0)
+        XCTAssertEqual(MediaGalleryIndexPolicy.initialIndex(storedIndex: 0, itemCount: 1), 0)
+        XCTAssertEqual(MediaGalleryIndexPolicy.initialIndex(storedIndex: 2, itemCount: 5), 2)
+        XCTAssertEqual(MediaGalleryIndexPolicy.initialIndex(storedIndex: -2, itemCount: 5), 0,
+                       "Negative persisted values are clamped to 0")
     }
 }
