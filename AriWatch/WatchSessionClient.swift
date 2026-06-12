@@ -41,7 +41,12 @@ final class WatchSessionClient: NSObject, ObservableObject {
     @Published private(set) var conversationID: UUID?
     /// Speak replies aloud through the watch speaker.
     @Published var speakReplies = UserDefaults.standard.bool(forKey: "WatchSpeakReplies") {
-        didSet { UserDefaults.standard.set(speakReplies, forKey: "WatchSpeakReplies") }
+        didSet {
+            UserDefaults.standard.set(speakReplies, forKey: "WatchSpeakReplies")
+            // The toggle must reach the speaker's state machine — turning
+            // it off also stops in-flight speech + releases the session.
+            speaker.setEnabled(speakReplies)
+        }
     }
 
     private var assembler = WatchChunkAssembler()
@@ -69,6 +74,9 @@ final class WatchSessionClient: NSObject, ObservableObject {
 
     override init() {
         super.init()
+        // didSet doesn't run for the initial property value — seed the
+        // speaker's enabled state from the persisted toggle explicitly.
+        speaker.setEnabled(speakReplies)
         if Self.isScreenshotMode {
             loadScreenshotDemoData()
             return

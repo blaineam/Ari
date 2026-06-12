@@ -236,6 +236,8 @@
 		B9CB4D44816B9BB342103251 /* CloudKitSignalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */; };
 		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
 		WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
+		WR00000300000011SPKENG02 /* SpokenReplyEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000300000001SPKENG01 /* SpokenReplyEngine.swift */; };
+		WR00000300000013SPKENG04 /* SpokenReplyEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000300000001SPKENG01 /* SpokenReplyEngine.swift */; };
 		WR00000100000012WRELAY03 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
 		WR00000100000013WRELAY04 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
 		WR00000200000011PRELAY02 /* PhoneWatchRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000200000001PRELAY01 /* PhoneWatchRelay.swift */; };
@@ -330,6 +332,7 @@
 /* Begin PBXFileReference section */
 		009D4406B24F43FE8E37350C /* DocumentationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentationView.swift; sourceTree = "<group>"; };
 		WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRelayProtocol.swift; sourceTree = "<group>"; };
+		WR00000300000001SPKENG01 /* SpokenReplyEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenReplyEngine.swift; sourceTree = "<group>"; };
 		WR00000200000001PRELAY01 /* PhoneWatchRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWatchRelay.swift; sourceTree = "<group>"; };
 		WA00000100000001WAPP0001 /* AriWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriWatchApp.swift; sourceTree = "<group>"; };
 		WA00000200000001WCHAT001 /* WatchChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchChatView.swift; sourceTree = "<group>"; };
@@ -777,6 +780,7 @@
 			children = (
 				WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */,
 				WR00000200000001PRELAY01 /* PhoneWatchRelay.swift */,
+				WR00000300000001SPKENG01 /* SpokenReplyEngine.swift */,
 			);
 			path = WatchRelay;
 			sourceTree = "<group>";
@@ -1101,6 +1105,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */,
+				WR00000300000011SPKENG02 /* SpokenReplyEngine.swift in Sources */,
 				WR00000200000011PRELAY02 /* PhoneWatchRelay.swift in Sources */,
 				0A1B2C3D4E5F6A7B8C9D0E1F /* KeychainManager.swift in Sources */,
 				0A1B2C3D4E5F6A7B8C9D0E3F /* AriEncryptionProvider.swift in Sources */,
@@ -1309,6 +1314,7 @@
 				WA00000300000011WSESS002 /* WatchSessionClient.swift in Sources */,
 				WA00000400000011WSPKR002 /* WatchSpeaker.swift in Sources */,
 				WR00000100000013WRELAY04 /* WatchRelayProtocol.swift in Sources */,
+				WR00000300000013SPKENG04 /* SpokenReplyEngine.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
