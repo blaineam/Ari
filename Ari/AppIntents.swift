@@ -30,6 +30,7 @@ import CoreSpotlight
 import AVFoundation
 import PDFKit
 import UniformTypeIdentifiers
+import ImageIO
 
 // MARK: - Helper Functions
 
@@ -303,6 +304,49 @@ enum ModelCatalog {
         }
     }
 
+    /// True when the model can EDIT an existing image (accepts input
+    /// images). Draw Things only generates in Ari — everything else that
+    /// generates can also edit.
+    static func supportsImageEditing(provider: ModelProvider, modelID: String) -> Bool {
+        isImageGenerationModel(provider: provider, modelID: modelID) && provider != .drawThings
+    }
+
+    /// The image-capable subset of the catalog (same configuration /
+    /// Fortress gates as `entities`). `editing: true` narrows further to
+    /// models that accept input images.
+    static func imageEntities(from source: ModelCatalogDataSource, editing: Bool) -> [ModelEntity] {
+        entities(from: source).filter { entity in
+            guard let provider = entity.provider else { return false }
+            return editing
+                ? supportsImageEditing(provider: provider, modelID: entity.modelID)
+                : isImageGenerationModel(provider: provider, modelID: entity.modelID)
+        }
+    }
+
+    /// Default image model = the app's current selection when it is an
+    /// image-capable model; otherwise the same provider fallback order the
+    /// in-app image pipeline uses (Draw Things → Grok → OpenAI → Gemini,
+    /// Draw Things skipped for editing).
+    static func defaultImageEntity(from source: ModelCatalogDataSource, editing: Bool) -> ModelEntity? {
+        let available = imageEntities(from: source, editing: editing)
+        if source.useSelectedModel {
+            let provider = source.selectedProvider
+            let wantedID = entityID(provider: provider, modelID: source.selectedModelID(for: provider))
+            if let match = available.first(where: { $0.id == wantedID }) {
+                return match
+            }
+        }
+        let fallbackOrder: [ModelProvider] = editing
+            ? [.grok, .openai, .gemini]
+            : [.drawThings, .grok, .openai, .gemini]
+        for provider in fallbackOrder {
+            if let match = available.first(where: { $0.provider == provider }) {
+                return match
+            }
+        }
+        return available.first
+    }
+
     /// Every model currently available, in display order: Apple Intelligence,
     /// local MLX models, then configured cloud providers. Fortress Mode
     /// filters out blocked (non-private) providers, same as the app does.
@@ -427,6 +471,142 @@ struct ModelEntityQuery: EntityQuery, EntityStringQuery {
     @MainActor
     func defaultResult() async -> ModelEntity? {
         ModelCatalog.defaultEntity(from: ModelCatalog.liveSource)
+    }
+}
+
+// MARK: - Image Model Entities
+
+/// AppEntity for "a model that can GENERATE images right now": the
+/// image-capable subset of the live catalog (Draw Things, Grok Imagine,
+/// GPT Image, Gemini image models — as configured, Fortress-filtered).
+/// Distinct from ModelEntity so the Shortcuts picker for the image intents
+/// only ever offers image-capable choices.
+struct ImageModelEntity: AppEntity, Identifiable {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Image Model")
+    static let defaultQuery = ImageModelEntityQuery()
+
+    /// "<provider rawValue>::<model id>" (same scheme as ModelEntity).
+    var id: String
+    var providerRawValue: String
+    var modelID: String
+    var displayName: String
+
+    var provider: ModelProvider? { ModelProvider(rawValue: providerRawValue) }
+
+    init(from model: ModelEntity) {
+        id = model.id
+        providerRawValue = model.providerRawValue
+        modelID = model.modelID
+        displayName = model.displayName
+    }
+
+    /// Bridge back to the carrier type the shared image pipeline takes.
+    var asModelEntity: ModelEntity {
+        ModelEntity(id: id, providerRawValue: providerRawValue, modelID: modelID, displayName: displayName)
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(displayName)", subtitle: "\(providerRawValue)")
+    }
+}
+
+struct ImageModelEntityQuery: EntityQuery, EntityStringQuery {
+    @MainActor
+    private func catalog() -> [ImageModelEntity] {
+        ModelCatalog.imageEntities(from: ModelCatalog.liveSource, editing: false)
+            .map(ImageModelEntity.init)
+    }
+
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [ImageModelEntity] {
+        let all = catalog()
+        return identifiers.compactMap { id in all.first(where: { $0.id == id }) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [ImageModelEntity] {
+        catalog()
+    }
+
+    @MainActor
+    func entities(matching string: String) async throws -> [ImageModelEntity] {
+        catalog().filter {
+            $0.displayName.localizedCaseInsensitiveContains(string)
+                || $0.modelID.localizedCaseInsensitiveContains(string)
+                || $0.providerRawValue.localizedCaseInsensitiveContains(string)
+        }
+    }
+
+    @MainActor
+    func defaultResult() async -> ImageModelEntity? {
+        ModelCatalog.defaultImageEntity(from: ModelCatalog.liveSource, editing: false)
+            .map(ImageModelEntity.init)
+    }
+}
+
+/// AppEntity for "a model that can EDIT images right now" — like
+/// ImageModelEntity but restricted to edit-capable providers (Draw Things
+/// generates only, so it never appears here).
+struct ImageEditModelEntity: AppEntity, Identifiable {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Image Edit Model")
+    static let defaultQuery = ImageEditModelEntityQuery()
+
+    /// "<provider rawValue>::<model id>" (same scheme as ModelEntity).
+    var id: String
+    var providerRawValue: String
+    var modelID: String
+    var displayName: String
+
+    var provider: ModelProvider? { ModelProvider(rawValue: providerRawValue) }
+
+    init(from model: ModelEntity) {
+        id = model.id
+        providerRawValue = model.providerRawValue
+        modelID = model.modelID
+        displayName = model.displayName
+    }
+
+    /// Bridge back to the carrier type the shared image pipeline takes.
+    var asModelEntity: ModelEntity {
+        ModelEntity(id: id, providerRawValue: providerRawValue, modelID: modelID, displayName: displayName)
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(displayName)", subtitle: "\(providerRawValue)")
+    }
+}
+
+struct ImageEditModelEntityQuery: EntityQuery, EntityStringQuery {
+    @MainActor
+    private func catalog() -> [ImageEditModelEntity] {
+        ModelCatalog.imageEntities(from: ModelCatalog.liveSource, editing: true)
+            .map(ImageEditModelEntity.init)
+    }
+
+    @MainActor
+    func entities(for identifiers: [String]) async throws -> [ImageEditModelEntity] {
+        let all = catalog()
+        return identifiers.compactMap { id in all.first(where: { $0.id == id }) }
+    }
+
+    @MainActor
+    func suggestedEntities() async throws -> [ImageEditModelEntity] {
+        catalog()
+    }
+
+    @MainActor
+    func entities(matching string: String) async throws -> [ImageEditModelEntity] {
+        catalog().filter {
+            $0.displayName.localizedCaseInsensitiveContains(string)
+                || $0.modelID.localizedCaseInsensitiveContains(string)
+                || $0.providerRawValue.localizedCaseInsensitiveContains(string)
+        }
+    }
+
+    @MainActor
+    func defaultResult() async -> ImageEditModelEntity? {
+        ModelCatalog.defaultImageEntity(from: ModelCatalog.liveSource, editing: true)
+            .map(ImageEditModelEntity.init)
     }
 }
 
@@ -1132,6 +1312,101 @@ struct StartConversation: AppIntent {
     }
 }
 
+// MARK: - Image Normalization (HEIC / odd containers → provider-safe bytes)
+
+/// Shortcuts hands EditImage whatever bytes the source produced: Files
+/// picks are usually PNG/JPEG, but Photos picks and "Latest Photos" /
+/// camera shortcut input are HEIC (or exotic containers like TIFF/DNG).
+/// The edit endpoints only accept PNG/JPEG — raw HEIC bytes labeled
+/// image/png|jpeg are an HTTP 400 every time. This normalizer sniffs the
+/// actual content (never trusts filenames/UTIs), decodes via ImageIO,
+/// bakes in EXIF orientation, caps the pixel size, and re-encodes to the
+/// format the resolved provider expects. Pure Data → Data, so it is unit
+/// testable with no network.
+enum IntentImageNormalizer {
+    /// Target container per provider: OpenAI's multipart edit upload is
+    /// sent as image/png; Grok and Gemini inline base64 as image/jpeg.
+    enum UploadFormat {
+        case png
+        case jpeg
+    }
+
+    /// Longest-side cap. Comfortably within every edit provider's input
+    /// limit (OpenAI 50 MB multipart, Gemini 20 MB inline request, Grok
+    /// data-URL JSON) while preserving plenty of detail for edits.
+    static let maxPixelDimension = 2048
+
+    static func isPNG(_ data: Data) -> Bool {
+        data.starts(with: [0x89, 0x50, 0x4E, 0x47])
+    }
+
+    static func isJPEG(_ data: Data) -> Bool {
+        data.starts(with: [0xFF, 0xD8, 0xFF])
+    }
+
+    /// Normalize arbitrary image bytes for upload. Pass-through only when
+    /// the data is ALREADY the target container, has no EXIF rotation, and
+    /// is within the dimension cap — otherwise decode + transcode.
+    static func normalizeForUpload(
+        _ data: Data,
+        format: UploadFormat,
+        maxDimension: Int = IntentImageNormalizer.maxPixelDimension
+    ) throws -> Data {
+        func unreadable() -> AriIntentError {
+            AriIntentError.message(
+                "That image couldn't be read. Pick a photo or a PNG/JPEG/HEIC file and try again."
+            )
+        }
+        guard !data.isEmpty,
+              let source = CGImageSourceCreateWithData(
+                data as CFData,
+                [kCGImageSourceShouldCache: false] as CFDictionary
+              ),
+              CGImageSourceGetCount(source) > 0 else {
+            throw unreadable()
+        }
+
+        // Fast path: right container already, upright, within the cap.
+        let matchesTarget = (format == .png && isPNG(data)) || (format == .jpeg && isJPEG(data))
+        if matchesTarget,
+           let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
+            let width = (properties[kCGImagePropertyPixelWidth] as? Int) ?? .max
+            let height = (properties[kCGImagePropertyPixelHeight] as? Int) ?? .max
+            let orientation = (properties[kCGImagePropertyOrientation] as? UInt32) ?? 1
+            if width <= maxDimension, height <= maxDimension, orientation == 1 {
+                return data
+            }
+        }
+
+        // Decode (any container ImageIO understands — HEIC, TIFF, DNG,
+        // WebP…), bake orientation, cap the longest side.
+        let thumbnailOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxDimension
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbnailOptions as CFDictionary) else {
+            throw unreadable()
+        }
+
+        let output = NSMutableData()
+        let utType = (format == .png ? UTType.png : UTType.jpeg).identifier as CFString
+        guard let destination = CGImageDestinationCreateWithData(output, utType, 1, nil) else {
+            throw unreadable()
+        }
+        var encodeProperties: [CFString: Any] = [:]
+        if format == .jpeg {
+            encodeProperties[kCGImageDestinationLossyCompressionQuality] = 0.9
+        }
+        CGImageDestinationAddImage(destination, image, encodeProperties as CFDictionary)
+        guard CGImageDestinationFinalize(destination), output.length > 0 else {
+            throw unreadable()
+        }
+        return output as Data
+    }
+}
+
 // MARK: - Image Pipeline (generation + editing)
 
 /// Shared plumbing for GenerateImage / EditImage. Uses the SAME
@@ -1214,12 +1489,23 @@ enum IntentImagePipeline {
     /// Run generation/editing and return the image as an IntentFile.
     static func run(prompt: String, inputImages: [Data], entity: ModelEntity?) async throws -> (file: IntentFile, providerName: String) {
         let resolution = try resolveProvider(entity, editing: !inputImages.isEmpty)
+
+        // Normalize EVERY input image to what the resolved provider's edit
+        // endpoint actually accepts (Photos/shortcut input is HEIC — raw
+        // pass-through was an HTTP 400): PNG for OpenAI's multipart upload,
+        // JPEG for Grok/Gemini's inline base64, orientation baked, ≤2048 px.
+        let uploadFormat: IntentImageNormalizer.UploadFormat =
+            resolution.provider == .openai ? .png : .jpeg
+        let normalizedImages = try inputImages.map {
+            try IntentImageNormalizer.normalizeForUpload($0, format: uploadFormat)
+        }
+
         let client = CloudModelClient()
         guard let url = await client.generateImage(
             from: prompt,
             apiKey: resolution.apiKey,
             provider: resolution.provider,
-            inputImageDataArray: inputImages
+            inputImageDataArray: normalizedImages
         ) else {
             throw AriIntentError.message(client.lastImageGenerationError ?? "Image generation failed. Please try again.")
         }
@@ -1251,8 +1537,11 @@ struct GenerateImage: AppIntent {
     @Parameter(title: "Prompt")
     var prompt: String
 
+    /// Image-capable models only (Draw Things, Grok Imagine, GPT Image,
+    /// Gemini image — as configured). Defaults to the app's current
+    /// selection when that selection can generate images.
     @Parameter(title: "Model")
-    var model: ModelEntity?
+    var model: ImageModelEntity?
 
     static var parameterSummary: some ParameterSummary {
         Summary("Generate an image of \(\.$prompt)") {
@@ -1262,7 +1551,7 @@ struct GenerateImage: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<IntentFile> & ProvidesDialog {
-        let (file, providerName) = try await IntentImagePipeline.run(prompt: prompt, inputImages: [], entity: model)
+        let (file, providerName) = try await IntentImagePipeline.run(prompt: prompt, inputImages: [], entity: model?.asModelEntity)
         return .result(
             value: file,
             dialog: IntentDialog(stringLiteral: "Generated an image with \(providerName).")
@@ -1282,8 +1571,10 @@ struct EditImage: AppIntent {
     @Parameter(title: "Instruction")
     var instruction: String
 
+    /// EDIT-capable models only (Grok Imagine, GPT Image, Gemini image —
+    /// Draw Things generates but can't edit, so it is never offered here).
     @Parameter(title: "Model")
-    var model: ModelEntity?
+    var model: ImageEditModelEntity?
 
     static var parameterSummary: some ParameterSummary {
         Summary("Edit \(\.$image) with \(\.$instruction)") {
@@ -1297,7 +1588,7 @@ struct EditImage: AppIntent {
         let (file, providerName) = try await IntentImagePipeline.run(
             prompt: instruction,
             inputImages: [imageData],
-            entity: model
+            entity: model?.asModelEntity
         )
         return .result(
             value: file,
