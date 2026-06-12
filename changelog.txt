@@ -1,6 +1,47 @@
 Ari Changelog
 =============
 
+v5.6.0 (build 554, 2026-06-11)
+--------------------
+Sensitive-content guard hardening (USER QA fixes)
+* "Show Anyway" is now offered ONLY to users verified 18+ via Apple's
+  Declared Age Range. Minors and users with no age determination get
+  the blurred interstitial with NO reveal affordance at all (reveal
+  calls are also a structural no-op for them — defense in depth)
+* The guard now FAILS CLOSED: if an image can't be analyzed
+  (unreadable data, decrypt failure, SensitiveContentAnalysis error)
+  it stays shielded. Verified adults see a "Couldn't Check Image"
+  error card with a manual reveal; everyone else sees the blur.
+  Failures are never cached, so a transient error can be retried
+* Analysis now decodes a bounded thumbnail (≤2048 px) instead of the
+  full-resolution image — no more memory spikes when several large
+  images are checked while a local model is resident
+* Fixed the build-553 crash: opening the media gallery for a
+  conversation with no locally stored media (or with a stale
+  last-viewed index after deletions) trapped on an out-of-range index
+  inside the gallery. Ari now clamps the index, never presents an
+  empty gallery (shows an empty state instead), and rebuilds gallery
+  state when items are deleted
+
+Apple Watch relay fixes (USER QA fixes)
+* Live watch questions are now actually delivered: the watch's
+  sendMessage carries a reply handler (WCSession routes
+  nil-reply-handler messages to a delegate method the iPhone doesn't
+  implement, so live questions previously only ever arrived via the
+  slow queued fallback)
+* ACK-BEFORE-WORK: the iPhone acks on the WCSession delegate queue
+  immediately — before any model work — then streams chunks as
+  separate messages (regression-tested ordering)
+* Local MLX inference for watch/Siri requests now runs on a detached
+  background task: model load + token generation can no longer
+  compete with the UI thread while Ari is foregrounded (the reported
+  iPhone freeze)
+* Local model load failures now surface as readable error bubbles on
+  the watch instead of empty replies
+* Watch shows a clear "No reply from your iPhone" state with a Retry
+  button after 30s of silence instead of waiting forever; the timeout
+  re-arms on ack and on every streamed chunk
+
 v5.6.0 (build 553, 2026-06-11)
 --------------------
 Visual media Spotlight indexing — find chats by what's in their pictures
