@@ -1488,6 +1488,20 @@ enum IntentImagePipeline {
 
     /// Run generation/editing and return the image as an IntentFile.
     static func run(prompt: String, inputImages: [Data], entity: ModelEntity?) async throws -> (file: IntentFile, providerName: String) {
+        let raw = try await runRaw(prompt: prompt, inputImages: inputImages, entity: entity)
+        let isJPEG = raw.data.starts(with: [0xFF, 0xD8])
+        let file = IntentFile(
+            data: raw.data,
+            filename: isJPEG ? "ari-image.jpg" : "ari-image.png",
+            type: isJPEG ? .jpeg : .png
+        )
+        return (file, raw.displayName)
+    }
+
+    /// Same pipeline, raw bytes — the watch relay sends these through a
+    /// WCSession file transfer instead of an IntentFile.
+    static func runRaw(prompt: String, inputImages: [Data], entity: ModelEntity?) async throws
+        -> (data: Data, provider: ModelProvider, displayName: String) {
         let resolution = try resolveProvider(entity, editing: !inputImages.isEmpty)
 
         // Normalize EVERY input image to what the resolved provider's edit
@@ -1517,14 +1531,7 @@ enum IntentImagePipeline {
         } else {
             (data, _) = try await PinnedSession.shared.data(from: url)
         }
-
-        let isJPEG = data.starts(with: [0xFF, 0xD8])
-        let file = IntentFile(
-            data: data,
-            filename: isJPEG ? "ari-image.jpg" : "ari-image.png",
-            type: isJPEG ? .jpeg : .png
-        )
-        return (file, resolution.displayName)
+        return (data, resolution.provider, resolution.displayName)
     }
 }
 

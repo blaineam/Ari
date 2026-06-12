@@ -12,8 +12,21 @@
 //  Framing (WCSession messages are property-list dictionaries):
 //
 //  Watch → iPhone question (sendMessage when reachable, transferUserInfo
-//  when not):
-//      { t: "ask", id: <uuid>, p: <prompt> }
+//  when not). `md` (optional) pins the request to a specific model from
+//  the phone's enabled catalog; omitted → the phone's current selection.
+//  `im` (optional, true) asks for an IMAGE instead of a text answer — the
+//  prompt is then an image-generation prompt routed through the phone's
+//  image pipeline (same provider fallback as the Generate Image shortcut):
+//      { t: "ask", id: <uuid>, p: <prompt>, md: <model entity id>,
+//        im: <Bool wants image> }
+//
+//  Watch → iPhone model-list request (sendMessage only — the catalog is
+//  only useful while the phone is reachable; the reply rides the
+//  sendMessage reply handler):
+//      { t: "models" }
+//  iPhone → watch reply:
+//      { t: "modelList", ms: [{ id: <entity id>, n: <display name> }],
+//        def: <default entity id> }
 //
 //  iPhone → watch reply: a series of sequence-numbered chunks. When the
 //  phone was reached via sendMessage the chunks arrive as live messages;
@@ -22,6 +35,14 @@
 //      { t: "chunk", id: <uuid>, seq: <Int>, x: <text>,
 //        f: <Bool final>, e: <Bool error>,
 //        c: <conversation uuid, final only>, m: <model name, final only> }
+//
+//  iPhone → watch IMAGE reply: the image rides a WCSession FILE transfer
+//  (chunk dictionaries are plist messages capped ~65 KB — far too small),
+//  which is inherently queued so delivery survives the watch dropping out
+//  of range mid-generation. The metadata dictionary correlates it:
+//      file: downscaled JPEG;  metadata:
+//      { t: "imageFile", id: <uuid>, m: <model name>, c: <conversation uuid> }
+//  Image FAILURES travel the normal error-chunk path above.
 //
 
 import Foundation
@@ -38,12 +59,21 @@ enum WatchRelayKey {
     static let isError = "e"
     static let conversationID = "c"
     static let modelName = "m"
+    static let modelEntityID = "md"
+    static let models = "ms"
+    static let defaultModelID = "def"
+    static let modelInfoID = "id"
+    static let modelInfoName = "n"
+    static let wantsImage = "im"
 }
 
 enum WatchRelayMessageType {
     static let ask = "ask"
     static let ack = "ack"
     static let chunk = "chunk"
+    static let modelListRequest = "models"
+    static let modelList = "modelList"
+    static let imageFile = "imageFile"
 }
 
 /// Handoff activity used by "Continue on iPhone".
@@ -85,18 +115,37 @@ enum WatchRelayAckFrame {
 struct WatchRelayRequest: Equatable {
     let id: UUID
     let prompt: String
+    /// Model entity id ("<provider>::<modelID>") the user picked on the
+    /// watch, or nil for the phone's current selection. Optional on the
+    /// wire — pre-557 watches simply omit it.
+    let modelEntityID: String?
+    /// True → the prompt is an IMAGE-generation prompt; the phone answers
+    /// with a file transfer (or an error chunk) instead of a text answer.
+    /// Optional on the wire — pre-557 watches simply omit it. The picked
+    /// chat model (`md`) is intentionally ignored for image requests; the
+    /// phone resolves its image-provider fallback chain instead.
+    let wantsImage: Bool
 
-    init(id: UUID = UUID(), prompt: String) {
+    init(id: UUID = UUID(), prompt: String, modelEntityID: String? = nil, wantsImage: Bool = false) {
         self.id = id
         self.prompt = prompt
+        self.modelEntityID = modelEntityID
+        self.wantsImage = wantsImage
     }
 
     var dictionary: [String: Any] {
-        [
+        var dict: [String: Any] = [
             WatchRelayKey.type: WatchRelayMessageType.ask,
             WatchRelayKey.requestID: id.uuidString,
             WatchRelayKey.prompt: prompt
         ]
+        if let modelEntityID {
+            dict[WatchRelayKey.modelEntityID] = modelEntityID
+        }
+        if wantsImage {
+            dict[WatchRelayKey.wantsImage] = true
+        }
+        return dict
     }
 
     init?(dictionary: [String: Any]) {
@@ -109,6 +158,111 @@ struct WatchRelayRequest: Equatable {
         }
         self.id = id
         self.prompt = prompt
+        self.modelEntityID = dictionary[WatchRelayKey.modelEntityID] as? String
+        self.wantsImage = dictionary[WatchRelayKey.wantsImage] as? Bool ?? false
+    }
+}
+
+// MARK: - Image-file metadata (phone → watch, rides WCSession transferFile)
+
+/// Builds/parses the metadata dictionary that correlates a transferred
+/// image file back to the watch request that asked for it. Pure plist
+/// values only — WCSession metadata requires property-list types.
+enum WatchImageFileMetadata {
+    static func dictionary(
+        requestID: UUID,
+        modelName: String?,
+        conversationID: UUID?
+    ) -> [String: Any] {
+        var dict: [String: Any] = [
+            WatchRelayKey.type: WatchRelayMessageType.imageFile,
+            WatchRelayKey.requestID: requestID.uuidString
+        ]
+        if let modelName {
+            dict[WatchRelayKey.modelName] = modelName
+        }
+        if let conversationID {
+            dict[WatchRelayKey.conversationID] = conversationID.uuidString
+        }
+        return dict
+    }
+
+    static func parse(
+        _ metadata: [String: Any]?
+    ) -> (requestID: UUID, modelName: String?, conversationID: UUID?)? {
+        guard let metadata,
+              metadata[WatchRelayKey.type] as? String == WatchRelayMessageType.imageFile,
+              let idString = metadata[WatchRelayKey.requestID] as? String,
+              let id = UUID(uuidString: idString) else {
+            return nil
+        }
+        let conversationID = (metadata[WatchRelayKey.conversationID] as? String)
+            .flatMap(UUID.init(uuidString:))
+        return (id, metadata[WatchRelayKey.modelName] as? String, conversationID)
+    }
+}
+
+// MARK: - Model list (per-request model picker)
+
+/// One chat model the phone offers the watch picker. `id` is the
+/// ModelEntity id scheme ("<provider rawValue>::<model id>") so the phone
+/// can match it back against its live catalog.
+struct WatchRelayModelInfo: Equatable, Identifiable {
+    let id: String
+    let displayName: String
+}
+
+/// Framing for the watch's "which models can I pick?" exchange. The reply
+/// travels through the sendMessage reply handler — no chunking needed, the
+/// list is tiny relative to WCSession's payload limit.
+enum WatchModelListMessage {
+    static func request() -> [String: Any] {
+        [WatchRelayKey.type: WatchRelayMessageType.modelListRequest]
+    }
+
+    static func isRequest(_ message: [String: Any]) -> Bool {
+        message[WatchRelayKey.type] as? String == WatchRelayMessageType.modelListRequest
+    }
+
+    static func reply(models: [WatchRelayModelInfo], defaultModelID: String?) -> [String: Any] {
+        var dict: [String: Any] = [
+            WatchRelayKey.type: WatchRelayMessageType.modelList,
+            WatchRelayKey.models: models.map {
+                [WatchRelayKey.modelInfoID: $0.id, WatchRelayKey.modelInfoName: $0.displayName]
+            }
+        ]
+        if let defaultModelID {
+            dict[WatchRelayKey.defaultModelID] = defaultModelID
+        }
+        return dict
+    }
+
+    static func parseReply(
+        _ reply: [String: Any]
+    ) -> (models: [WatchRelayModelInfo], defaultModelID: String?)? {
+        guard reply[WatchRelayKey.type] as? String == WatchRelayMessageType.modelList,
+              let rawModels = reply[WatchRelayKey.models] as? [[String: Any]] else {
+            return nil
+        }
+        let models = rawModels.compactMap { raw -> WatchRelayModelInfo? in
+            guard let id = raw[WatchRelayKey.modelInfoID] as? String, !id.isEmpty,
+                  let name = raw[WatchRelayKey.modelInfoName] as? String else {
+                return nil
+            }
+            return WatchRelayModelInfo(id: id, displayName: name)
+        }
+        return (models, reply[WatchRelayKey.defaultModelID] as? String)
+    }
+}
+
+/// Phone-side choice: honor the watch's requested model ONLY while it is
+/// still in the enabled catalog; a model disabled between listing and
+/// request falls back cleanly to the phone's current selection (nil).
+/// Pure decision logic — unit tested without any catalog.
+enum WatchModelChoicePolicy {
+    static func choose(requestedID: String?, availableIDs: [String]) -> String? {
+        guard let requestedID, availableIDs.contains(requestedID) else { return nil }
+        return requestedID
     }
 }
 

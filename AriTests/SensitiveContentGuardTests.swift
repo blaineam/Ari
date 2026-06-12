@@ -199,6 +199,70 @@ final class SensitiveContentGuardTests: XCTestCase {
         )
     }
 
+    // MARK: "Verify Age to Reveal" affordance (build 557: undetermined adults
+    // were structurally locked out of shielded media)
+
+    func testUndeterminedUserGetsVerifyAgeAffordanceWhenRequestCanRun() {
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .sensitive, guardActive: true,
+                                               revealed: false, canReveal: false,
+                                               canRequestVerification: true),
+            .sensitiveVerifyAge
+        )
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .analysisFailed, guardActive: true,
+                                               revealed: false, canReveal: false,
+                                               canRequestVerification: true),
+            .errorVerifyAge
+        )
+        // The affordance is verification-only — NEVER an actual reveal.
+        XCTAssertFalse(SensitiveShieldPresentation.sensitiveVerifyAge.showsRevealButton)
+        XCTAssertFalse(SensitiveShieldPresentation.errorVerifyAge.showsRevealButton)
+        XCTAssertTrue(SensitiveShieldPresentation.sensitiveVerifyAge.showsVerifyAgeButton)
+        XCTAssertTrue(SensitiveShieldPresentation.errorVerifyAge.showsVerifyAgeButton)
+        XCTAssertTrue(SensitiveShieldPresentation.sensitiveVerifyAge.isShielded)
+        XCTAssertTrue(SensitiveShieldPresentation.errorVerifyAge.isShielded)
+        // Verified adults keep the normal reveal card — never the verify card.
+        XCTAssertEqual(
+            SensitiveShieldPresentation.decide(verdict: .sensitive, guardActive: true,
+                                               revealed: false, canReveal: true,
+                                               canRequestVerification: true),
+            .sensitiveWithReveal
+        )
+    }
+
+    func testShieldVerifyAffordanceOnlyWhileUndetermined() async {
+        // Undetermined + request available → the shield may offer "Verify
+        // Age to Reveal".
+        let undetermined = makeGuard()
+        XCTAssertTrue(undetermined.canRequestAgeVerificationFromShield)
+
+        // Platform can't run the request (macOS) → no affordance.
+        let unavailable = makeGuard(ageAvailable: false)
+        XCTAssertFalse(unavailable.canRequestAgeVerificationFromShield)
+
+        // A DETERMINED minor (or a decline, persisted as notAdult) gets no
+        // affordance on shielded media — settings keeps the re-request row.
+        let minor = await makeVerifiedGuard(.notAdult)
+        XCTAssertFalse(minor.canRequestAgeVerificationFromShield)
+        XCTAssertTrue(minor.canOfferVerification, "settings row stays available to re-request")
+
+        let declined = await makeVerifiedGuard(.declined)
+        XCTAssertFalse(declined.canRequestAgeVerificationFromShield)
+
+        // Verified adults don't need it.
+        let adult = await makeVerifiedGuard(.verifiedAdult)
+        XCTAssertFalse(adult.canRequestAgeVerificationFromShield)
+
+        // A FAILED attempt is not a determination — the affordance stays.
+        // (The guards above persisted REAL determinations into the shared
+        // suite; clear them so this guard starts undetermined.)
+        defaults.removeObject(forKey: SensitiveMediaGuard.ageStatusDefaultsKey)
+        let failed = await makeVerifiedGuard(.failed(.other))
+        XCTAssertTrue(failed.canRequestAgeVerificationFromShield,
+                      "failures are never persisted; the undetermined user may retry")
+    }
+
     func testShieldPresentationHiddenWhenGuardInactiveOrPendingOrSafe() {
         XCTAssertEqual(
             SensitiveShieldPresentation.decide(verdict: .sensitive, guardActive: false,

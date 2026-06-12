@@ -266,29 +266,46 @@ enum SensitiveContentVerdict: Equatable, Sendable {
 enum SensitiveShieldPresentation: Equatable {
     /// Image shown normally (safe, revealed, or guard inactive/pending).
     case none
-    /// Blur, "Sensitive Content", NO reveal affordance (minor/unknown).
+    /// Blur, "Sensitive Content", NO reveal affordance (verified minor, or
+    /// undetermined where verification can't run — e.g. macOS).
     case sensitiveNoReveal
     /// Blur, "Sensitive Content", "Show Anyway" (verified 18+ only).
     case sensitiveWithReveal
-    /// Analysis failed; fail closed with NO reveal (minor/unknown).
+    /// Blur, "Sensitive Content", "Verify Age to Reveal" (age UNDETERMINED
+    /// and the Declared Age Range request can run — USER QA build 557: an
+    /// adult whose age was never shared was structurally locked out).
+    case sensitiveVerifyAge
+    /// Analysis failed; fail closed with NO reveal (minor/can't verify).
     case errorNoReveal
     /// Analysis failed; error-state card with manual reveal (verified 18+).
     case errorWithReveal
+    /// Analysis failed; fail closed, but the undetermined user may verify.
+    case errorVerifyAge
 
     var showsRevealButton: Bool {
         self == .sensitiveWithReveal || self == .errorWithReveal
     }
 
+    /// "Verify Age to Reveal" affordance — never an actual reveal; it only
+    /// launches the system Declared Age Range sheet. Verified 18+ unlocks
+    /// the normal Show Anyway path; minor/declined/error stays locked.
+    var showsVerifyAgeButton: Bool {
+        self == .sensitiveVerifyAge || self == .errorVerifyAge
+    }
+
     var isShielded: Bool { self != .none }
 
     /// THE reveal-policy gate: only a verified-18+ user ever gets a reveal
-    /// affordance; minors and undetermined users get blur with no way
-    /// through. Errors fail closed.
+    /// affordance. A verified minor gets blur with no way through. An
+    /// UNDETERMINED user gets no reveal either, but — when the platform can
+    /// run the Declared Age Range request — a "Verify Age to Reveal"
+    /// affordance that invokes the system sheet. Errors fail closed.
     static func decide(
         verdict: SensitiveContentVerdict?,
         guardActive: Bool,
         revealed: Bool,
-        canReveal: Bool
+        canReveal: Bool,
+        canRequestVerification: Bool = false
     ) -> SensitiveShieldPresentation {
         guard guardActive, let verdict else { return .none }
         switch verdict {
@@ -296,10 +313,12 @@ enum SensitiveShieldPresentation: Equatable {
             return .none
         case .sensitive:
             if revealed && canReveal { return .none }
-            return canReveal ? .sensitiveWithReveal : .sensitiveNoReveal
+            if canReveal { return .sensitiveWithReveal }
+            return canRequestVerification ? .sensitiveVerifyAge : .sensitiveNoReveal
         case .analysisFailed:
             if revealed && canReveal { return .none }
-            return canReveal ? .errorWithReveal : .errorNoReveal
+            if canReveal { return .errorWithReveal }
+            return canRequestVerification ? .errorVerifyAge : .errorNoReveal
         }
     }
 }
@@ -385,9 +404,21 @@ final class SensitiveMediaGuard: ObservableObject {
     }
 
     /// Settings: offer the verification row only when not already verified
-    /// and the platform can run the request (never on macOS).
+    /// and the platform can run the request (never on macOS). Includes
+    /// determined minors/decliners — the row is how they re-request age
+    /// sharing if their Apple Account age range changes.
     var canOfferVerification: Bool {
         !isAdultVerified && ageVerifier.isAvailable
+    }
+
+    /// Blur-card affordance: "Verify Age to Reveal" is offered ONLY while
+    /// the age is UNDETERMINED (never shared / never asked) and the system
+    /// request can run. A determined minor (including a decline, persisted
+    /// as notAdult) gets NO affordance on the card — settings keeps the
+    /// re-request row, but shielded media never advertises a way through
+    /// to a known minor.
+    var canRequestAgeVerificationFromShield: Bool {
+        ageStatus == .undetermined && ageVerifier.isAvailable
     }
 
     // MARK: Verdicts (analyze-once per session, failures fail CLOSED, not cached)
@@ -529,13 +560,16 @@ struct SensitiveContentShieldModifier: ViewModifier {
 
     @ObservedObject private var center = SensitiveMediaGuard.shared
     @State private var verdict: SensitiveContentVerdict?
+    @State private var isRequestingVerification = false
+    @State private var showVerificationFeedback = false
 
     private var presentation: SensitiveShieldPresentation {
         SensitiveShieldPresentation.decide(
             verdict: verdict,
             guardActive: center.isGuardActive,
             revealed: center.isRevealed(key),
-            canReveal: center.canRevealSensitiveContent
+            canReveal: center.canRevealSensitiveContent,
+            canRequestVerification: center.canRequestAgeVerificationFromShield
         )
     }
 
@@ -565,7 +599,7 @@ struct SensitiveContentShieldModifier: ViewModifier {
             RoundedRectangle(cornerRadius: cornerRadius)
                 .fill(.ultraThinMaterial)
             VStack(spacing: 6) {
-                Image(systemName: presentation == .errorWithReveal || presentation == .errorNoReveal
+                Image(systemName: isErrorState(presentation)
                       ? "exclamationmark.triangle.fill" : "eye.slash.fill")
                     .font(.title2)
                     .foregroundColor(.secondary)
@@ -581,6 +615,30 @@ struct SensitiveContentShieldModifier: ViewModifier {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
+                if presentation.showsVerifyAgeButton {
+                    // One-line explanation so the locked state isn't
+                    // mysterious (USER QA build 557), then the system
+                    // Declared Age Range sheet. Verified 18+ swaps this
+                    // for the normal "Show Anyway"; minor/declined/error
+                    // stays locked (and failures are never persisted).
+                    Text("Age not verified — verify to enable reveal")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button {
+                        requestVerification()
+                    } label: {
+                        if isRequestingVerification {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("Verify Age to Reveal")
+                        }
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(isRequestingVerification)
+                }
             }
             .padding(8)
         }
@@ -588,15 +646,38 @@ struct SensitiveContentShieldModifier: ViewModifier {
         // Swallow taps so the underlying open-preview gesture can't fire
         // while the interstitial is up.
         .onTapGesture {}
+        .alert("Age Verification", isPresented: $showVerificationFeedback) {
+            Button("OK") { center.clearVerificationOutcome() }
+        } message: {
+            Text(center.verificationFeedbackMessage ?? "")
+        }
+    }
+
+    /// Launch the system age-range sheet from the blur card. Success flips
+    /// the published ageStatus → the presentation recomputes to the normal
+    /// "Show Anyway" card. Anything else surfaces the same actionable
+    /// feedback messages the settings row uses.
+    private func requestVerification() {
+        guard !isRequestingVerification else { return }
+        isRequestingVerification = true
+        Task {
+            let verified = await center.requestAdultVerification()
+            isRequestingVerification = false
+            if !verified {
+                showVerificationFeedback = center.verificationFeedbackMessage != nil
+            } else {
+                center.clearVerificationOutcome()
+            }
+        }
+    }
+
+    private func isErrorState(_ presentation: SensitiveShieldPresentation) -> Bool {
+        presentation == .errorWithReveal || presentation == .errorNoReveal
+            || presentation == .errorVerifyAge
     }
 
     private func shieldTitle(for presentation: SensitiveShieldPresentation) -> String {
-        switch presentation {
-        case .errorWithReveal, .errorNoReveal:
-            return "Couldn't Check Image"
-        default:
-            return "Sensitive Content"
-        }
+        isErrorState(presentation) ? "Couldn't Check Image" : "Sensitive Content"
     }
 
     /// Re-runs the analysis task when the key OR the guard policy changes
@@ -677,7 +758,7 @@ struct SensitiveContentSettingsRows: View {
                     HStack {
                         Image(systemName: "person.badge.shield.checkmark")
                             .foregroundColor(.blue)
-                        Text("Verify Age to Allow Skipping Warnings…")
+                        Text("Verify Age (18+)…")
                         Spacer()
                         if isRequestingVerification { ProgressView().controlSize(.small) }
                     }
@@ -685,6 +766,9 @@ struct SensitiveContentSettingsRows: View {
                 }
                 .buttonStyle(PlainButtonStyle())
                 .disabled(isRequestingVerification)
+                Text("Verifying 18+ via your Apple Account's age range lets you reveal blurred images (\"Show Anyway\") and optionally skip warnings entirely. You can re-request sharing any time.")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
                 .alert("Age Verification", isPresented: $showFeedbackAlert) {
                     Button("OK") { center.clearVerificationOutcome() }
                 } message: {

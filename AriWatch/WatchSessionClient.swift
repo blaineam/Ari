@@ -29,6 +29,12 @@ struct WatchChatMessage: Identifiable, Equatable {
     /// Set when the reply timed out — the original prompt, so the bubble
     /// can offer a one-tap Retry instead of an infinite spinner.
     var retryPrompt: String?
+    /// True when the timed-out request was an image generation, so Retry
+    /// re-sends it down the image path.
+    var retryWantsImage: Bool = false
+    /// Generated image delivered via WCSession file transfer (build 557
+    /// image generation from the watch).
+    var imageData: Data?
 }
 
 @MainActor
@@ -39,6 +45,16 @@ final class WatchSessionClient: NSObject, ObservableObject {
     /// Regular iPhone conversation holding the transcript — drives the
     /// "Continue on iPhone" handoff.
     @Published private(set) var conversationID: UUID?
+    /// Chat models enabled on the phone (mirrors its catalog: Fortress-
+    /// filtered, same list the Shortcuts picker offers). Refreshed whenever
+    /// the phone becomes reachable and when the picker opens.
+    @Published private(set) var availableModels: [WatchRelayModelInfo] = []
+    /// The phone's current selection (what "Automatic" resolves to).
+    @Published private(set) var defaultModelID: String?
+    /// Model pinned for outgoing questions; nil = Automatic (phone default).
+    /// Sticky for the session — matches the Ask Ari picker semantics where
+    /// no explicit choice means "the app's current model".
+    @Published var selectedModelID: String?
     /// Speak replies aloud through the watch speaker.
     @Published var speakReplies = UserDefaults.standard.bool(forKey: "WatchSpeakReplies") {
         didSet {
@@ -58,6 +74,9 @@ final class WatchSessionClient: NSObject, ObservableObject {
     /// (unreachable-iPhone) questions are exempt — they legitimately wait
     /// for reconnection and already show an explanatory status line.
     static let replyTimeout: TimeInterval = 30
+    /// Image generations stream no progress chunks and can take a minute
+    /// or more on cloud providers, so they get a much longer window.
+    static let imageReplyTimeout: TimeInterval = 180
 
     /// Per-request timeout timers. Re-armed by the phone's ack and by
     /// every streamed chunk (progress = the phone is alive); cancelled on
@@ -120,12 +139,28 @@ final class WatchSessionClient: NSObject, ObservableObject {
 
     // MARK: - Sending
 
-    func send(prompt: String) {
+    func send(prompt: String, wantsImage: Bool = false) {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        let request = WatchRelayRequest(prompt: trimmed)
+        // The picked chat model never applies to image requests — the
+        // phone resolves its image-provider fallback chain instead.
+        let request = WatchRelayRequest(
+            prompt: trimmed,
+            modelEntityID: wantsImage ? nil : selectedModelID,
+            wantsImage: wantsImage
+        )
         messages.append(WatchChatMessage(id: UUID(), kind: .user, text: trimmed))
+        if wantsImage {
+            // No progress chunks stream for images — show a pending bubble
+            // immediately so the long generation isn't a dead screen.
+            messages.append(WatchChatMessage(
+                id: request.id,
+                kind: .assistant,
+                text: "Creating image…",
+                isPending: true
+            ))
+        }
         isAwaitingReply = true
 
         let session = WCSession.default
@@ -154,11 +189,49 @@ final class WatchSessionClient: NSObject, ObservableObject {
                     }
                 }
             )
-            armReplyTimeout(for: request.id, prompt: trimmed)
+            armReplyTimeout(for: request.id, prompt: trimmed, wantsImage: wantsImage)
         } else {
             pendingQueue.enqueue(request, sentLive: false)
             session.transferUserInfo(request.dictionary)
             noteUnreachable()
+        }
+    }
+
+    // MARK: - Model picker
+
+    /// Display name of the model a new question will use right now.
+    var selectedModelDisplayName: String? {
+        let id = selectedModelID ?? defaultModelID
+        return id.flatMap { id in availableModels.first(where: { $0.id == id })?.displayName }
+    }
+
+    /// Ask the phone for its enabled chat models. Quietly does nothing
+    /// while unreachable — the picker then only offers Automatic, and the
+    /// phone falls back to its current selection anyway.
+    func refreshAvailableModels() {
+        guard !Self.isScreenshotMode else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else { return }
+        session.sendMessage(
+            WatchModelListMessage.request(),
+            replyHandler: { [weak self] reply in
+                guard let parsed = WatchModelListMessage.parseReply(reply) else { return }
+                Task { @MainActor in
+                    self?.applyModelList(parsed.models, defaultModelID: parsed.defaultModelID)
+                }
+            },
+            errorHandler: nil
+        )
+    }
+
+    private func applyModelList(_ models: [WatchRelayModelInfo], defaultModelID: String?) {
+        availableModels = models
+        self.defaultModelID = defaultModelID
+        // The pinned model vanished from the phone's catalog (key removed,
+        // model deleted, Fortress) → back to Automatic so the UI never
+        // shows a choice the phone would silently override.
+        if let selected = selectedModelID, !models.contains(where: { $0.id == selected }) {
+            selectedModelID = nil
         }
     }
 
@@ -177,13 +250,15 @@ final class WatchSessionClient: NSObject, ObservableObject {
     /// work. Give it a fresh full timeout window for the first chunk.
     private func handleAck(requestID: UUID) {
         guard let pending = pendingQueue.pending.first(where: { $0.request.id == requestID }) else { return }
-        armReplyTimeout(for: requestID, prompt: pending.request.prompt)
+        armReplyTimeout(for: requestID, prompt: pending.request.prompt,
+                        wantsImage: pending.request.wantsImage)
     }
 
-    private func armReplyTimeout(for requestID: UUID, prompt: String) {
+    private func armReplyTimeout(for requestID: UUID, prompt: String, wantsImage: Bool = false) {
+        let timeout = wantsImage ? Self.imageReplyTimeout : Self.replyTimeout
         timeoutTasks[requestID]?.cancel()
         timeoutTasks[requestID] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.replyTimeout * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.replyTimedOut(requestID: requestID, prompt: prompt)
         }
@@ -197,7 +272,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
     private func replyTimedOut(requestID: UUID, prompt: String) {
         timeoutTasks[requestID] = nil
         // Already answered (or already failed over to the queued path)?
-        guard pendingQueue.resolve(requestID: requestID) != nil else { return }
+        guard let resolved = pendingQueue.resolve(requestID: requestID) else { return }
         assembler.discard(requestID: requestID)
         isAwaitingReply = !pendingQueue.isEmpty
         upsertAssistantBubble(
@@ -209,6 +284,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
         )
         if let index = messages.firstIndex(where: { $0.id == requestID }) {
             messages[index].retryPrompt = prompt
+            messages[index].retryWantsImage = resolved.wantsImage
         }
     }
 
@@ -217,8 +293,9 @@ final class WatchSessionClient: NSObject, ObservableObject {
     func retry(messageID: UUID) {
         guard let index = messages.firstIndex(where: { $0.id == messageID }),
               let prompt = messages[index].retryPrompt else { return }
+        let wantsImage = messages[index].retryWantsImage
         messages.remove(at: index)
-        send(prompt: prompt)
+        send(prompt: prompt, wantsImage: wantsImage)
     }
 
     private func noteUnreachable() {
@@ -240,7 +317,8 @@ final class WatchSessionClient: NSObject, ObservableObject {
         } else {
             // Streaming progress — the phone is alive, extend the timeout.
             if let pending = pendingQueue.pending.first(where: { $0.request.id == chunk.requestID }) {
-                armReplyTimeout(for: chunk.requestID, prompt: pending.request.prompt)
+                armReplyTimeout(for: chunk.requestID, prompt: pending.request.prompt,
+                                wantsImage: pending.request.wantsImage)
             }
             let partial = assembler.partialText(for: chunk.requestID)
             upsertAssistantBubble(id: chunk.requestID, text: partial, pending: true, isError: false, modelName: nil)
@@ -263,6 +341,45 @@ final class WatchSessionClient: NSObject, ObservableObject {
         )
         if speakReplies, !response.isError {
             speaker.speak(response.text)
+        }
+    }
+
+    /// A generated image arrived via WCSession file transfer. Replaces the
+    /// "Creating image…" pending bubble (or appends, if the request was
+    /// queued and the bubble never existed) with the rendered image.
+    private func completeImage(requestID: UUID, imageData: Data?, modelName: String?, conversationID: UUID?) {
+        cancelReplyTimeout(for: requestID)
+        pendingQueue.resolve(requestID: requestID)
+        isAwaitingReply = !pendingQueue.isEmpty
+        if let conversationID {
+            self.conversationID = conversationID
+        }
+        guard let imageData, !imageData.isEmpty else {
+            upsertAssistantBubble(
+                id: requestID,
+                text: "The image arrived from your iPhone but couldn't be read. Please try again.",
+                pending: false,
+                isError: true,
+                modelName: nil
+            )
+            return
+        }
+        if let index = messages.firstIndex(where: { $0.id == requestID }) {
+            messages[index].text = ""
+            messages[index].imageData = imageData
+            messages[index].isPending = false
+            messages[index].isError = false
+            messages[index].modelName = modelName
+            messages[index].retryPrompt = nil
+            messages[index].retryWantsImage = false
+        } else {
+            messages.append(WatchChatMessage(
+                id: requestID,
+                kind: .assistant,
+                text: "",
+                modelName: modelName,
+                imageData: imageData
+            ))
         }
     }
 
@@ -304,6 +421,7 @@ extension WatchSessionClient: WCSessionDelegate {
         let reachable = session.isReachable
         Task { @MainActor in
             self.isPhoneReachable = reachable
+            if reachable { self.refreshAvailableModels() }
         }
     }
 
@@ -311,6 +429,7 @@ extension WatchSessionClient: WCSessionDelegate {
         let reachable = session.isReachable
         Task { @MainActor in
             self.isPhoneReachable = reachable
+            if reachable { self.refreshAvailableModels() }
         }
     }
 
@@ -325,6 +444,22 @@ extension WatchSessionClient: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         Task { @MainActor in
             self.handleIncoming(userInfo)
+        }
+    }
+
+    /// Generated image (phone → watch file transfer). The system DELETES
+    /// the received file as soon as this method returns, so the bytes are
+    /// copied into memory here, before the main-actor hop.
+    nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        guard let parsed = WatchImageFileMetadata.parse(file.metadata) else { return }
+        let imageData = try? Data(contentsOf: file.fileURL)
+        Task { @MainActor in
+            self.completeImage(
+                requestID: parsed.requestID,
+                imageData: imageData,
+                modelName: parsed.modelName,
+                conversationID: parsed.conversationID
+            )
         }
     }
 }

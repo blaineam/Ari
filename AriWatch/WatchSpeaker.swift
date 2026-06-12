@@ -47,23 +47,30 @@ final class SystemSpokenReplySynthesizer: NSObject, SpokenReplySynthesizing, AVS
 /// explicitly enabled spoken replies, and playback-category audio plays
 /// regardless of silent mode (matching system TTS behavior). `.spokenAudio`
 /// mode lets other audio duck/resume around the reply.
+///
+/// BUILD 557 USER QA FIX (ari.watch.spoken-reply): build 556 activated the
+/// session with the ASYNC `activate(options:completionHandler:)` — that API
+/// exists to negotiate a BLUETOOTH route (long-form semantics: it waits for
+/// headphones / shows the route picker), so replies only ever played
+/// through Bluetooth headphones, never the watch's own speaker. With the
+/// `.default` route-sharing policy the session must instead be activated
+/// synchronously via `setActive(true)`: audio then follows the default
+/// route — the BUILT-IN SPEAKER when no headphones are connected, and
+/// headphones automatically when they are.
 @MainActor
 final class WatchSpokenReplyAudioSession: SpokenReplyAudioSessionControlling {
     func activatePlayback(_ completion: @escaping @MainActor (Bool) -> Void) {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .spokenAudio, policy: .default, options: [])
+            // Synchronous activation — deliberately NOT the async
+            // `activate(options:)` Bluetooth-route API (see header note).
+            try session.setActive(true)
         } catch {
             completion(false)
             return
         }
-        // watchOS activation is ASYNC and may complete on any queue —
-        // hop back to the main actor before touching the engine.
-        session.activate(options: []) { success, error in
-            Task { @MainActor in
-                completion(success && error == nil)
-            }
-        }
+        completion(true)
     }
 
     func deactivate() {

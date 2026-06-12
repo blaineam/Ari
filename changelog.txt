@@ -1,6 +1,52 @@
 Ari Changelog
 =============
 
+v5.6.0 (build 557, 2026-06-12)
+--------------------
+Watch round 2: model picker, image generation, speaker fix
+* Watch spoken replies now play through the WATCH'S OWN SPEAKER when
+  no headphones are connected (USER QA). Root cause: build 556
+  activated the audio session with the async
+  activate(options:completionHandler:) API, which exists to negotiate
+  a BLUETOOTH route (long-form semantics — it waits for headphones /
+  shows the route picker), so replies only ever played through
+  Bluetooth. The session keeps .playback + .default route-sharing
+  policy but is now activated synchronously via setActive(true):
+  audio follows the default route — the built-in speaker when no
+  headphones are connected, headphones automatically when they are
+* Per-request model picker on the watch: a toolbar brain button lists
+  every chat model enabled on the phone (same Fortress-filtered
+  catalog the Shortcuts picker offers) plus "Automatic" (the phone's
+  current selection). The choice rides each relayed question; a model
+  disabled between listing and asking falls back cleanly to the
+  phone's selection, and the list refreshes whenever the phone
+  becomes reachable
+* Image generation from the wrist: a photo button next to Send routes
+  the prompt through the phone's image pipeline (same Draw Things →
+  Grok → OpenAI → Gemini fallback as the Generate Image shortcut).
+  The result is downscaled to a watch-friendly 800 px JPEG and
+  delivered over a queued WCSession file transfer — it survives the
+  watch dropping out of range mid-generation — then rendered inline
+  in the transcript; failures travel the normal error path with the
+  provider's actionable message. Generations get a 3-minute timeout
+  window (vs 30 s for text) and the exchange is noted in the phone's
+  Apple Watch conversation
+* Sensitive-content guard: an age-UNDETERMINED adult is no longer
+  structurally locked out of shielded media (USER QA). The blur card
+  now explains the locked state and offers "Verify Age to Reveal",
+  which launches the system Declared Age Range sheet in place;
+  verifying 18+ swaps in the normal "Show Anyway" affordance. Known
+  minors and declines still get NO affordance on the card (settings
+  keeps the re-request row), failures stay fail-closed and are never
+  persisted, and the settings row copy now explains what verification
+  unlocks
+* Relay protocol additions are backward compatible: pre-557 watches
+  simply omit the new model/image keys
+* 93 watch-relay/guard/speaker tests green on-device (29 new:
+  model-list framing + choice policy, image framing/metadata, router
+  image outcomes incl. Fortress refusal and ack-before-work, and the
+  verify-age shield matrix)
+
 v5.6.0 (build 556, 2026-06-11)
 --------------------
 Shortcuts image intents + watch spoken replies (USER QA fixes)

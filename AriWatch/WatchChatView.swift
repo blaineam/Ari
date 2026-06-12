@@ -8,10 +8,12 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct WatchChatView: View {
     @EnvironmentObject private var client: WatchSessionClient
     @State private var draft = ""
+    @State private var showModelPicker = false
     @FocusState private var inputFocused: Bool
 
     var body: some View {
@@ -37,6 +39,17 @@ struct WatchChatView: View {
         }
         .navigationTitle("Ari")
         .toolbar {
+            // Per-request model picker: lists the chat models enabled on
+            // the phone; "Automatic" = the phone's current selection.
+            ToolbarItem(placement: .topBarLeading) {
+                Button {
+                    client.refreshAvailableModels()
+                    showModelPicker = true
+                } label: {
+                    Image(systemName: "brain")
+                }
+                .accessibilityLabel("Choose model")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     if client.speakReplies { client.stopSpeaking() }
@@ -46,6 +59,9 @@ struct WatchChatView: View {
                 }
                 .accessibilityLabel(client.speakReplies ? "Disable spoken replies" : "Enable spoken replies")
             }
+        }
+        .sheet(isPresented: $showModelPicker) {
+            modelPickerSheet
         }
         // "Ask Ari" complication tap → deep-launch straight into input.
         .onOpenURL { url in
@@ -67,6 +83,69 @@ struct WatchChatView: View {
         }
     }
 
+    /// Tiny-screen model list: Automatic (the phone's current model) plus
+    /// every chat model enabled on the phone. Selection is sticky for the
+    /// session and rides each request to the relay.
+    private var modelPickerSheet: some View {
+        List {
+            Button {
+                client.selectedModelID = nil
+                showModelPicker = false
+            } label: {
+                modelRow(
+                    title: "Automatic",
+                    subtitle: defaultModelName,
+                    selected: client.selectedModelID == nil
+                )
+            }
+            ForEach(client.availableModels) { model in
+                Button {
+                    client.selectedModelID = model.id
+                    showModelPicker = false
+                } label: {
+                    modelRow(title: model.displayName, subtitle: nil,
+                             selected: client.selectedModelID == model.id)
+                }
+            }
+            if client.availableModels.isEmpty {
+                Text(client.isPhoneReachable
+                     ? "Loading models from iPhone…"
+                     : "iPhone unreachable — Ari answers with its current model.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Model")
+    }
+
+    private var defaultModelName: String? {
+        client.defaultModelID.flatMap { id in
+            client.availableModels.first(where: { $0.id == id })?.displayName
+        }
+    }
+
+    private func modelRow(title: String, subtitle: String?, selected: Bool) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.footnote)
+                    .lineLimit(2)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            if selected {
+                Image(systemName: "checkmark")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.blue)
+            }
+        }
+    }
+
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Ask Ari")
@@ -85,6 +164,15 @@ struct WatchChatView: View {
             TextField("Ask Ari…", text: $draft)
                 .focused($inputFocused)
                 .onSubmit(sendDraft)
+            // Generate an IMAGE from the draft prompt (runs on the phone's
+            // image pipeline; the result rides a file transfer back).
+            Button(action: { sendDraft(wantsImage: true) }) {
+                Image(systemName: "photo.circle.fill")
+                    .foregroundStyle(.purple)
+            }
+            .buttonStyle(.plain)
+            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel("Generate image")
             Button(action: sendDraft) {
                 Image(systemName: "arrow.up.circle.fill")
                     .foregroundStyle(.blue)
@@ -97,9 +185,13 @@ struct WatchChatView: View {
     }
 
     private func sendDraft() {
+        sendDraft(wantsImage: false)
+    }
+
+    private func sendDraft(wantsImage: Bool) {
         let prompt = draft
         draft = ""
-        client.send(prompt: prompt)
+        client.send(prompt: prompt, wantsImage: wantsImage)
     }
 
     @ViewBuilder
@@ -115,12 +207,21 @@ struct WatchChatView: View {
             }
         case .assistant:
             VStack(alignment: .leading, spacing: 2) {
-                Text(message.text.isEmpty && message.isPending ? "…" : message.text)
-                    .font(.footnote)
-                    .foregroundStyle(message.isError ? .red : .primary)
-                    .padding(6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.gray.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+                if let imageData = message.imageData, let uiImage = UIImage(data: imageData) {
+                    Image(uiImage: uiImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .accessibilityLabel("Generated image")
+                } else {
+                    Text(message.text.isEmpty && message.isPending ? "…" : message.text)
+                        .font(.footnote)
+                        .foregroundStyle(message.isError ? .red : .primary)
+                        .padding(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.gray.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+                }
                 if let model = message.modelName, !message.isError {
                     Text(model)
                         .font(.system(size: 11))
