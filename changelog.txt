@@ -1,6 +1,43 @@
 Ari Changelog
 =============
 
+v5.6.0 (build 556, 2026-06-11)
+--------------------
+Shortcuts image intents + watch spoken replies (USER QA fixes)
+* Edit Image no longer fails with HTTP 400 on Photos-picked or
+  shortcut-input images. Root cause: Photos hands HEIC (or other odd
+  containers) and the raw bytes went straight to the PNG/JPEG-only
+  edit endpoints. Every input image is now content-sniffed and
+  normalized via ImageIO before upload — decoded from any readable
+  container (HEIC/TIFF/DNG/WebP…), EXIF orientation baked into the
+  pixels, longest side capped at 2048 px, re-encoded to exactly what
+  the resolved provider expects (PNG for OpenAI's multipart edit
+  upload, JPEG for Grok/Gemini inline base64). Already-valid uploads
+  pass through untouched; unreadable files get a friendly error
+  instead of a provider 400
+* Edit Image gained a Model parameter listing ONLY enabled
+  edit-capable image models (GPT Image, Grok Imagine, Gemini image —
+  Draw Things generates but can't edit, so it is never offered)
+* Generate Image's Model parameter is now a dedicated image-model
+  picker (Draw Things, Grok Imagine, GPT Image, Gemini image — as
+  configured, Fortress-filtered) instead of the full chat-model list;
+  the default is the app's current selection when it can generate
+  images, falling back in the same order the in-app pipeline uses
+* Watch spoken replies actually SPEAK now. Root cause: on watchOS
+  AVSpeechSynthesizer is silent without an ACTIVE .playback audio
+  session, and session activation is asynchronous — the speaker never
+  configured one. Speech now flows through a tested state machine
+  that activates the session FIRST (holding the newest reply until
+  activation completes), speaks on the main actor, and deactivates
+  when done. The .playback category plays through the watch speaker
+  or paired AirPods regardless of silent mode — correct for an
+  explicit user toggle — and turning the toggle off stops speech and
+  releases the session immediately
+* 460+ hermetic tests green (19 new: ImageIO HEIC-fixture
+  normalization, image-model catalog filtering/defaults, and the
+  mocked toggle→speak state machine — no network, no MLX, no audio
+  hardware)
+
 v5.6.0 (build 555, 2026-06-11)
 --------------------
 Sensitive-content guard: gallery + slideshow coverage (USER QA fix)
