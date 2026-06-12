@@ -658,11 +658,7 @@ struct MessageView: View {
                             .cornerRadius(20)
                         }
                         .onTapGesture {
-                            #if os(iOS)
-                            previewURL = userImageURL
-                            #else
-                            NSWorkspace.shared.open(userImageURL)
-                            #endif
+                            Task { await openRemotePreviewIfAllowed(url: userImageURL) }
                         }
                         .padding(.horizontal, currentMessage.isCurrentUser ? 0 : 50)
                     }
@@ -724,11 +720,7 @@ struct MessageView: View {
                                         .cornerRadius(15)
                                     }
                                     .onTapGesture {
-                                        #if os(iOS)
-                                        previewURL = userImageURL
-                                        #else
-                                        NSWorkspace.shared.open(userImageURL)
-                                        #endif
+                                        Task { await openRemotePreviewIfAllowed(url: userImageURL) }
                                     }
                                 }
                             }
@@ -874,12 +866,7 @@ struct MessageView: View {
                             .cornerRadius(20)
                         }
                         .onTapGesture {
-                            #if os(iOS)
-                            previewURL = imageURL
-                            #else
-                            // Open image directly with the default image viewer on macOS
-                            NSWorkspace.shared.open(imageURL)
-                            #endif
+                            Task { await openRemotePreviewIfAllowed(url: imageURL) }
                         }
                     }
 
@@ -1148,9 +1135,44 @@ struct MessageView: View {
         }
     }
 
+    /// Opens the fullscreen preview for a REMOTE image only after the
+    /// sensitive-content guard clears it (fail closed — USER QA build 554:
+    /// every fullscreen viewer goes through the guard pipeline).
+    @MainActor
+    private func openRemotePreviewIfAllowed(url: URL) async {
+        let allowed = await SensitiveMediaGuard.shared.allowsUnshieldedDisplay(
+            forKey: url.absoluteString,
+            dataProvider: { [url] in try? await URLSession.shared.data(from: url).0 }
+        )
+        guard allowed else {
+            print("🛡️ Remote preview blocked by sensitive-content guard")
+            return
+        }
+        #if os(iOS)
+        previewURL = url
+        #else
+        NSWorkspace.shared.open(url)
+        #endif
+    }
+
     // Helper function to prepare image for preview (with decryption if needed)
     @MainActor
     private func openImagePreview(url: URL) async {
+        // Sensitive-content guard (USER QA, build 554): the fullscreen
+        // QuickLook preview / NSWorkspace open is a media display surface
+        // too — never present raw pixels for an image the guard hasn't
+        // cleared. Fail closed; verdicts come from the shared session cache
+        // so an already-analyzed bubble image costs nothing here.
+        let allowed = await SensitiveMediaGuard.shared.allowsUnshieldedDisplay(
+            forKey: url.absoluteString,
+            dataProvider: { [url, isPrivate] in
+                LocalImageView.plaintextData(url: url, isPrivate: isPrivate)
+            }
+        )
+        guard allowed else {
+            print("🛡️ openImagePreview blocked by sensitive-content guard")
+            return
+        }
         if isPrivate {
             // Decrypt and save to temporary file for preview
             do {

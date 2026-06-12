@@ -42,6 +42,13 @@ struct DataURLImageProvider: ImageProvider {
                             ProgressView()
                         case .success(let image):
                             image.resizable().scaledToFit()
+                                // Sensitive-content guard (USER QA build 554):
+                                // markdown inline images are a display surface
+                                // too — same pipeline as chat-bubble images.
+                                .sensitiveContentShield(key: url.absoluteString,
+                                                        cornerRadius: 8) { [url] in
+                                    try? await URLSession.shared.data(from: url).0
+                                }
                         case .failure:
                             placeholder
                         @unknown default:
@@ -74,8 +81,19 @@ private struct DataURLImageView: View {
             if let image = image {
                 #if canImport(UIKit)
                 Image(uiImage: image).resizable().scaledToFit()
+                    // Sensitive-content guard (USER QA build 554): inline
+                    // data-URL images (tool screenshots, model output) run
+                    // the same analysis pipeline as chat-bubble images.
+                    .sensitiveContentShield(key: url.absoluteString,
+                                            cornerRadius: 8) { [url] in
+                        Self.decodedImageData(from: url)
+                    }
                 #else
                 Image(nsImage: image).resizable().scaledToFit()
+                    .sensitiveContentShield(key: url.absoluteString,
+                                            cornerRadius: 8) { [url] in
+                        Self.decodedImageData(from: url)
+                    }
                 #endif
             } else if failed {
                 Image(systemName: "exclamationmark.triangle")
@@ -88,32 +106,29 @@ private struct DataURLImageView: View {
     }
 
     private func decode() async {
+        if let data = Self.decodedImageData(from: url),
+           let img = PlatformImage(data: data) {
+            await MainActor.run { self.image = img }
+        } else {
+            await MainActor.run { failed = true }
+        }
+    }
+
+    /// Raw image bytes behind a `data:` URL — used for both display decode
+    /// and the sensitive-content analyzer's plaintext provider.
+    static func decodedImageData(from url: URL) -> Data? {
         let urlString = url.absoluteString
         // Pull the base64 payload out of `data:image/...;base64,<payload>`.
-        guard let commaIdx = urlString.firstIndex(of: ",") else {
-            await MainActor.run { failed = true }
-            return
-        }
+        guard let commaIdx = urlString.firstIndex(of: ",") else { return nil }
         let header = urlString[..<commaIdx]
         let payload = String(urlString[urlString.index(after: commaIdx)...])
         guard header.contains(";base64") else {
             // Percent-encoded data URL — not what browser_screenshot emits,
             // but handle it defensively.
-            if let decoded = payload.removingPercentEncoding,
-               let data = decoded.data(using: .utf8),
-               let img = PlatformImage(data: data) {
-                await MainActor.run { self.image = img }
-            } else {
-                await MainActor.run { failed = true }
-            }
-            return
+            guard let decoded = payload.removingPercentEncoding else { return nil }
+            return decoded.data(using: .utf8)
         }
-        guard let data = Data(base64Encoded: payload, options: .ignoreUnknownCharacters),
-              let img = PlatformImage(data: data) else {
-            await MainActor.run { failed = true }
-            return
-        }
-        await MainActor.run { self.image = img }
+        return Data(base64Encoded: payload, options: .ignoreUnknownCharacters)
     }
 }
 
@@ -126,8 +141,18 @@ private struct FileURLImageView: View {
         if let image = PlatformImage(contentsOfFile: url.path) {
             #if canImport(UIKit)
             Image(uiImage: image).resizable().scaledToFit()
+                // Sensitive-content guard (USER QA build 554): file-URL
+                // markdown images run the same pipeline as bubble images.
+                .sensitiveContentShield(key: url.absoluteString,
+                                        cornerRadius: 8) { [url] in
+                    try? Data(contentsOf: url)
+                }
             #else
             Image(nsImage: image).resizable().scaledToFit()
+                .sensitiveContentShield(key: url.absoluteString,
+                                        cornerRadius: 8) { [url] in
+                    try? Data(contentsOf: url)
+                }
             #endif
         } else {
             Image(systemName: "doc.questionmark")

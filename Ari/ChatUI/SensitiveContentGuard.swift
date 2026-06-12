@@ -419,6 +419,23 @@ final class SensitiveMediaGuard: ObservableObject {
         return verdict
     }
 
+    /// True when the image behind `key` may be shown WITHOUT its
+    /// interstitial right now (safe, revealed by a verified adult, or guard
+    /// inactive). Fullscreen surfaces that present raw pixels outside the
+    /// SwiftUI shield overlay (QuickLook preview, NSWorkspace.open) MUST
+    /// check this before presenting. Fail closed: pending or failed
+    /// analysis blocks the display (USER QA, build 554 gallery wave).
+    func allowsUnshieldedDisplay(forKey key: String,
+                                 dataProvider: @escaping @Sendable () async -> Data?) async -> Bool {
+        let verdict = await verdict(forKey: key, dataProvider: dataProvider)
+        return !SensitiveShieldPresentation.decide(
+            verdict: verdict,
+            guardActive: isGuardActive,
+            revealed: isRevealed(key),
+            canReveal: canRevealSensitiveContent
+        ).isShielded
+    }
+
     // MARK: Reveal state ("Show Anyway", session-only, verified 18+ ONLY)
 
     /// Reveal affordances exist only for verified adults. Minors and

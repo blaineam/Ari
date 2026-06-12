@@ -580,6 +580,45 @@ struct AriMessageMediaItem: MediaItem {
     }
 }
 
+// MARK: - Sensitive-content shield support for gallery media items
+//
+// USER QA (build 554): the gallery/slideshow surfaces must run the same
+// sensitive-content pipeline as the chat bubbles. These conformances give
+// SensitiveGalleryPolicy.wrap the per-item shield key (IDENTICAL to the
+// chat-bubble key — the file URL string — so both surfaces share one
+// session verdict cache and re-analysis is free) and the plaintext bytes
+// the analyzer needs (private media decrypted in memory only).
+
+extension AriMessageMediaItem: SensitiveShieldableMediaItem {
+    var sensitiveShieldKey: String { getImageURL().absoluteString }
+
+    func sensitivePlaintextData() async -> Data? {
+        let url = getImageURL()
+        guard let raw = try? Data(contentsOf: url) else { return nil }
+        if isPrivate {
+            return try? EncryptionManager.shared.decrypt(raw)
+        }
+        return raw
+    }
+}
+
+extension ChatViewVideoMediaItem: SensitiveShieldableMediaItem {
+    var sensitiveShieldKey: String { getVideoURL().absoluteString }
+
+    /// Videos are analyzed through their poster frame (SCA is image-only).
+    /// No poster → nil → the guard fails CLOSED for the whole video.
+    func sensitivePlaintextData() async -> Data? {
+        guard let poster = await loadImage() else { return nil }
+        #if canImport(UIKit)
+        return poster.jpegData(compressionQuality: 0.7)
+        #elseif canImport(AppKit)
+        guard let tiff = poster.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff) else { return nil }
+        return rep.representation(using: .jpeg, properties: [.compressionFactor: 0.7])
+        #endif
+    }
+}
+
 /// Dedicated subview for the in-flight MLX download status pill.
 /// Owns its own @ObservedObject on the downloader singleton so download
 /// progress publishes only re-render this small row, not the whole
@@ -13116,10 +13155,12 @@ struct ChatView: View {
 
         guard var conversation = chatModel.current else { return }
 
-        // Extract filenames from the selected items
+        // Extract filenames from the selected items (gallery items arrive
+        // wrapped in the sensitive-content guard — unwrap before casting).
         var filenames: Set<String> = []
         for item in selectedItems {
-            if let ariItem = item as? AriMessageMediaItem {
+            let resolved = (item as? SensitiveGuardedMediaItem)?.base ?? item
+            if let ariItem = resolved as? AriMessageMediaItem {
                 filenames.insert(ariItem.filename)
             }
         }
@@ -15048,6 +15089,10 @@ struct MediaGallerySheetModifier: ViewModifier {
     let shareSelectedMedia: ([any MediaItem]) -> Void
     let deleteSelectedMedia: ([any MediaItem]) -> Void
 
+    /// Sensitive-content guard (USER QA build 554): observed so a verified
+    /// adult revealing an item rebuilds the gallery with the real pixels.
+    @ObservedObject private var sensitiveGuard = SensitiveMediaGuard.shared
+
     #if os(macOS)
     @StateObject private var windowManager = MediaGalleryWindowManager()
     #endif
@@ -15058,7 +15103,10 @@ struct MediaGallerySheetModifier: ViewModifier {
             .fullScreenCover(isPresented: $showingMediaGallery) {
                 PrivacyBlurWrapper {
                     galleryContent
-                        .id(showMediaGrid) // Force rebuild when showMediaGrid changes
+                        // Force rebuild when showMediaGrid changes, and when a
+                        // verified adult reveals a shielded item (the guarded
+                        // items must re-load to serve the real pixels).
+                        .id("\(showMediaGrid)-\(sensitiveGuard.revealedKeys.count)")
                 }
             }
         #else
@@ -15087,6 +15135,7 @@ struct MediaGallerySheetModifier: ViewModifier {
         #endif
     }
 
+    @MainActor
     @ViewBuilder
     private var galleryContent: some View {
         if let conversation = chatModel.current {
@@ -15113,7 +15162,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                         mediaItems: mediaItems,
                         configuration: MediaGalleryConfiguration(
                             slideshowDuration: slideshowDuration,
-                            customActions: [
+                            customActions: sensitiveRevealActions(for: mediaItems) + [
                                 MediaGalleryAction(icon: "trash") { index in
                                     if index < mediaItems.count {
                                         deleteSelectedMedia([mediaItems[index]])
@@ -15151,7 +15200,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                     initialIndex: safeInitialIndex,
                     configuration: MediaGalleryConfiguration(
                         slideshowDuration: slideshowDuration,
-                        customActions: [
+                        customActions: sensitiveRevealActions(for: mediaItems) + [
                             MediaGalleryAction(icon: "trash") { index in
                                 if index < mediaItems.count {
                                     deleteSelectedMedia([mediaItems[index]])
@@ -15179,8 +15228,10 @@ struct MediaGallerySheetModifier: ViewModifier {
                 )
                 // Rebuild gallery state when the item count changes (e.g. a
                 // deletion from inside the slideshow) so a stale internal
-                // index can never outlive a shrink of the item list.
-                .id(mediaItems.count)
+                // index can never outlive a shrink of the item list — and when
+                // a verified adult reveals a shielded item, so the guarded
+                // items re-load with the real pixels.
+                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)")
             }
             #else
             // macOS: No NavigationStack - window has native controls, grid uses overlay toolbar
@@ -15189,7 +15240,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                     mediaItems: mediaItems,
                     configuration: MediaGalleryConfiguration(
                         slideshowDuration: slideshowDuration,
-                        customActions: [
+                        customActions: sensitiveRevealActions(for: mediaItems) + [
                             MediaGalleryAction(icon: "trash") { index in
                                 if index < mediaItems.count {
                                     deleteSelectedMedia([mediaItems[index]])
@@ -15225,7 +15276,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                     initialIndex: safeInitialIndex,
                     configuration: MediaGalleryConfiguration(
                         slideshowDuration: slideshowDuration,
-                        customActions: [
+                        customActions: sensitiveRevealActions(for: mediaItems) + [
                             MediaGalleryAction(icon: "trash") { index in
                                 if index < mediaItems.count {
                                     deleteSelectedMedia([mediaItems[index]])
@@ -15249,8 +15300,10 @@ struct MediaGallerySheetModifier: ViewModifier {
                 )
                 // Rebuild gallery state when the item count changes (e.g. a
                 // deletion from inside the slideshow) so a stale internal
-                // index can never outlive a shrink of the item list.
-                .id(mediaItems.count)
+                // index can never outlive a shrink of the item list — and when
+                // a verified adult reveals a shielded item, so the guarded
+                // items re-load with the real pixels.
+                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)")
             }
             #endif
             } else {
@@ -15285,7 +15338,32 @@ struct MediaGallerySheetModifier: ViewModifier {
         #endif
     }
 
-    // Build media items directly to ensure videos are included
+    /// "Show Sensitive Content" toolbar action for the gallery/slideshow.
+    /// Exists ONLY for Declared-Age-Range-verified 18+ users while the guard
+    /// is active (SensitiveGalleryPolicy) — minors and undetermined users get
+    /// no reveal affordance, and SensitiveMediaGuard.reveal() would no-op for
+    /// them anyway (defense in depth). Reveals are per-item and session-only.
+    @MainActor
+    private func sensitiveRevealActions(for mediaItems: [any MediaItem]) -> [MediaGalleryAction] {
+        guard SensitiveGalleryPolicy.offersRevealAction(center: sensitiveGuard) else { return [] }
+        let center = sensitiveGuard
+        return [
+            MediaGalleryAction(icon: "eye") { index in
+                guard index >= 0, index < mediaItems.count,
+                      let guarded = mediaItems[index] as? SensitiveGuardedMediaItem else { return }
+                Task { @MainActor in
+                    center.reveal(guarded.shieldKey)
+                }
+            }
+        ]
+    }
+
+    // Build media items directly to ensure videos are included.
+    // Every item is wrapped in the sensitive-content guard (USER QA build
+    // 554): the MediaStream gallery/slideshow only obtains pixels through
+    // the MediaItem protocol, so the wrapper analyzes BEFORE any pixel
+    // route returns data and serves a blurred interstitial when flagged.
+    @MainActor
     private func buildMediaItems(for conversation: Conversation) -> [any MediaItem] {
         var items: [any MediaItem] = []
 
@@ -15346,7 +15424,7 @@ struct MediaGallerySheetModifier: ViewModifier {
         }
 
         print("📸 buildMediaItems: Built \(items.count) media items")
-        return items
+        return SensitiveGalleryPolicy.wrap(items, center: sensitiveGuard)
     }
 }
 
