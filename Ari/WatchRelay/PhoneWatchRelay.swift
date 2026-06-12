@@ -100,6 +100,11 @@ struct LiveWatchInferenceBackend: WatchInferenceBackend {
         -> (text: String, providerRawValue: String, modelID: String, displayName: String) {
         // nil → IntentModelRouter falls back to the app's current model
         // selection, exactly like an intent with no Model parameter.
+        // MAIN-THREAD AUDIT: resolve() only reads app state (cheap, main).
+        // IntentModelRouter.respond pushes the heavy local-MLX path (model
+        // load + token generation) onto a DETACHED background task — see
+        // IntentModelRouter.respondWithLocalModel — so awaiting it from
+        // the main actor can never block the UI thread on inference.
         let resolved = IntentModelRouter.resolve(nil)
         let text = try await IntentModelRouter.respond(to: prompt, model: resolved, history: history)
         return (text, resolved.provider.rawValue, resolved.modelID, resolved.displayName)
@@ -218,6 +223,29 @@ final class WatchRelayRouter {
     static let fortressRefusal = "Fortress Mode is enabled on your iPhone, so Ari can't answer from the watch right now. You can change this in Ari's settings on iPhone."
     static let malformedMessage = "Ari couldn't read that request from the watch. Please try again."
 
+    /// ACK-BEFORE-WORK orchestration for a live (sendMessage) question.
+    /// Called synchronously on the WCSession delegate queue:
+    ///   1. `ack` fires IMMEDIATELY — before any actor hop, history read,
+    ///      persistence, or model work — so the watch's sendMessage reply
+    ///      handler is satisfied no matter how long inference takes.
+    ///   2. The request is then routed on the main actor and the reply
+    ///      chunks stream through `send` as separate messages.
+    /// Regression-tested in WatchRelayTests (recording mock backend
+    /// asserts the ack strictly precedes inference start).
+    nonisolated func handleLive(
+        messageDictionary: [String: Any],
+        ack: ([String: Any]) -> Void,
+        send: @escaping (WatchRelayChunk) -> Void
+    ) {
+        ack(WatchRelayAckFrame.frame(for: messageDictionary))
+        Task { @MainActor in
+            let chunks = await self.handle(messageDictionary: messageDictionary)
+            for chunk in chunks {
+                send(chunk)
+            }
+        }
+    }
+
     /// Process a raw WCSession message and return the reply chunks in
     /// send order.
     func handle(messageDictionary: [String: Any]) async -> [WatchRelayChunk] {
@@ -296,16 +324,26 @@ final class PhoneWatchSessionManager: NSObject, WCSessionDelegate {
         super.init()
     }
 
-    @MainActor
-    private lazy var router = WatchRelayRouter(
-        backend: LiveWatchInferenceBackend(),
-        writer: WatchConversationStore()
-    )
+    /// Created once on the main actor in activate() (early in AriApp.init,
+    /// before any WCSession callback can arrive) and read-only afterwards,
+    /// so the WCSession delegate queue can reach it without a main-actor
+    /// hop — the ack must never wait behind a busy launch-time main thread.
+    private nonisolated(unsafe) var router: WatchRelayRouter?
 
+    @MainActor
     func activate() {
         guard WCSession.isSupported() else { return }
+        if router == nil {
+            router = WatchRelayRouter(
+                backend: LiveWatchInferenceBackend(),
+                writer: WatchConversationStore()
+            )
+        }
         let session = WCSession.default
         session.delegate = self
+        // Cold launch: activating here (AriApp.init) also drains any
+        // transferUserInfo questions the watch queued while the app was
+        // dead — they arrive through didReceiveUserInfo after activation.
         session.activate()
     }
 
@@ -328,30 +366,37 @@ final class PhoneWatchSessionManager: NSObject, WCSessionDelegate {
         session.activate()
     }
 
-    /// Live question (phone reachable). sendMessage wakes the app in the
-    /// background; ack immediately, then stream chunks back as messages.
+    /// Live question (phone reachable). This delegate method is only
+    /// invoked when the watch sent the message WITH a reply handler —
+    /// the router acks through it immediately (ACK-BEFORE-WORK, on this
+    /// delegate queue, before any main-actor hop), then streams the reply
+    /// chunks back as separate messages.
     func session(
         _ session: WCSession,
         didReceiveMessage message: [String: Any],
         replyHandler: @escaping ([String: Any]) -> Void
     ) {
-        let requestID = message[WatchRelayKey.requestID] as? String ?? ""
-        replyHandler([
-            WatchRelayKey.type: WatchRelayMessageType.ack,
-            WatchRelayKey.requestID: requestID
-        ])
-        Task { @MainActor in
-            let chunks = await router.handle(messageDictionary: message)
-            for chunk in chunks {
-                self.send(chunk: chunk, via: session, preferLive: true)
-            }
+        guard let router else {
+            // Relay not registered (cannot happen after AriApp.init) —
+            // still satisfy the reply handler so the watch isn't left
+            // hanging; its timeout/retry state covers the rest.
+            replyHandler(WatchRelayAckFrame.frame(for: message))
+            return
         }
+        router.handleLive(
+            messageDictionary: message,
+            ack: replyHandler,
+            send: { [weak self] chunk in
+                self?.send(chunk: chunk, via: session, preferLive: true)
+            }
+        )
     }
 
     /// Queued question (sent while the phone was unreachable). Answer with
     /// queued transfers so delivery survives the watch being out of range.
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         guard userInfo[WatchRelayKey.type] as? String == WatchRelayMessageType.ask else { return }
+        guard let router else { return }
         Task { @MainActor in
             let chunks = await router.handle(messageDictionary: userInfo)
             for chunk in chunks {

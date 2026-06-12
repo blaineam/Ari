@@ -52,6 +52,34 @@ enum WatchRelayActivity {
     static let conversationIDKey = "conversationID"
 }
 
+// MARK: - Ack frame (phone → watch immediate receipt)
+
+/// The immediate receipt the phone returns through the watch's sendMessage
+/// reply handler BEFORE any model work begins (ACK-BEFORE-WORK). The watch
+/// uses it to confirm delivery and to arm its reply timeout; the streamed
+/// chunks follow as separate messages.
+enum WatchRelayAckFrame {
+    /// Build the ack for an incoming ask message. Tolerates malformed
+    /// messages (echoes whatever request ID is present, or "") so the
+    /// reply handler is ALWAYS satisfied — WCSession reply handlers must
+    /// fire exactly once, error or not.
+    static func frame(for message: [String: Any]) -> [String: Any] {
+        [
+            WatchRelayKey.type: WatchRelayMessageType.ack,
+            WatchRelayKey.requestID: message[WatchRelayKey.requestID] as? String ?? ""
+        ]
+    }
+
+    /// Parse the acked request ID out of a sendMessage reply (watch side).
+    static func requestID(fromReply reply: [String: Any]) -> UUID? {
+        guard reply[WatchRelayKey.type] as? String == WatchRelayMessageType.ack,
+              let idString = reply[WatchRelayKey.requestID] as? String else {
+            return nil
+        }
+        return UUID(uuidString: idString)
+    }
+}
+
 // MARK: - Request
 
 struct WatchRelayRequest: Equatable {

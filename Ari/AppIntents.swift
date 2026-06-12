@@ -505,9 +505,13 @@ enum IntentModelRouter {
                     "\(model.displayName) is not downloaded. Go to Settings → Model Management in Ari to download it."
                 )
             }
-            let llm = LLM(from: path, history: history)
-            await llm.respond(to: prompt)
-            return llm.output
+            // MAIN-THREAD AUDIT (watch-relay freeze fix): the local MLX
+            // engine — LLM(from:) setup, the multi-GB model load, AND the
+            // token-generation loop — runs on a DETACHED background task.
+            // This @MainActor function is awaited from watch-relay and
+            // App Intents contexts; doing that work inline used to compete
+            // with the UI thread while Ari was foregrounded.
+            return try await Self.respondWithLocalModel(path: path, prompt: prompt, history: history)
 
         case .openai:
             guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !apiKey.isEmpty else {
@@ -599,6 +603,48 @@ enum IntentModelRouter {
             throw AriIntentError.message(
                 "Draw Things only generates images. Use the Generate Image intent instead."
             )
+        }
+    }
+
+    // MARK: Off-main inference seam (regression-tested)
+
+    /// Runs `work` on a DETACHED background task — never the main actor.
+    /// The heavy local-engine path goes through here so a watch question
+    /// or Siri intent can never block the UI thread with a model load or
+    /// token generation (the build-553 "iPhone froze with Ari foregrounded"
+    /// report). Kept as a named seam so WatchRelayTests can assert the
+    /// off-main guarantee without loading a model.
+    nonisolated static func offMainActor<T: Sendable>(
+        priority: TaskPriority = .userInitiated,
+        _ work: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await Task.detached(priority: priority) {
+            try await work()
+        }.value
+    }
+
+    /// Local-MLX inference, fully off the main actor. Mirrors
+    /// LocalEngineBackend's load-check sequence so load failures surface
+    /// as readable errors (→ error chunks on the watch) instead of empty
+    /// output.
+    private nonisolated static func respondWithLocalModel(
+        path: String,
+        prompt: String,
+        history: [Chat]
+    ) async throws -> String {
+        try await offMainActor {
+            let llm = LLM(from: path, history: history)
+            await llm.awaitModelLoad()
+            if let loadError = llm.modelLoadError {
+                throw AriIntentError.message(loadError)
+            }
+            guard llm.isModelLoaded else {
+                throw AriIntentError.message(
+                    "The local model could not be loaded. Try re-downloading it in Ari's Settings → Model Management."
+                )
+            }
+            await llm.respond(to: prompt)
+            return llm.output
         }
     }
 }

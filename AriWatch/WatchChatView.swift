@@ -126,6 +126,18 @@ struct WatchChatView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
+                // Timed-out question → clear retry state, never an
+                // infinite spinner.
+                if message.retryPrompt != nil {
+                    Button {
+                        client.retry(messageID: message.id)
+                    } label: {
+                        Label("Retry", systemImage: "arrow.clockwise")
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.blue)
+                }
             }
         case .status:
             Text(message.text)

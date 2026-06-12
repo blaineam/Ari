@@ -161,9 +161,13 @@ private final class MockWatchBackend {
     var errorToThrow: Error?
     private(set) var receivedPrompts: [String] = []
     private(set) var receivedHistories: [[Ari.Chat]] = []
+    /// Fired at the very start of respond() — used by the ACK-BEFORE-WORK
+    /// ordering regression test.
+    var onInferenceStart: (@MainActor () -> Void)?
 
     var backend: AnyWatchInferenceBackend {
         AnyWatchInferenceBackend { [self] prompt, history in
+            onInferenceStart?()
             receivedPrompts.append(prompt)
             receivedHistories.append(history)
             if let errorToThrow { throw errorToThrow }
@@ -283,6 +287,96 @@ final class WatchRelayRouterTests: XCTestCase {
         XCTAssertEqual(chunks.last?.isError, true)
         XCTAssertEqual(chunks.map(\.text).joined(), WatchRelayRouter.malformedMessage)
         XCTAssertTrue(backend.receivedPrompts.isEmpty)
+    }
+
+    // MARK: ACK-BEFORE-WORK (USER QA: watch froze iPhone / request unanswered)
+
+    func testAckFrameRoundTripAndMalformedTolerance() {
+        let request = WatchRelayRequest(prompt: "hello")
+        let frame = WatchRelayAckFrame.frame(for: request.dictionary)
+        XCTAssertEqual(frame[WatchRelayKey.type] as? String, WatchRelayMessageType.ack)
+        XCTAssertEqual(WatchRelayAckFrame.requestID(fromReply: frame), request.id)
+
+        // Malformed asks still produce a frame (reply handlers must always
+        // be satisfied) — just without a parseable ID.
+        let malformed = WatchRelayAckFrame.frame(for: ["t": "ask"])
+        XCTAssertEqual(malformed[WatchRelayKey.type] as? String, WatchRelayMessageType.ack)
+        XCTAssertNil(WatchRelayAckFrame.requestID(fromReply: malformed))
+
+        // Chunk dictionaries are never mistaken for acks.
+        let chunk = WatchRelayChunk(requestID: UUID(), sequence: 0, text: "x", isFinal: true)
+        XCTAssertNil(WatchRelayAckFrame.requestID(fromReply: chunk.dictionary))
+    }
+
+    func testAckPrecedesInferenceStart() async {
+        let backend = MockWatchBackend()
+        let writer = MockWatchWriter()
+        let router = makeRouter(backend: backend, writer: writer)
+
+        var events: [String] = []
+        backend.onInferenceStart = { events.append("inference-start") }
+
+        let allChunksSent = expectation(description: "final chunk sent")
+        let request = WatchRelayRequest(prompt: "ordering check")
+
+        router.handleLive(
+            messageDictionary: request.dictionary,
+            ack: { frame in
+                // Fires synchronously, on the calling (delegate) thread,
+                // before handleLive returns — i.e. before ANY model work.
+                events.append("ack")
+                XCTAssertEqual(WatchRelayAckFrame.requestID(fromReply: frame), request.id)
+            },
+            send: { chunk in
+                events.append("chunk-\(chunk.sequence)")
+                if chunk.isFinal { allChunksSent.fulfill() }
+            }
+        )
+        // The ack must already be recorded — handleLive acks before its
+        // async work is even scheduled.
+        XCTAssertEqual(events.first, "ack",
+                       "ACK-BEFORE-WORK: the reply handler must fire before inference starts")
+
+        await fulfillment(of: [allChunksSent], timeout: 5)
+        XCTAssertEqual(events.firstIndex(of: "ack"), 0)
+        XCTAssertTrue(events.contains("inference-start"))
+        XCTAssertLessThan(events.firstIndex(of: "ack")!,
+                          events.firstIndex(of: "inference-start")!,
+                          "inference may only start after the ack was sent")
+        XCTAssertEqual(writer.appendedExchanges.count, 1, "exchange still persisted after ack")
+    }
+
+    func testHandleLiveAcksEvenForMalformedMessages() async {
+        let backend = MockWatchBackend()
+        let writer = MockWatchWriter()
+        let router = makeRouter(backend: backend, writer: writer)
+
+        var acked = false
+        let errorChunkSent = expectation(description: "error chunk sent")
+        router.handleLive(
+            messageDictionary: ["t": "ask"], // no id / prompt
+            ack: { _ in acked = true },
+            send: { chunk in
+                XCTAssertTrue(chunk.isError)
+                if chunk.isFinal { errorChunkSent.fulfill() }
+            }
+        )
+        XCTAssertTrue(acked, "malformed messages must still satisfy the reply handler")
+        await fulfillment(of: [errorChunkSent], timeout: 5)
+        XCTAssertTrue(backend.receivedPrompts.isEmpty)
+    }
+
+    // MARK: Main-thread audit (USER QA: iPhone froze during watch request)
+
+    func testLocalInferenceSeamRunsOffMainActor() async throws {
+        // The heavy local-engine path (LLM(from:) + generation) goes
+        // through IntentModelRouter.offMainActor — assert that seam can
+        // never execute on the main thread, without loading any model.
+        let ranOnMainThread = try await IntentModelRouter.offMainActor {
+            Thread.isMainThread
+        }
+        XCTAssertFalse(ranOnMainThread,
+                       "local model load/inference must never run on the main thread")
     }
 
     func testRoundTripThroughWireFormatAndAssembler() async {
