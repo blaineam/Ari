@@ -1,6 +1,33 @@
 Ari Changelog
 =============
 
+v5.6.0 (build 555, 2026-06-11)
+--------------------
+Sensitive-content guard: gallery + slideshow coverage (USER QA fix)
+* The media gallery grid, the slideshow/fullscreen viewer (iOS and the
+  macOS gallery window), the tap-to-preview QuickLook surface, and
+  inline markdown images now run the SAME sensitive-content pipeline
+  as chat bubbles. Every media item handed to the gallery is wrapped
+  in a guard that analyzes BEFORE any pixels, file URLs, animated-image
+  data, video playback URLs, or share payloads are released
+* Flagged media renders a blurred "Sensitive Content" interstitial in
+  the grid and the slideshow; slideshow auto-advance shows the blur
+  and moves on — it can never reveal anything. Analysis verdicts are
+  shared with the chat-bubble cache, so nothing is analyzed twice
+* Reveal in the gallery is an "eye" toolbar action offered ONLY to
+  Declared-Age-Range-verified 18+ users; minors and undetermined users
+  have no reveal route anywhere (and reveal calls no-op for them)
+* FAIL CLOSED everywhere: media that can't be analyzed stays shielded
+  ("Couldn't Check Image" card; manual reveal for verified adults
+  only). Flagged or unanalyzable videos don't play until revealed.
+  Disk thumbnail/offline caches are bypassed for guarded items so
+  cached pixels can't sidestep analysis
+* Tap-to-preview (QuickLook / macOS image viewer) now refuses to open
+  any image the guard hasn't cleared, including while analysis is
+  still pending
+* 441 hermetic tests green (19 new surface-coverage tests with mocked
+  analyzer + age verifier; no system frameworks, no MLX)
+
 v5.6.0 (build 554, 2026-06-11)
 --------------------
 Sensitive-content guard hardening (USER QA fixes)
