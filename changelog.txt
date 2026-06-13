@@ -1,6 +1,30 @@
 Ari Changelog
 =============
 
+v5.6.1 (build 561, 2026-06-13)
+--------------------
+Unified sensitive-content guard (shared with Enter Space)
+* Ari and Enter Space now share ONE sensitive-content implementation that
+  lives in the MediaStream package, so both apps behave identically. The
+  flagged-media "blur" is now a real SMOOTH gaussian blur of the actual
+  thumbnail with a "Sensitive Content" label — the old 12px pixelate is
+  gone (ari.guards.media-stream-bypass). The reveal affordance still appears
+  only for a Declared-Age-Range-verified adult; undetermined users get
+  "Verify Age to Reveal"; verified minors get blur with no way through.
+* Slideshow/preview: the per-occurrence unblur for a verified adult is
+  preserved in the full-screen viewer.
+* Conversation block (ari.guards.convo-blur-cohesion): the block is now ONE
+  cohesive full-screen surface that extends beneath the prompt/input field
+  AND the top nav bar, and stays put until you navigate away (no auto-
+  dismiss). A verified adult's single "Reveal All" now bulk-reveals EVERY
+  sensitive item in the conversation at once (fixes "reveal did not unblur
+  all").
+* Gallery bulk-block (media.gallery-bulk-block): when a non-trivial fraction
+  of an open gallery is sensitive, the whole gallery is blocked once and a
+  verified adult's single reveal bulk-reveals all of it. Reveal state stays
+  session-only; private content is never analyzed and analysis errors fail
+  closed, exactly as before.
+
 v5.6.0 (build 560, 2026-06-13)
 --------------------
 Watch relay fixes: image generation + conversation sync (USER QA)

@@ -472,16 +472,54 @@ final class SensitiveGallerySurfaceTests: XCTestCase {
         XCTAssertTrue(withGuardOff, "SCA off → the OS owns the policy; previews open normally")
     }
 
-    // MARK: Interstitial renderer
+    // MARK: Shared smooth-blur renderer (replaces Ari's old 12px pixelate)
 
-    func testInterstitialRendererProducesImageWithAndWithoutSourceBytes() {
-        let withoutData = SensitiveInterstitialRenderer.image(for: .sensitiveNoReveal,
-                                                              obscuring: nil,
-                                                              maxPixelSize: 256)
-        let errorCard = SensitiveInterstitialRenderer.image(for: .errorNoReveal,
-                                                            obscuring: nil,
-                                                            maxPixelSize: 256)
-        XCTAssertNotNil(withoutData)
-        XCTAssertNotNil(errorCard)
+    func testBlurRendererProducesSmoothBlurAndCardFallback() {
+        // Real pixels → a SMOOTH gaussian-blurred copy (shared MediaStream
+        // renderer; no more 12px pixelate).
+        let source = solidImage(width: 256, height: 192)
+        let blurred = SensitiveBlurRenderer.blurredImage(from: source, isError: false)
+        XCTAssertGreaterThan(blurred.size.width, 0)
+        XCTAssertGreaterThan(blurred.size.height, 0)
+
+        // No decodable pixels → neutral dark card (fail closed).
+        let card = SensitiveBlurRenderer.card(size: CGSize(width: 256, height: 256), isError: true)
+        XCTAssertGreaterThan(card.size.width, 0)
+    }
+
+    // MARK: Bulk reveal (verified adult unblock → every gallery item un-blurs)
+
+    func testBulkRevealRevealsEveryGalleryKeyForVerifiedAdult() async {
+        let center = await makeAdultGuard()
+        XCTAssertFalse(center.isRevealed("k1"))
+        center.revealAll()
+        // A single bulk reveal must un-blur EVERY key (the reported "did not
+        // unblur all" bug), regardless of which keys were analyzed.
+        XCTAssertTrue(center.isRevealed("k1"))
+        XCTAssertTrue(center.isRevealed("k2"))
+        XCTAssertTrue(center.isRevealed("any-other-key"))
+    }
+
+    func testBulkRevealIsNoOpForMinor() {
+        let center = makeGuard(ageOutcome: .notAdult)
+        center.revealAll()
+        XCTAssertFalse(center.isRevealed("k1"))
+    }
+
+    private func solidImage(width: Int, height: Int) -> PlatformImage {
+        #if canImport(UIKit)
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: height))
+        return renderer.image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        #elseif canImport(AppKit)
+        let img = NSImage(size: NSSize(width: width, height: height))
+        img.lockFocus()
+        NSColor.systemTeal.setFill()
+        NSRect(x: 0, y: 0, width: width, height: height).fill()
+        img.unlockFocus()
+        return img
+        #endif
     }
 }

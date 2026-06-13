@@ -152,17 +152,50 @@ struct SensitiveGuardedMediaItem: MediaItem {
     func loadImage() async -> PlatformImage? {
         let presentation = await shieldPresentation()
         guard presentation.isShielded else { return await base.loadImage() }
-        return SensitiveInterstitialRenderer.image(for: presentation,
-                                                   obscuring: await dataProvider(),
-                                                   maxPixelSize: 1_024)
+        // SMOOTH gaussian blur of the REAL image (shared MediaStream renderer)
+        // — replaces Ari's old 12-pixel pixelate so it matches Enter Space.
+        return await blurredInterstitial(for: presentation)
     }
 
     func loadThumbnail(targetSize: CGFloat) async -> PlatformImage? {
         let presentation = await shieldPresentation()
         guard presentation.isShielded else { return await base.loadThumbnail(targetSize: targetSize) }
-        return SensitiveInterstitialRenderer.image(for: presentation,
-                                                   obscuring: await dataProvider(),
-                                                   maxPixelSize: max(64, targetSize))
+        return await blurredInterstitial(for: presentation)
+    }
+
+    /// Render the shared smooth-blur interstitial. CRITICAL: this blurs ONLY
+    /// the PLAINTEXT bytes already obtained for analysis (the `dataProvider`),
+    /// NEVER the wrapped item's own pixel routes (`base.loadImage` /
+    /// `base.loadThumbnail`) — a shielded item must never trigger a real pixel
+    /// route. Decodes those bytes at a bounded size and runs them through
+    /// `SensitiveBlurRenderer` (CIGaussianBlur + badge); falls back to the
+    /// neutral dark card when no decodable bytes exist (fail closed). This
+    /// replaces Ari's old 12px pixelate while preserving the no-leak guarantee.
+    private func blurredInterstitial(for presentation: SensitiveShieldPresentation) async -> PlatformImage? {
+        let isError = presentation.isErrorState
+        if let data = await dataProvider(),
+           let decoded = platformImage(from: data),
+           let cg = SensitiveBlurRenderer.boundedCGImage(from: decoded, maxPixelSize: 1_024),
+           let img = platformImage(fromCG: cg) {
+            return SensitiveBlurRenderer.blurredImage(from: img, isError: isError)
+        }
+        return SensitiveBlurRenderer.card(size: CGSize(width: 512, height: 512), isError: isError)
+    }
+
+    private func platformImage(from data: Data) -> PlatformImage? {
+        #if canImport(UIKit)
+        return UIImage(data: data)
+        #elseif canImport(AppKit)
+        return NSImage(data: data)
+        #endif
+    }
+
+    private func platformImage(fromCG cg: CGImage) -> PlatformImage? {
+        #if canImport(UIKit)
+        return UIImage(cgImage: cg)
+        #elseif canImport(AppKit)
+        return NSImage(cgImage: cg, size: CGSize(width: cg.width, height: cg.height))
+        #endif
     }
 
     func loadImageURL() async -> URL? {
@@ -202,158 +235,4 @@ struct SensitiveGuardedMediaItem: MediaItem {
     func loadAudioURL() async -> URL? { await base.loadAudioURL() }
     func getAudioDuration() async -> TimeInterval? { await base.getAudioDuration() }
     func getAudioMetadata() async -> AudioMetadata? { await base.getAudioMetadata() }
-}
-
-// MARK: - Interstitial renderer (blur placeholder pixels)
-
-/// Renders the blurred "Sensitive Content" interstitial as an IMAGE, for
-/// surfaces (MediaStream gallery) that can only display pixels obtained
-/// from a MediaItem and cannot host the SwiftUI shield overlay.
-///
-/// The "blur" is an extreme decode: the original is read at ≤12 px and
-/// scaled up smoothly, then covered with a dark scrim — visually a heavy
-/// gaussian, structurally irreversible. When no bytes are available (or
-/// analysis failed) a plain dark card is rendered instead.
-enum SensitiveInterstitialRenderer {
-
-    /// Pixel budget of the obscured base layer. 12 px across the long edge
-    /// leaves nothing recognizable while still giving the interstitial the
-    /// familiar blurred-color-wash look.
-    static let obscuredDecodeMaxPixels = 12
-
-    static func image(for presentation: SensitiveShieldPresentation,
-                      obscuring data: Data?,
-                      maxPixelSize: CGFloat) -> PlatformImage? {
-        let isError = presentation == .errorWithReveal || presentation == .errorNoReveal
-        let tiny = data.flatMap { tinyDecode($0) }
-
-        // Aspect from the tiny decode when we have one, else 4:3.
-        let aspect: CGFloat
-        if let tiny, tiny.height > 0 {
-            aspect = CGFloat(tiny.width) / CGFloat(tiny.height)
-        } else {
-            aspect = 4.0 / 3.0
-        }
-        let bounded = max(64, maxPixelSize)
-        let size = aspect >= 1
-            ? CGSize(width: bounded, height: max(64, (bounded / aspect).rounded()))
-            : CGSize(width: max(64, (bounded * aspect).rounded()), height: bounded)
-
-        guard let context = CGContext(data: nil,
-                                      width: Int(size.width),
-                                      height: Int(size.height),
-                                      bitsPerComponent: 8,
-                                      bytesPerRow: 0,
-                                      space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            return nil
-        }
-        let rect = CGRect(origin: .zero, size: size)
-
-        // 1. Obscured base: the ≤12 px decode stretched smoothly, or a flat
-        //    dark gray when no bytes were available.
-        context.setFillColor(CGColor(gray: 0.18, alpha: 1))
-        context.fill(rect)
-        if let tiny {
-            context.interpolationQuality = .high
-            context.draw(tiny, in: rect)
-        }
-
-        // 2. Dark scrim so the label is always legible and the wash is
-        //    further obscured.
-        context.setFillColor(CGColor(gray: 0, alpha: 0.55))
-        context.fill(rect)
-
-        // 3. Symbol + label.
-        let title = isError ? "Couldn't Check Image" : "Sensitive Content"
-        let symbolName = isError ? "exclamationmark.triangle.fill" : "eye.slash.fill"
-        let symbolSide = min(size.width, size.height) * 0.18
-        if let symbol = symbolCGImage(named: symbolName, pointSize: symbolSide) {
-            let symbolAspect = CGFloat(symbol.width) / CGFloat(max(1, symbol.height))
-            let symbolRect = CGRect(x: (size.width - symbolSide * symbolAspect) / 2,
-                                    y: size.height / 2 - symbolSide * 0.1,
-                                    width: symbolSide * symbolAspect,
-                                    height: symbolSide)
-            context.saveGState()
-            #if canImport(UIKit)
-            // UIKit-rendered CGImages are top-down; flip within the symbol
-            // rect so the glyph isn't mirrored in the CG (bottom-up) context.
-            context.translateBy(x: 0, y: symbolRect.minY + symbolRect.maxY)
-            context.scaleBy(x: 1, y: -1)
-            #endif
-            context.clip(to: symbolRect, mask: symbol)
-            context.setFillColor(CGColor(gray: 1, alpha: 0.85))
-            context.fill(symbolRect)
-            context.restoreGState()
-        }
-        drawCenteredLabel(title,
-                          fontSize: max(11, min(size.width, size.height) * 0.07),
-                          centerY: size.height / 2 - symbolSide * 0.55,
-                          in: context,
-                          size: size)
-
-        guard let cgImage = context.makeImage() else { return nil }
-        #if canImport(UIKit)
-        return UIImage(cgImage: cgImage)
-        #elseif canImport(AppKit)
-        return NSImage(cgImage: cgImage, size: size)
-        #endif
-    }
-
-    /// Decode the source at ≤12 px on the long edge (the irreversible
-    /// "blur" base). Returns nil for undecodable bytes.
-    private static func tinyDecode(_ data: Data) -> CGImage? {
-        let sourceOpts = [kCGImageSourceShouldCache: false] as CFDictionary
-        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOpts) else { return nil }
-        let thumbOpts: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: obscuredDecodeMaxPixels
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary)
-    }
-
-    /// SF Symbol rendered to a CGImage mask (thread-safe: no lockFocus —
-    /// the MediaStream NSImage.lockFocus lesson).
-    private static func symbolCGImage(named name: String, pointSize: CGFloat) -> CGImage? {
-        #if canImport(UIKit)
-        let config = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .semibold)
-        guard let symbol = UIImage(systemName: name, withConfiguration: config) else { return nil }
-        if let cg = symbol.cgImage { return cg }
-        // Symbol images are vector-backed and may have no CGImage — render
-        // one (UIGraphicsImageRenderer is documented thread-safe).
-        let rendered = UIGraphicsImageRenderer(size: symbol.size).image { _ in
-            symbol.draw(at: .zero)
-        }
-        return rendered.cgImage
-        #elseif canImport(AppKit)
-        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: pointSize, weight: .semibold)) else { return nil }
-        var rect = CGRect(origin: .zero, size: image.size)
-        return image.cgImage(forProposedRect: &rect, context: nil, hints: nil)
-        #endif
-    }
-
-    private static func drawCenteredLabel(_ text: String,
-                                          fontSize: CGFloat,
-                                          centerY: CGFloat,
-                                          in context: CGContext,
-                                          size: CGSize) {
-        let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, fontSize, nil)
-            ?? CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil)
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: CGColor(gray: 1, alpha: 0.85)
-        ]
-        let line = CTLineCreateWithAttributedString(
-            NSAttributedString(string: text, attributes: attributes)
-        )
-        let bounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
-        context.saveGState()
-        context.textPosition = CGPoint(x: (size.width - bounds.width) / 2,
-                                       y: centerY - bounds.height / 2)
-        CTLineDraw(line, context)
-        context.restoreGState()
-    }
 }

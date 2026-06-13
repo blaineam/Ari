@@ -498,6 +498,21 @@ enum AriScreenshotMode {
             || UserDefaults.standard.bool(forKey: "AriScreenshotMode")
     }()
 
+    /// True when the process is hosting an XCTest run. Under XCTest (especially
+    /// on the simulator) the entitlement-/network-dependent launch services —
+    /// CloudKit (CKContainer init traps without the iCloud container
+    /// entitlement), remote-approval monitoring, and notification authorization
+    /// — must be skipped exactly as they are for screenshot builds, or the test
+    /// host crashes during bootstrap before any test runs.
+    static let isRunningTests: Bool = {
+        NSClassFromString("XCTestCase") != nil
+            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }()
+
+    /// Launch must skip entitlement-/network-dependent services for both
+    /// screenshot builds and XCTest hosts.
+    static var skipsLaunchServices: Bool { isActive || isRunningTests }
+
     static var scene: String {
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-AriScreenshotScene"), i + 1 < args.count {

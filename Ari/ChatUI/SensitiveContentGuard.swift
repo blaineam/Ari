@@ -45,6 +45,7 @@
 import SwiftUI
 import Foundation
 import ImageIO
+import MediaStream
 #if canImport(SensitiveContentAnalysis)
 import SensitiveContentAnalysis
 #endif
@@ -246,82 +247,12 @@ struct SystemAdultAgeVerifier: AdultAgeVerifying {
     #endif
 }
 
-// MARK: - Verdict + shield presentation policy (pure, unit-tested)
-
-/// Outcome of analyzing one image.
-enum SensitiveContentVerdict: Equatable, Sendable {
-    /// Analysis ran and the image is fine (or the guard is inactive).
-    case safe
-    /// Analysis ran and flagged the image.
-    case sensitive
-    /// Analysis could NOT run (unreadable data, decrypt failure, SCA
-    /// error). FAIL CLOSED: treated as flagged. Never cached, so a later
-    /// attempt re-runs the analysis.
-    case analysisFailed
-}
-
-/// What the shield overlay should render for a given verdict + policy
-/// state. Pure decision table so the minor/unknown/adult matrix is
-/// unit-testable without SwiftUI.
-enum SensitiveShieldPresentation: Equatable {
-    /// Image shown normally (safe, revealed, or guard inactive/pending).
-    case none
-    /// Blur, "Sensitive Content", NO reveal affordance (verified minor, or
-    /// undetermined where verification can't run — e.g. macOS).
-    case sensitiveNoReveal
-    /// Blur, "Sensitive Content", "Show Anyway" (verified 18+ only).
-    case sensitiveWithReveal
-    /// Blur, "Sensitive Content", "Verify Age to Reveal" (age UNDETERMINED
-    /// and the Declared Age Range request can run — USER QA build 557: an
-    /// adult whose age was never shared was structurally locked out).
-    case sensitiveVerifyAge
-    /// Analysis failed; fail closed with NO reveal (minor/can't verify).
-    case errorNoReveal
-    /// Analysis failed; error-state card with manual reveal (verified 18+).
-    case errorWithReveal
-    /// Analysis failed; fail closed, but the undetermined user may verify.
-    case errorVerifyAge
-
-    var showsRevealButton: Bool {
-        self == .sensitiveWithReveal || self == .errorWithReveal
-    }
-
-    /// "Verify Age to Reveal" affordance — never an actual reveal; it only
-    /// launches the system Declared Age Range sheet. Verified 18+ unlocks
-    /// the normal Show Anyway path; minor/declined/error stays locked.
-    var showsVerifyAgeButton: Bool {
-        self == .sensitiveVerifyAge || self == .errorVerifyAge
-    }
-
-    var isShielded: Bool { self != .none }
-
-    /// THE reveal-policy gate: only a verified-18+ user ever gets a reveal
-    /// affordance. A verified minor gets blur with no way through. An
-    /// UNDETERMINED user gets no reveal either, but — when the platform can
-    /// run the Declared Age Range request — a "Verify Age to Reveal"
-    /// affordance that invokes the system sheet. Errors fail closed.
-    static func decide(
-        verdict: SensitiveContentVerdict?,
-        guardActive: Bool,
-        revealed: Bool,
-        canReveal: Bool,
-        canRequestVerification: Bool = false
-    ) -> SensitiveShieldPresentation {
-        guard guardActive, let verdict else { return .none }
-        switch verdict {
-        case .safe:
-            return .none
-        case .sensitive:
-            if revealed && canReveal { return .none }
-            if canReveal { return .sensitiveWithReveal }
-            return canRequestVerification ? .sensitiveVerifyAge : .sensitiveNoReveal
-        case .analysisFailed:
-            if revealed && canReveal { return .none }
-            if canReveal { return .errorWithReveal }
-            return canRequestVerification ? .errorVerifyAge : .errorNoReveal
-        }
-    }
-}
+// MARK: - Verdict + shield presentation policy
+//
+// `SensitiveContentVerdict` and `SensitiveShieldPresentation` (the pure
+// decision table) now live in the shared MediaStream package
+// (Sources/MediaStream/SensitiveContent.swift) so Enter Space and Ari decide
+// identically. This file consumes them via `import MediaStream`.
 
 // MARK: - Guard center (policy + verdict cache + reveal state)
 
@@ -351,6 +282,12 @@ final class SensitiveMediaGuard: ObservableObject {
     private var inFlight: [String: Task<Bool?, Never>] = [:]
     /// Images the user explicitly revealed via "Show Anyway". Session-only.
     @Published private(set) var revealedKeys: Set<String> = []
+    /// Set by a verified adult's BULK unblock on a conversation / gallery block
+    /// (the shared `sensitiveSurfaceBlock`). Once true, every sensitive item in
+    /// the session reads as revealed so the whole surface un-blurs at once
+    /// (the reported "reveal did not unblur all" fix). Session-only, never
+    /// persisted, and only a verified adult can set it.
+    @Published private(set) var revealedAllInSession = false
     @Published private(set) var ageStatus: AriAgeStatus
     /// Outcome of the most recent verification attempt (drives the settings
     /// alert so failures are never silent). Cleared by the UI.
@@ -399,8 +336,21 @@ final class SensitiveMediaGuard: ObservableObject {
     /// is active AND no verified-adult bypass is in effect. The bypass is
     /// only effective for a VERIFIED adult — minors/unknown users can never
     /// disable the guard, even if the defaults bit were set somehow.
+    ///
+    /// In DEBUG, the conversation force-sensitive test override also keeps the
+    /// guard active (unless a verified adult has the bypass on) so the
+    /// blur-in-place flow can be screenshot-verified on a sim whose system SCA
+    /// policy is off. Inert in release.
     var isGuardActive: Bool {
-        analyzer.isAnalysisActive && !(isAdultBypassEnabled && isAdultVerified)
+        if analyzer.isAnalysisActive && !(isAdultBypassEnabled && isAdultVerified) {
+            return true
+        }
+        #if DEBUG
+        if forceConversationSensitiveForTesting && !(isAdultBypassEnabled && isAdultVerified) {
+            return true
+        }
+        #endif
+        return false
     }
 
     /// Settings: offer the verification row only when not already verified
@@ -429,7 +379,7 @@ final class SensitiveMediaGuard: ObservableObject {
     /// surface keeps the image shielded — and is NOT cached, so a
     /// transient error can't permanently mark an image either way.
     func verdict(forKey key: String,
-                 dataProvider: @escaping @Sendable () async -> Data?) async -> SensitiveContentVerdict {
+                 dataProvider: @escaping @concurrent @Sendable () async -> Data?) async -> SensitiveContentVerdict {
         guard isGuardActive else { return .safe }
         if let cached = verdicts[key] { return cached }
         if let running = inFlight[key] {
@@ -473,7 +423,9 @@ final class SensitiveMediaGuard: ObservableObject {
     /// undetermined users can never reveal a shielded image.
     var canRevealSensitiveContent: Bool { ageStatus.isAdultVerified }
 
-    func isRevealed(_ key: String) -> Bool { revealedKeys.contains(key) }
+    func isRevealed(_ key: String) -> Bool {
+        revealedAllInSession || revealedKeys.contains(key)
+    }
 
     /// No-op unless the user is a verified adult (defense in depth — the
     /// UI never offers the button to anyone else, but even a stray call
@@ -481,6 +433,14 @@ final class SensitiveMediaGuard: ObservableObject {
     func reveal(_ key: String) {
         guard canRevealSensitiveContent else { return }
         revealedKeys.insert(key)
+    }
+
+    /// BULK reveal from a conversation / gallery block: a verified adult's
+    /// single unblock reveals EVERY sensitive item in the session at once.
+    /// Structural no-op for minors / undetermined users.
+    func revealAll() {
+        guard canRevealSensitiveContent else { return }
+        revealedAllInSession = true
     }
 
     // MARK: Age verification
@@ -590,6 +550,19 @@ final class SensitiveMediaGuard: ObservableObject {
     }
 }
 
+// MARK: - SensitiveContentPolicy conformance (shared MediaStream component)
+
+/// Adapts Ari's age-verification guard to the MediaStream `SensitiveContentPolicy`
+/// seam so the shared SwiftUI shield / full-screen block consume the SAME
+/// policy object Enter Space injects. Age verification (Declared Age Range)
+/// stays app-side; only the presentation + decision logic are shared.
+extension SensitiveMediaGuard: SensitiveContentPolicy {
+    /// Maps the protocol's `canReveal` to Ari's verified-adult gate.
+    var canReveal: Bool { canRevealSensitiveContent }
+    /// Maps the protocol's verify-age-from-shield seam to Ari's gate.
+    var canRequestVerificationFromShield: Bool { canRequestAgeVerificationFromShield }
+}
+
 /// Fixed-answer verifier for tests, previews, and inert default instances.
 struct StaticAgeVerifier: AdultAgeVerifying {
     let outcome: AriAgeVerificationOutcome
@@ -598,282 +571,51 @@ struct StaticAgeVerifier: AdultAgeVerifying {
     @MainActor func requestOutcome() async -> AriAgeVerificationOutcome { outcome }
 }
 
-// MARK: - Shield view modifier (blurred interstitial + "Show Anyway")
+// MARK: - Shield view modifiers (shared MediaStream component)
+//
+// Ari's per-image shield and full-conversation block now delegate to the
+// UNIFIED SwiftUI components in MediaStream (sensitiveContentShield /
+// sensitiveSurfaceBlock). The old Ari-local SensitiveContentShieldModifier and
+// ConversationSensitiveShieldModifier (which duplicated the decision table and
+// rendered a separate card) are DELETED — both apps now present identically.
 
 extension View {
-    /// Guards this image view with a sensitive-content interstitial. `key`
-    /// must be stable per image (URL string); `dataProvider` supplies the
+    /// Guards this image view with the shared sensitive-content interstitial.
+    /// `key` must be stable per image (URL string); `dataProvider` supplies the
     /// PLAINTEXT image bytes and only runs when the guard is active.
     func sensitiveContentShield(key: String,
                                 cornerRadius: CGFloat = 20,
                                 dataProvider: @escaping @Sendable () async -> Data?) -> some View {
-        modifier(SensitiveContentShieldModifier(key: key,
-                                                cornerRadius: cornerRadius,
-                                                dataProvider: dataProvider))
-    }
-}
-
-struct SensitiveContentShieldModifier: ViewModifier {
-    let key: String
-    let cornerRadius: CGFloat
-    let dataProvider: @Sendable () async -> Data?
-
-    @ObservedObject private var center = SensitiveMediaGuard.shared
-    @State private var verdict: SensitiveContentVerdict?
-    @State private var isRequestingVerification = false
-    @State private var showVerificationFeedback = false
-
-    private var presentation: SensitiveShieldPresentation {
-        SensitiveShieldPresentation.decide(
-            verdict: verdict,
-            guardActive: center.isGuardActive,
-            revealed: center.isRevealed(key),
-            canReveal: center.canRevealSensitiveContent,
-            canRequestVerification: center.canRequestAgeVerificationFromShield
-        )
+        sensitiveContentShield(key: key,
+                               policy: SensitiveMediaGuard.shared,
+                               cornerRadius: cornerRadius,
+                               compact: false,
+                               dataProvider: dataProvider)
     }
 
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                let presentation = self.presentation
-                if presentation.isShielded {
-                    shield(for: presentation)
-                }
-            }
-            .task(id: TaskKey(key: key, guardActive: center.isGuardActive)) {
-                guard center.isGuardActive else {
-                    verdict = nil
-                    return
-                }
-                verdict = await center.verdict(forKey: key, dataProvider: dataProvider)
-            }
-    }
-
-    /// Blurred interstitial covering the image. The reveal button exists
-    /// ONLY for verified 18+ users (SensitiveShieldPresentation policy);
-    /// analysis failures show an error card and stay closed for everyone
-    /// else.
-    private func shield(for presentation: SensitiveShieldPresentation) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius)
-                .fill(.ultraThinMaterial)
-            VStack(spacing: 6) {
-                Image(systemName: isErrorState(presentation)
-                      ? "exclamationmark.triangle.fill" : "eye.slash.fill")
-                    .font(.title2)
-                    .foregroundColor(.secondary)
-                Text(shieldTitle(for: presentation))
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                if presentation.showsRevealButton {
-                    Button("Show Anyway") {
-                        center.reveal(key)
-                    }
-                    .font(.caption2.weight(.semibold))
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-                if presentation.showsVerifyAgeButton {
-                    // One-line explanation so the locked state isn't
-                    // mysterious (USER QA build 557), then the system
-                    // Declared Age Range sheet. Verified 18+ swaps this
-                    // for the normal "Show Anyway"; minor/declined/error
-                    // stays locked (and failures are never persisted).
-                    Text("Age not verified — verify to enable reveal")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
-                    Button {
-                        requestVerification()
-                    } label: {
-                        if isRequestingVerification {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Text("Verify Age to Reveal")
-                        }
-                    }
-                    .font(.caption2.weight(.semibold))
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(isRequestingVerification)
-                }
-            }
-            .padding(8)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
-        // Swallow taps so the underlying open-preview gesture can't fire
-        // while the interstitial is up.
-        .onTapGesture {}
-        .alert("Age Verification", isPresented: $showVerificationFeedback) {
-            Button("OK") { center.clearVerificationOutcome() }
-        } message: {
-            Text(center.verificationFeedbackMessage ?? "")
-        }
-    }
-
-    /// Launch the system age-range sheet from the blur card. Success flips
-    /// the published ageStatus → the presentation recomputes to the normal
-    /// "Show Anyway" card. Anything else surfaces the same actionable
-    /// feedback messages the settings row uses.
-    private func requestVerification() {
-        guard !isRequestingVerification else { return }
-        isRequestingVerification = true
-        Task {
-            let verified = await center.requestAdultVerification()
-            isRequestingVerification = false
-            if !verified {
-                showVerificationFeedback = center.verificationFeedbackMessage != nil
-            } else {
-                center.clearVerificationOutcome()
-            }
-        }
-    }
-
-    private func isErrorState(_ presentation: SensitiveShieldPresentation) -> Bool {
-        presentation == .errorWithReveal || presentation == .errorNoReveal
-            || presentation == .errorVerifyAge
-    }
-
-    private func shieldTitle(for presentation: SensitiveShieldPresentation) -> String {
-        isErrorState(presentation) ? "Couldn't Check Image" : "Sensitive Content"
-    }
-
-    /// Re-runs the analysis task when the key OR the guard policy changes
-    /// (e.g. the user toggles the 18+ bypass while this view is visible).
-    private struct TaskKey: Equatable, Hashable {
-        let key: String
-        let guardActive: Bool
-    }
-}
-
-// MARK: - Conversation-level shield (USER QA build 558 — ari.guards.convo-force-close)
-
-extension View {
-    /// Blurs an entire OPEN conversation in place when it is flagged
-    /// sensitive and the viewer can't reveal — instead of force-closing it
-    /// (the pre-558 bug, where a private conversation popped back to a
-    /// regular one when the user's age was undetermined). `flaggedSensitive`
-    /// is true when any media in the conversation analyzed sensitive.
+    /// Full-screen conversation block (USER QA build 558 — convo-force-close /
+    /// convo-blur-cohesion). Delegates to the shared `sensitiveSurfaceBlock`,
+    /// which covers the FULL screen (under nav + input) and stays put with no
+    /// auto-dismiss; a verified adult's single reveal bulk-unblocks the whole
+    /// conversation. `flaggedSensitive` is true when any media analyzed
+    /// sensitive (or the debug override is set).
+    @MainActor
     func conversationSensitiveShield(conversationID: UUID,
                                      flaggedSensitive: Bool) -> some View {
-        modifier(ConversationSensitiveShieldModifier(
-            conversationID: conversationID,
-            flaggedSensitive: flaggedSensitive
-        ))
-    }
-}
-
-struct ConversationSensitiveShieldModifier: ViewModifier {
-    let conversationID: UUID
-    let flaggedSensitive: Bool
-
-    @ObservedObject private var center = SensitiveMediaGuard.shared
-    @State private var isRequestingVerification = false
-    @State private var showVerificationFeedback = false
-
-    private var presentation: SensitiveShieldPresentation {
-        center.conversationPresentation(
-            conversationID: conversationID,
-            flaggedSensitive: flaggedSensitive
+        // Honor Ari's #if DEBUG force-sensitive override exactly as the old
+        // conversationPresentation did, so the iOS-sim blur-in-place flow stays
+        // deterministic.
+        let center = SensitiveMediaGuard.shared
+        #if DEBUG
+        let flagged = flaggedSensitive || center.forceConversationSensitiveForTesting
+        #else
+        let flagged = flaggedSensitive
+        #endif
+        return sensitiveSurfaceBlock(
+            blockKey: center.conversationShieldKey(conversationID),
+            policy: center,
+            flaggedSensitive: flagged
         )
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .overlay {
-                let presentation = self.presentation
-                if presentation.isShielded {
-                    shield(for: presentation)
-                        .transition(.opacity)
-                }
-            }
-            .animation(.easeInOut(duration: 0.2), value: presentation)
-    }
-
-    private var key: String { center.conversationShieldKey(conversationID) }
-
-    /// Full-area blurred interstitial. The conversation view STAYS on screen
-    /// (no navigation pop). Verified adults get "Show Anyway"; an undetermined
-    /// adult gets "Verify Age to Reveal"; a verified minor gets blur with no
-    /// way through. Auto-unblur for a verified adult with the bypass on is
-    /// handled upstream by `isGuardActive` (the guard goes inactive, so the
-    /// presentation is `.none`).
-    private func shield(for presentation: SensitiveShieldPresentation) -> some View {
-        ZStack {
-            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
-            VStack(spacing: 12) {
-                Image(systemName: "eye.slash.fill")
-                    .font(.largeTitle)
-                    .foregroundColor(.secondary)
-                Text("Sensitive Content")
-                    .font(.headline)
-                Text(explanation(for: presentation))
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-                if presentation.showsRevealButton {
-                    Button {
-                        center.reveal(key)
-                    } label: {
-                        Label("Reveal", systemImage: "eye.fill")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                }
-                if presentation.showsVerifyAgeButton {
-                    Button {
-                        requestVerification()
-                    } label: {
-                        if isRequestingVerification {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Label("Verify Your Age in Settings", systemImage: "person.badge.shield.checkmark")
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                    .disabled(isRequestingVerification)
-                }
-            }
-            .padding(20)
-        }
-        // Swallow taps so the (blurred) conversation underneath can't be
-        // interacted with while shielded.
-        .contentShape(Rectangle())
-        .onTapGesture {}
-        .alert("Age Verification", isPresented: $showVerificationFeedback) {
-            Button("OK") { center.clearVerificationOutcome() }
-        } message: {
-            Text(center.verificationFeedbackMessage ?? "")
-        }
-    }
-
-    private func explanation(for presentation: SensitiveShieldPresentation) -> String {
-        if presentation.showsRevealButton {
-            return "This conversation contains sensitive content. Tap Reveal to view it."
-        }
-        if presentation.showsVerifyAgeButton {
-            return "Blurred: sensitive content. Verify your age in Settings to reveal it."
-        }
-        // Verified minor (or platform can't verify): blur with no way through.
-        return "This conversation contains sensitive content and can't be revealed on this account."
-    }
-
-    private func requestVerification() {
-        guard !isRequestingVerification else { return }
-        isRequestingVerification = true
-        Task {
-            let verified = await center.requestAdultVerification()
-            isRequestingVerification = false
-            if !verified {
-                showVerificationFeedback = center.verificationFeedbackMessage != nil
-            } else {
-                center.clearVerificationOutcome()
-            }
-        }
     }
 }
 

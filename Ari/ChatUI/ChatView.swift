@@ -15153,16 +15153,50 @@ struct MediaGallerySheetModifier: ViewModifier {
     @StateObject private var windowManager = MediaGalleryWindowManager()
     #endif
 
+    /// Stable bulk-block key for the open conversation's gallery (distinct
+    /// namespace from per-item / conversation keys so revealing the bulk block
+    /// doesn't collide with anything else).
+    @MainActor
+    private var galleryBulkBlockKey: String {
+        "gallery-bulk:\(chatModel.current?.id.uuidString ?? "none")"
+    }
+
+    /// True when enough of the open gallery's items have already analyzed
+    /// sensitive to warrant ONE bulk block instead of per-item shields (shared
+    /// SensitiveBulkPolicy threshold). Cache-read only — never triggers
+    /// analysis; flips on as items scroll into view and get analyzed.
+    @MainActor
+    private var galleryShouldBulkBlock: Bool {
+        guard sensitiveGuard.isGuardActive, let conversation = chatModel.current else { return false }
+        let keys = buildMediaItems(for: conversation).compactMap {
+            ($0 as? SensitiveGuardedMediaItem)?.shieldKey
+        }
+        let sensitiveCount = keys.filter { sensitiveGuard.anySensitive(in: [$0]) }.count
+        return SensitiveBulkPolicy.shouldBulkBlock(sensitiveCount: sensitiveCount,
+                                                   totalCount: keys.count)
+    }
+
     func body(content: Content) -> some View {
         #if os(iOS)
         content
             .fullScreenCover(isPresented: $showingMediaGallery) {
                 PrivacyBlurWrapper {
                     galleryContent
+                        // GALLERY BULK-BLOCK (shared MediaStream policy): when a
+                        // non-trivial fraction of the open gallery's items are
+                        // sensitive, cover the WHOLE gallery with one block; a
+                        // verified adult's single Reveal bulk-reveals every item
+                        // (one block key), minors never get bulk reveal.
+                        .sensitiveSurfaceBlock(
+                            blockKey: galleryBulkBlockKey,
+                            policy: sensitiveGuard,
+                            flaggedSensitive: galleryShouldBulkBlock
+                        )
                         // Force rebuild when showMediaGrid changes, and when a
-                        // verified adult reveals a shielded item (the guarded
-                        // items must re-load to serve the real pixels).
-                        .id("\(showMediaGrid)-\(sensitiveGuard.revealedKeys.count)")
+                        // verified adult reveals a shielded item — per-item OR
+                        // the bulk "Reveal All" (the guarded items must re-load
+                        // to serve the real pixels).
+                        .id("\(showMediaGrid)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)")
                 }
             }
         #else

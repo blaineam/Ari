@@ -275,12 +275,14 @@ struct AriApp: App {
         // Track app launch for rating prompt
         AppStoreRatingManager.shared.incrementLaunchCount()
 
-        // Screenshot builds run unsigned with no iCloud/push entitlements. Skip every
-        // entitlement- or network-dependent service below — CloudKit (CKContainer init
-        // traps without the iCloud container entitlement), remote approval monitoring,
-        // and notification authorization (which pops a permission alert over the UI).
-        // The demo UI never needs any of them.
-        if AriScreenshotMode.isActive { return }
+        // Screenshot builds (and XCTest hosts) run with no iCloud/push entitlements
+        // wired up. Skip every entitlement- or network-dependent service below —
+        // CloudKit (CKContainer init traps without the iCloud container entitlement),
+        // remote approval monitoring, and notification authorization (which pops a
+        // permission alert over the UI). The demo UI / test host never needs any of
+        // them, and on the simulator the CloudKit init otherwise SIGTRAPs the test
+        // host during bootstrap before any test can run.
+        if AriScreenshotMode.skipsLaunchServices { return }
 
         #if os(macOS)
         // Initialize notification manager (sets UNUserNotificationCenter delegate) and

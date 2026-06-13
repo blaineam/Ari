@@ -20,6 +20,7 @@
 //
 
 import XCTest
+import MediaStream
 @testable import Ari
 
 // MARK: - Mocks

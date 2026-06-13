@@ -4,4 +4,7 @@
    <FileRef
       location = "self:">
    </FileRef>
+   <FileRef
+      location = "absolute:/Users/me/Documents/mine/Personal/Apps/Libraries/MediaStream">
+   </FileRef>
 </Workspace>
