@@ -279,6 +279,13 @@ struct SystemAdultAgeVerifier: AdultAgeVerifying {
 @MainActor
 final class SensitiveMediaGuard: ObservableObject {
 
+    /// Device-log channel for the gallery shield decision (build 565 root-cause
+    /// instrumentation). `log show --predicate 'subsystem == "com.blaineam.Ari"
+    /// && category == "sca"'` reveals, on the real device, WHY a user gets
+    /// `.sensitiveNoReveal` vs `.sensitiveVerifyAge`: the resolved ageStatus,
+    /// canReveal, the undetermined+verifiable flag, and verifier availability.
+    static let scaLogger = os.Logger(subsystem: "com.blaineam.Ari", category: "sca")
+
     /// Swappable for unit tests; production only reads it.
     static var shared = SensitiveMediaGuard.makeDefault()
 
@@ -404,6 +411,25 @@ final class SensitiveMediaGuard: ObservableObject {
     /// to a known minor.
     var canRequestAgeVerificationFromShield: Bool {
         ageStatus == .undetermined && ageVerifier.isAvailable
+    }
+
+    /// Whether the Declared Age Range verifier reports itself runnable on this
+    /// device — so the gallery host can choose between the in-app
+    /// "Verify Age to Reveal" affordance and the Settings fallback rather than
+    /// leaving an adult with a silent dead-end blur.
+    var isAgeVerifierAvailable: Bool { ageVerifier.isAvailable }
+
+    /// Root-cause instrumentation (build 565): record exactly why the gallery
+    /// shield resolved to the presentation it did, so a device `log show` proves
+    /// whether an undetermined adult lands on `.sensitiveVerifyAge` (button) or
+    /// `.sensitiveNoReveal` (the reported dead-end blur), and whether the real
+    /// Declared-Age-Range verifier is available on the device.
+    func logShieldDecision(key: String,
+                           verdict: SensitiveContentVerdict,
+                           presentation: SensitiveShieldPresentation) {
+        Self.scaLogger.notice(
+            "🛡️ [sca] gallery shield key=\(key, privacy: .public) verdict=\(String(describing: verdict), privacy: .public) ageStatus=\(self.ageStatus.rawValue, privacy: .public) isAdultVerified=\(self.isAdultVerified, privacy: .public) canReveal=\(self.canRevealSensitiveContent, privacy: .public) canRequestVerification=\(self.canRequestAgeVerificationFromShield, privacy: .public) verifierAvailable=\(self.isAgeVerifierAvailable, privacy: .public) → \(String(describing: presentation), privacy: .public)"
+        )
     }
 
     // MARK: Verdicts (analyze-once per session, failures fail CLOSED, not cached)

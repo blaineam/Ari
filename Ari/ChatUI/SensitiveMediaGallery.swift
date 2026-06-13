@@ -159,12 +159,15 @@ struct SensitiveGuardedMediaItem: MediaItem {
     private func shieldPresentation() async -> SensitiveShieldPresentation {
         let verdict = await center.verdict(forKey: shieldKey, dataProvider: dataProvider)
         return await MainActor.run {
-            SensitiveShieldPresentation.decide(
+            let presentation = SensitiveShieldPresentation.decide(
                 verdict: verdict,
                 guardActive: center.isGuardActive,
                 revealed: center.isRevealed(shieldKey),
-                canReveal: center.canRevealSensitiveContent
+                canReveal: center.canRevealSensitiveContent,
+                canRequestVerification: center.canRequestAgeVerificationFromShield
             )
+            center.logShieldDecision(key: shieldKey, verdict: verdict, presentation: presentation)
+            return presentation
         }
     }
 

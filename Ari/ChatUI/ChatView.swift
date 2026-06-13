@@ -15215,7 +15215,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                         // verified adult reveals a shielded item — per-item OR
                         // the bulk "Reveal All" (the guarded items must re-load
                         // to serve the real pixels).
-                        .id("\(showMediaGrid)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)")
+                        .id("\(showMediaGrid)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)-\(sensitiveGuard.ageStatus.rawValue)")
                 }
             }
         #else
@@ -15340,7 +15340,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                 // index can never outlive a shrink of the item list — and when
                 // a verified adult reveals a shielded item, so the guarded
                 // items re-load with the real pixels.
-                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)")
+                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)-\(sensitiveGuard.ageStatus.rawValue)")
             }
             #else
             // macOS: No NavigationStack - window has native controls, grid uses overlay toolbar
@@ -15412,7 +15412,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                 // index can never outlive a shrink of the item list — and when
                 // a verified adult reveals a shielded item, so the guarded
                 // items re-load with the real pixels.
-                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)")
+                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)-\(sensitiveGuard.ageStatus.rawValue)")
             }
             #endif
             } else {
@@ -15454,17 +15454,38 @@ struct MediaGallerySheetModifier: ViewModifier {
     /// them anyway (defense in depth). Reveals are per-item and session-only.
     @MainActor
     private func sensitiveRevealActions(for mediaItems: [any MediaItem]) -> [MediaGalleryAction] {
-        guard SensitiveGalleryPolicy.offersRevealAction(center: sensitiveGuard) else { return [] }
         let center = sensitiveGuard
-        return [
-            MediaGalleryAction(icon: "eye") { index in
-                guard index >= 0, index < mediaItems.count,
-                      let guarded = mediaItems[index] as? SensitiveGuardedMediaItem else { return }
-                Task { @MainActor in
-                    center.reveal(guarded.shieldKey)
+        guard center.isGuardActive else { return [] }
+        // Verified adult → the per-item "Show Anyway" reveal ("eye").
+        if SensitiveGalleryPolicy.offersRevealAction(center: center) {
+            return [
+                MediaGalleryAction(icon: "eye") { index in
+                    guard index >= 0, index < mediaItems.count,
+                          let guarded = mediaItems[index] as? SensitiveGuardedMediaItem else { return }
+                    Task { @MainActor in
+                        center.reveal(guarded.shieldKey)
+                    }
                 }
-            }
-        ]
+            ]
+        }
+        // UNVERIFIED-but-VERIFIABLE adult (age undetermined + verifier available)
+        // → "Verify Age to Reveal" (build 565). Previously this case had NO
+        // toolbar affordance at all — the gallery grid/slideshow showed a baked
+        // blur with no reveal AND no verify button (the reported dead-end). The
+        // toolbar action runs the SAME Declared Age Range request the Settings
+        // "Verify Age (18+)" row uses; on a verified-18+ result the whole session
+        // reveals (revealAll) and the gallery rebuilds (its .id keys on ageStatus).
+        if center.canRequestAgeVerificationFromShield {
+            return [
+                MediaGalleryAction(icon: "person.badge.shield.checkmark") { _ in
+                    Task { @MainActor in
+                        let verified = await center.requestAdultVerification()
+                        if verified { center.revealAll() }
+                    }
+                }
+            ]
+        }
+        return []
     }
 
     // Build media items directly to ensure videos are included.

@@ -340,6 +340,24 @@ final class SensitiveContentGuardTests: XCTestCase {
                       "failures are never persisted; the undetermined user may retry")
     }
 
+    /// The SensitiveContentPolicy seam (`canRequestVerificationFromShield`) MUST
+    /// forward the undetermined+verifiable capability so the shared gallery /
+    /// slideshow / bulk shields offer the verify-age button. (Enter Space had
+    /// this hard-wired false — the cross-app build-565/861 root cause.)
+    func testPolicySeamForwardsVerifyAgeCapabilityAndDecidesVerifyAge() {
+        let center = makeGuard() // undetermined + verifier available
+        XCTAssertTrue(center.canRequestVerificationFromShield,
+                      "policy seam must forward the verify-age capability to the shared shields")
+        XCTAssertTrue(center.isAgeVerifierAvailable)
+        let p = SensitiveShieldPresentation.decide(
+            verdict: .sensitive, guardActive: true, revealed: false,
+            canReveal: center.canReveal,
+            canRequestVerification: center.canRequestVerificationFromShield)
+        XCTAssertEqual(p, .sensitiveVerifyAge)
+        XCTAssertTrue(p.showsVerifyAgeButton)
+        XCTAssertFalse(p.showsRevealButton)
+    }
+
     func testShieldPresentationHiddenWhenGuardInactiveOrPendingOrSafe() {
         XCTAssertEqual(
             SensitiveShieldPresentation.decide(verdict: .sensitive, guardActive: false,

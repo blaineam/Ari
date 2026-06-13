@@ -1,6 +1,36 @@
 Ari Changelog
 =============
 
+v5.6.3 (build 565, 2026-06-13)
+--------------------
+Sensitive content: undetermined-age users can now reveal blurred gallery media
+* ROOT CAUSE (ari.guards.media-stream-bypass): a blurred sensitive item in the
+  gallery showed a dead-end — NO "Show Anyway" AND no "Verify Age to Reveal"
+  button — for an adult whose age was UNDETERMINED but who CAN run Apple's
+  Declared Age Range check. The shared shield decision table already had a
+  `.sensitiveVerifyAge` state, but the gallery/slideshow surfaces only ever
+  offered the reveal toolbar action to ALREADY-verified adults; an undetermined
+  user got neither affordance and fell to the buttonless `.sensitiveNoReveal`.
+  The prior unification "proved" reveal by STUBBING a verified adult, so this
+  undetermined path was never exercised.
+* FIX: the gallery grid + full-screen slideshow now surface a "Verify Age to
+  Reveal" affordance (and the gallery bulk-block its prominent verify button)
+  whenever the age is undetermined and Apple's check can run. Tapping it runs
+  the SAME Declared Age Range request the Settings "Verify Age (18+)" row uses;
+  on a verified-18+ result the whole session's reveal capability flips on (the
+  shared sensitiveSurfaceBlock now calls revealAll() on success) and the gallery
+  rebuilds so the now-verified user sees the real pixels immediately — no second
+  "Reveal All" tap. A determined minor still gets the blur with no way through.
+* INSTRUMENTATION: added os.Logger (subsystem com.blaineam.Ari, category sca) at
+  the gallery shield decision so a device `log show` proves, on real hardware,
+  whether an undetermined adult lands on `.sensitiveVerifyAge` (button) vs
+  `.sensitiveNoReveal` (dead-end) and whether the age verifier is available.
+* PROOF: a new AriUITests XCUITest drives the REAL gallery on the simulator with
+  the undetermined-age launch args — it screenshots the blur WITH the verify
+  button, taps it, and screenshots the revealed numbered images; plus the
+  determined-minor no-button case. Shared decision + policy-wiring unit tests
+  added in MediaStream and AriTests.
+
 v5.6.2 (build 564, 2026-06-13)
 --------------------
 Sensitive content: keep the top nav buttons tappable under the full-screen cover
