@@ -732,6 +732,10 @@ struct ChatView: View {
     @ObservedObject var bot: Bot
     @StateObject var remoteCodeSessionMonitor = RemoteCodeSessionMonitor()
     @Environment(\.scenePhase) private var scenePhase
+    // Conversation-level sensitive shield (ari.guards.convo-force-close):
+    // observed so the blur recomputes as media is analyzed, the user reveals,
+    // or age verification lands.
+    @ObservedObject private var sensitiveGuard = SensitiveMediaGuard.shared
 
     init(_ bot: Bot) {
         self.bot = bot
@@ -1031,7 +1035,17 @@ struct ChatView: View {
                 #else
                 VStack(spacing: 0) {
                     headerView.zIndex(2.0)
-                    messagesScrollView.zIndex(1.0)
+                    messagesScrollView
+                        // ari.guards.convo-force-close: a private conversation
+                        // with sensitive content used to FORCE-CLOSE on open
+                        // when the viewer's age was undetermined. Instead, blur
+                        // the transcript IN PLACE (header/input stay usable) and
+                        // offer an age-gated reveal — never pop navigation.
+                        .conversationSensitiveShield(
+                            conversationID: chatModel.current?.id ?? UUID(),
+                            flaggedSensitive: currentConversationFlaggedSensitive
+                        )
+                        .zIndex(1.0)
                     if shouldShowSuggestedPrompts {
                         suggestedPromptsView.zIndex(1.0)
                     }
@@ -1088,6 +1102,15 @@ struct ChatView: View {
                     }
                 }
             }
+
+            #if DEBUG
+            // QA hook (ari.guards.convo-force-close): -AriForceSensitiveConvo
+            // stubs the analyzer verdict so the iOS sim can verify the
+            // blur-in-place flow without real sensitive media. Inert in release.
+            if ProcessInfo.processInfo.arguments.contains("-AriForceSensitiveConvo") {
+                SensitiveMediaGuard.shared.forceConversationSensitiveForTesting = true
+            }
+            #endif
 
             // ChatModel loads automatically in init, don't reload here
             setupInitialState()
@@ -6384,6 +6407,39 @@ struct ChatView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
     
+    // MARK: - Conversation-level sensitive shield (ari.guards.convo-force-close)
+
+    /// Image shield keys for every image in the open conversation. Used to
+    /// decide whether to blur the WHOLE conversation in place (never close).
+    private func currentConversationImageKeys() -> [String] {
+        guard let conversation = chatModel.current else { return [] }
+        var keys: [String] = []
+        for message in conversation.messages {
+            if let imageFilename = message.imageFilename {
+                keys.append(AriMessageMediaItem(
+                    filename: imageFilename, isPrivate: conversation.isPrivate, isUserImage: false
+                ).sensitiveShieldKey)
+            }
+            if let userImageFilename = message.userImageFilename {
+                keys.append(AriMessageMediaItem(
+                    filename: userImageFilename, isPrivate: conversation.isPrivate, isUserImage: true
+                ).sensitiveShieldKey)
+            }
+            for imgFilename in message.userImageFilenames ?? [] {
+                keys.append(AriMessageMediaItem(
+                    filename: imgFilename, isPrivate: conversation.isPrivate, isUserImage: true
+                ).sensitiveShieldKey)
+            }
+        }
+        return keys
+    }
+
+    /// True when any analyzed image in the open conversation is sensitive
+    /// (cache read; per-image shields drive the analysis as media renders).
+    private var currentConversationFlaggedSensitive: Bool {
+        sensitiveGuard.anySensitive(in: currentConversationImageKeys())
+    }
+
     private func setupInitialState() {
         selectedConversation = chatModel.current
         updateSuggestedPrompts()

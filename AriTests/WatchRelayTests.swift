@@ -104,6 +104,22 @@ final class WatchRelayFramingTests: XCTestCase {
         XCTAssertEqual(parsed?.defaultModelID, "local::Qwen3-4B")
     }
 
+    // ari.watch.image-gen: the phone tells the watch whether an image
+    // provider is configured so the watch hides its generate-image button
+    // when it could only fail.
+    func testModelListReplyCarriesCanGenerateImages() {
+        let yes = WatchModelListMessage.reply(models: [], defaultModelID: nil, canGenerateImages: true)
+        XCTAssertEqual(WatchModelListMessage.parseReply(yes)?.canGenerateImages, true)
+
+        let no = WatchModelListMessage.reply(models: [], defaultModelID: nil, canGenerateImages: false)
+        XCTAssertEqual(WatchModelListMessage.parseReply(no)?.canGenerateImages, false)
+
+        // Pre-558 phone (key absent) → defaults to false so the watch hides
+        // the button rather than offering one that can only fail.
+        let legacy: [String: Any] = ["t": "modelList", "ms": []]
+        XCTAssertEqual(WatchModelListMessage.parseReply(legacy)?.canGenerateImages, false)
+    }
+
     func testModelListReplyToleratesEmptyAndMalformedPayloads() {
         let empty = WatchModelListMessage.reply(models: [], defaultModelID: nil)
         let parsedEmpty = WatchModelListMessage.parseReply(empty)

@@ -65,6 +65,9 @@ enum WatchRelayKey {
     static let modelInfoID = "id"
     static let modelInfoName = "n"
     static let wantsImage = "im"
+    /// Model-list reply: the phone has at least one configured image
+    /// provider, so watch image requests can actually succeed.
+    static let canGenerateImages = "img"
 }
 
 enum WatchRelayMessageType {
@@ -224,12 +227,17 @@ enum WatchModelListMessage {
         message[WatchRelayKey.type] as? String == WatchRelayMessageType.modelListRequest
     }
 
-    static func reply(models: [WatchRelayModelInfo], defaultModelID: String?) -> [String: Any] {
+    static func reply(
+        models: [WatchRelayModelInfo],
+        defaultModelID: String?,
+        canGenerateImages: Bool = false
+    ) -> [String: Any] {
         var dict: [String: Any] = [
             WatchRelayKey.type: WatchRelayMessageType.modelList,
             WatchRelayKey.models: models.map {
                 [WatchRelayKey.modelInfoID: $0.id, WatchRelayKey.modelInfoName: $0.displayName]
-            }
+            },
+            WatchRelayKey.canGenerateImages: canGenerateImages
         ]
         if let defaultModelID {
             dict[WatchRelayKey.defaultModelID] = defaultModelID
@@ -239,7 +247,7 @@ enum WatchModelListMessage {
 
     static func parseReply(
         _ reply: [String: Any]
-    ) -> (models: [WatchRelayModelInfo], defaultModelID: String?)? {
+    ) -> (models: [WatchRelayModelInfo], defaultModelID: String?, canGenerateImages: Bool)? {
         guard reply[WatchRelayKey.type] as? String == WatchRelayMessageType.modelList,
               let rawModels = reply[WatchRelayKey.models] as? [[String: Any]] else {
             return nil
@@ -251,7 +259,13 @@ enum WatchModelListMessage {
             }
             return WatchRelayModelInfo(id: id, displayName: name)
         }
-        return (models, reply[WatchRelayKey.defaultModelID] as? String)
+        // Missing key (pre-558 phone) → false: the watch then hides its
+        // image button rather than offering one that can only fail.
+        return (
+            models,
+            reply[WatchRelayKey.defaultModelID] as? String,
+            reply[WatchRelayKey.canGenerateImages] as? Bool ?? false
+        )
     }
 }
 

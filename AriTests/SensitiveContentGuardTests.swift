@@ -146,6 +146,82 @@ final class SensitiveContentGuardTests: XCTestCase {
                        "reveal() must be a no-op while age is undetermined")
     }
 
+    // MARK: Conversation-level shield (ari.guards.convo-force-close)
+    // A flagged private conversation must BLUR IN PLACE, never force-close.
+
+    private let convoID = UUID()
+
+    func testFlaggedConversationBlursForUndeterminedUserWithVerifyAffordance() {
+        let center = makeGuard() // undetermined, verification available
+        let presentation = center.conversationPresentation(
+            conversationID: convoID, flaggedSensitive: true)
+        // Blurred in place (shielded) with a "Verify Age" path — NOT closed.
+        XCTAssertTrue(presentation.isShielded)
+        XCTAssertEqual(presentation, .sensitiveVerifyAge)
+        XCTAssertFalse(presentation.showsRevealButton)
+        XCTAssertTrue(presentation.showsVerifyAgeButton)
+    }
+
+    func testFlaggedConversationOffersRevealToVerifiedAdult() async {
+        let center = await makeVerifiedGuard(.verifiedAdult)
+        let presentation = center.conversationPresentation(
+            conversationID: convoID, flaggedSensitive: true)
+        XCTAssertEqual(presentation, .sensitiveWithReveal)
+        XCTAssertTrue(presentation.showsRevealButton)
+    }
+
+    func testVerifiedAdultRevealUnblursConversation() async {
+        let center = await makeVerifiedGuard(.verifiedAdult)
+        center.reveal(center.conversationShieldKey(convoID))
+        let presentation = center.conversationPresentation(
+            conversationID: convoID, flaggedSensitive: true)
+        XCTAssertEqual(presentation, .none, "Revealed conversation shows unblurred")
+        XCTAssertFalse(presentation.isShielded)
+    }
+
+    func testFlaggedConversationBlursMinorWithNoReveal() async {
+        let center = await makeVerifiedGuard(.notAdult)
+        let presentation = center.conversationPresentation(
+            conversationID: convoID, flaggedSensitive: true)
+        XCTAssertEqual(presentation, .sensitiveNoReveal)
+        XCTAssertFalse(presentation.showsRevealButton)
+        XCTAssertFalse(presentation.showsVerifyAgeButton)
+    }
+
+    func testUnflaggedConversationIsNeverShielded() {
+        let center = makeGuard()
+        XCTAssertEqual(
+            center.conversationPresentation(conversationID: convoID, flaggedSensitive: false),
+            .none)
+    }
+
+    func testVerifiedAdultBypassAutoUnblursConversation() async {
+        let center = await makeVerifiedGuard(.verifiedAdult)
+        center.setAdultBypassEnabled(true)
+        // Bypass makes the guard inactive → the whole conversation is unblurred.
+        XCTAssertFalse(center.isGuardActive)
+        XCTAssertEqual(
+            center.conversationPresentation(conversationID: convoID, flaggedSensitive: true),
+            .none)
+    }
+
+    func testConversationShieldInactiveWhenSystemPolicyDisabled() {
+        analyzer.isAnalysisActive = false
+        let center = makeGuard()
+        XCTAssertEqual(
+            center.conversationPresentation(conversationID: convoID, flaggedSensitive: true),
+            .none)
+    }
+
+    func testAnySensitiveReadsCacheOnly() async {
+        let center = makeGuard()
+        XCTAssertFalse(center.anySensitive(in: ["nsfw"]),
+                       "No verdict cached yet → not flagged")
+        _ = await center.verdict(forKey: "nsfw", dataProvider: provider("nsfw"))
+        XCTAssertTrue(center.anySensitive(in: ["nsfw", "other"]))
+        XCTAssertFalse(center.anySensitive(in: ["other"]))
+    }
+
     // MARK: Shield presentation matrix (pure policy: adult / minor / unknown)
 
     func testShieldPresentationMatrixForSensitiveVerdict() {

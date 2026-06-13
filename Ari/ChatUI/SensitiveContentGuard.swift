@@ -528,6 +528,66 @@ final class SensitiveMediaGuard: ObservableObject {
     func clearVerificationOutcome() {
         lastVerificationOutcome = nil
     }
+
+    // MARK: Conversation-level shield (USER QA build 558 — ari.guards.convo-force-close)
+
+    /// Debug / UI-test override forcing the open conversation to read as
+    /// sensitive WITHOUT running SCA on real media — lets the iOS sim verify
+    /// the blur-in-place flow deterministically. Inert in release builds.
+    #if DEBUG
+    @Published var forceConversationSensitiveForTesting = false
+    #endif
+
+    /// Stable shield key for a whole conversation (distinct namespace from
+    /// per-image keys so a revealed conversation and a revealed image never
+    /// collide).
+    func conversationShieldKey(_ conversationID: UUID) -> String {
+        "conversation:\(conversationID.uuidString)"
+    }
+
+    /// True when ANY of `keys` has ALREADY been analyzed as `.sensitive`
+    /// (cache read only — never triggers analysis). The conversation-level
+    /// shield uses this to decide whether to blur the whole conversation;
+    /// the per-image shields keep analyzing media as it scrolls into view,
+    /// so this flips on as soon as the first sensitive item is seen.
+    func anySensitive(in keys: [String]) -> Bool {
+        keys.contains { verdicts[$0] == .sensitive }
+    }
+
+    /// How a flagged conversation should be presented. Pre-558 a private
+    /// conversation that contained sensitive content FORCE-CLOSED on open
+    /// (navigation popped back to a regular conversation) when the user's age
+    /// was undetermined. The required behavior: NEVER close — blur the
+    /// conversation IN PLACE with an explanation, give a verified adult an
+    /// unblur, and an undetermined adult a "Verify Age" affordance. A revealed
+    /// (or bypass-enabled verified) adult sees `.none`.
+    ///
+    /// `flaggedSensitive` is supplied by the caller (true when any media in
+    /// the conversation analyzed sensitive, or the debug override is set).
+    func conversationPresentation(
+        conversationID: UUID,
+        flaggedSensitive: Bool
+    ) -> SensitiveShieldPresentation {
+        #if DEBUG
+        let forced = forceConversationSensitiveForTesting
+        let flagged = flaggedSensitive || forced
+        // The debug override also forces the guard active so the blur-in-place
+        // flow is verifiable even when the sim's SCA policy is off.
+        let active = isGuardActive || (forced && !(isAdultBypassEnabled && isAdultVerified))
+        #else
+        let flagged = flaggedSensitive
+        let active = isGuardActive
+        #endif
+        guard active, flagged else { return .none }
+        let key = conversationShieldKey(conversationID)
+        return SensitiveShieldPresentation.decide(
+            verdict: .sensitive,
+            guardActive: active,
+            revealed: isRevealed(key),
+            canReveal: canRevealSensitiveContent,
+            canRequestVerification: canRequestAgeVerificationFromShield
+        )
+    }
 }
 
 /// Fixed-answer verifier for tests, previews, and inert default instances.
@@ -685,6 +745,135 @@ struct SensitiveContentShieldModifier: ViewModifier {
     private struct TaskKey: Equatable, Hashable {
         let key: String
         let guardActive: Bool
+    }
+}
+
+// MARK: - Conversation-level shield (USER QA build 558 — ari.guards.convo-force-close)
+
+extension View {
+    /// Blurs an entire OPEN conversation in place when it is flagged
+    /// sensitive and the viewer can't reveal — instead of force-closing it
+    /// (the pre-558 bug, where a private conversation popped back to a
+    /// regular one when the user's age was undetermined). `flaggedSensitive`
+    /// is true when any media in the conversation analyzed sensitive.
+    func conversationSensitiveShield(conversationID: UUID,
+                                     flaggedSensitive: Bool) -> some View {
+        modifier(ConversationSensitiveShieldModifier(
+            conversationID: conversationID,
+            flaggedSensitive: flaggedSensitive
+        ))
+    }
+}
+
+struct ConversationSensitiveShieldModifier: ViewModifier {
+    let conversationID: UUID
+    let flaggedSensitive: Bool
+
+    @ObservedObject private var center = SensitiveMediaGuard.shared
+    @State private var isRequestingVerification = false
+    @State private var showVerificationFeedback = false
+
+    private var presentation: SensitiveShieldPresentation {
+        center.conversationPresentation(
+            conversationID: conversationID,
+            flaggedSensitive: flaggedSensitive
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                let presentation = self.presentation
+                if presentation.isShielded {
+                    shield(for: presentation)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: presentation)
+    }
+
+    private var key: String { center.conversationShieldKey(conversationID) }
+
+    /// Full-area blurred interstitial. The conversation view STAYS on screen
+    /// (no navigation pop). Verified adults get "Show Anyway"; an undetermined
+    /// adult gets "Verify Age to Reveal"; a verified minor gets blur with no
+    /// way through. Auto-unblur for a verified adult with the bypass on is
+    /// handled upstream by `isGuardActive` (the guard goes inactive, so the
+    /// presentation is `.none`).
+    private func shield(for presentation: SensitiveShieldPresentation) -> some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
+            VStack(spacing: 12) {
+                Image(systemName: "eye.slash.fill")
+                    .font(.largeTitle)
+                    .foregroundColor(.secondary)
+                Text("Sensitive Content")
+                    .font(.headline)
+                Text(explanation(for: presentation))
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                if presentation.showsRevealButton {
+                    Button {
+                        center.reveal(key)
+                    } label: {
+                        Label("Reveal", systemImage: "eye.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                }
+                if presentation.showsVerifyAgeButton {
+                    Button {
+                        requestVerification()
+                    } label: {
+                        if isRequestingVerification {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("Verify Your Age in Settings", systemImage: "person.badge.shield.checkmark")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.regular)
+                    .disabled(isRequestingVerification)
+                }
+            }
+            .padding(20)
+        }
+        // Swallow taps so the (blurred) conversation underneath can't be
+        // interacted with while shielded.
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .alert("Age Verification", isPresented: $showVerificationFeedback) {
+            Button("OK") { center.clearVerificationOutcome() }
+        } message: {
+            Text(center.verificationFeedbackMessage ?? "")
+        }
+    }
+
+    private func explanation(for presentation: SensitiveShieldPresentation) -> String {
+        if presentation.showsRevealButton {
+            return "This conversation contains sensitive content. Tap Reveal to view it."
+        }
+        if presentation.showsVerifyAgeButton {
+            return "Blurred: sensitive content. Verify your age in Settings to reveal it."
+        }
+        // Verified minor (or platform can't verify): blur with no way through.
+        return "This conversation contains sensitive content and can't be revealed on this account."
+    }
+
+    private func requestVerification() {
+        guard !isRequestingVerification else { return }
+        isRequestingVerification = true
+        Task {
+            let verified = await center.requestAdultVerification()
+            isRequestingVerification = false
+            if !verified {
+                showVerificationFeedback = center.verificationFeedbackMessage != nil
+            } else {
+                center.clearVerificationOutcome()
+            }
+        }
     }
 }
 

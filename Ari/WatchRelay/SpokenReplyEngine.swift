@@ -35,10 +35,12 @@ protocol SpokenReplySynthesizing: AnyObject {
 /// AVAudioSession with the .playback category (which plays through the
 /// watch speaker / paired AirPods REGARDLESS of silent mode — the correct
 /// rule for an explicit user-enabled speak toggle) activated SYNCHRONOUSLY
-/// via `setActive(true)` — the async `activate(options:)` API negotiates a
-/// Bluetooth route and never plays through the built-in speaker (build 557
-/// USER QA fix; see WatchSpokenReplyAudioSession). The completion-based
-/// protocol shape is kept so activation strategies stay swappable.
+/// via `setActive(true)` with the `.default` route policy. NOTE (build 558
+/// USER QA): the session alone was never enough — AVSpeechSynthesizer's
+/// own output path is Bluetooth-gated on watch hardware, so the adapter now
+/// renders speech with `write(_:toBufferCallback:)` and plays the PCM
+/// through AVAudioEngine on THIS session (see WatchSpeaker.swift header).
+/// The completion-based protocol shape is kept so strategies stay swappable.
 @MainActor
 protocol SpokenReplyAudioSessionControlling: AnyObject {
     /// Configure .playback and activate. The completion MUST be delivered

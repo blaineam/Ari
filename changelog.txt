@@ -1,6 +1,49 @@
 Ari Changelog
 =============
 
+v5.6.0 (build 558, 2026-06-12)
+--------------------
+Watch round 3 + background/guard crash fixes (USER QA)
+* Watch spoken replies now reliably play through the WATCH'S OWN
+  SPEAKER when no headphones are connected (THIRD attempt — builds
+  555/556/557 all failed on hardware). Real root cause: on Apple
+  Watch Series 4+ AVSpeechSynthesizer's OWN audio output is
+  Bluetooth-gated — with AirPods it plays through them, with no
+  Bluetooth audio device it stays SILENT regardless of how the app's
+  AVAudioSession is configured (documented watchOS limitation). The
+  prior fixes only reconfigured the app session, which the synthesizer
+  never honored. Ari now renders each utterance to PCM with
+  AVSpeechSynthesizer.write(_:toBufferCallback:) and plays the buffers
+  through an AVAudioPlayerNode on its own AVAudioEngine, which DOES
+  follow the app's .playback/.default-policy session. Verified in the
+  watch simulator: the audio route reads Speaker(Speaker) at session
+  activation, speak start, and playback start. (When AirPods ARE
+  connected, watchOS still routes to them by design.)
+* Watch image generation no longer offers a button that fails
+  instantly: the phone now reports whether it has a configured image
+  provider, and the wrist hides its generate-image button entirely
+  when one can't be resolved. When a provider IS configured, the
+  prompt runs end-to-end on the phone (Draw Things / Grok / OpenAI /
+  Gemini fallback), downscaled to an 800 px JPEG, and is delivered
+  back over a queued file transfer
+* Watch composer reworked: finishing text entry now STAGES the draft
+  in the field (shown, editable) instead of sending immediately, so
+  the model picker and image toggle are usable before sending. Send
+  happens only on the explicit Send / generate-image button
+* Fixed an iPhone background crash triggered by a watch request: the
+  iPhone cannot submit Metal work in the background, so a watch
+  question routed to a LOCAL (MLX) model while Ari was backgrounded
+  aborted the app the moment the MLX Metal allocator initialized. The
+  relay now blocks local-Metal inference while backgrounded and tells
+  the user to open Ari (or switch the watch to a cloud model); remote
+  / API models keep working in the background
+* Private conversations with sensitive content NO LONGER force-close
+  on open. The conversation is BLURRED IN PLACE with an explanation
+  ("Blurred: sensitive content. Verify your age in Settings to reveal
+  it."); a verified adult gets a Reveal button, an age-undetermined
+  adult gets "Verify Your Age in Settings", and the verified-adult
+  bypass auto-unblurs. Navigation is never popped
+
 v5.6.0 (build 557, 2026-06-12)
 --------------------
 Watch round 2: model picker, image generation, speaker fix

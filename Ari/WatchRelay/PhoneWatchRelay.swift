@@ -25,6 +25,7 @@
 import Foundation
 #if os(iOS)
 import WatchConnectivity
+import UIKit
 #endif
 
 // MARK: - Mockable seams
@@ -117,6 +118,54 @@ struct AnyWatchConversationWriter: WatchConversationWriting {
     }
 }
 
+// MARK: - Background Metal guard (USER QA build 558 — ari.crash.background-relay)
+
+/// The iPhone CANNOT submit Metal work while backgrounded (no background-GPU
+/// entitlement on iPhone — DTS-confirmed; iOS kills the process the moment a
+/// command buffer is committed). A watch-relay request that lands while Ari
+/// is in the background therefore must NOT touch the local MLX engine: the
+/// FIRST reference to `LLM` even lazily initializes the MLX Metal allocator
+/// (`Memory.cacheLimit` setter → `mlx::core::metal::Device::Device()`), which
+/// aborts in the background (see the Jun-11 crash: GPUEnum-queue abort in
+/// `LLM.memoryPressureObserver` init). Remote/API providers are fine in the
+/// background; only Metal-backed (local-MLX) inference is gated.
+enum MetalBackgroundGuard {
+    /// True only for providers whose response runs on the local MLX/Metal
+    /// engine. `.appleIntelligence` uses the system Foundation Models process
+    /// (no in-app Metal) WHEN available, and only falls back to local MLX when
+    /// it is not — so it is Metal-bound exactly when that fallback would fire.
+    @MainActor
+    static func requiresInAppMetal(_ provider: ModelProvider) -> Bool {
+        switch provider {
+        case .local:
+            return true
+        case .appleIntelligence:
+            let foundation = ChatBackendSelector.foundationModelsBackend()
+            return !(foundation?.availability.isAvailable ?? false)
+        default:
+            return false
+        }
+    }
+
+    /// Throws when the resolved provider would run in-app Metal while the app
+    /// is backgrounded. The watch sees a clear "open Ari" message instead of
+    /// the process being killed mid-request.
+    @MainActor
+    static func assertForegroundIfMetal(_ provider: ModelProvider) throws {
+        #if os(iOS)
+        guard requiresInAppMetal(provider) else { return }
+        let state = UIApplication.shared.applicationState
+        guard state != .background else {
+            NSLog("⌚️ [WatchRelay] BLOCKED local-Metal inference while backgrounded (provider=%@) — iPhone can't run Metal in the background",
+                  provider.rawValue)
+            throw AriIntentError.message(
+                "Ari runs this model on your iPhone's GPU, which can't run while Ari is in the background. Open Ari on your iPhone and ask again — or switch the watch to a cloud model in the model picker."
+            )
+        }
+        #endif
+    }
+}
+
 // MARK: - Live inference backend
 
 @MainActor
@@ -140,6 +189,10 @@ struct LiveWatchInferenceBackend: WatchInferenceBackend {
         )
         let entity = chosenID.flatMap { id in catalog.first(where: { $0.id == id }) }
         let resolved = IntentModelRouter.resolve(entity)
+        // ari.crash.background-relay: never let a watch request fire in-app
+        // Metal while the iPhone is backgrounded (process kill). Done BEFORE
+        // any LLM reference so the MLX allocator is never even constructed.
+        try MetalBackgroundGuard.assertForegroundIfMetal(resolved.provider)
         let text = try await IntentModelRouter.respond(to: prompt, model: resolved, history: history)
         return (text, resolved.provider.rawValue, resolved.modelID, resolved.displayName)
     }
@@ -182,7 +235,21 @@ enum WatchModelCatalogProvider {
         let entities = ModelCatalog.entities(from: ModelCatalog.liveSource)
         let models = entities.map { WatchRelayModelInfo(id: $0.id, displayName: $0.displayName) }
         let defaultID = ModelCatalog.defaultEntity(from: ModelCatalog.liveSource)?.id
-        return WatchModelListMessage.reply(models: models, defaultModelID: defaultID)
+        return WatchModelListMessage.reply(
+            models: models,
+            defaultModelID: defaultID,
+            canGenerateImages: canGenerateImages()
+        )
+    }
+
+    /// True when the SAME provider resolution the watch image path uses
+    /// (IntentImagePipeline fallback chain, Fortress-filtered) can resolve a
+    /// configured provider — i.e. an image request from the watch can
+    /// actually start. The watch hides its generate-image button otherwise
+    /// (USER QA build 558: the button failed instantly on phones with no
+    /// image provider configured).
+    static func canGenerateImages() -> Bool {
+        (try? IntentImagePipeline.resolveProvider(nil, editing: false)) != nil
     }
 }
 
@@ -400,6 +467,7 @@ final class WatchRelayRouter {
     /// the generation happened and with which provider).
     private func imageOutcome(for request: WatchRelayRequest) async -> WatchRelayOutcome {
         do {
+            NSLog("⌚️ [WatchRelay] image request %@ — starting generation", request.id.uuidString)
             let result = try await imageBackend.generateImage(prompt: request.prompt)
             let conversationID = writer.appendExchange(
                 question: request.prompt,
@@ -418,6 +486,7 @@ final class WatchRelayRouter {
         } catch {
             let text = (error as? AriIntentError)?.errorDescription
                 ?? "Ari couldn't generate that image on your iPhone: \(error.localizedDescription)"
+            NSLog("⌚️ [WatchRelay] image request %@ FAILED: %@", request.id.uuidString, text)
             return .chunks(WatchRelayChunker.chunks(
                 requestID: request.id,
                 responseText: text,
@@ -533,6 +602,10 @@ final class PhoneWatchSessionManager: NSObject, WCSessionDelegate {
         didReceiveMessage message: [String: Any],
         replyHandler: @escaping ([String: Any]) -> Void
     ) {
+        NSLog("⌚️ [WatchRelay] live message received (type=%@, image=%@, appState=%ld)",
+              (message[WatchRelayKey.type] as? String) ?? "?",
+              String(describing: message[WatchRelayKey.wantsImage] as? Bool ?? false),
+              PhoneWatchSessionManager.applicationStateRawValue())
         // Model-list request: answered directly through the reply handler
         // (no ack/chunk protocol — the catalog read is cheap but main-actor,
         // so hop there; WCSession reply handlers may fire asynchronously).
@@ -619,6 +692,16 @@ final class PhoneWatchSessionManager: NSObject, WCSessionDelegate {
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
         // Outgoing image delivered (or failed) — drop the staged temp copy.
         try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
+    }
+
+    /// UIApplication.shared.applicationState as a loggable value, safe to
+    /// call from the WCSession delegate queue (-1 when it can't be read
+    /// synchronously off-main).
+    static func applicationStateRawValue() -> Int {
+        if Thread.isMainThread {
+            return MainActor.assumeIsolated { UIApplication.shared.applicationState.rawValue }
+        }
+        return -1
     }
 }
 

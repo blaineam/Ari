@@ -51,6 +51,16 @@ final class WatchSessionClient: NSObject, ObservableObject {
     @Published private(set) var availableModels: [WatchRelayModelInfo] = []
     /// The phone's current selection (what "Automatic" resolves to).
     @Published private(set) var defaultModelID: String?
+    /// The phone reported a configured image provider, so the generate-image
+    /// button can actually work. Persisted so the button doesn't flicker on
+    /// every launch; defaults to false (hidden) until the phone says
+    /// otherwise (USER QA build 558 — a button that always fails can't ship).
+    @Published private(set) var canGenerateImages =
+        UserDefaults.standard.bool(forKey: "WatchCanGenerateImages") {
+        didSet {
+            UserDefaults.standard.set(canGenerateImages, forKey: "WatchCanGenerateImages")
+        }
+    }
     /// Model pinned for outgoing questions; nil = Automatic (phone default).
     /// Sticky for the session — matches the Ask Ari picker semantics where
     /// no explicit choice means "the app's current model".
@@ -101,7 +111,44 @@ final class WatchSessionClient: NSObject, ObservableObject {
             return
         }
         activate()
+        #if DEBUG
+        runQAHooksIfRequested()
+        #endif
     }
+
+    #if DEBUG
+    /// Simulator QA hooks (inert without their launch arguments):
+    ///   -AriWatchSpeakTest            speak a canned phrase and log the
+    ///                                 audio route (ari.watch.spoken-reply)
+    ///   -AriWatchAutoSend <prompt>    send <prompt> once the phone is
+    ///                                 reachable (relay end-to-end evidence)
+    ///   -AriWatchAutoSendImage        make the auto-send an image request
+    private func runQAHooksIfRequested() {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-AriWatchSpeakTest") {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                print("🧪 [QA] speak test starting")
+                self.speakReplies = true
+                self.speaker.speak("Watch speaker route test. One, two, three.")
+            }
+        }
+        if let index = args.firstIndex(of: "-AriWatchAutoSend"), index + 1 < args.count {
+            let prompt = args[index + 1]
+            let wantsImage = args.contains("-AriWatchAutoSendImage")
+            Task { @MainActor in
+                // Wait (up to 20 s) for the phone to become reachable.
+                for _ in 0..<40 where !WCSession.default.isReachable {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+                NSLog("🧪 [QA] auto-send (image=%@, reachable=%@): %@",
+                      String(describing: wantsImage),
+                      String(describing: WCSession.default.isReachable), prompt)
+                self.send(prompt: prompt, wantsImage: wantsImage)
+            }
+        }
+    }
+    #endif
 
     private func loadScreenshotDemoData() {
         let args = ProcessInfo.processInfo.arguments
@@ -217,16 +264,21 @@ final class WatchSessionClient: NSObject, ObservableObject {
             replyHandler: { [weak self] reply in
                 guard let parsed = WatchModelListMessage.parseReply(reply) else { return }
                 Task { @MainActor in
-                    self?.applyModelList(parsed.models, defaultModelID: parsed.defaultModelID)
+                    self?.applyModelList(parsed.models,
+                                         defaultModelID: parsed.defaultModelID,
+                                         canGenerateImages: parsed.canGenerateImages)
                 }
             },
             errorHandler: nil
         )
     }
 
-    private func applyModelList(_ models: [WatchRelayModelInfo], defaultModelID: String?) {
+    private func applyModelList(_ models: [WatchRelayModelInfo],
+                                defaultModelID: String?,
+                                canGenerateImages: Bool) {
         availableModels = models
         self.defaultModelID = defaultModelID
+        self.canGenerateImages = canGenerateImages
         // The pinned model vanished from the phone's catalog (key removed,
         // model deleted, Fortress) → back to Automatic so the UI never
         // shows a choice the phone would silently override.
@@ -326,6 +378,8 @@ final class WatchSessionClient: NSObject, ObservableObject {
     }
 
     private func complete(with response: WatchChunkAssembler.AssembledResponse) {
+        NSLog("⌚️ [WatchClient] reply complete (error=%@): %@",
+              String(describing: response.isError), String(response.text.prefix(200)))
         cancelReplyTimeout(for: response.requestID)
         pendingQueue.resolve(requestID: response.requestID)
         isAwaitingReply = !pendingQueue.isEmpty
@@ -348,6 +402,8 @@ final class WatchSessionClient: NSObject, ObservableObject {
     /// "Creating image…" pending bubble (or appends, if the request was
     /// queued and the bubble never existed) with the rendered image.
     private func completeImage(requestID: UUID, imageData: Data?, modelName: String?, conversationID: UUID?) {
+        NSLog("⌚️ [WatchClient] image complete (%ld bytes, model=%@)",
+              imageData?.count ?? 0, modelName ?? "?")
         cancelReplyTimeout(for: requestID)
         pendingQueue.resolve(requestID: requestID)
         isAwaitingReply = !pendingQueue.isEmpty

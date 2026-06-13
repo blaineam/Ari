@@ -159,20 +159,31 @@ struct WatchChatView: View {
         .padding(.bottom, 4)
     }
 
+    /// Composer (USER QA build 558): completing text entry STAGES the text
+    /// in the field — it is sent ONLY by the explicit send (or generate-
+    /// image) button, so the model picker and image toggle are usable
+    /// before sending. (Pre-558 the text field's onSubmit sent immediately,
+    /// making both buttons unreachable fluff.)
     private var inputRow: some View {
         HStack(spacing: 4) {
             TextField("Ask Ari…", text: $draft)
                 .focused($inputFocused)
-                .onSubmit(sendDraft)
+                // Deliberately no send here: dismissing text entry stages
+                // the draft; the user reviews/edits and taps send.
+                .onSubmit {}
             // Generate an IMAGE from the draft prompt (runs on the phone's
             // image pipeline; the result rides a file transfer back).
-            Button(action: { sendDraft(wantsImage: true) }) {
-                Image(systemName: "photo.circle.fill")
-                    .foregroundStyle(.purple)
+            // Hidden entirely while the phone reports it has no configured
+            // image provider — a button that can only fail must not show.
+            if client.canGenerateImages {
+                Button(action: { sendDraft(wantsImage: true) }) {
+                    Image(systemName: "photo.circle.fill")
+                        .foregroundStyle(.purple)
+                }
+                .buttonStyle(.plain)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("Generate image")
             }
-            .buttonStyle(.plain)
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            .accessibilityLabel("Generate image")
             Button(action: sendDraft) {
                 Image(systemName: "arrow.up.circle.fill")
                     .foregroundStyle(.blue)
