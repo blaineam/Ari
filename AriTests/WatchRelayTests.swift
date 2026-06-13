@@ -755,3 +755,27 @@ final class WatchPendingQuestionQueueTests: XCTestCase {
         XCTAssertEqual(queue.queuedRequests, [queued])
     }
 }
+
+// MARK: - Background Metal guard (ari.crash.background-relay, build 558/559)
+
+/// The background-crash guard must classify which providers run in-app Metal
+/// (and so must be blocked when the iPhone is backgrounded). Local MLX always
+/// requires in-app Metal; cloud/API providers never do. `.appleIntelligence`
+/// is availability-dependent (system Foundation Models vs. local fallback), so
+/// it is exercised only for its deterministic direction here.
+final class MetalBackgroundGuardTests: XCTestCase {
+
+    @MainActor
+    func testLocalProviderRequiresInAppMetal() {
+        XCTAssertTrue(MetalBackgroundGuard.requiresInAppMetal(.local),
+                      "local MLX inference initializes the Metal allocator and must be background-gated")
+    }
+
+    @MainActor
+    func testCloudProvidersNeverRequireInAppMetal() {
+        for provider: ModelProvider in [.openai, .anthropic, .gemini] {
+            XCTAssertFalse(MetalBackgroundGuard.requiresInAppMetal(provider),
+                           "\(provider.rawValue) runs remotely — it must NOT be background-gated")
+        }
+    }
+}

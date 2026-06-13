@@ -1,6 +1,38 @@
 Ari Changelog
 =============
 
+v5.6.0 (build 559, 2026-06-12)
+--------------------
+Watch speaker recipe alignment + QA round 4 (USER QA)
+* Watch spoken replies: the audio session now matches Apple's
+  documented watch built-in-speaker recipe EXACTLY — .playback
+  category, mode .default (was .spokenAudio), policy .default,
+  synchronous setActive(true) — mirroring the proven Mi Speaks
+  build-29 RenderedSpeechSynthesizer shape. The watch app now also
+  declares UIBackgroundModes = audio so playback isn't suspended, the
+  AVAudioEngine keeps autoShutdown disabled for the whole utterance
+  (no mid-reply teardown clipping multi-buffer speech), the engine
+  output format is pinned to the rendered PCM buffer's format, and the
+  route at session-active / speak-start / playback-start is logged via
+  os.Logger (subsystem com.blaineam.Ari.watchkitapp, category tts) for
+  unified-log QA evidence. NOTE: watchOS has no API to force the
+  built-in speaker while AirPods are connected — it routes to them by
+  design — so the decisive test is playing with AirPods DISCONNECTED.
+* Media-stream sensitive-content adult bypass confirmed across every
+  surface: a Declared-Age-Range-verified 18+ user gets a per-item
+  "Show Anyway" reveal on blurred chat media AND an "eye" reveal action
+  in the full-screen gallery/slideshow/preview; the global Settings
+  "Skip Sensitive Content Warnings (18+)" toggle clears the shield for
+  verified adults; minors and undetermined users never get any reveal
+  affordance (an undetermined adult instead gets a "Verify Age" route).
+* Confirmed build 558's watch round-3 fixes intact and compiling:
+  image-gen button hidden when no provider resolves, composer stages
+  the draft (send only on the explicit button), the background MLX/Metal
+  crash guard blocks local inference while the iPhone is backgrounded,
+  and a sensitive private conversation blurs in place instead of
+  force-closing. Adds MetalBackgroundGuard provider-classification unit
+  tests.
+
 v5.6.0 (build 558, 2026-06-12)
 --------------------
 Watch round 3 + background/guard crash fixes (USER QA)

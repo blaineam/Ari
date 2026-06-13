@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Required so watchOS keeps the spoken-reply audio session alive while
+	     the rendered-PCM playback engine is running (see WatchSpeaker.swift).
+	     INFOPLIST_KEY_UIBackgroundModes does NOT propagate into the generated
+	     watch plist, so this is declared in a real Info.plist merged with the
+	     generated keys (GENERATE_INFOPLIST_FILE stays YES). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+</dict>
+</plist>

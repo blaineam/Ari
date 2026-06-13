@@ -28,6 +28,7 @@
 //
 
 import AVFoundation
+import os
 
 /// Renders utterances to PCM with AVSpeechSynthesizer.write and plays them
 /// through AVAudioEngine on the APP's audio session (see header — direct
@@ -140,6 +141,19 @@ final class SystemSpokenReplySynthesizer: NSObject, SpokenReplySynthesizing {
             engine.attach(player)
             playerAttached = true
         }
+        // Keep the engine alive for the whole utterance: where autoShutdown
+        // exists it tears the engine down between scheduled buffers when the
+        // player briefly drains, which would clip multi-buffer replies. The
+        // property is unavailable on watchOS (the engine doesn't auto-stop
+        // there), so this only applies on the platforms that have it; we stop
+        // the engine explicitly in finishUtterance / stopSpeakingNow regardless.
+        #if !os(watchOS)
+        engine.isAutoShutdownEnabled = false
+        #endif
+        // The mixer/output connection format MUST match the rendered PCM buffer
+        // format, or scheduleBuffer silently no-ops (no audio reaches the
+        // speaker). The render callback hands us its own format and we connect
+        // the player → mainMixer with exactly that.
         if connectedFormat != format {
             engine.connect(player, to: engine.mainMixerNode, format: format)
             connectedFormat = format
@@ -158,20 +172,29 @@ final class SystemSpokenReplySynthesizer: NSObject, SpokenReplySynthesizing {
     }
 }
 
-/// Real watch audio-session adapter. `.playback` is deliberate: the user
-/// explicitly enabled spoken replies, and playback-category audio plays
-/// regardless of silent mode (matching system TTS behavior). `.spokenAudio`
-/// mode lets other audio duck/resume around the reply. The `.default`
-/// route-sharing policy keeps the BUILT-IN SPEAKER eligible — the
-/// `.longFormAudio` policy (and the async Bluetooth-negotiating
-/// `activate(options:)` API that goes with it) waits for headphones and
-/// never plays through the watch's own speaker.
+/// Real watch audio-session adapter. This is Apple's documented watch-speaker
+/// recipe EXACTLY (mirrors Mi Speaks build 29 RenderedSpeechSynthesizer):
+///   • `.playback` category — the user explicitly enabled spoken replies, and
+///     playback-category audio plays regardless of silent mode (system TTS
+///     behavior).
+///   • mode `.default` — NEVER `.spokenAudio`. The speaker recipe uses the
+///     default mode; the proven Mi Speaks path that demonstrably reaches the
+///     built-in speaker uses `.default`, so we match it byte-for-byte rather
+///     than risk a mode-specific routing quirk.
+///   • policy `.default` — keeps the BUILT-IN SPEAKER eligible. The
+///     `.longFormAudio` policy (and the async Bluetooth-negotiating
+///     `activate(options:)` API that goes with it) waits for headphones and
+///     never plays through the watch's own speaker.
+///   • SYNCHRONOUS `setActive(true)` — never the async activate(options:).
+/// Apple confirms there is NO `.speaker` override on watchOS: an app cannot
+/// force the built-in speaker while AirPods are connected — watchOS routes to
+/// them by design. The decisive test is therefore AirPods DISCONNECTED.
 @MainActor
 final class WatchSpokenReplyAudioSession: SpokenReplyAudioSessionControlling {
     func activatePlayback(_ completion: @escaping @MainActor (Bool) -> Void) {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .spokenAudio, policy: .default, options: [])
+            try session.setCategory(.playback, mode: .default, policy: .default, options: [])
             try session.setActive(true)
         } catch {
             WatchSpeakerRouteLog.log("session activation FAILED: \(error.localizedDescription)")
@@ -187,14 +210,20 @@ final class WatchSpokenReplyAudioSession: SpokenReplyAudioSessionControlling {
     }
 }
 
-/// Route diagnostics for the spoken-reply pipeline (NSLog so the lines land
-/// in the unified log — QA evidence for ari.watch.spoken-reply).
+/// Route diagnostics for the spoken-reply pipeline. Uses os.Logger (unified
+/// logging) so the route evidence is retrievable from `log show` on device —
+/// QA evidence for ari.watch.spoken-reply. NOTE: the watch sim has no
+/// Bluetooth, so it always logs "Speaker"; the meaningful evidence comes from
+/// the physical watch with AirPods DISCONNECTED.
 enum WatchSpeakerRouteLog {
+    private static let logger = Logger(subsystem: "com.blaineam.Ari.watchkitapp", category: "tts")
+
     static func log(_ context: String) {
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
             .map { "\($0.portType.rawValue)(\($0.portName))" }
             .joined(separator: ", ")
-        NSLog("🔊 [WatchSpeaker] %@ — route: %@", context, outputs.isEmpty ? "NONE" : outputs)
+        let route = outputs.isEmpty ? "NONE" : outputs
+        logger.log("🔊 [WatchSpeaker] \(context, privacy: .public) — route: \(route, privacy: .public)")
     }
 }
 
