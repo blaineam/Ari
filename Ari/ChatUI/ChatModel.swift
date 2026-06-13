@@ -439,7 +439,26 @@ class ChatModel: ObservableObject {
         usingPerFileStorage = result.isPerFile
 
         if !result.regular.isEmpty || !result.private_.isEmpty {
-            self.conversations = result.regular
+            // COLD-LAUNCH RACE GUARD (ari.watch.conversation-sync): a watch
+            // relay request can land during launch and append/create a real
+            // conversation BEFORE this load finishes. Wholesale-replacing the
+            // array would silently drop that conversation (and the wrist
+            // prompt/reply in it). Preserve any in-memory conversation that
+            // already has real content and isn't in the loaded set — it was
+            // written after the index was read; its per-file save will
+            // reconcile it on the next load.
+            let loadedIDs = Set(result.regular.map(\.id))
+            let rescued = self.conversations.filter { convo in
+                !loadedIDs.contains(convo.id) &&
+                !(convo.messages.count == 1 &&
+                  convo.messages.first?.content == defaultMessage.content &&
+                  convo.history.isEmpty)
+            }
+            if !rescued.isEmpty {
+                print("🛟 [PerFile] Rescued \(rescued.count) in-memory conversation(s) written during launch (e.g. watch relay)")
+                for convo in rescued { saveConversationFile(convo) }
+            }
+            self.conversations = rescued + result.regular
             self.privateConversations = result.private_
             // Select first conversation (or keep current if it's in the loaded list)
             if let curr = current, result.regular.contains(where: { $0.id == curr.id }) {

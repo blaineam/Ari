@@ -511,13 +511,21 @@ enum WatchPromptDecorator {
 
 // MARK: - Conversation choice policy (phone side)
 
-/// DOCUMENTED CHOICE: every watch exchange lands in one dedicated REGULAR
-/// "Apple Watch" conversation rather than whatever conversation is open in
-/// the app. The current conversation could be private (the watch must
-/// never touch private content), and silently injecting wrist questions
-/// into an unrelated open chat would corrupt its context. A stable Watch
-/// conversation also gives the "Continue on iPhone" handoff a fixed home.
-/// Pure decision logic — caller persists/creates as told.
+/// CONVERSATION TARGETING (USER QA build 560 — ari.watch.conversation-sync):
+/// a watch exchange MUST land in a conversation the iPhone actually shows so
+/// the user sees their wrist prompts and the replies in order. Preference
+/// order:
+///   1. The conversation currently open on the phone — but ONLY when it is a
+///      regular (non-private) chat. The watch must NEVER read or write a
+///      private conversation, so a private current chat is skipped.
+///   2. The previously-used watch conversation (stored id), if still regular.
+///   3. An existing regular "Apple Watch" conversation (matched by title).
+///   4. A freshly created regular "Apple Watch" conversation.
+/// Routing to the current chat is what makes watch prompts appear where the
+/// user is looking; the dedicated "Apple Watch" fallback keeps a stable home
+/// (and the "Continue on iPhone" handoff target) when the open chat is
+/// private or when there is no suitable chat. Pure decision logic — the
+/// caller persists/creates as told.
 enum WatchConversationPolicy {
     static let title = "Apple Watch"
 
@@ -528,22 +536,32 @@ enum WatchConversationPolicy {
 
     /// Pick the conversation for a watch exchange.
     /// - Parameters:
-    ///   - storedID: previously used Watch-conversation ID, if any.
+    ///   - currentID: the conversation currently open on the phone, if any.
+    ///   - storedID: previously used watch-conversation ID, if any.
     ///   - conversations: snapshots of (id, title, isPrivate) for the
-    ///     REGULAR conversation list.
+    ///     REGULAR conversation list. (Private conversations are intentionally
+    ///     NOT included — they can never be a watch target.)
     static func choose(
+        currentID: UUID? = nil,
         storedID: UUID?,
         conversations: [(id: UUID, title: String, isPrivate: Bool)]
     ) -> Choice {
-        // The stored conversation must still exist and must be regular.
-        // (A private conversation can never be targeted, even if an ID
-        // somehow points at one — defense in depth.)
+        // 1. The chat the user is looking at right now — but only if it is
+        //    regular. A private current chat is skipped (never targeted).
+        if let currentID,
+           let match = conversations.first(where: { $0.id == currentID }),
+           !match.isPrivate {
+            return .use(match.id)
+        }
+        // 2. The stored watch conversation must still exist and be regular.
+        //    (A private conversation can never be targeted, even if an id
+        //    somehow points at one — defense in depth.)
         if let storedID,
            let match = conversations.first(where: { $0.id == storedID }),
            !match.isPrivate {
             return .use(match.id)
         }
-        // Fall back to an existing non-private "Apple Watch" conversation.
+        // 3. Fall back to an existing non-private "Apple Watch" conversation.
         if let byTitle = conversations.first(where: { $0.title == title && !$0.isPrivate }) {
             return .use(byTitle.id)
         }

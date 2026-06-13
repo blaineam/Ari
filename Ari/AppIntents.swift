@@ -858,6 +858,48 @@ enum IntentConversationWriter {
         conversation.history.append(Chat(role: .bot, content: response))
         ChatModel.shared.update(conversation)
     }
+
+    /// Appends an image-generation exchange: the user's prompt plus an
+    /// assistant message carrying the generated image (saved to the regular
+    /// GeneratedImages store and referenced by filename) so the iPhone
+    /// conversation shows the SAME image the watch received. Returns false
+    /// when the conversation can't be targeted (e.g. it became private).
+    @discardableResult
+    static func appendImage(
+        question: String,
+        imageData: Data,
+        model: IntentModelRouter.ResolvedModel,
+        to conversationID: UUID
+    ) -> Bool {
+        guard var conversation = ChatModel.shared.conversations.first(where: { $0.id == conversationID }),
+              AppIntentPrivacyPolicy.canTarget(conversation) else {
+            return false
+        }
+        if conversation.title == "New Chat" {
+            conversation.title = String(question.prefix(50))
+        }
+        let userMessage = Message(content: question, isCurrentUser: true)
+        var botMessage = Message(content: "Here's the image you asked for from your Apple Watch.", isCurrentUser: false)
+        botMessage.generatedByProvider = model.provider
+        botMessage.generatedByModel = model.modelID
+        // Persist the generated image into the regular (non-private) store and
+        // reference it by filename — the watch only ever targets regular
+        // conversations, so this never writes to the encrypted private store.
+        if let filename = try? ImageEncryptionHelper.shared.saveGeneratedImage(
+            data: imageData,
+            isPrivate: false,
+            userPrompt: question,
+            modelName: model.displayName
+        ) {
+            botMessage.imageFilename = filename
+        }
+        conversation.messages.append(userMessage)
+        conversation.messages.append(botMessage)
+        conversation.history.append(Chat(role: .user, content: question))
+        conversation.history.append(Chat(role: .bot, content: "[Generated an image: \(question)]"))
+        ChatModel.shared.update(conversation)
+        return botMessage.imageFilename != nil
+    }
 }
 
 // MARK: - App Enum Definitions (legacy AskAri parameters, kept so existing

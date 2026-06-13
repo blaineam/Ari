@@ -315,11 +315,18 @@ private final class MockWatchWriter {
     var conversationID: UUID? = UUID()
     var history: [Ari.Chat] = []
     private(set) var appendedExchanges: [(question: String, response: String)] = []
+    /// Image exchanges recorded via the dedicated image-persistence seam
+    /// (build 560 — the generated image is saved into the conversation).
+    private(set) var appendedImageExchanges: [(question: String, byteCount: Int)] = []
 
     var writer: AnyWatchConversationWriter {
         AnyWatchConversationWriter(
             appendHandler: { [self] question, response, _, _ in
                 appendedExchanges.append((question, response))
+                return conversationID
+            },
+            appendImageHandler: { [self] question, imageData, _, _ in
+                appendedImageExchanges.append((question, imageData.count))
                 return conversationID
             },
             historyHandler: { [self] in history }
@@ -432,9 +439,15 @@ final class WatchRelayRouterTests: XCTestCase {
         XCTAssertEqual(imageBackend.receivedPrompts, ["a fox in the snow"])
         // Text inference never runs for an image request.
         XCTAssertTrue(backend.receivedPrompts.isEmpty)
-        // The exchange is persisted (as a text note) to the watch conversation.
-        XCTAssertEqual(writer.appendedExchanges.count, 1)
-        XCTAssertEqual(writer.appendedExchanges.first?.question, "a fox in the snow")
+        // Build 560: the generated image itself is persisted (so the iPhone
+        // shows the same image), via the dedicated image seam — NOT a text
+        // note on the text seam.
+        XCTAssertTrue(writer.appendedExchanges.isEmpty,
+                      "image exchanges must not be recorded as plain text notes")
+        XCTAssertEqual(writer.appendedImageExchanges.count, 1)
+        XCTAssertEqual(writer.appendedImageExchanges.first?.question, "a fox in the snow")
+        XCTAssertEqual(writer.appendedImageExchanges.first?.byteCount, imageBackend.imageData.count,
+                       "the full generated image bytes must reach conversation persistence")
     }
 
     func testImageGenerationFailureTravelsTheErrorChunkPath() async {
@@ -455,6 +468,7 @@ final class WatchRelayRouterTests: XCTestCase {
         XCTAssertEqual(chunks.last?.isFinal, true)
         XCTAssertEqual(chunks.map(\.text).joined(), "Please set your Grok API key in Ari's settings.")
         XCTAssertTrue(writer.appendedExchanges.isEmpty, "failed generations are not persisted")
+        XCTAssertTrue(writer.appendedImageExchanges.isEmpty, "failed generations persist no image")
     }
 
     func testFortressModeRefusesImageRequestsWithoutGenerating() async {
@@ -474,6 +488,7 @@ final class WatchRelayRouterTests: XCTestCase {
         XCTAssertEqual(chunks.map(\.text).joined(), WatchRelayRouter.fortressRefusal)
         XCTAssertTrue(imageBackend.receivedPrompts.isEmpty, "no image generation under Fortress Mode")
         XCTAssertTrue(writer.appendedExchanges.isEmpty)
+        XCTAssertTrue(writer.appendedImageExchanges.isEmpty)
     }
 
     func testTextRequestNeverTouchesTheImageBackend() async {
@@ -713,6 +728,51 @@ final class WatchConversationPolicyTests: XCTestCase {
             conversations: [(id: UUID(), title: "Other chat", isPrivate: false)]
         )
         XCTAssertEqual(choice, .createNew)
+    }
+
+    // MARK: Current-conversation targeting (build 560 — ari.watch.conversation-sync)
+
+    func testPrefersCurrentRegularConversationOverStoredAndTitle() {
+        let current = UUID()
+        let stored = UUID()
+        let watchTitled = UUID()
+        let choice = WatchConversationPolicy.choose(
+            currentID: current,
+            storedID: stored,
+            conversations: [
+                (id: current, title: "My open chat", isPrivate: false),
+                (id: stored, title: "Old watch chat", isPrivate: false),
+                (id: watchTitled, title: WatchConversationPolicy.title, isPrivate: false),
+            ]
+        )
+        XCTAssertEqual(choice, .use(current),
+                       "watch prompts must land in the chat the iPhone is currently showing")
+    }
+
+    func testSkipsPrivateCurrentConversationAndFallsBackToWatchHome() {
+        let current = UUID()
+        let watchTitled = UUID()
+        let choice = WatchConversationPolicy.choose(
+            currentID: current,
+            storedID: nil,
+            conversations: [
+                // The open chat is private — the watch must never target it.
+                (id: watchTitled, title: WatchConversationPolicy.title, isPrivate: false),
+            ]
+        )
+        // current isn't even in the (regular-only) snapshot list → skipped.
+        XCTAssertEqual(choice, .use(watchTitled),
+                       "a private current chat is skipped; fall back to the watch home")
+    }
+
+    func testFallsBackToStoredWhenNoCurrent() {
+        let stored = UUID()
+        let choice = WatchConversationPolicy.choose(
+            currentID: nil,
+            storedID: stored,
+            conversations: [(id: stored, title: "Apple Watch", isPrivate: false)]
+        )
+        XCTAssertEqual(choice, .use(stored))
     }
 }
 

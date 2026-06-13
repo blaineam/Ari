@@ -23,10 +23,18 @@
 //
 
 import Foundation
+import os
 #if os(iOS)
 import WatchConnectivity
 import UIKit
 #endif
+
+/// Unified-log channel for the watch relay request/response path so on-device
+/// failures (image generation, conversation persistence) are debuggable from
+/// Console.app without a debugger. subsystem com.blaineam.Ari, category relay.
+enum WatchRelayLog {
+    static let logger = Logger(subsystem: "com.blaineam.Ari", category: "watchRelay")
+}
 
 // MARK: - Mockable seams
 
@@ -62,6 +70,18 @@ protocol WatchConversationWriting {
     func appendExchange(
         question: String,
         response: String,
+        providerRawValue: String,
+        modelID: String
+    ) -> UUID?
+
+    /// Appends an image-generation exchange — the prompt plus the generated
+    /// image itself, so the iPhone conversation shows the same image the
+    /// watch received (not just a "generated an image" note). `imageData` is
+    /// the (downscaled) JPEG/PNG handed to the watch. Returns the
+    /// conversation ID the exchange landed in (nil when not possible).
+    func appendImageExchange(
+        question: String,
+        imageData: Data,
         providerRawValue: String,
         modelID: String
     ) -> UUID?
@@ -102,6 +122,10 @@ struct AnyWatchImageGenerationBackend: WatchImageGenerationBackend {
 @MainActor
 struct AnyWatchConversationWriter: WatchConversationWriting {
     let appendHandler: @MainActor (String, String, String, String) -> UUID?
+    /// Optional image-exchange handler. Defaults to recording a text note via
+    /// `appendHandler` so existing tests that only inject `appendHandler`
+    /// keep working unchanged.
+    var appendImageHandler: (@MainActor (String, Data, String, String) -> UUID?)?
     let historyHandler: @MainActor () -> [Chat]
 
     func appendExchange(
@@ -111,6 +135,20 @@ struct AnyWatchConversationWriter: WatchConversationWriting {
         modelID: String
     ) -> UUID? {
         appendHandler(question, response, providerRawValue, modelID)
+    }
+
+    func appendImageExchange(
+        question: String,
+        imageData: Data,
+        providerRawValue: String,
+        modelID: String
+    ) -> UUID? {
+        if let appendImageHandler {
+            return appendImageHandler(question, imageData, providerRawValue, modelID)
+        }
+        // Fallback for callers that didn't supply an image handler: record the
+        // exchange as a text note so the conversation id is still returned.
+        return appendHandler(question, "Generated an image with \(modelID).", providerRawValue, modelID)
     }
 
     func recentHistory() -> [Chat] {
@@ -280,9 +318,18 @@ final class WatchConversationStore: WatchConversationWriting {
         let snapshots = ChatModel.shared.conversations.map {
             (id: $0.id, title: $0.title, isPrivate: $0.isPrivate)
         }
-        switch WatchConversationPolicy.choose(storedID: storedID, conversations: snapshots) {
+        // Prefer the chat the user is looking at right now (when regular) so
+        // watch prompts + replies appear where the iPhone shows them.
+        let currentID = ChatModel.shared.current.flatMap { $0.isPrivate ? nil : $0.id }
+        switch WatchConversationPolicy.choose(currentID: currentID, storedID: storedID, conversations: snapshots) {
         case .use(let id):
-            storedID = id
+            // Only update the stored "Apple Watch" id when we landed on the
+            // dedicated watch conversation — NOT when we piggybacked on the
+            // user's current chat (that would hijack the next session's home).
+            if snapshots.first(where: { $0.id == id })?.title == WatchConversationPolicy.title {
+                storedID = id
+            }
+            WatchRelayLog.logger.info("relay targeting existing conversation \(id, privacy: .public)")
             return id
         case .createNew:
             var conversation = Conversation()
@@ -310,7 +357,10 @@ final class WatchConversationStore: WatchConversationWriting {
         providerRawValue: String,
         modelID: String
     ) -> UUID? {
-        guard let conversationID = targetConversationID() else { return nil }
+        guard let conversationID = targetConversationID() else {
+            WatchRelayLog.logger.error("relay could not resolve a conversation to persist a text exchange")
+            return nil
+        }
         let model = IntentModelRouter.ResolvedModel(
             provider: ModelProvider(rawValue: providerRawValue) ?? .local,
             modelID: modelID,
@@ -323,6 +373,32 @@ final class WatchConversationStore: WatchConversationWriting {
             model: model,
             to: conversationID
         )
+        WatchRelayLog.logger.info("relay persisted text exchange to conversation \(conversationID, privacy: .public)")
+        return conversationID
+    }
+
+    func appendImageExchange(
+        question: String,
+        imageData: Data,
+        providerRawValue: String,
+        modelID: String
+    ) -> UUID? {
+        guard let conversationID = targetConversationID() else {
+            WatchRelayLog.logger.error("relay could not resolve a conversation to persist an image exchange")
+            return nil
+        }
+        let model = IntentModelRouter.ResolvedModel(
+            provider: ModelProvider(rawValue: providerRawValue) ?? .local,
+            modelID: modelID,
+            displayName: modelID
+        )
+        let saved = IntentConversationWriter.appendImage(
+            question: question,
+            imageData: imageData,
+            model: model,
+            to: conversationID
+        )
+        WatchRelayLog.logger.info("relay persisted image exchange to conversation \(conversationID, privacy: .public) (image saved=\(saved, privacy: .public))")
         return conversationID
     }
 
@@ -330,7 +406,8 @@ final class WatchConversationStore: WatchConversationWriting {
         let snapshots = ChatModel.shared.conversations.map {
             (id: $0.id, title: $0.title, isPrivate: $0.isPrivate)
         }
-        guard case .use(let id) = WatchConversationPolicy.choose(storedID: storedID, conversations: snapshots),
+        let currentID = ChatModel.shared.current.flatMap { $0.isPrivate ? nil : $0.id }
+        guard case .use(let id) = WatchConversationPolicy.choose(currentID: currentID, storedID: storedID, conversations: snapshots),
               let conversation = ChatModel.shared.conversations.first(where: { $0.id == id }),
               !conversation.isPrivate else {
             return []
@@ -461,17 +538,19 @@ final class WatchRelayRouter {
     }
 
     /// Image request → generated bytes + correlating transfer metadata, or
-    /// the normal error-chunk path when generation fails. The exchange is
-    /// persisted to the watch conversation as a text note (the transcript
-    /// image itself lives on the watch; the conversation still records that
-    /// the generation happened and with which provider).
+    /// the normal error-chunk path when generation fails. The generated image
+    /// is ALSO saved into the targeted conversation (build 560) so the iPhone
+    /// shows the same image the watch received — not just a text note.
     private func imageOutcome(for request: WatchRelayRequest) async -> WatchRelayOutcome {
         do {
-            NSLog("⌚️ [WatchRelay] image request %@ — starting generation", request.id.uuidString)
+            WatchRelayLog.logger.info("image request \(request.id, privacy: .public) — starting generation")
             let result = try await imageBackend.generateImage(prompt: request.prompt)
-            let conversationID = writer.appendExchange(
+            WatchRelayLog.logger.info("image request \(request.id, privacy: .public) generated \(result.imageData.count, privacy: .public) bytes via \(result.displayName, privacy: .public)")
+            // Persist the actual image (downscaled bytes) into the conversation
+            // so it appears on the iPhone in the same chat, in order.
+            let conversationID = writer.appendImageExchange(
                 question: request.prompt,
-                response: "Generated an image from your Apple Watch with \(result.displayName).",
+                imageData: result.imageData,
                 providerRawValue: result.providerRawValue,
                 modelID: result.displayName
             )
@@ -668,16 +747,29 @@ final class PhoneWatchSessionManager: NSObject, WCSessionDelegate {
     /// delivery survives the watch dropping out of range mid-generation).
     /// The temp file is removed in the didFinish delegate callback.
     private func sendImageFile(_ imageData: Data, metadata: [String: Any], via session: WCSession) {
+        let parsed = WatchImageFileMetadata.parse(metadata)
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("watch-relay-image-\(UUID().uuidString)")
             .appendingPathExtension(imageData.starts(with: [0xFF, 0xD8]) ? "jpg" : "png")
         do {
             try imageData.write(to: url, options: .atomic)
-            session.transferFile(url, metadata: metadata)
+            let transfer = session.transferFile(url, metadata: metadata)
+            // Remember which request this transfer answers so a delivery
+            // FAILURE (didFinish error) can be surfaced to the watch instead
+            // of leaving it on an infinite timeout. Accessed from both the
+            // main actor (here) and the WCSession delegate queue (didFinish),
+            // so guard it with a lock.
+            if let requestID = parsed?.requestID {
+                imageTransferLock.lock()
+                imageTransferRequestIDs[transfer.file.fileURL] = requestID
+                imageTransferLock.unlock()
+            }
+            WatchRelayLog.logger.info("staged image file transfer for request \(parsed?.requestID.uuidString ?? "?", privacy: .public) (\(imageData.count, privacy: .public) bytes, outstanding=\(session.outstandingFileTransfers.count, privacy: .public))")
         } catch {
             // Couldn't stage the transfer — answer with an error chunk so
             // the watch isn't left waiting on a file that never comes.
-            guard let parsed = WatchImageFileMetadata.parse(metadata) else { return }
+            WatchRelayLog.logger.error("failed to stage image file transfer: \(error.localizedDescription, privacy: .public)")
+            guard let parsed else { return }
             let chunks = WatchRelayChunker.chunks(
                 requestID: parsed.requestID,
                 responseText: "Ari generated the image but couldn't hand it off to the watch. Please try again.",
@@ -689,9 +781,36 @@ final class PhoneWatchSessionManager: NSObject, WCSessionDelegate {
         }
     }
 
+    /// Maps a staged image-transfer file URL back to the watch request it
+    /// answers, so didFinish can report a delivery failure as an error chunk.
+    /// Guarded by `imageTransferLock` (touched on main + delegate queues).
+    private nonisolated(unsafe) var imageTransferRequestIDs: [URL: UUID] = [:]
+    private let imageTransferLock = NSLock()
+
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+        let url = fileTransfer.file.fileURL
+        imageTransferLock.lock()
+        let requestID = imageTransferRequestIDs.removeValue(forKey: url)
+        imageTransferLock.unlock()
+        if let error {
+            WatchRelayLog.logger.error("image file transfer FAILED for request \(requestID?.uuidString ?? "?", privacy: .public): \(error.localizedDescription, privacy: .public)")
+            // Tell the watch the image couldn't be delivered so it stops
+            // spinning and offers Retry, rather than silently timing out.
+            if let requestID {
+                let chunks = WatchRelayChunker.chunks(
+                    requestID: requestID,
+                    responseText: "Ari generated the image but it didn't reach your watch. Please try again.",
+                    isError: true
+                )
+                for chunk in chunks {
+                    send(chunk: chunk, via: session, preferLive: true)
+                }
+            }
+        } else {
+            WatchRelayLog.logger.info("image file transfer delivered for request \(requestID?.uuidString ?? "?", privacy: .public)")
+        }
         // Outgoing image delivered (or failed) — drop the staged temp copy.
-        try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
+        try? FileManager.default.removeItem(at: url)
     }
 
     /// UIApplication.shared.applicationState as a loggable value, safe to

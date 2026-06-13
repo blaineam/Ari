@@ -11,6 +11,14 @@
 
 import Foundation
 import WatchConnectivity
+import os
+
+/// Unified-log channel for the watch-side relay client so end-to-end image /
+/// text delivery can be traced on-device from Console.app. subsystem
+/// com.blaineam.Ari.watchkitapp, category relay.
+private enum WatchClientLog {
+    static let logger = Logger(subsystem: "com.blaineam.Ari.watchkitapp", category: "relay")
+}
 
 /// One bubble in the watch transcript.
 struct WatchChatMessage: Identifiable, Equatable {
@@ -211,6 +219,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
         isAwaitingReply = true
 
         let session = WCSession.default
+        WatchClientLog.logger.info("sending request \(request.id, privacy: .public) (image=\(wantsImage, privacy: .public), reachable=\(session.isReachable, privacy: .public))")
         if session.isReachable {
             pendingQueue.enqueue(request, sentLive: true)
             // DELIVERY FIX (build 553 USER QA): this sendMessage MUST carry
@@ -507,8 +516,12 @@ extension WatchSessionClient: WCSessionDelegate {
     /// the received file as soon as this method returns, so the bytes are
     /// copied into memory here, before the main-actor hop.
     nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
-        guard let parsed = WatchImageFileMetadata.parse(file.metadata) else { return }
+        guard let parsed = WatchImageFileMetadata.parse(file.metadata) else {
+            WatchClientLog.logger.error("received a file with unrecognized metadata — ignoring")
+            return
+        }
         let imageData = try? Data(contentsOf: file.fileURL)
+        WatchClientLog.logger.info("received image file for request \(parsed.requestID, privacy: .public) (\(imageData?.count ?? 0, privacy: .public) bytes)")
         Task { @MainActor in
             self.completeImage(
                 requestID: parsed.requestID,
