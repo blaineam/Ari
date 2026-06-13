@@ -1044,6 +1044,22 @@ struct ChatView: View {
                     dispatchQueueStatusBar.zIndex(2.0)
                     inputSection.zIndex(2.0)
                 }
+                // ari.guards.convo-blur-cohesion: install the full-screen
+                // sensitive cover HERE, on the chat-content VStack — NOT on the
+                // outermost ZStack. As a ZStack child (default zIndex 0) it sits
+                // BELOW the drawer scrim (1.5) and drawer (3.0), so once the user
+                // taps the (still-tappable) header drawer button and the drawer
+                // slides in, its conversation list renders ABOVE the cover and
+                // they can pick a different conversation — which dismisses the
+                // cover (new conversationID / flag). The cover's internal
+                // `Rectangle().ignoresSafeArea(.all)` still paints full-bleed
+                // under the translucent header and the bottom prompt; the
+                // top-passthrough band keeps the header buttons hittable.
+                .conversationSensitiveShield(
+                    conversationID: chatModel.current?.id ?? UUID(),
+                    flaggedSensitive: currentConversationFlaggedSensitive,
+                    topInteractivePassthrough: geometry.safeAreaInsets.top + 68
+                )
                 #endif
                 
                 // Status bar background fade for iOS only
@@ -1079,25 +1095,11 @@ struct ChatView: View {
                     drawerView(geometry: geometry).zIndex(3.0)
                 }
             }
-            #if os(iOS)
-            // ari.guards.convo-blur-cohesion: the sensitive-conversation block
-            // must be a TRUE FULL-SCREEN cover — under the top header/button bar
-            // AND under the bottom prompt/input field — not just the message
-            // scroll area. Installing it here, on the OUTERMOST ZStack (which
-            // contains headerView + messages + inputSection), makes the shared
-            // `sensitiveSurfaceBlock` overlay span the entire screen; its
-            // `Rectangle().ignoresSafeArea()` then paints over the header
-            // buttons and the input field as one cohesive opaque surface. It
-            // stays until the user navigates away (no auto-dismiss) and offers
-            // the verified-adult bulk unblock. Previously this modifier was on
-            // `messagesScrollView`, whose frame is inset by the header and input
-            // — so ignoresSafeArea couldn't reach that laid-out chrome and the
-            // bars showed through.
-            .conversationSensitiveShield(
-                conversationID: chatModel.current?.id ?? UUID(),
-                flaggedSensitive: currentConversationFlaggedSensitive
-            )
-            #endif
+            // ari.guards.convo-blur-cohesion: the iOS sensitive cover is now
+            // installed on the chat-content VStack above (so the drawer renders
+            // over it and the header buttons stay tappable). It is intentionally
+            // NOT on this outermost ZStack — doing so blocked the custom header
+            // buttons (build 563 regression) and would also cover the drawer.
         }
         .onAppear {
             // Screenshot automation: route to the requested scene once the UI settles.
@@ -2121,6 +2123,10 @@ struct ChatView: View {
                     }
                     .glassEffect(.regular, in: .circle)
                     .buttonStyle(PlainButtonStyle())
+                    // ari.guards.convo-blur-cohesion: stable id so the
+                    // XCUITest can assert this header nav button stays
+                    // HITTABLE while the full-screen sensitive cover is shown.
+                    .accessibilityIdentifier("chat.header.drawerButton")
                     
                     Spacer()
                 }

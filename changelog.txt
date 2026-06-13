@@ -1,6 +1,26 @@
 Ari Changelog
 =============
 
+v5.6.2 (build 564, 2026-06-13)
+--------------------
+Sensitive content: keep the top nav buttons tappable under the full-screen cover
+* Build 563 made the sensitive-conversation cover full-screen by installing it
+  on ChatView's OUTERMOST ZStack — but that put it ABOVE the custom header bar,
+  so the drawer / new-conversation / menu buttons became un-tappable and you
+  couldn't navigate away from a blurred conversation yourself
+  (ari.guards.convo-blur-cohesion).
+* The cover now installs on the chat-content VStack instead, and the shared
+  MediaStream sensitiveSurfaceBlock gained a `topInteractivePassthrough` option:
+  the top header band (top safe-area inset + the 68pt header) still DRAWS the
+  full-bleed blur but passes touches THROUGH to the header buttons beneath it.
+  As a content-level (not outermost) overlay it also sits below the drawer, so
+  opening the conversation switcher renders ABOVE the blur and you can pick a
+  different conversation — which dismisses the cover. The blur still extends
+  full-screen under the translucent nav bar and the bottom prompt; only the top
+  nav buttons are interactive. No auto-dismiss (unchanged). Proven with an
+  XCUITest that asserts the header button isHittable while the cover is shown,
+  taps it, and confirms the switcher opens over the cover.
+
 v5.6.2 (build 563, 2026-06-13)
 --------------------
 Sensitive content: full-screen conversation cover + gallery unblur (shared MediaStream)

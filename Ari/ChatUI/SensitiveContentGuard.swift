@@ -636,7 +636,8 @@ extension View {
     /// sensitive (or the debug override is set).
     @MainActor
     func conversationSensitiveShield(conversationID: UUID,
-                                     flaggedSensitive: Bool) -> some View {
+                                     flaggedSensitive: Bool,
+                                     topInteractivePassthrough: CGFloat = 0) -> some View {
         // Honor Ari's #if DEBUG force-sensitive override exactly as the old
         // conversationPresentation did, so the iOS-sim blur-in-place flow stays
         // deterministic.
@@ -646,10 +647,15 @@ extension View {
         #else
         let flagged = flaggedSensitive
         #endif
+        // ari.guards.convo-blur-cohesion: pass the custom header bar's hit
+        // region (header height + top safe-area inset) so the cover draws
+        // full-bleed under the bar but leaves those buttons tappable — the
+        // user can navigate to a different conversation themselves.
         return sensitiveSurfaceBlock(
             blockKey: center.conversationShieldKey(conversationID),
             policy: center,
-            flaggedSensitive: flagged
+            flaggedSensitive: flagged,
+            topInteractivePassthrough: topInteractivePassthrough
         )
     }
 }
