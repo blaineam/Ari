@@ -37,12 +37,6 @@ struct WatchChatMessage: Identifiable, Equatable {
     /// Set when the reply timed out — the original prompt, so the bubble
     /// can offer a one-tap Retry instead of an infinite spinner.
     var retryPrompt: String?
-    /// True when the timed-out request was an image generation, so Retry
-    /// re-sends it down the image path.
-    var retryWantsImage: Bool = false
-    /// Generated image delivered via WCSession file transfer (build 557
-    /// image generation from the watch).
-    var imageData: Data?
 }
 
 @MainActor
@@ -59,16 +53,6 @@ final class WatchSessionClient: NSObject, ObservableObject {
     @Published private(set) var availableModels: [WatchRelayModelInfo] = []
     /// The phone's current selection (what "Automatic" resolves to).
     @Published private(set) var defaultModelID: String?
-    /// The phone reported a configured image provider, so the generate-image
-    /// button can actually work. Persisted so the button doesn't flicker on
-    /// every launch; defaults to false (hidden) until the phone says
-    /// otherwise (USER QA build 558 — a button that always fails can't ship).
-    @Published private(set) var canGenerateImages =
-        UserDefaults.standard.bool(forKey: "WatchCanGenerateImages") {
-        didSet {
-            UserDefaults.standard.set(canGenerateImages, forKey: "WatchCanGenerateImages")
-        }
-    }
     /// Model pinned for outgoing questions; nil = Automatic (phone default).
     /// Sticky for the session — matches the Ask Ari picker semantics where
     /// no explicit choice means "the app's current model".
@@ -92,9 +76,6 @@ final class WatchSessionClient: NSObject, ObservableObject {
     /// (unreachable-iPhone) questions are exempt — they legitimately wait
     /// for reconnection and already show an explanatory status line.
     static let replyTimeout: TimeInterval = 30
-    /// Image generations stream no progress chunks and can take a minute
-    /// or more on cloud providers, so they get a much longer window.
-    static let imageReplyTimeout: TimeInterval = 180
 
     /// Per-request timeout timers. Re-armed by the phone's ack and by
     /// every streamed chunk (progress = the phone is alive); cancelled on
@@ -130,7 +111,6 @@ final class WatchSessionClient: NSObject, ObservableObject {
     ///                                 audio route (ari.watch.spoken-reply)
     ///   -AriWatchAutoSend <prompt>    send <prompt> once the phone is
     ///                                 reachable (relay end-to-end evidence)
-    ///   -AriWatchAutoSendImage        make the auto-send an image request
     private func runQAHooksIfRequested() {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-AriWatchSpeakTest") {
@@ -143,16 +123,14 @@ final class WatchSessionClient: NSObject, ObservableObject {
         }
         if let index = args.firstIndex(of: "-AriWatchAutoSend"), index + 1 < args.count {
             let prompt = args[index + 1]
-            let wantsImage = args.contains("-AriWatchAutoSendImage")
             Task { @MainActor in
                 // Wait (up to 20 s) for the phone to become reachable.
                 for _ in 0..<40 where !WCSession.default.isReachable {
                     try? await Task.sleep(nanoseconds: 500_000_000)
                 }
-                NSLog("🧪 [QA] auto-send (image=%@, reachable=%@): %@",
-                      String(describing: wantsImage),
+                NSLog("🧪 [QA] auto-send (reachable=%@): %@",
                       String(describing: WCSession.default.isReachable), prompt)
-                self.send(prompt: prompt, wantsImage: wantsImage)
+                self.send(prompt: prompt)
             }
         }
     }
@@ -194,32 +172,19 @@ final class WatchSessionClient: NSObject, ObservableObject {
 
     // MARK: - Sending
 
-    func send(prompt: String, wantsImage: Bool = false) {
+    func send(prompt: String) {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        // The picked chat model never applies to image requests — the
-        // phone resolves its image-provider fallback chain instead.
         let request = WatchRelayRequest(
             prompt: trimmed,
-            modelEntityID: wantsImage ? nil : selectedModelID,
-            wantsImage: wantsImage
+            modelEntityID: selectedModelID
         )
         messages.append(WatchChatMessage(id: UUID(), kind: .user, text: trimmed))
-        if wantsImage {
-            // No progress chunks stream for images — show a pending bubble
-            // immediately so the long generation isn't a dead screen.
-            messages.append(WatchChatMessage(
-                id: request.id,
-                kind: .assistant,
-                text: "Creating image…",
-                isPending: true
-            ))
-        }
         isAwaitingReply = true
 
         let session = WCSession.default
-        WatchClientLog.logger.info("sending request \(request.id, privacy: .public) (image=\(wantsImage, privacy: .public), reachable=\(session.isReachable, privacy: .public))")
+        WatchClientLog.logger.info("sending request \(request.id, privacy: .public) (reachable=\(session.isReachable, privacy: .public))")
         if session.isReachable {
             pendingQueue.enqueue(request, sentLive: true)
             // DELIVERY FIX (build 553 USER QA): this sendMessage MUST carry
@@ -245,7 +210,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
                     }
                 }
             )
-            armReplyTimeout(for: request.id, prompt: trimmed, wantsImage: wantsImage)
+            armReplyTimeout(for: request.id, prompt: trimmed)
         } else {
             pendingQueue.enqueue(request, sentLive: false)
             session.transferUserInfo(request.dictionary)
@@ -274,8 +239,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
                 guard let parsed = WatchModelListMessage.parseReply(reply) else { return }
                 Task { @MainActor in
                     self?.applyModelList(parsed.models,
-                                         defaultModelID: parsed.defaultModelID,
-                                         canGenerateImages: parsed.canGenerateImages)
+                                         defaultModelID: parsed.defaultModelID)
                 }
             },
             errorHandler: nil
@@ -283,11 +247,9 @@ final class WatchSessionClient: NSObject, ObservableObject {
     }
 
     private func applyModelList(_ models: [WatchRelayModelInfo],
-                                defaultModelID: String?,
-                                canGenerateImages: Bool) {
+                                defaultModelID: String?) {
         availableModels = models
         self.defaultModelID = defaultModelID
-        self.canGenerateImages = canGenerateImages
         // The pinned model vanished from the phone's catalog (key removed,
         // model deleted, Fortress) → back to Automatic so the UI never
         // shows a choice the phone would silently override.
@@ -311,12 +273,11 @@ final class WatchSessionClient: NSObject, ObservableObject {
     /// work. Give it a fresh full timeout window for the first chunk.
     private func handleAck(requestID: UUID) {
         guard let pending = pendingQueue.pending.first(where: { $0.request.id == requestID }) else { return }
-        armReplyTimeout(for: requestID, prompt: pending.request.prompt,
-                        wantsImage: pending.request.wantsImage)
+        armReplyTimeout(for: requestID, prompt: pending.request.prompt)
     }
 
-    private func armReplyTimeout(for requestID: UUID, prompt: String, wantsImage: Bool = false) {
-        let timeout = wantsImage ? Self.imageReplyTimeout : Self.replyTimeout
+    private func armReplyTimeout(for requestID: UUID, prompt: String) {
+        let timeout = Self.replyTimeout
         timeoutTasks[requestID]?.cancel()
         timeoutTasks[requestID] = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
@@ -333,7 +294,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
     private func replyTimedOut(requestID: UUID, prompt: String) {
         timeoutTasks[requestID] = nil
         // Already answered (or already failed over to the queued path)?
-        guard let resolved = pendingQueue.resolve(requestID: requestID) else { return }
+        guard pendingQueue.resolve(requestID: requestID) != nil else { return }
         assembler.discard(requestID: requestID)
         isAwaitingReply = !pendingQueue.isEmpty
         upsertAssistantBubble(
@@ -345,7 +306,6 @@ final class WatchSessionClient: NSObject, ObservableObject {
         )
         if let index = messages.firstIndex(where: { $0.id == requestID }) {
             messages[index].retryPrompt = prompt
-            messages[index].retryWantsImage = resolved.wantsImage
         }
     }
 
@@ -354,9 +314,8 @@ final class WatchSessionClient: NSObject, ObservableObject {
     func retry(messageID: UUID) {
         guard let index = messages.firstIndex(where: { $0.id == messageID }),
               let prompt = messages[index].retryPrompt else { return }
-        let wantsImage = messages[index].retryWantsImage
         messages.remove(at: index)
-        send(prompt: prompt, wantsImage: wantsImage)
+        send(prompt: prompt)
     }
 
     private func noteUnreachable() {
@@ -378,8 +337,7 @@ final class WatchSessionClient: NSObject, ObservableObject {
         } else {
             // Streaming progress — the phone is alive, extend the timeout.
             if let pending = pendingQueue.pending.first(where: { $0.request.id == chunk.requestID }) {
-                armReplyTimeout(for: chunk.requestID, prompt: pending.request.prompt,
-                                wantsImage: pending.request.wantsImage)
+                armReplyTimeout(for: chunk.requestID, prompt: pending.request.prompt)
             }
             let partial = assembler.partialText(for: chunk.requestID)
             upsertAssistantBubble(id: chunk.requestID, text: partial, pending: true, isError: false, modelName: nil)
@@ -404,47 +362,6 @@ final class WatchSessionClient: NSObject, ObservableObject {
         )
         if speakReplies, !response.isError {
             speaker.speak(response.text)
-        }
-    }
-
-    /// A generated image arrived via WCSession file transfer. Replaces the
-    /// "Creating image…" pending bubble (or appends, if the request was
-    /// queued and the bubble never existed) with the rendered image.
-    private func completeImage(requestID: UUID, imageData: Data?, modelName: String?, conversationID: UUID?) {
-        NSLog("⌚️ [WatchClient] image complete (%ld bytes, model=%@)",
-              imageData?.count ?? 0, modelName ?? "?")
-        cancelReplyTimeout(for: requestID)
-        pendingQueue.resolve(requestID: requestID)
-        isAwaitingReply = !pendingQueue.isEmpty
-        if let conversationID {
-            self.conversationID = conversationID
-        }
-        guard let imageData, !imageData.isEmpty else {
-            upsertAssistantBubble(
-                id: requestID,
-                text: "The image arrived from your iPhone but couldn't be read. Please try again.",
-                pending: false,
-                isError: true,
-                modelName: nil
-            )
-            return
-        }
-        if let index = messages.firstIndex(where: { $0.id == requestID }) {
-            messages[index].text = ""
-            messages[index].imageData = imageData
-            messages[index].isPending = false
-            messages[index].isError = false
-            messages[index].modelName = modelName
-            messages[index].retryPrompt = nil
-            messages[index].retryWantsImage = false
-        } else {
-            messages.append(WatchChatMessage(
-                id: requestID,
-                kind: .assistant,
-                text: "",
-                modelName: modelName,
-                imageData: imageData
-            ))
         }
     }
 
@@ -509,26 +426,6 @@ extension WatchSessionClient: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
         Task { @MainActor in
             self.handleIncoming(userInfo)
-        }
-    }
-
-    /// Generated image (phone → watch file transfer). The system DELETES
-    /// the received file as soon as this method returns, so the bytes are
-    /// copied into memory here, before the main-actor hop.
-    nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
-        guard let parsed = WatchImageFileMetadata.parse(file.metadata) else {
-            WatchClientLog.logger.error("received a file with unrecognized metadata — ignoring")
-            return
-        }
-        let imageData = try? Data(contentsOf: file.fileURL)
-        WatchClientLog.logger.info("received image file for request \(parsed.requestID, privacy: .public) (\(imageData?.count ?? 0, privacy: .public) bytes)")
-        Task { @MainActor in
-            self.completeImage(
-                requestID: parsed.requestID,
-                imageData: imageData,
-                modelName: parsed.modelName,
-                conversationID: parsed.conversationID
-            )
         }
     }
 }

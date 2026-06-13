@@ -104,22 +104,6 @@ final class WatchRelayFramingTests: XCTestCase {
         XCTAssertEqual(parsed?.defaultModelID, "local::Qwen3-4B")
     }
 
-    // ari.watch.image-gen: the phone tells the watch whether an image
-    // provider is configured so the watch hides its generate-image button
-    // when it could only fail.
-    func testModelListReplyCarriesCanGenerateImages() {
-        let yes = WatchModelListMessage.reply(models: [], defaultModelID: nil, canGenerateImages: true)
-        XCTAssertEqual(WatchModelListMessage.parseReply(yes)?.canGenerateImages, true)
-
-        let no = WatchModelListMessage.reply(models: [], defaultModelID: nil, canGenerateImages: false)
-        XCTAssertEqual(WatchModelListMessage.parseReply(no)?.canGenerateImages, false)
-
-        // Pre-558 phone (key absent) → defaults to false so the watch hides
-        // the button rather than offering one that can only fail.
-        let legacy: [String: Any] = ["t": "modelList", "ms": []]
-        XCTAssertEqual(WatchModelListMessage.parseReply(legacy)?.canGenerateImages, false)
-    }
-
     func testModelListReplyToleratesEmptyAndMalformedPayloads() {
         let empty = WatchModelListMessage.reply(models: [], defaultModelID: nil)
         let parsedEmpty = WatchModelListMessage.parseReply(empty)
@@ -149,48 +133,14 @@ final class WatchRelayFramingTests: XCTestCase {
                      "Empty catalog → default")
     }
 
-    // MARK: Image generation framing (build 557)
-
-    func testRequestRoundTripCarriesWantsImage() {
-        let request = WatchRelayRequest(prompt: "a fox in the snow", wantsImage: true)
+    // ari.watch.image-gen (build 562): image generation was removed from the
+    // watch. A request carries NO image flag and the wire format is text-only.
+    func testRequestCarriesNoImageFlag() {
+        let request = WatchRelayRequest(prompt: "a fox in the snow")
         let decoded = WatchRelayRequest(dictionary: request.dictionary)
         XCTAssertEqual(decoded, request)
-        XCTAssertEqual(decoded?.wantsImage, true)
-        // Text questions omit the key entirely (pre-557 compatibility).
-        let plain = WatchRelayRequest(prompt: "hi")
-        XCTAssertNil(plain.dictionary[WatchRelayKey.wantsImage])
-        XCTAssertEqual(WatchRelayRequest(dictionary: plain.dictionary)?.wantsImage, false)
-    }
-
-    func testImageFileMetadataRoundTripAndMalformedTolerance() {
-        let requestID = UUID()
-        let conversationID = UUID()
-        let metadata = WatchImageFileMetadata.dictionary(
-            requestID: requestID,
-            modelName: "Grok Imagine",
-            conversationID: conversationID
-        )
-        let parsed = WatchImageFileMetadata.parse(metadata)
-        XCTAssertEqual(parsed?.requestID, requestID)
-        XCTAssertEqual(parsed?.modelName, "Grok Imagine")
-        XCTAssertEqual(parsed?.conversationID, conversationID)
-
-        // Optional fields really are optional.
-        let minimal = WatchImageFileMetadata.dictionary(
-            requestID: requestID, modelName: nil, conversationID: nil
-        )
-        let parsedMinimal = WatchImageFileMetadata.parse(minimal)
-        XCTAssertEqual(parsedMinimal?.requestID, requestID)
-        XCTAssertNil(parsedMinimal?.modelName)
-        XCTAssertNil(parsedMinimal?.conversationID)
-
-        // Malformed/foreign metadata is rejected, never crashes.
-        XCTAssertNil(WatchImageFileMetadata.parse(nil))
-        XCTAssertNil(WatchImageFileMetadata.parse([:]))
-        XCTAssertNil(WatchImageFileMetadata.parse(["t": "imageFile"]))
-        XCTAssertNil(WatchImageFileMetadata.parse(
-            WatchRelayRequest(prompt: "not metadata").dictionary
-        ))
+        // The legacy "im" image key is never written to the wire anymore.
+        XCTAssertNil(request.dictionary["im"])
     }
 
     func testChunkerPreservesMultibyteCharacters() {
@@ -296,37 +246,15 @@ private final class MockWatchBackend {
 }
 
 @MainActor
-private final class MockWatchImageBackend {
-    var imageData = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02, 0x03])
-    var errorToThrow: Error?
-    private(set) var receivedPrompts: [String] = []
-
-    var backend: AnyWatchImageGenerationBackend {
-        AnyWatchImageGenerationBackend { [self] prompt in
-            receivedPrompts.append(prompt)
-            if let errorToThrow { throw errorToThrow }
-            return (imageData, ModelProvider.grok.rawValue, "Grok Imagine")
-        }
-    }
-}
-
-@MainActor
 private final class MockWatchWriter {
     var conversationID: UUID? = UUID()
     var history: [Ari.Chat] = []
     private(set) var appendedExchanges: [(question: String, response: String)] = []
-    /// Image exchanges recorded via the dedicated image-persistence seam
-    /// (build 560 — the generated image is saved into the conversation).
-    private(set) var appendedImageExchanges: [(question: String, byteCount: Int)] = []
 
     var writer: AnyWatchConversationWriter {
         AnyWatchConversationWriter(
             appendHandler: { [self] question, response, _, _ in
                 appendedExchanges.append((question, response))
-                return conversationID
-            },
-            appendImageHandler: { [self] question, imageData, _, _ in
-                appendedImageExchanges.append((question, imageData.count))
                 return conversationID
             },
             historyHandler: { [self] in history }
@@ -340,14 +268,12 @@ final class WatchRelayRouterTests: XCTestCase {
     private func makeRouter(
         backend: MockWatchBackend,
         writer: MockWatchWriter,
-        imageBackend: MockWatchImageBackend? = nil,
         fortress: Bool = false,
         chunkLength: Int = 1_000
     ) -> WatchRelayRouter {
         WatchRelayRouter(
             backend: backend.backend,
             writer: writer.writer,
-            imageBackend: (imageBackend ?? MockWatchImageBackend()).backend,
             isFortressModeEnabled: { fortress },
             maxChunkLength: chunkLength
         )
@@ -413,124 +339,33 @@ final class WatchRelayRouterTests: XCTestCase {
         XCTAssertEqual(backend.receivedModelEntityIDs.last, "local::Qwen")
     }
 
-    // MARK: Image generation (build 557)
+    // MARK: Text-prompt conversation persistence (build 560/562 — ari.watch.conversation-sync)
 
-    func testImageRequestReturnsFileOutcomeAndPersistsExchange() async {
+    /// A plain TEXT prompt from the watch must persist into the conversation
+    /// (so the iPhone shows the wrist prompt + its reply in the same chat),
+    /// and the final chunk must carry that conversation id back to the watch.
+    /// This is the path build 560 added and build 562 must not regress when
+    /// image generation is removed.
+    func testWatchTextPromptPersistsToConversationAndReportsItBack() async {
         let backend = MockWatchBackend()
-        let imageBackend = MockWatchImageBackend()
+        backend.responseText = "It's a Barn Owl."
         let writer = MockWatchWriter()
-        let router = makeRouter(backend: backend, writer: writer, imageBackend: imageBackend)
+        let router = makeRouter(backend: backend, writer: writer)
 
-        let request = WatchRelayRequest(prompt: "a fox in the snow", wantsImage: true)
-        let outcome = await router.outcome(for: request)
+        // Full wire round trip (the watch sends a dictionary, not a struct).
+        let wire = WatchRelayRequest(prompt: "What screeches at night?").dictionary
+        let chunks = await router.handle(messageDictionary: wire)
 
-        guard case .imageFile(let imageData, let metadata) = outcome else {
-            XCTFail("image request must produce an imageFile outcome")
-            return
-        }
-        XCTAssertEqual(imageData, imageBackend.imageData)
-        // The metadata correlates the transfer back to its request.
-        let parsed = WatchImageFileMetadata.parse(metadata)
-        XCTAssertEqual(parsed?.requestID, request.id)
-        XCTAssertEqual(parsed?.modelName, "Grok Imagine")
-        XCTAssertEqual(parsed?.conversationID, writer.conversationID)
-        // The RAW prompt reaches the image pipeline — no wrist-brevity
-        // decoration on image prompts.
-        XCTAssertEqual(imageBackend.receivedPrompts, ["a fox in the snow"])
-        // Text inference never runs for an image request.
-        XCTAssertTrue(backend.receivedPrompts.isEmpty)
-        // Build 560: the generated image itself is persisted (so the iPhone
-        // shows the same image), via the dedicated image seam — NOT a text
-        // note on the text seam.
-        XCTAssertTrue(writer.appendedExchanges.isEmpty,
-                      "image exchanges must not be recorded as plain text notes")
-        XCTAssertEqual(writer.appendedImageExchanges.count, 1)
-        XCTAssertEqual(writer.appendedImageExchanges.first?.question, "a fox in the snow")
-        XCTAssertEqual(writer.appendedImageExchanges.first?.byteCount, imageBackend.imageData.count,
-                       "the full generated image bytes must reach conversation persistence")
-    }
-
-    func testImageGenerationFailureTravelsTheErrorChunkPath() async {
-        let backend = MockWatchBackend()
-        let imageBackend = MockWatchImageBackend()
-        imageBackend.errorToThrow = AriIntentError.message("Please set your Grok API key in Ari's settings.")
-        let writer = MockWatchWriter()
-        let router = makeRouter(backend: backend, writer: writer, imageBackend: imageBackend)
-
-        let request = WatchRelayRequest(prompt: "a fox", wantsImage: true)
-        let outcome = await router.outcome(for: request)
-
-        guard case .chunks(let chunks) = outcome else {
-            XCTFail("image failures must come back as error chunks")
-            return
-        }
-        XCTAssertEqual(chunks.last?.isError, true)
-        XCTAssertEqual(chunks.last?.isFinal, true)
-        XCTAssertEqual(chunks.map(\.text).joined(), "Please set your Grok API key in Ari's settings.")
-        XCTAssertTrue(writer.appendedExchanges.isEmpty, "failed generations are not persisted")
-        XCTAssertTrue(writer.appendedImageExchanges.isEmpty, "failed generations persist no image")
-    }
-
-    func testFortressModeRefusesImageRequestsWithoutGenerating() async {
-        let backend = MockWatchBackend()
-        let imageBackend = MockWatchImageBackend()
-        let writer = MockWatchWriter()
-        let router = makeRouter(backend: backend, writer: writer,
-                                imageBackend: imageBackend, fortress: true)
-
-        let outcome = await router.outcome(for: WatchRelayRequest(prompt: "x", wantsImage: true))
-
-        guard case .chunks(let chunks) = outcome else {
-            XCTFail("Fortress refusals are error chunks")
-            return
-        }
-        XCTAssertEqual(chunks.last?.isError, true)
-        XCTAssertEqual(chunks.map(\.text).joined(), WatchRelayRouter.fortressRefusal)
-        XCTAssertTrue(imageBackend.receivedPrompts.isEmpty, "no image generation under Fortress Mode")
-        XCTAssertTrue(writer.appendedExchanges.isEmpty)
-        XCTAssertTrue(writer.appendedImageExchanges.isEmpty)
-    }
-
-    func testTextRequestNeverTouchesTheImageBackend() async {
-        let backend = MockWatchBackend()
-        let imageBackend = MockWatchImageBackend()
-        let writer = MockWatchWriter()
-        let router = makeRouter(backend: backend, writer: writer, imageBackend: imageBackend)
-
-        // Wire round trip: im key absent → text path.
-        let wire = WatchRelayRequest(prompt: "plain question").dictionary
-        let outcome = await router.outcome(forMessage: wire)
-
-        guard case .chunks(let chunks) = outcome else {
-            XCTFail("text questions stay on the chunk path")
-            return
-        }
+        // The exchange was written to the conversation, with the UNdecorated
+        // question and the model's answer.
+        XCTAssertEqual(writer.appendedExchanges.count, 1,
+                       "a watch text prompt must persist to the active conversation")
+        XCTAssertEqual(writer.appendedExchanges.first?.question, "What screeches at night?")
+        XCTAssertEqual(writer.appendedExchanges.first?.response, "It's a Barn Owl.")
+        // The conversation id rides the final chunk so the watch can offer
+        // "Continue on iPhone" into the very chat the iPhone displays.
         XCTAssertEqual(chunks.last?.isError, false)
-        XCTAssertTrue(imageBackend.receivedPrompts.isEmpty)
-        XCTAssertEqual(backend.receivedPrompts.count, 1)
-    }
-
-    func testHandleLiveRoutesImageOutcomeThroughSendFile() async {
-        let backend = MockWatchBackend()
-        let imageBackend = MockWatchImageBackend()
-        let writer = MockWatchWriter()
-        let router = makeRouter(backend: backend, writer: writer, imageBackend: imageBackend)
-
-        let request = WatchRelayRequest(prompt: "draw me", wantsImage: true)
-        var acked = false
-        let fileSent = expectation(description: "image handed to sendFile")
-        router.handleLive(
-            messageDictionary: request.dictionary,
-            ack: { _ in acked = true },
-            send: { _ in XCTFail("image replies must not stream as chunks") },
-            sendFile: { data, metadata in
-                XCTAssertEqual(data, imageBackend.imageData)
-                XCTAssertEqual(WatchImageFileMetadata.parse(metadata)?.requestID, request.id)
-                fileSent.fulfill()
-            }
-        )
-        XCTAssertTrue(acked, "ACK-BEFORE-WORK applies to image requests too")
-        await fulfillment(of: [fileSent], timeout: 5)
+        XCTAssertEqual(chunks.last?.conversationID, writer.conversationID)
     }
 
     func testFortressModeRefusesWithoutRunningInferenceOrPersisting() async {

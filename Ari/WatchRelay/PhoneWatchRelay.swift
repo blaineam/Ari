@@ -50,17 +50,6 @@ protocol WatchInferenceBackend {
         -> (text: String, providerRawValue: String, modelID: String, displayName: String)
 }
 
-/// Image-generation seam (build 557). The live implementation routes
-/// through IntentImagePipeline — the SAME provider fallback chain the
-/// Generate Image shortcut uses; tests inject a stub so no network runs.
-@MainActor
-protocol WatchImageGenerationBackend {
-    /// Generates an image for a prompt. Returns the (watch-sized) image
-    /// bytes plus the provider that produced them.
-    func generateImage(prompt: String) async throws
-        -> (imageData: Data, providerRawValue: String, displayName: String)
-}
-
 /// Conversation-persistence seam. The live implementation writes to the
 /// dedicated "Apple Watch" conversation via ChatModel.
 @MainActor
@@ -70,18 +59,6 @@ protocol WatchConversationWriting {
     func appendExchange(
         question: String,
         response: String,
-        providerRawValue: String,
-        modelID: String
-    ) -> UUID?
-
-    /// Appends an image-generation exchange — the prompt plus the generated
-    /// image itself, so the iPhone conversation shows the same image the
-    /// watch received (not just a "generated an image" note). `imageData` is
-    /// the (downscaled) JPEG/PNG handed to the watch. Returns the
-    /// conversation ID the exchange landed in (nil when not possible).
-    func appendImageExchange(
-        question: String,
-        imageData: Data,
         providerRawValue: String,
         modelID: String
     ) -> UUID?
@@ -106,26 +83,10 @@ struct AnyWatchInferenceBackend: WatchInferenceBackend {
     }
 }
 
-/// Closure-driven WatchImageGenerationBackend — same rationale as above.
-@MainActor
-struct AnyWatchImageGenerationBackend: WatchImageGenerationBackend {
-    let handler: @MainActor (String) async throws
-        -> (imageData: Data, providerRawValue: String, displayName: String)
-
-    func generateImage(prompt: String) async throws
-        -> (imageData: Data, providerRawValue: String, displayName: String) {
-        try await handler(prompt)
-    }
-}
-
 /// Closure-driven WatchConversationWriting — same rationale as above.
 @MainActor
 struct AnyWatchConversationWriter: WatchConversationWriting {
     let appendHandler: @MainActor (String, String, String, String) -> UUID?
-    /// Optional image-exchange handler. Defaults to recording a text note via
-    /// `appendHandler` so existing tests that only inject `appendHandler`
-    /// keep working unchanged.
-    var appendImageHandler: (@MainActor (String, Data, String, String) -> UUID?)?
     let historyHandler: @MainActor () -> [Chat]
 
     func appendExchange(
@@ -135,20 +96,6 @@ struct AnyWatchConversationWriter: WatchConversationWriting {
         modelID: String
     ) -> UUID? {
         appendHandler(question, response, providerRawValue, modelID)
-    }
-
-    func appendImageExchange(
-        question: String,
-        imageData: Data,
-        providerRawValue: String,
-        modelID: String
-    ) -> UUID? {
-        if let appendImageHandler {
-            return appendImageHandler(question, imageData, providerRawValue, modelID)
-        }
-        // Fallback for callers that didn't supply an image handler: record the
-        // exchange as a text note so the conversation id is still returned.
-        return appendHandler(question, "Generated an image with \(modelID).", providerRawValue, modelID)
     }
 
     func recentHistory() -> [Chat] {
@@ -236,32 +183,6 @@ struct LiveWatchInferenceBackend: WatchInferenceBackend {
     }
 }
 
-/// Live image generation for the watch: the SAME IntentImagePipeline the
-/// Generate Image shortcut uses (Draw Things → Grok → OpenAI → Gemini
-/// fallback, Fortress-filtered, no model parameter), downscaled to a
-/// watch-appropriate JPEG before the Bluetooth file transfer.
-@MainActor
-struct LiveWatchImageGenerationBackend: WatchImageGenerationBackend {
-    /// Largest watch screens are ~500 px across — 800 px keeps a little
-    /// zoom headroom while turning a multi-MB generation into a transfer
-    /// that survives the watch's slow Bluetooth pipe.
-    static let watchMaxPixelDimension = 800
-
-    func generateImage(prompt: String) async throws
-        -> (imageData: Data, providerRawValue: String, displayName: String) {
-        let raw = try await IntentImagePipeline.runRaw(prompt: prompt, inputImages: [], entity: nil)
-        // Downscale + JPEG re-encode; if normalization can't read the
-        // bytes (exotic provider output) fall back to the original data —
-        // transferFile carries any size, just more slowly.
-        let watchData = (try? IntentImageNormalizer.normalizeForUpload(
-            raw.data,
-            format: .jpeg,
-            maxDimension: Self.watchMaxPixelDimension
-        )) ?? raw.data
-        return (watchData, raw.provider.rawValue, raw.displayName)
-    }
-}
-
 // MARK: - Model list provider (phone side)
 
 /// Builds the model-list reply for the watch picker from the live catalog:
@@ -275,19 +196,8 @@ enum WatchModelCatalogProvider {
         let defaultID = ModelCatalog.defaultEntity(from: ModelCatalog.liveSource)?.id
         return WatchModelListMessage.reply(
             models: models,
-            defaultModelID: defaultID,
-            canGenerateImages: canGenerateImages()
+            defaultModelID: defaultID
         )
-    }
-
-    /// True when the SAME provider resolution the watch image path uses
-    /// (IntentImagePipeline fallback chain, Fortress-filtered) can resolve a
-    /// configured provider — i.e. an image request from the watch can
-    /// actually start. The watch hides its generate-image button otherwise
-    /// (USER QA build 558: the button failed instantly on phones with no
-    /// image provider configured).
-    static func canGenerateImages() -> Bool {
-        (try? IntentImagePipeline.resolveProvider(nil, editing: false)) != nil
     }
 }
 
@@ -377,31 +287,6 @@ final class WatchConversationStore: WatchConversationWriting {
         return conversationID
     }
 
-    func appendImageExchange(
-        question: String,
-        imageData: Data,
-        providerRawValue: String,
-        modelID: String
-    ) -> UUID? {
-        guard let conversationID = targetConversationID() else {
-            WatchRelayLog.logger.error("relay could not resolve a conversation to persist an image exchange")
-            return nil
-        }
-        let model = IntentModelRouter.ResolvedModel(
-            provider: ModelProvider(rawValue: providerRawValue) ?? .local,
-            modelID: modelID,
-            displayName: modelID
-        )
-        let saved = IntentConversationWriter.appendImage(
-            question: question,
-            imageData: imageData,
-            model: model,
-            to: conversationID
-        )
-        WatchRelayLog.logger.info("relay persisted image exchange to conversation \(conversationID, privacy: .public) (image saved=\(saved, privacy: .public))")
-        return conversationID
-    }
-
     func recentHistory() -> [Chat] {
         let snapshots = ChatModel.shared.conversations.map {
             (id: $0.id, title: $0.title, isPrivate: $0.isPrivate)
@@ -419,12 +304,10 @@ final class WatchConversationStore: WatchConversationWriting {
 // MARK: - Router (pure request → reply logic)
 
 /// What the phone sends back for one watch request: text/error answers as
-/// ordered chunk frames, image answers as file-transfer payloads.
+/// ordered chunk frames. (Watch-initiated image generation was removed in
+/// build 562 — the watch only ever asks for text now.)
 enum WatchRelayOutcome {
     case chunks([WatchRelayChunk])
-    /// Generated image + the transferFile metadata correlating it back to
-    /// its request (WatchImageFileMetadata framing).
-    case imageFile(imageData: Data, metadata: [String: Any])
 }
 
 /// Turns one incoming watch request into the reply to send back. No
@@ -432,7 +315,6 @@ enum WatchRelayOutcome {
 @MainActor
 final class WatchRelayRouter {
     private let backend: WatchInferenceBackend
-    private let imageBackend: WatchImageGenerationBackend
     private let writer: WatchConversationWriting
     private let isFortressModeEnabled: () -> Bool
     private let maxChunkLength: Int
@@ -440,14 +322,10 @@ final class WatchRelayRouter {
     init(
         backend: WatchInferenceBackend,
         writer: WatchConversationWriting,
-        imageBackend: WatchImageGenerationBackend? = nil,
         isFortressModeEnabled: @escaping () -> Bool = { FortressMode.shared.isEnabled },
         maxChunkLength: Int = WatchRelayChunker.defaultChunkLength
     ) {
         self.backend = backend
-        // Default resolved here (not as a default argument) — the live
-        // backend's initializer is main-actor-isolated like this init.
-        self.imageBackend = imageBackend ?? LiveWatchImageGenerationBackend()
         self.writer = writer
         self.isFortressModeEnabled = isFortressModeEnabled
         self.maxChunkLength = maxChunkLength
@@ -462,16 +340,13 @@ final class WatchRelayRouter {
     ///      persistence, or model work — so the watch's sendMessage reply
     ///      handler is satisfied no matter how long inference takes.
     ///   2. The request is then routed on the main actor and the reply
-    ///      chunks stream through `send` as separate messages — or, for an
-    ///      image request, the generated bytes go through `sendFile` (the
-    ///      session manager turns them into a WCSession file transfer).
+    ///      chunks stream through `send` as separate messages.
     /// Regression-tested in WatchRelayTests (recording mock backend
     /// asserts the ack strictly precedes inference start).
     nonisolated func handleLive(
         messageDictionary: [String: Any],
         ack: ([String: Any]) -> Void,
-        send: @escaping (WatchRelayChunk) -> Void,
-        sendFile: @escaping (Data, [String: Any]) -> Void = { _, _ in }
+        send: @escaping (WatchRelayChunk) -> Void
     ) {
         ack(WatchRelayAckFrame.frame(for: messageDictionary))
         Task { @MainActor in
@@ -480,8 +355,6 @@ final class WatchRelayRouter {
                 for chunk in chunks {
                     send(chunk)
                 }
-            case .imageFile(let imageData, let metadata):
-                sendFile(imageData, metadata)
             }
         }
     }
@@ -513,9 +386,6 @@ final class WatchRelayRouter {
                 maxChunkLength: maxChunkLength
             ))
         }
-        if request.wantsImage {
-            return await imageOutcome(for: request)
-        }
         return .chunks(await textChunks(for: request))
     }
 
@@ -535,44 +405,6 @@ final class WatchRelayRouter {
             return chunks
         }
         return []
-    }
-
-    /// Image request → generated bytes + correlating transfer metadata, or
-    /// the normal error-chunk path when generation fails. The generated image
-    /// is ALSO saved into the targeted conversation (build 560) so the iPhone
-    /// shows the same image the watch received — not just a text note.
-    private func imageOutcome(for request: WatchRelayRequest) async -> WatchRelayOutcome {
-        do {
-            WatchRelayLog.logger.info("image request \(request.id, privacy: .public) — starting generation")
-            let result = try await imageBackend.generateImage(prompt: request.prompt)
-            WatchRelayLog.logger.info("image request \(request.id, privacy: .public) generated \(result.imageData.count, privacy: .public) bytes via \(result.displayName, privacy: .public)")
-            // Persist the actual image (downscaled bytes) into the conversation
-            // so it appears on the iPhone in the same chat, in order.
-            let conversationID = writer.appendImageExchange(
-                question: request.prompt,
-                imageData: result.imageData,
-                providerRawValue: result.providerRawValue,
-                modelID: result.displayName
-            )
-            return .imageFile(
-                imageData: result.imageData,
-                metadata: WatchImageFileMetadata.dictionary(
-                    requestID: request.id,
-                    modelName: result.displayName,
-                    conversationID: conversationID
-                )
-            )
-        } catch {
-            let text = (error as? AriIntentError)?.errorDescription
-                ?? "Ari couldn't generate that image on your iPhone: \(error.localizedDescription)"
-            NSLog("⌚️ [WatchRelay] image request %@ FAILED: %@", request.id.uuidString, text)
-            return .chunks(WatchRelayChunker.chunks(
-                requestID: request.id,
-                responseText: text,
-                isError: true,
-                maxChunkLength: maxChunkLength
-            ))
-        }
     }
 
     private func textChunks(for request: WatchRelayRequest) async -> [WatchRelayChunk] {
@@ -681,9 +513,8 @@ final class PhoneWatchSessionManager: NSObject, WCSessionDelegate {
         didReceiveMessage message: [String: Any],
         replyHandler: @escaping ([String: Any]) -> Void
     ) {
-        NSLog("⌚️ [WatchRelay] live message received (type=%@, image=%@, appState=%ld)",
+        NSLog("⌚️ [WatchRelay] live message received (type=%@, appState=%ld)",
               (message[WatchRelayKey.type] as? String) ?? "?",
-              String(describing: message[WatchRelayKey.wantsImage] as? Bool ?? false),
               PhoneWatchSessionManager.applicationStateRawValue())
         // Model-list request: answered directly through the reply handler
         // (no ack/chunk protocol — the catalog read is cheap but main-actor,
@@ -706,9 +537,6 @@ final class PhoneWatchSessionManager: NSObject, WCSessionDelegate {
             ack: replyHandler,
             send: { [weak self] chunk in
                 self?.send(chunk: chunk, via: session, preferLive: true)
-            },
-            sendFile: { [weak self] imageData, metadata in
-                self?.sendImageFile(imageData, metadata: metadata, via: session)
             }
         )
     }
@@ -724,8 +552,6 @@ final class PhoneWatchSessionManager: NSObject, WCSessionDelegate {
                 for chunk in chunks {
                     self.send(chunk: chunk, via: session, preferLive: false)
                 }
-            case .imageFile(let imageData, let metadata):
-                self.sendImageFile(imageData, metadata: metadata, via: session)
             }
         }
     }
@@ -741,76 +567,6 @@ final class PhoneWatchSessionManager: NSObject, WCSessionDelegate {
         } else {
             session.transferUserInfo(payload)
         }
-    }
-
-    /// Generated image → WCSession FILE transfer (queued by the system, so
-    /// delivery survives the watch dropping out of range mid-generation).
-    /// The temp file is removed in the didFinish delegate callback.
-    private func sendImageFile(_ imageData: Data, metadata: [String: Any], via session: WCSession) {
-        let parsed = WatchImageFileMetadata.parse(metadata)
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("watch-relay-image-\(UUID().uuidString)")
-            .appendingPathExtension(imageData.starts(with: [0xFF, 0xD8]) ? "jpg" : "png")
-        do {
-            try imageData.write(to: url, options: .atomic)
-            let transfer = session.transferFile(url, metadata: metadata)
-            // Remember which request this transfer answers so a delivery
-            // FAILURE (didFinish error) can be surfaced to the watch instead
-            // of leaving it on an infinite timeout. Accessed from both the
-            // main actor (here) and the WCSession delegate queue (didFinish),
-            // so guard it with a lock.
-            if let requestID = parsed?.requestID {
-                imageTransferLock.lock()
-                imageTransferRequestIDs[transfer.file.fileURL] = requestID
-                imageTransferLock.unlock()
-            }
-            WatchRelayLog.logger.info("staged image file transfer for request \(parsed?.requestID.uuidString ?? "?", privacy: .public) (\(imageData.count, privacy: .public) bytes, outstanding=\(session.outstandingFileTransfers.count, privacy: .public))")
-        } catch {
-            // Couldn't stage the transfer — answer with an error chunk so
-            // the watch isn't left waiting on a file that never comes.
-            WatchRelayLog.logger.error("failed to stage image file transfer: \(error.localizedDescription, privacy: .public)")
-            guard let parsed else { return }
-            let chunks = WatchRelayChunker.chunks(
-                requestID: parsed.requestID,
-                responseText: "Ari generated the image but couldn't hand it off to the watch. Please try again.",
-                isError: true
-            )
-            for chunk in chunks {
-                send(chunk: chunk, via: session, preferLive: true)
-            }
-        }
-    }
-
-    /// Maps a staged image-transfer file URL back to the watch request it
-    /// answers, so didFinish can report a delivery failure as an error chunk.
-    /// Guarded by `imageTransferLock` (touched on main + delegate queues).
-    private nonisolated(unsafe) var imageTransferRequestIDs: [URL: UUID] = [:]
-    private let imageTransferLock = NSLock()
-
-    func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
-        let url = fileTransfer.file.fileURL
-        imageTransferLock.lock()
-        let requestID = imageTransferRequestIDs.removeValue(forKey: url)
-        imageTransferLock.unlock()
-        if let error {
-            WatchRelayLog.logger.error("image file transfer FAILED for request \(requestID?.uuidString ?? "?", privacy: .public): \(error.localizedDescription, privacy: .public)")
-            // Tell the watch the image couldn't be delivered so it stops
-            // spinning and offers Retry, rather than silently timing out.
-            if let requestID {
-                let chunks = WatchRelayChunker.chunks(
-                    requestID: requestID,
-                    responseText: "Ari generated the image but it didn't reach your watch. Please try again.",
-                    isError: true
-                )
-                for chunk in chunks {
-                    send(chunk: chunk, via: session, preferLive: true)
-                }
-            }
-        } else {
-            WatchRelayLog.logger.info("image file transfer delivered for request \(requestID?.uuidString ?? "?", privacy: .public)")
-        }
-        // Outgoing image delivered (or failed) — drop the staged temp copy.
-        try? FileManager.default.removeItem(at: url)
     }
 
     /// UIApplication.shared.applicationState as a loggable value, safe to

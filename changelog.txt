@@ -1,6 +1,26 @@
 Ari Changelog
 =============
 
+v5.6.1 (build 562, 2026-06-13)
+--------------------
+Apple Watch: image generation removed (text-only)
+* Image generation from the Apple Watch is gone. The watch composer's
+  generate-image button is removed and the watch only ever asks the iPhone
+  for TEXT answers now (ari.watch.image-gen). Image generation from the
+  wrist never delivered reliably — long waits, the image often never
+  loading, and the prompt never appearing in the iPhone's conversation
+  history — so per the user decision it was dropped cleanly rather than
+  patched. The iPhone's own image-generation intents and shortcuts are
+  completely untouched.
+* Removed the now-dead watch image-transfer plumbing: the watch→phone
+  image-request relay message path, the WCSession file-transfer that fed
+  the generated image back to the watch, the watch-side image bubble/state,
+  and the "can the phone generate images" capability handshake.
+* Watch TEXT prompts still sync into the iPhone conversation, in order, with
+  their replies (ari.watch.conversation-sync) — verified unchanged by the
+  WatchRelay test suite, including a dedicated test asserting a watch text
+  prompt persists to the active conversation.
+
 v5.6.1 (build 561, 2026-06-13)
 --------------------
 Unified sensitive-content guard (shared with Enter Space)
