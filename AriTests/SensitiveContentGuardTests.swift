@@ -614,7 +614,10 @@ final class SensitiveShieldSnapshotTests: XCTestCase {
         guard let image = renderer.uiImage, let data = image.pngData() else {
             throw XCTSkip("ImageRenderer produced no image on this host")
         }
-        let url = URL(fileURLWithPath: "/tmp/ari-shot.png")
+        // Write into the test's sandbox temp dir — a hardcoded "/tmp" path is
+        // not writable on a physical device (NSPOSIX EPERM), which failed this
+        // test on-device even though the render itself succeeded.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("ari-shot.png")
         try data.write(to: url)
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
         print("📸 [SnapshotTest] wrote shield-states evidence to \(url.path) (\(data.count) bytes)")
