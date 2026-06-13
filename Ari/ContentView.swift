@@ -371,11 +371,23 @@ struct ContentView: View {
                     UserDefaults.standard.synchronize()
                     print("🔒 [INACTIVE] Saved private conversation \(current.id) to UserDefaults")
 
-                    // Lock private section immediately. On macOS .background often
-                    // never fires, so this is the only reliable lock point.
+                    // ari.guards.convo-force-close: on iOS, .inactive fires for
+                    // TRANSIENT events — the system Sensitive-Content / Declared
+                    // Age Range sheet, Control Center, the app-switcher peek —
+                    // NOT just real backgrounding. Calling lockPrivateSection()
+                    // here POPS `current` to a non-private conversation, which is
+                    // exactly the reported "opening a private SENSITIVE
+                    // conversation force-closes it" bug (the SCA/age sheet trips
+                    // .inactive the moment the blur cover analyzes). On iOS the
+                    // real lock happens on .background (fires reliably), so here
+                    // we ONLY blur for the app-switcher snapshot and KEEP the
+                    // user on the conversation. macOS still locks on .inactive
+                    // because .background is unreliable there.
+                    #if os(macOS)
                     ChatModel.shared.lockPrivateSection()
+                    #endif
 
-                    // Now blur the UI
+                    // Now blur the UI (app-switcher privacy snapshot).
                     withAnimation(.easeInOut(duration: 0.1)) {
                         showPrivacyBlur = true
                     }

@@ -110,7 +110,7 @@ enum SensitiveGalleryPolicy {
 /// SensitiveMediaGuard verdict before forwarding to the wrapped item.
 /// Shielded items return a rendered blur-interstitial image (never the
 /// original pixels) and nil for every URL/data/share route.
-struct SensitiveGuardedMediaItem: MediaItem {
+struct SensitiveGuardedMediaItem: MediaItem, SensitiveOverlayItem {
     let base: any MediaItem
     let shieldKey: String
     let center: SensitiveMediaGuard
@@ -119,31 +119,23 @@ struct SensitiveGuardedMediaItem: MediaItem {
     /// Defaults to false so the shielded identity is the source-compatible one.
     var revealed: Bool = false
 
-    /// GALLERY-UNBLUR FIX: the grid caches thumbnails in MediaStream's
-    /// in-memory `ThumbnailCache` keyed by this `id` (a UUID). If `id` were
-    /// simply `base.id`, the cached BLURRED bitmap would survive a reveal —
-    /// the same UUID hits the cache and the gallery keeps showing the blur even
-    /// after `reveal()`/`revealAll()`. So the identity is derived from
-    /// `base.id` XOR'd with the captured reveal state: a shielded item and its
-    /// revealed counterpart get DIFFERENT UUIDs. When `buildMediaItems` re-runs
-    /// after a reveal (its container `.id` already flips on
-    /// revealedKeys.count / revealedAllInSession), the wrapper is rebuilt with
-    /// `revealed == true`, the UUID changes, the cache MISSES, and
-    /// `loadThumbnail` re-runs — now returning the real pixels because the
-    /// shield decision sees the key as revealed. Stable per (item, reveal-state)
-    /// so scrolling within one state doesn't thrash.
-    var id: UUID {
-        guard revealed else { return base.id }
-        var bytes = base.id.uuid
-        bytes.0 ^= 0x5E // flip a stable bit so revealed identity != shielded
-        return UUID(uuid: bytes)
-    }
+    /// OVERLAY-NOT-BAKED (build 566): the gallery now lays a SwiftUI blur
+    /// OVERLAY over the REAL pixels (keyed by `sensitiveOverlayKey`) and a
+    /// verified adult's reveal simply removes it — no cache rebuild, so the old
+    /// UUID-flip-to-force-a-cache-miss hack is gone. Identity is just `base.id`.
+    var id: UUID { base.id }
+
+    /// MediaStream overlay seam: the grid/slideshow read this key to decide
+    /// whether to blur the REAL thumbnail. Same key the rest of the guard uses.
+    var sensitiveOverlayKey: String? { shieldKey }
     var type: MediaType { base.type }
     var vrProjection: VRProjection? { base.vrProjection }
 
     /// nil while guarded: MediaStream's DiskThumbnailCache / download
     /// manager must neither serve previously cached real pixels nor
-    /// persist interstitial placeholders under the real item's key.
+    /// persist a sensitive thumbnail under the real item's key. (The gallery
+    /// layer also force-nils this via the overlay controller's diskPersistable
+    /// gate, so the no-disk guarantee holds even for unwrapped items.)
     var diskCacheKey: String? { nil }
 
     /// nil while guarded: sourceURL is a synchronous fast path straight to
@@ -177,53 +169,21 @@ struct SensitiveGuardedMediaItem: MediaItem {
 
     // MARK: Pixel routes (guarded)
 
+    /// OVERLAY-NOT-BAKED (build 566): ensure the verdict is analyzed (so the
+    /// gallery overlay can decide to blur) and return the REAL image. The
+    /// gallery cell / slideshow lays a SwiftUI blur OVERLAY on top while
+    /// shielded; a verified adult's reveal removes the overlay and this sharp
+    /// image (already on screen) shows instantly. The real bytes live only in
+    /// memory (visually covered) and the disk cache is suppressed
+    /// (`diskCacheKey == nil` + the controller's diskPersistable gate).
     func loadImage() async -> PlatformImage? {
-        let presentation = await shieldPresentation()
-        guard presentation.isShielded else { return await base.loadImage() }
-        // SMOOTH gaussian blur of the REAL image (shared MediaStream renderer)
-        // — replaces Ari's old 12-pixel pixelate so it matches Enter Space.
-        return await blurredInterstitial(for: presentation)
+        await center.ensureGalleryAnalyzed(key: shieldKey, dataProvider: dataProvider)
+        return await base.loadImage()
     }
 
     func loadThumbnail(targetSize: CGFloat) async -> PlatformImage? {
-        let presentation = await shieldPresentation()
-        guard presentation.isShielded else { return await base.loadThumbnail(targetSize: targetSize) }
-        return await blurredInterstitial(for: presentation)
-    }
-
-    /// Render the shared smooth-blur interstitial. CRITICAL: this blurs ONLY
-    /// the PLAINTEXT bytes already obtained for analysis (the `dataProvider`),
-    /// NEVER the wrapped item's own pixel routes (`base.loadImage` /
-    /// `base.loadThumbnail`) — a shielded item must never trigger a real pixel
-    /// route. Decodes those bytes at a bounded size and runs them through
-    /// `SensitiveBlurRenderer` (CIGaussianBlur + badge); falls back to the
-    /// neutral dark card when no decodable bytes exist (fail closed). This
-    /// replaces Ari's old 12px pixelate while preserving the no-leak guarantee.
-    private func blurredInterstitial(for presentation: SensitiveShieldPresentation) async -> PlatformImage? {
-        let isError = presentation.isErrorState
-        if let data = await dataProvider(),
-           let decoded = platformImage(from: data),
-           let cg = SensitiveBlurRenderer.boundedCGImage(from: decoded, maxPixelSize: 1_024),
-           let img = platformImage(fromCG: cg) {
-            return SensitiveBlurRenderer.blurredImage(from: img, isError: isError)
-        }
-        return SensitiveBlurRenderer.card(size: CGSize(width: 512, height: 512), isError: isError)
-    }
-
-    private func platformImage(from data: Data) -> PlatformImage? {
-        #if canImport(UIKit)
-        return UIImage(data: data)
-        #elseif canImport(AppKit)
-        return NSImage(data: data)
-        #endif
-    }
-
-    private func platformImage(fromCG cg: CGImage) -> PlatformImage? {
-        #if canImport(UIKit)
-        return UIImage(cgImage: cg)
-        #elseif canImport(AppKit)
-        return NSImage(cgImage: cg, size: CGSize(width: cg.width, height: cg.height))
-        #endif
+        await center.ensureGalleryAnalyzed(key: shieldKey, dataProvider: dataProvider)
+        return await base.loadThumbnail(targetSize: targetSize)
     }
 
     func loadImageURL() async -> URL? {

@@ -44,6 +44,7 @@
 
 import SwiftUI
 import Foundation
+import Combine
 import ImageIO
 import MediaStream
 import os
@@ -316,6 +317,16 @@ final class SensitiveMediaGuard: ObservableObject {
     /// alert so failures are never silent). Cleared by the UI.
     @Published var lastVerificationOutcome: AriAgeVerificationOutcome?
 
+    /// Cached blur-overlay controller for the MediaStream gallery (build 566)
+    /// + its republish subscription. Built lazily by `sharedOverlayController()`.
+    private var _overlayController: SensitiveOverlayController?
+    private var _overlayControllerCancellable: AnyCancellable?
+
+    /// Gallery keys whose most-recent analysis FAILED (fail-closed). Session-
+    /// transient (retried), NOT a cached determination — the overlay must keep
+    /// these shielded since `verdicts` never stores `.analysisFailed`.
+    private var galleryAnalysisFailedKeys: Set<String> = []
+
     /// QA/debug seam: `-AriSensitiveDebugFlagAll` forces the flag-everything
     /// analyzer so the simulator can drive the real gallery/conversation
     /// sensitive states deterministically. Takes precedence over the screenshot
@@ -494,6 +505,7 @@ final class SensitiveMediaGuard: ObservableObject {
     func reveal(_ key: String) {
         guard canRevealSensitiveContent else { return }
         revealedKeys.insert(key)
+        galleryAnalysisFailedKeys.remove(key)
     }
 
     /// BULK reveal from a conversation / gallery block: a verified adult's
@@ -502,6 +514,85 @@ final class SensitiveMediaGuard: ObservableObject {
     func revealAll() {
         guard canRevealSensitiveContent else { return }
         revealedAllInSession = true
+        galleryAnalysisFailedKeys.removeAll()
+    }
+
+    // MARK: Gallery blur-OVERLAY seam (build 566 — not a baked bitmap)
+
+    /// Overlay verdict for a gallery cell / slideshow item (build 566). Reads
+    /// the SESSION verdict cache (analysis already ran via the gallery item's
+    /// `ensureAnalyzed`) + reveal state. Pure cache read; never analyzes.
+    func overlayVerdict(forGateKey key: String) -> SensitiveOverlayVerdict {
+        guard isGuardActive else { return .none }
+        if isRevealed(key) && canRevealSensitiveContent { return .none }
+        switch verdicts[key] {
+        case .sensitive:      return .shielded(isError: false)
+        case .analysisFailed: return .shielded(isError: true)
+        case .safe:           return .none
+        case .none:
+            // Fail CLOSED only if a prior analysis actually FAILED (retryable);
+            // a not-yet-analyzed item shows no overlay until the verdict lands
+            // (the item analyzes BEFORE handing the gallery the real pixels).
+            return galleryAnalysisFailedKeys.contains(key) ? .shielded(isError: true) : .none
+        }
+    }
+
+    /// Ensure the verdict for a gallery item is analyzed (populating the cache
+    /// the overlay reads) WITHOUT baking blur. Records fail-closed keys so the
+    /// overlay shields them even though `.analysisFailed` is never cached.
+    /// Returns the resolved verdict.
+    @discardableResult
+    func ensureGalleryAnalyzed(
+        key: String,
+        dataProvider: @escaping @Sendable () async -> Data?
+    ) async -> SensitiveContentVerdict {
+        let v = await verdict(forKey: key, dataProvider: dataProvider)
+        if v == .analysisFailed { galleryAnalysisFailedKeys.insert(key) }
+        else { galleryAnalysisFailedKeys.remove(key) }
+        logShieldDecision(key: key, verdict: v, presentation: SensitiveShieldPresentation.decide(
+            verdict: v, guardActive: isGuardActive, revealed: isRevealed(key),
+            canReveal: canRevealSensitiveContent,
+            canRequestVerification: canRequestAgeVerificationFromShield))
+        return v
+    }
+
+    /// The shared overlay controller for this guard (build 566). Reused so its
+    /// `@ObservedObject` identity is stable; republishes when reveal / age state
+    /// flips so the gallery un-blurs live.
+    func sharedOverlayController() -> SensitiveOverlayController {
+        if let existing = _overlayController { return existing }
+        let controller = makeOverlayController()
+        _overlayController = controller
+        _overlayControllerCancellable = objectWillChange.sink { [weak controller] _ in
+            Task { @MainActor in controller?.notifyChanged() }
+        }
+        return controller
+    }
+
+    private func makeOverlayController() -> SensitiveOverlayController {
+        SensitiveOverlayController(
+            overlayVerdict: { [weak self] key in self?.overlayVerdict(forGateKey: key) ?? .none },
+            // Ari already gates the gallery decorator's diskCacheKey to nil while
+            // guarded; the overlay disk gate mirrors "safe or revealed".
+            diskPersistable: { [weak self] key in
+                guard let self else { return true }
+                if !self.isGuardActive { return true }
+                if self.isRevealed(key) && self.canRevealSensitiveContent { return true }
+                return self.verdicts[key] == .safe
+            },
+            canRevealKey: { [weak self] key in
+                guard let self else { return false }
+                return self.overlayVerdict(forGateKey: key).isShielded && self.canRevealSensitiveContent
+            },
+            canVerifyKey: { [weak self] key in
+                guard let self else { return false }
+                return self.overlayVerdict(forGateKey: key).isShielded && self.canRequestAgeVerificationFromShield
+            },
+            revealKey: { [weak self] key in self?.reveal(key) },
+            revealAllAction: { [weak self] in self?.revealAll() },
+            requestVerification: { [weak self] in await self?.requestAdultVerification() ?? false },
+            isActive: { [weak self] in self?.isGuardActive ?? false }
+        )
     }
 
     // MARK: Age verification
@@ -677,11 +768,20 @@ extension View {
         // region (header height + top safe-area inset) so the cover draws
         // full-bleed under the bar but leaves those buttons tappable — the
         // user can navigate to a different conversation themselves.
+        //
+        // Ari IS a conversation host, so (unlike the generic MediaStream
+        // default) it passes conversation-specific copy.
         return sensitiveSurfaceBlock(
             blockKey: center.conversationShieldKey(conversationID),
             policy: center,
             flaggedSensitive: flagged,
-            topInteractivePassthrough: topInteractivePassthrough
+            topInteractivePassthrough: topInteractivePassthrough,
+            copy: SensitiveBlockCopy(
+                title: "Sensitive Content",
+                revealMessage: "This conversation contains sensitive content. Tap Reveal to view it.",
+                verifyMessage: "Blurred: sensitive content. Verify your age in Settings to reveal it.",
+                lockedMessage: "This conversation contains sensitive content and can't be revealed on this account."
+            )
         )
     }
 }

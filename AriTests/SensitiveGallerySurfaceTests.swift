@@ -229,44 +229,49 @@ final class SensitiveGallerySurfaceTests: XCTestCase {
         XCTAssertEqual(wrapped.map(\.type), items.map(\.type))
     }
 
-    /// GALLERY-UNBLUR FIX: a revealed wrapper must present a DIFFERENT `id`
-    /// than its shielded counterpart so MediaStream's UUID-keyed thumbnail
-    /// cache MISSES after reveal and re-pulls the real pixels (rather than
-    /// serving the stale cached blur). Unrevealed wraps keep base.id (so the
-    /// grid doesn't thrash while scrolling in one reveal state).
-    func testRevealFlipsWrappedIdentitySoThumbnailCacheMisses() async {
+    /// OVERLAY-NOT-BAKED (build 566): the wrapper's identity is always base.id
+    /// (no more UUID-flip hack) because reveal removes the SwiftUI blur OVERLAY
+    /// in place — no thumbnail-cache rebuild needed. Reveal must flip the
+    /// guard's overlay verdict from shielded → none.
+    func testRevealRemovesOverlayVerdictInPlace() async {
         let center = await makeAdultGuard()
         let base = MockBaseMediaItem(type: .image, payload: "nsfw")
         let key = base.sensitiveShieldKey
+        let item = wrapped(base, center: center)
 
-        // Before reveal: wrapped id == base id (shielded identity).
-        let shielded = SensitiveGalleryPolicy.wrap([base], center: center)[0]
-        XCTAssertEqual(shielded.id, base.id,
-                       "Unrevealed wrap must keep base.id so the grid is stable while scrolling")
+        // Identity stays base.id regardless of reveal state.
+        XCTAssertEqual(item.id, base.id)
 
-        // Reveal (verified adult), then re-wrap — identity MUST change.
+        // Analyze (the gallery does this before showing the real image), then
+        // the overlay verdict reports shielded.
+        _ = await item.loadThumbnail(targetSize: 200)
+        XCTAssertEqual(center.overlayVerdict(forGateKey: key), .shielded(isError: false))
+
+        // Reveal (verified adult) → overlay verdict goes to none (instant, no
+        // rebuild): the same on-screen real image is simply un-covered.
         center.reveal(key)
-        XCTAssertTrue(center.isRevealed(key))
-        let revealed = SensitiveGalleryPolicy.wrap([base], center: center)[0]
-        XCTAssertNotEqual(revealed.id, base.id,
-                          "Revealed wrap must present a fresh id so the blurred thumbnail cached under base.id is bypassed and the real pixels load")
+        XCTAssertEqual(center.overlayVerdict(forGateKey: key), .none)
     }
 
-    // MARK: Slideshow (fullscreen) render path — loadImage
+    // MARK: Slideshow (fullscreen) render path — loadImage returns REAL pixels;
+    // the slideshow lays a blur OVERLAY (overlayVerdict) on top while shielded.
 
-    func testSlideshowFlaggedImageShowsInterstitialForUndeterminedUser() async {
+    func testSlideshowFlaggedImageReturnsRealPixelsAndOverlayShields() async {
         let center = makeGuard()
         let base = MockBaseMediaItem(type: .image, payload: "nsfw")
         let item = wrapped(base, center: center)
 
         let image = await item.loadImage()
 
-        XCTAssertNotNil(image, "Shielded slideshow slide must render the blur interstitial, not a blank")
-        XCTAssertTrue(base.pixelRouteCalls.isEmpty,
-                      "The wrapped item's pixel routes must NEVER run while shielded (got \(base.pixelRouteCalls))")
+        XCTAssertNotNil(image, "Shielded slide returns the REAL image (overlay blurs it)")
+        XCTAssertEqual(base.pixelRouteCalls, ["loadImage"],
+                       "The real pixel route runs (overlay covers it), not a baked bitmap")
+        XCTAssertEqual(center.overlayVerdict(forGateKey: base.sensitiveShieldKey),
+                       .shielded(isError: false),
+                       "The slideshow overlay must shield the flagged slide")
     }
 
-    func testSlideshowSafeImageForwardsRealPixels() async {
+    func testSlideshowSafeImageForwardsRealPixelsNoOverlay() async {
         let center = makeGuard()
         let base = MockBaseMediaItem(type: .image, payload: "safe")
         let item = wrapped(base, center: center)
@@ -275,12 +280,12 @@ final class SensitiveGallerySurfaceTests: XCTestCase {
 
         XCTAssertNotNil(image)
         XCTAssertEqual(base.pixelRouteCalls, ["loadImage"])
+        XCTAssertEqual(center.overlayVerdict(forGateKey: base.sensitiveShieldKey), .none)
     }
 
-    func testSlideshowAutoAdvanceNeverReveals() async {
-        // Auto-advance re-renders slides repeatedly; a flagged slide must
-        // keep showing the interstitial, never auto-reveal, and analysis
-        // must run exactly once (session cache).
+    func testSlideshowAutoAdvanceNeverRevealsAndOverlayPersists() async {
+        // Auto-advance re-renders slides repeatedly; a flagged slide must keep
+        // its overlay shield, never auto-reveal, analysis runs once (cache).
         let center = await makeAdultGuard() // even for a verified adult
         let base = MockBaseMediaItem(type: .image, payload: "nsfw")
         let item = wrapped(base, center: center)
@@ -290,15 +295,15 @@ final class SensitiveGallerySurfaceTests: XCTestCase {
             XCTAssertNotNil(image)
         }
 
-        XCTAssertTrue(base.pixelRouteCalls.isEmpty,
-                      "Auto-advance must never trigger a reveal")
+        XCTAssertEqual(center.overlayVerdict(forGateKey: base.sensitiveShieldKey),
+                       .shielded(isError: false), "Auto-advance must never auto-reveal")
         XCTAssertFalse(center.isRevealed(base.sensitiveShieldKey))
         XCTAssertEqual(analyzer.callCount, 1, "Verdict must come from the session cache after the first analysis")
     }
 
-    // MARK: Gallery grid render path — loadThumbnail
+    // MARK: Gallery grid render path — loadThumbnail (real pixels + overlay)
 
-    func testGridThumbnailShieldedForMinor() async {
+    func testGridThumbnailOverlayShieldedForMinor() async {
         let center = makeGuard(ageOutcome: .notAdult)
         await center.requestAdultVerification()
         let base = MockBaseMediaItem(type: .image, payload: "nsfw")
@@ -306,11 +311,16 @@ final class SensitiveGallerySurfaceTests: XCTestCase {
 
         let thumb = await item.loadThumbnail(targetSize: 200)
 
-        XCTAssertNotNil(thumb, "Grid must show the interstitial thumbnail")
-        XCTAssertTrue(base.pixelRouteCalls.isEmpty)
+        XCTAssertNotNil(thumb, "Grid shows the REAL thumbnail; overlay blurs it")
+        XCTAssertEqual(base.pixelRouteCalls, ["loadThumbnail"])
+        XCTAssertEqual(center.overlayVerdict(forGateKey: base.sensitiveShieldKey),
+                       .shielded(isError: false))
+        // A minor never gets a reveal affordance on the overlay.
+        let controller = center.sharedOverlayController()
+        XCTAssertFalse(controller.canRevealKey(base.sensitiveShieldKey))
     }
 
-    func testGridThumbnailSafeForwards() async {
+    func testGridThumbnailSafeForwardsNoOverlay() async {
         let center = makeGuard()
         let base = MockBaseMediaItem(type: .image, payload: "safe")
         let item = wrapped(base, center: center)
@@ -318,23 +328,24 @@ final class SensitiveGallerySurfaceTests: XCTestCase {
         _ = await item.loadThumbnail(targetSize: 200)
 
         XCTAssertEqual(base.pixelRouteCalls, ["loadThumbnail"])
+        XCTAssertEqual(center.overlayVerdict(forGateKey: base.sensitiveShieldKey), .none)
     }
 
-    // MARK: Reveal policy on gallery surfaces
+    // MARK: Reveal policy on gallery surfaces (overlay)
 
-    func testVerifiedAdultRevealUnshieldsGalleryItem() async {
+    func testVerifiedAdultRevealRemovesOverlay() async {
         let center = await makeAdultGuard()
         let base = MockBaseMediaItem(type: .image, payload: "nsfw")
         let item = wrapped(base, center: center)
+        let key = base.sensitiveShieldKey
 
         _ = await item.loadImage()
-        XCTAssertTrue(base.pixelRouteCalls.isEmpty, "Shielded before reveal")
+        XCTAssertEqual(center.overlayVerdict(forGateKey: key), .shielded(isError: false),
+                       "Shielded before reveal (real pixels under the overlay)")
 
-        center.reveal(base.sensitiveShieldKey)
-        _ = await item.loadImage()
-
-        XCTAssertEqual(base.pixelRouteCalls, ["loadImage"],
-                       "After an explicit verified-adult reveal the real pixels must flow")
+        center.reveal(key)
+        XCTAssertEqual(center.overlayVerdict(forGateKey: key), .none,
+                       "After a verified-adult reveal the overlay is removed — the real image shows instantly")
     }
 
     func testMinorAndUndeterminedRevealIsStructuralNoOp() async {
@@ -345,11 +356,11 @@ final class SensitiveGallerySurfaceTests: XCTestCase {
             let base = MockBaseMediaItem(type: .image, payload: "nsfw")
             let item = wrapped(base, center: center)
 
-            center.reveal(base.sensitiveShieldKey) // must be a no-op
             _ = await item.loadImage()
-
-            XCTAssertTrue(base.pixelRouteCalls.isEmpty,
-                          "reveal() must be a structural no-op for non-adults (outcome \(outcome))")
+            center.reveal(base.sensitiveShieldKey) // must be a no-op
+            XCTAssertEqual(center.overlayVerdict(forGateKey: base.sensitiveShieldKey),
+                           .shielded(isError: false),
+                           "reveal() must be a structural no-op for non-adults (outcome \(outcome))")
         }
     }
 
@@ -381,8 +392,10 @@ final class SensitiveGallerySurfaceTests: XCTestCase {
         let item = wrapped(base, center: center)
 
         let first = await item.loadImage()
-        XCTAssertNotNil(first, "Failure must render the fail-closed interstitial")
-        XCTAssertTrue(base.pixelRouteCalls.isEmpty)
+        XCTAssertNotNil(first, "Returns the real image; the overlay fails CLOSED over it")
+        // Fail-closed → the overlay shields with the error state.
+        XCTAssertEqual(center.overlayVerdict(forGateKey: base.sensitiveShieldKey),
+                       .shielded(isError: true))
 
         _ = await item.loadImage()
         XCTAssertEqual(analyzer.callCount, 2,
@@ -398,8 +411,13 @@ final class SensitiveGallerySurfaceTests: XCTestCase {
         let thumb = await item.loadThumbnail(targetSize: 100)
 
         XCTAssertNil(videoURL, "A video whose poster can't be analyzed must not play")
-        XCTAssertNotNil(thumb)
-        XCTAssertTrue(base.pixelRouteCalls.isEmpty)
+        XCTAssertNotNil(thumb, "Thumbnail returns the real poster; overlay fails closed over it")
+        // Video pixel route must stay gated (no play). loadThumbnail may run the
+        // real route — playback safety is enforced by loadVideoURL returning nil.
+        XCTAssertFalse(base.pixelRouteCalls.contains("loadVideoURL"),
+                       "The video play route must never run while shielded")
+        XCTAssertEqual(center.overlayVerdict(forGateKey: base.sensitiveShieldKey),
+                       .shielded(isError: true))
     }
 
     // MARK: No alternate pixel route bypasses the shield

@@ -15211,11 +15211,20 @@ struct MediaGallerySheetModifier: ViewModifier {
                             policy: sensitiveGuard,
                             flaggedSensitive: galleryShouldBulkBlock
                         )
-                        // Force rebuild when showMediaGrid changes, and when a
-                        // verified adult reveals a shielded item — per-item OR
-                        // the bulk "Reveal All" (the guarded items must re-load
-                        // to serve the real pixels).
-                        .id("\(showMediaGrid)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)-\(sensitiveGuard.ageStatus.rawValue)")
+                        // FIRST-TAP REVEAL FIX (build 566): the identity keys ONLY
+                        // on showMediaGrid (grid↔slideshow switch). It must NOT
+                        // key on reveal state. Under the OVERLAY-not-baked arch a
+                        // reveal removes the SwiftUI blur overlay IN PLACE — the
+                        // shared overlay controller publishes and the cell un-blurs
+                        // instantly with no rebuild. The old id (which folded in
+                        // revealedKeys.count / revealedAllInSession / ageStatus)
+                        // tore down + recreated the whole gallery subtree on the
+                        // FIRST reveal tap, swallowing that tap's state change and
+                        // resetting the bulk-block's transition @State — which is
+                        // exactly the reported "Reveal All only works on the 2nd
+                        // tap" bug. Keying on showMediaGrid alone keeps grid state
+                        // switching while letting the first tap propagate.
+                        .id("gallery-\(showMediaGrid)")
                 }
             }
         #else
@@ -15277,7 +15286,10 @@ struct MediaGallerySheetModifier: ViewModifier {
                                         deleteSelectedMedia([mediaItems[index]])
                                     }
                                 }
-                            ]
+                            ],
+                            // OVERLAY-not-baked (build 566): real image + blur overlay; no
+                            // sensitive thumbnail is written to the disk cache.
+                            sensitiveOverlay: sensitiveGuard.sharedOverlayController()
                         ),
                         filterConfig: MediaGalleryFilterConfig(),
                         multiSelectActions: [
@@ -15315,7 +15327,10 @@ struct MediaGallerySheetModifier: ViewModifier {
                                     deleteSelectedMedia([mediaItems[index]])
                                 }
                             }
-                        ]
+                        ],
+                        // OVERLAY-not-baked (build 566): real image + blur overlay; no
+                        // sensitive thumbnail is written to the disk cache.
+                        sensitiveOverlay: sensitiveGuard.sharedOverlayController()
                     ),
                     onDismiss: {
                         print("🐛 [iOS Slideshow] Dismissing")
@@ -15355,7 +15370,10 @@ struct MediaGallerySheetModifier: ViewModifier {
                                     deleteSelectedMedia([mediaItems[index]])
                                 }
                             }
-                        ]
+                        ],
+                        // OVERLAY-not-baked (build 566): real image + blur overlay; no
+                        // sensitive thumbnail is written to the disk cache.
+                        sensitiveOverlay: sensitiveGuard.sharedOverlayController()
                     ),
                     filterConfig: MediaGalleryFilterConfig(),
                     multiSelectActions: [
@@ -15391,7 +15409,10 @@ struct MediaGallerySheetModifier: ViewModifier {
                                     deleteSelectedMedia([mediaItems[index]])
                                 }
                             }
-                        ]
+                        ],
+                        // OVERLAY-not-baked (build 566): real image + blur overlay; no
+                        // sensitive thumbnail is written to the disk cache.
+                        sensitiveOverlay: sensitiveGuard.sharedOverlayController()
                     ),
                     onDismiss: {
                         showingMediaGallery = false

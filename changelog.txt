@@ -1,6 +1,33 @@
 Ari Changelog
 =============
 
+v5.6.4 (build 566, 2026-06-13)
+--------------------
+Sensitive content: blur OVERLAY (not a baked bitmap) + first-tap reveal + private convo no longer force-closes
+* MediaStream pinned to remote v2.6.0. The gallery grid + slideshow now render
+  the REAL image and lay a SwiftUI blur OVERLAY over flagged items instead of
+  baking a blurred bitmap. A verified adult's reveal removes the overlay in
+  place — the sharp image (already on screen) shows INSTANTLY, no thumbnail-cache
+  rebuild. Sensitive thumbnails are never persisted to disk.
+* FIRST-TAP REVEAL FIX (ari.guards.first-tap): the gallery's view identity used
+  to fold in revealedKeys.count / revealedAllInSession / ageStatus, so the FIRST
+  reveal tap tore down + recreated the whole gallery subtree and reset the
+  bulk-block's transition state — the reveal only "took" on the SECOND tap. The
+  identity now keys ONLY on the grid↔slideshow toggle; under the overlay arch
+  the shared controller publishes the reveal and the cell un-blurs on the first
+  tap with no rebuild.
+* PRIVATE + SENSITIVE CONVERSATION NO LONGER FORCE-CLOSES (ari.guards.convo-force-close):
+  on iOS, scenePhase .inactive fires for TRANSIENT events — the system
+  Sensitive-Content / Declared Age Range sheet, Control Center, the app-switcher
+  peek — not just real backgrounding. Calling lockPrivateSection() there popped
+  the user OUT of an open private sensitive conversation the moment the blur
+  cover analyzed. iOS now only blurs for the app-switcher snapshot on .inactive
+  and locks on .background (which fires reliably); macOS still locks on .inactive
+  (where .background is unreliable). The user stays on the conversation and
+  chooses to reveal or navigate. Build-564's tappable-nav-over-cover is kept.
+* Conversation-specific block copy retained (Ari passes its own SensitiveBlockCopy);
+  the shared component defaults stay generic for non-conversation hosts.
+
 v5.6.3 (build 565, 2026-06-13)
 --------------------
 Sensitive content: undetermined-age users can now reveal blurred gallery media

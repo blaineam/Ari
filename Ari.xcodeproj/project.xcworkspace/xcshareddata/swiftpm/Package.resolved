@@ -61,7 +61,7 @@
       "location" : "https://github.com/blaineam/KeyStone",
       "state" : {
         "revision" : "77c94250dec6a8db0ef5941577ab82c86769514f",
-        "version" : "2.5.0"
+        "version" : "2.6.0"
       }
     },
     {
@@ -96,8 +96,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/blaineam/MediaStream",
       "state" : {
-        "revision" : "700bb85c7c90134d6aa535f31290a67953768a95",
-        "version" : "2.5.0"
+        "revision" : "de2a5fe5f732a3e1ec11690dd398bf0dcc7d9e74",
+        "version" : "2.6.0"
       }
     },
     {
