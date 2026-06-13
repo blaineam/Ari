@@ -215,7 +215,7 @@ struct LocalImageView: View {
     /// decrypted IN MEMORY only — nothing derived from it is persisted (the
     /// guard's verdict cache is session-only). Non-file URLs (screenshot demo
     /// assets) return nil, so they are never analyzed or shielded.
-    static func plaintextData(url: URL, isPrivate: Bool) -> Data? {
+    nonisolated static func plaintextData(url: URL, isPrivate: Bool) -> Data? {
         guard url.isFileURL, let raw = try? Data(contentsOf: url) else { return nil }
         if isPrivate {
             return try? EncryptionManager.shared.decrypt(raw)

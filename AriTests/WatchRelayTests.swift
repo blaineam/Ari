@@ -492,7 +492,10 @@ final class WatchRelayRouterTests: XCTestCase {
         // through IntentModelRouter.offMainActor — assert that seam can
         // never execute on the main thread, without loading any model.
         let ranOnMainThread = try await IntentModelRouter.offMainActor {
-            Thread.isMainThread
+            // `Thread.isMainThread` is unavailable from async contexts;
+            // `pthread_main_np()` is the equivalent low-level check (non-zero
+            // on the main thread) and is safe to call off the main actor.
+            pthread_main_np() != 0
         }
         XCTAssertFalse(ranOnMainThread,
                        "local model load/inference must never run on the main thread")

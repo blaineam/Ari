@@ -334,7 +334,7 @@ final class MessageTests: XCTestCase {
     }
 
     func testMessageHashable() {
-        var message1 = Message(content: "Test", isCurrentUser: true)
+        let message1 = Message(content: "Test", isCurrentUser: true)
         var message2 = Message(content: "Test", isCurrentUser: true)
 
         // Different IDs should hash differently
