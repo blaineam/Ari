@@ -79,15 +79,19 @@ enum SensitiveGalleryPolicy {
             guard let shieldable = item as? any SensitiveShieldableMediaItem else {
                 // Unknown item type: no plaintext provider exists, so the
                 // wrapper's nil data fails CLOSED (shielded error card).
+                let key = "unshieldable-\(item.id.uuidString)"
                 return SensitiveGuardedMediaItem(base: item,
-                                                 shieldKey: "unshieldable-\(item.id.uuidString)",
+                                                 shieldKey: key,
                                                  center: center,
-                                                 dataProvider: { nil })
+                                                 dataProvider: { nil },
+                                                 revealed: center.isRevealed(key))
             }
+            let key = shieldable.sensitiveShieldKey
             return SensitiveGuardedMediaItem(base: item,
-                                             shieldKey: shieldable.sensitiveShieldKey,
+                                             shieldKey: key,
                                              center: center,
-                                             dataProvider: { await shieldable.sensitivePlaintextData() })
+                                             dataProvider: { await shieldable.sensitivePlaintextData() },
+                                             revealed: center.isRevealed(key))
         }
     }
 
@@ -111,8 +115,29 @@ struct SensitiveGuardedMediaItem: MediaItem {
     let shieldKey: String
     let center: SensitiveMediaGuard
     let dataProvider: @Sendable () async -> Data?
+    /// Reveal-aware identity component captured at WRAP time (see `id`).
+    /// Defaults to false so the shielded identity is the source-compatible one.
+    var revealed: Bool = false
 
-    var id: UUID { base.id }
+    /// GALLERY-UNBLUR FIX: the grid caches thumbnails in MediaStream's
+    /// in-memory `ThumbnailCache` keyed by this `id` (a UUID). If `id` were
+    /// simply `base.id`, the cached BLURRED bitmap would survive a reveal —
+    /// the same UUID hits the cache and the gallery keeps showing the blur even
+    /// after `reveal()`/`revealAll()`. So the identity is derived from
+    /// `base.id` XOR'd with the captured reveal state: a shielded item and its
+    /// revealed counterpart get DIFFERENT UUIDs. When `buildMediaItems` re-runs
+    /// after a reveal (its container `.id` already flips on
+    /// revealedKeys.count / revealedAllInSession), the wrapper is rebuilt with
+    /// `revealed == true`, the UUID changes, the cache MISSES, and
+    /// `loadThumbnail` re-runs — now returning the real pixels because the
+    /// shield decision sees the key as revealed. Stable per (item, reveal-state)
+    /// so scrolling within one state doesn't thrash.
+    var id: UUID {
+        guard revealed else { return base.id }
+        var bytes = base.id.uuid
+        bytes.0 ^= 0x5E // flip a stable bit so revealed identity != shielded
+        return UUID(uuid: bytes)
+    }
     var type: MediaType { base.type }
     var vrProjection: VRProjection? { base.vrProjection }
 

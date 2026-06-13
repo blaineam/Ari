@@ -46,6 +46,7 @@ import SwiftUI
 import Foundation
 import ImageIO
 import MediaStream
+import os
 #if canImport(SensitiveContentAnalysis)
 import SensitiveContentAnalysis
 #endif
@@ -113,6 +114,21 @@ final class SystemSensitiveImageAnalyzer: SensitiveImageAnalyzing {
 final class NoOpSensitiveImageAnalyzer: SensitiveImageAnalyzing {
     var isAnalysisActive: Bool { false }
     func isSensitive(imageData: Data) async throws -> Bool { false }
+}
+
+/// QA/debug seam (simulator real-UI verification): an always-active analyzer
+/// that flags EVERY item, so the sim can reach the gallery blurred/shielded
+/// state deterministically WITHOUT real flagged media. Activated by the
+/// `-AriSensitiveDebugFlagAll` launch argument (or the matching defaults bool)
+/// and never present in a normal user session. Mirrors Enter Space's
+/// DebugFlagAllSensitiveAnalyzer so both apps verify identically.
+final class DebugFlagAllSensitiveAnalyzer: SensitiveImageAnalyzing {
+    private static let logger = os.Logger(subsystem: "com.blainemiller.Ari", category: "SensitiveGuard")
+    var isAnalysisActive: Bool { true }
+    func isSensitive(imageData: Data) async throws -> Bool {
+        Self.logger.notice("🧪 [SCA-DEBUG] analyzer invoked (\(imageData.count) bytes) → flagged")
+        return true
+    }
 }
 
 // MARK: - Age verification abstraction (Declared Age Range)
@@ -293,7 +309,26 @@ final class SensitiveMediaGuard: ObservableObject {
     /// alert so failures are never silent). Cleared by the UI.
     @Published var lastVerificationOutcome: AriAgeVerificationOutcome?
 
+    /// QA/debug seam: `-AriSensitiveDebugFlagAll` forces the flag-everything
+    /// analyzer so the simulator can drive the real gallery/conversation
+    /// sensitive states deterministically. Takes precedence over the screenshot
+    /// NoOp short-circuit (we still need AriScreenshotMode.skipsLaunchServices
+    /// to launch on the sim without the MLX/CloudKit crash, but we WANT the
+    /// guard active for the proof). Inert in any normal session.
+    static var isDebugFlagAllActive: Bool {
+        ProcessInfo.processInfo.arguments.contains("-AriSensitiveDebugFlagAll")
+            || UserDefaults.standard.bool(forKey: "AriSensitiveDebugFlagAll")
+    }
+
     static func makeDefault() -> SensitiveMediaGuard {
+        // QA flag-all wins so the sim reaches the shielded states even under
+        // screenshot mode. Age verification is stubbed from the persisted/
+        // launch-arg age status (verified-adult vs minor) via a static verifier.
+        if isDebugFlagAllActive {
+            return SensitiveMediaGuard(analyzer: DebugFlagAllSensitiveAnalyzer(),
+                                       ageVerifier: StaticAgeVerifier(outcome: .verifiedAdult,
+                                                                      isAvailable: true))
+        }
         // HERMETIC GUARDS: unit tests never run real SCA / age requests via
         // app singletons; screenshot runs must never blur demo assets.
         if NSClassFromString("XCTestCase") != nil || AriScreenshotMode.isActive {

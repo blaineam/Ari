@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct Message: Identifiable, Hashable, Codable {
     var id = UUID()
@@ -543,11 +546,66 @@ enum AriDemoData {
                 Message(content: "This is a Barn Owl (Tyto alba). A few things make it stand out:\n\n• Global range: one of the most widespread birds on Earth.\n• Heart-shaped facial disc that funnels faint sounds to its ears.\n• Silent flight: specialised feathers muffle the air so prey rarely hears it.\n• Voice: a long, eerie screech instead of a hoot.\n\nIt's also a famously effective natural rodent controller.",
                         isCurrentUser: false)
             ]
+        case "gallery":
+            // QA real-UI verification (sensitive-content gallery): materialize
+            // a few distinct, recognizable numbered JPEGs into the generated-
+            // images directory and reference them by plain filename so the
+            // MediaStream gallery loads REAL files (not the bundle asset
+            // scheme). With `-AriSensitiveDebugFlagAll` the analyzer flags every
+            // item, driving the blurred/bulk-block/reveal flow deterministically.
+            convo.title = "Media Gallery"
+            var messages: [Message] = [Message(content: "Here are your images.", isCurrentUser: false)]
+            for name in materializeDebugGalleryImages() {
+                var m = Message(content: "", isCurrentUser: false)
+                m.imageFilename = name
+                messages.append(m)
+            }
+            convo.messages = messages
         default: // "chat" — fresh home state (greeting + suggestion chips)
             convo.title = "New Chat"
             convo.messages = [Message(content: "How can I help?", isCurrentUser: false)]
         }
         return convo
+    }
+
+    /// Writes 6 solid-color JPEGs with big number labels into the (non-private)
+    /// GeneratedImages directory and returns their filenames. The number labels
+    /// make the REVEALED pixels obviously the real image vs the smooth-blur
+    /// shield. Only ever called for the "gallery" screenshot scene.
+    private static func materializeDebugGalleryImages() -> [String] {
+        #if canImport(UIKit)
+        let dir = Storage.getURL(for: .cloud).appendingPathComponent("GeneratedImages", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let palette: [(String, UIColor)] = [
+            ("sca-01", .systemRed), ("sca-02", .systemGreen),
+            ("sca-03", .systemBlue), ("sca-04", .systemOrange),
+            ("sca-05", .systemPurple), ("sca-06", .systemTeal)
+        ]
+        var names: [String] = []
+        for (base, color) in palette {
+            let filename = "\(base).jpg"
+            names.append(filename)
+            let url = dir.appendingPathComponent(filename)
+            if FileManager.default.fileExists(atPath: url.path) { continue }
+            let size = CGSize(width: 640, height: 640)
+            let img = UIGraphicsImageRenderer(size: size).image { ctx in
+                color.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+                let label = String(base.suffix(2)) as NSString
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.boldSystemFont(ofSize: 320),
+                    .foregroundColor: UIColor.white
+                ]
+                let ts = label.size(withAttributes: attrs)
+                label.draw(at: CGPoint(x: (size.width - ts.width) / 2,
+                                       y: (size.height - ts.height) / 2),
+                           withAttributes: attrs)
+            }
+            try? img.jpegData(compressionQuality: 0.9)?.write(to: url)
+        }
+        return names
+        #else
+        return []
+        #endif
     }
 
     private static func imageMessage(content: String, asset: String, isCurrentUser: Bool = false) -> Message {

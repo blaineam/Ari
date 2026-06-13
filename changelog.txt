@@ -1,6 +1,35 @@
 Ari Changelog
 =============
 
+v5.6.2 (build 563, 2026-06-13)
+--------------------
+Sensitive content: full-screen conversation cover + gallery unblur (shared MediaStream)
+* The sensitive-conversation block is now a TRUE full-screen cover
+  (ari.guards.convo-blur-cohesion). It was installed on the message-scroll
+  view, whose frame is inset by the top header/button bar and the bottom
+  prompt field — so ignoresSafeArea couldn't reach that chrome and the bars
+  showed through. The block now lives on the ChatView's OUTERMOST ZStack, so
+  the shared sensitiveSurfaceBlock spans the entire screen: it covers UNDER
+  the title-bar buttons AND UNDER the input field as one cohesive opaque
+  surface, stays until you navigate away (no auto-dismiss), and offers the
+  verified-adult bulk unblock. The shared block also gained an opaque scrim +
+  ignoresSafeArea(.all) so no chrome reads through at the edges.
+* The media gallery's "Show Anyway" / "Reveal All" now genuinely un-blurs
+  (ari.guards.media-stream-bypass, media.gallery-bulk-block). The blurred
+  thumbnail was cached in MediaStream's in-memory ThumbnailCache keyed by the
+  item's UUID, which was unchanged across reveal — so the gallery kept
+  serving the stale blur. The guarded wrapper now presents a reveal-aware id
+  (base.id while shielded, a derived id once revealed), and the shared
+  MediaGalleryGridView re-applies filters when the host swaps the item list,
+  so the cache misses after reveal and the real pixels load.
+* Both apps now adopt the SAME shared MediaStream SensitiveContent renderer
+  end to end, so Enter Space and Ari render the sensitive-content gallery and
+  conversation block IDENTICALLY. Verified by driving the REAL Ari UI in the
+  simulator: full-screen conversation cover (under both bars) → tap reveal →
+  conversation restored; minor case shows the cover with no reveal button;
+  gallery blurred + bulk block → Reveal All → all six real images shown;
+  minor gallery shows the block with no reveal.
+
 v5.6.1 (build 562, 2026-06-13)
 --------------------
 Apple Watch: image generation removed (text-only)

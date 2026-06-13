@@ -229,6 +229,29 @@ final class SensitiveGallerySurfaceTests: XCTestCase {
         XCTAssertEqual(wrapped.map(\.type), items.map(\.type))
     }
 
+    /// GALLERY-UNBLUR FIX: a revealed wrapper must present a DIFFERENT `id`
+    /// than its shielded counterpart so MediaStream's UUID-keyed thumbnail
+    /// cache MISSES after reveal and re-pulls the real pixels (rather than
+    /// serving the stale cached blur). Unrevealed wraps keep base.id (so the
+    /// grid doesn't thrash while scrolling in one reveal state).
+    func testRevealFlipsWrappedIdentitySoThumbnailCacheMisses() async {
+        let center = await makeAdultGuard()
+        let base = MockBaseMediaItem(type: .image, payload: "nsfw")
+        let key = base.sensitiveShieldKey
+
+        // Before reveal: wrapped id == base id (shielded identity).
+        let shielded = SensitiveGalleryPolicy.wrap([base], center: center)[0]
+        XCTAssertEqual(shielded.id, base.id,
+                       "Unrevealed wrap must keep base.id so the grid is stable while scrolling")
+
+        // Reveal (verified adult), then re-wrap — identity MUST change.
+        center.reveal(key)
+        XCTAssertTrue(center.isRevealed(key))
+        let revealed = SensitiveGalleryPolicy.wrap([base], center: center)[0]
+        XCTAssertNotEqual(revealed.id, base.id,
+                          "Revealed wrap must present a fresh id so the blurred thumbnail cached under base.id is bypassed and the real pixels load")
+    }
+
     // MARK: Slideshow (fullscreen) render path — loadImage
 
     func testSlideshowFlaggedImageShowsInterstitialForUndeterminedUser() async {

@@ -1036,15 +1036,6 @@ struct ChatView: View {
                 VStack(spacing: 0) {
                     headerView.zIndex(2.0)
                     messagesScrollView
-                        // ari.guards.convo-force-close: a private conversation
-                        // with sensitive content used to FORCE-CLOSE on open
-                        // when the viewer's age was undetermined. Instead, blur
-                        // the transcript IN PLACE (header/input stay usable) and
-                        // offer an age-gated reveal — never pop navigation.
-                        .conversationSensitiveShield(
-                            conversationID: chatModel.current?.id ?? UUID(),
-                            flaggedSensitive: currentConversationFlaggedSensitive
-                        )
                         .zIndex(1.0)
                     if shouldShowSuggestedPrompts {
                         suggestedPromptsView.zIndex(1.0)
@@ -1088,6 +1079,25 @@ struct ChatView: View {
                     drawerView(geometry: geometry).zIndex(3.0)
                 }
             }
+            #if os(iOS)
+            // ari.guards.convo-blur-cohesion: the sensitive-conversation block
+            // must be a TRUE FULL-SCREEN cover — under the top header/button bar
+            // AND under the bottom prompt/input field — not just the message
+            // scroll area. Installing it here, on the OUTERMOST ZStack (which
+            // contains headerView + messages + inputSection), makes the shared
+            // `sensitiveSurfaceBlock` overlay span the entire screen; its
+            // `Rectangle().ignoresSafeArea()` then paints over the header
+            // buttons and the input field as one cohesive opaque surface. It
+            // stays until the user navigates away (no auto-dismiss) and offers
+            // the verified-adult bulk unblock. Previously this modifier was on
+            // `messagesScrollView`, whose frame is inset by the header and input
+            // — so ignoresSafeArea couldn't reach that laid-out chrome and the
+            // bars showed through.
+            .conversationSensitiveShield(
+                conversationID: chatModel.current?.id ?? UUID(),
+                flaggedSensitive: currentConversationFlaggedSensitive
+            )
+            #endif
         }
         .onAppear {
             // Screenshot automation: route to the requested scene once the UI settles.
@@ -1098,6 +1108,9 @@ struct ChatView: View {
                     case "sidebar":          isDrawerOpen = true
                     case "model-management": showingModelDownload = true
                     case "api-settings":     showingAPISettings = true
+                    case "gallery":          // QA: open the media gallery grid
+                        showMediaGrid = true
+                        showingMediaGallery = true
                     default:                 break // chat / image / vision render inline
                     }
                 }
@@ -15321,7 +15334,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                 // index can never outlive a shrink of the item list — and when
                 // a verified adult reveals a shielded item, so the guarded
                 // items re-load with the real pixels.
-                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)")
+                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)")
             }
             #else
             // macOS: No NavigationStack - window has native controls, grid uses overlay toolbar
@@ -15393,7 +15406,7 @@ struct MediaGallerySheetModifier: ViewModifier {
                 // index can never outlive a shrink of the item list — and when
                 // a verified adult reveals a shielded item, so the guarded
                 // items re-load with the real pixels.
-                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)")
+                .id("\(mediaItems.count)-\(sensitiveGuard.revealedKeys.count)-\(sensitiveGuard.revealedAllInSession)")
             }
             #endif
             } else {
