@@ -517,6 +517,23 @@ final class SensitiveMediaGuard: ObservableObject {
         galleryAnalysisFailedKeys.removeAll()
     }
 
+    /// RE-GUARD (sca.reveal-reguard-on-return): a reveal is EPHEMERAL. Clear ALL
+    /// session reveal state — per-item `revealedKeys` and the bulk
+    /// `revealedAllInSession` flag — so sensitive content RE-BLURS. Called when
+    /// the app returns from the background to the foreground, and when the user
+    /// leaves and re-enters a conversation. Verdicts (the analysis cache) are
+    /// intentionally KEPT so re-blurred items don't have to re-run SCA; only the
+    /// user's "show anyway" decision is forgotten. Publishes so every shield /
+    /// surface block re-renders blurred immediately.
+    ///
+    /// No-op (no publish) when nothing is revealed, so a transient scene churn
+    /// that didn't reveal anything stays cheap.
+    func reguardRevealedContent() {
+        guard revealedAllInSession || !revealedKeys.isEmpty else { return }
+        revealedAllInSession = false
+        revealedKeys.removeAll()
+    }
+
     // MARK: Gallery blur-OVERLAY seam (build 566 — not a baked bitmap)
 
     /// Overlay verdict for a gallery cell / slideshow item (build 566). Reads
@@ -771,6 +788,15 @@ extension View {
         //
         // Ari IS a conversation host, so (unlike the generic MediaStream
         // default) it passes conversation-specific copy.
+        // ari.guards.convo-cover-navigation: whether the shared block is
+        // actually presenting a cover right now (guard active + flagged + not
+        // revealed). Used to surface a queryable `chat.sensitiveCover` marker so
+        // the XCUITest asserts the cover is shown WHILE it taps the header nav
+        // buttons over it (proving the buttons are live over a real cover, not
+        // an absent one).
+        let coverShown = center.isGuardActive
+            && flagged
+            && !center.isRevealed(center.conversationShieldKey(conversationID))
         return sensitiveSurfaceBlock(
             blockKey: center.conversationShieldKey(conversationID),
             policy: center,
@@ -783,6 +809,19 @@ extension View {
                 lockedMessage: "This conversation contains sensitive content and can't be revealed on this account."
             )
         )
+        // A 1pt, non-hit-testing a11y marker pinned to the top so the UI test can
+        // query `chat.sensitiveCover` to confirm the blur is up. It must NOT
+        // intercept touches (the header nav buttons live above the cover).
+        .overlay(alignment: .top) {
+            if coverShown {
+                Color.clear
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityElement()
+                    .accessibilityIdentifier("chat.sensitiveCover")
+                    .accessibilityLabel("Sensitive content cover shown")
+            }
+        }
     }
 }
 

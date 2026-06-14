@@ -736,6 +736,10 @@ struct ChatView: View {
     // observed so the blur recomputes as media is analyzed, the user reveals,
     // or age verification lands.
     @ObservedObject private var sensitiveGuard = SensitiveMediaGuard.shared
+    // sca.reveal-reguard-on-return: armed on a REAL .background so the next
+    // .active re-blurs revealed sensitive content (a reveal is ephemeral and
+    // must not survive backgrounding). Not armed by transient .inactive churn.
+    @State private var didBackgroundSinceReveal = false
 
     init(_ bot: Bot) {
         self.bot = bot
@@ -1033,8 +1037,42 @@ struct ChatView: View {
                     }
                 }
                 #else
+                // ari.guards.convo-cover-navigation (build 569): REAL hit-test
+                // fix for "the sensitive cover eats the header taps".
+                //
+                // ROOT CAUSE (build 567 regression): the cover was installed as
+                // `.overlay { … }` ON the chat-content VStack that ALSO contains
+                // `headerView`. A SwiftUI `.overlay` is UNCONDITIONALLY above its
+                // content in z-order, so the cover sat on top of the header. The
+                // `topInteractivePassthrough` band only made the cover's
+                // *touch-absorbing* Rectangle inset from the top — it could not
+                // lift the header above the cover, so real taps still landed on
+                // the cover's material layers (the prior `isHittable` XCUITest
+                // only proved the a11y frame was exposed, NOT that a tap reached
+                // the button — hence the "fixed" claim was false on device).
+                //
+                // FIX: the header is now a SEPARATE sibling of the cover in the
+                // outermost ZStack, drawn at a HIGHER zIndex than the cover. The
+                // cover overlays ONLY the scroll/input content (a header-height
+                // top inset keeps the blur full-bleed under the bar visually),
+                // and the live `headerView` floats ABOVE it — so a tap on the
+                // new-conversation / menu / drawer buttons genuinely reaches the
+                // button, never the cover. The cover still sits BELOW the drawer
+                // scrim (1.5) and drawer (3.0), so opening the drawer to switch
+                // conversations works too. No auto-dismiss: the cover stays until
+                // the user reveals (if of age) or navigates away themselves.
+                // Header occupies a fixed 68pt (.frame(height:60)+.padding(.top:8))
+                // below the top safe-area inset, exactly as the inline header did.
+                // The cover's touch-absorbing band is inset by that full distance
+                // so it never overlaps the floating header's hit region.
+                let headerInset = geometry.safeAreaInsets.top + 68
                 VStack(spacing: 0) {
-                    headerView.zIndex(2.0)
+                    // Reserve the header's vertical space WITHOUT the interactive
+                    // header here — the real, tappable header is layered above the
+                    // cover below. The blur paints full-bleed up under this band.
+                    Color.clear
+                        .frame(height: 68)
+                        .allowsHitTesting(false)
                     messagesScrollView
                         .zIndex(1.0)
                     if shouldShowSuggestedPrompts {
@@ -1044,22 +1082,27 @@ struct ChatView: View {
                     dispatchQueueStatusBar.zIndex(2.0)
                     inputSection.zIndex(2.0)
                 }
-                // ari.guards.convo-blur-cohesion: install the full-screen
-                // sensitive cover HERE, on the chat-content VStack — NOT on the
-                // outermost ZStack. As a ZStack child (default zIndex 0) it sits
-                // BELOW the drawer scrim (1.5) and drawer (3.0), so once the user
-                // taps the (still-tappable) header drawer button and the drawer
-                // slides in, its conversation list renders ABOVE the cover and
-                // they can pick a different conversation — which dismisses the
-                // cover (new conversationID / flag). The cover's internal
-                // `Rectangle().ignoresSafeArea(.all)` still paints full-bleed
-                // under the translucent header and the bottom prompt; the
-                // top-passthrough band keeps the header buttons hittable.
+                // The cover overlays the content stack (full-bleed blur) but the
+                // header is NOT part of this stack, so the cover can never sit
+                // above the header in z-order. topInteractivePassthrough still
+                // insets the touch-absorbing band so even the cover's own layer
+                // never grabs a tap meant for the header.
                 .conversationSensitiveShield(
                     conversationID: chatModel.current?.id ?? UUID(),
                     flaggedSensitive: currentConversationFlaggedSensitive,
-                    topInteractivePassthrough: geometry.safeAreaInsets.top + 68
+                    topInteractivePassthrough: headerInset
                 )
+                .zIndex(0.0)
+
+                // Live, fully-interactive header layered ABOVE the cover. Because
+                // this is a distinct ZStack child at a higher zIndex than the
+                // cover (0.0) — and below the drawer scrim (1.5)/drawer (3.0) —
+                // real taps on its buttons win the hit-test over the blur cover.
+                VStack(spacing: 0) {
+                    headerView
+                    Spacer(minLength: 0)
+                }
+                .zIndex(1.0)
                 #endif
                 
                 // Status bar background fade for iOS only
@@ -1552,6 +1595,14 @@ struct ChatView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background {
+                // sca.reveal-reguard-on-return: a reveal is EPHEMERAL. Arm the
+                // re-guard on a REAL background so the next .active re-blurs all
+                // revealed sensitive content. We gate on .background (not the
+                // transient .inactive that fires for a control-center pull-down
+                // or the app switcher peek) so only a genuine background→
+                // foreground round-trip clears the reveal.
+                didBackgroundSinceReveal = true
+
                 // Stop any ongoing repeat requests when app goes to background
                 if isRepeating {
                     shouldStopRepeating = true
@@ -1575,6 +1626,13 @@ struct ChatView: View {
                     print("🔒 Locked private section due to app backgrounding")
                 }
             } else if newPhase == .active {
+                // sca.reveal-reguard-on-return: returning to the foreground from
+                // a real background re-guards (re-blurs) all previously revealed
+                // sensitive content. The reveal does NOT survive backgrounding.
+                if didBackgroundSinceReveal {
+                    didBackgroundSinceReveal = false
+                    SensitiveMediaGuard.shared.reguardRevealedContent()
+                }
                 // Handle re-authentication for private conversations ONLY if one was active
                 if let privateConvID = pendingPrivateConversationAuth {
                     print("🔓 Need to re-authenticate for private conversation \(privateConvID)")
@@ -1619,6 +1677,14 @@ struct ChatView: View {
             }
         }
         .onChange(of: chatModel.current) { oldValue, newValue in
+            // sca.reveal-reguard-on-return: a reveal is EPHEMERAL per-conversation.
+            // Leaving a conversation (any switch, including coming back to one the
+            // user previously revealed) re-guards/re-blurs all revealed sensitive
+            // content. The reveal does NOT survive navigating away and returning.
+            if oldValue?.id != newValue?.id {
+                SensitiveMediaGuard.shared.reguardRevealedContent()
+            }
+
             // Save draft for old conversation
             if let old = oldValue, !inputText.isEmpty {
                 var updatedConv = old
@@ -5676,6 +5742,11 @@ struct ChatView: View {
                 .font(.headline)
                 .padding(10)
                 .padding(.top, 5)
+                // ari.guards.convo-cover-navigation: stable marker so the
+                // XCUITest can assert the drawer/switcher ACTUALLY opened after
+                // tapping the header drawer button over the sensitive cover —
+                // a real state change, not isHittable.
+                .accessibilityIdentifier("chat.drawer.title")
 
             // Tab Picker
             Picker("Conversation Type", selection: $selectedConversationTab) {

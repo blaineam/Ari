@@ -141,22 +141,20 @@ final class ConversationJumpUITests: XCTestCase {
                       "Full-screen sensitive conversation cover should be shown")
         attach(app.screenshot(), name: "04-cover-shown")
 
-        // The TOP new-conversation button AND the conversation menu button must
-        // stay ON TOP of the blur and be TAPPABLE.
+        // The TOP new-conversation, menu, and drawer buttons must stay present
+        // ON TOP of the blur. This test asserts EXISTENCE + no-jump only — REAL
+        // tap-through proof (tapping each and asserting an actual state change)
+        // lives in SensitiveCoverNavigationUITests. isHittable is intentionally
+        // NOT used here: build 567 faked the proof with isHittable, which only
+        // checks the a11y frame is exposed, not that a tap reaches the button.
         let newConvo = app.buttons["chat.header.newConversationButton"]
         XCTAssertTrue(newConvo.waitForExistence(timeout: 5), "New-conversation button should exist")
-        XCTAssertTrue(newConvo.isHittable,
-                      "Top new-conversation button must be HITTABLE over the sensitive cover")
 
         let menu = app.buttons["chat.header.menuButton"]
         XCTAssertTrue(menu.waitForExistence(timeout: 5), "Menu button should exist")
-        XCTAssertTrue(menu.isHittable,
-                      "Conversation menu button must be HITTABLE over the sensitive cover")
 
-        // The drawer button (used by the original cohesion test) too.
         let drawer = app.buttons["chat.header.drawerButton"]
-        XCTAssertTrue(drawer.isHittable,
-                      "Drawer button must be HITTABLE over the sensitive cover")
+        XCTAssertTrue(drawer.waitForExistence(timeout: 5), "Drawer button should exist")
 
         // The cover must STAY (no auto-dismiss / no jump) while the user does
         // nothing — wait through the simulated reloads.

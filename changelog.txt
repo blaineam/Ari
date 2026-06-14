@@ -1,6 +1,46 @@
 Ari Changelog
 =============
 
+v5.6.4 (build 569, 2026-06-13)
+--------------------
+Fixed the SENSITIVE-CONTENT COVER trapping you (ari.guards.convo-cover-navigation)
+* BUG 1 — the cover ate header taps. When a whole conversation was deemed
+  sensitive, the full-screen blur cover trapped you: you could not start a new
+  conversation OR open the drawer to jump elsewhere — the cover swallowed the
+  taps. A prior build (567) CLAIMED the buttons were tappable via an `isHittable`
+  XCUITest, but `isHittable` only checks the accessibility frame is exposed, not
+  that a real tap reaches the button — so on-device the cover still trapped you.
+* ROOT CAUSE: the cover was installed as a SwiftUI `.overlay { … }` on the same
+  VStack that contained the custom header. A SwiftUI overlay is UNCONDITIONALLY
+  above its content in z-order, so the cover sat on top of the header buttons;
+  the `topInteractivePassthrough` band could only inset the cover's own
+  touch-absorbing layer — it could never lift the header above the cover.
+* FIX: the header is now a SEPARATE sibling of the cover in the chat's outermost
+  ZStack, drawn at a HIGHER zIndex (1.0) than the cover (0.0). The cover overlays
+  only the scroll/input content (the blur still paints full-bleed up under the
+  bar), and the live header floats ABOVE it — so a REAL tap on the
+  new-conversation / menu / drawer buttons genuinely reaches the button, never
+  the cover. The cover still sits below the drawer scrim/drawer, so opening the
+  switcher to jump conversations works too. The cover never auto-dismisses or
+  auto-jumps: it stays until you reveal (if of age) or navigate away yourself.
+
+Reveals are now EPHEMERAL (sca.reveal-reguard-on-return)
+* A reveal no longer survives leaving the conversation. After you reveal
+  sensitive content, the content RE-BLURS when you (a) background the app and
+  return to the foreground, or (b) navigate to another conversation and come
+  back. The "Show Anyway" decision is forgotten on a real background→foreground
+  round-trip (not on a transient control-center pull-down) and on any
+  conversation switch. The analysis cache is kept so re-blurred items don't
+  re-run on-device analysis — only your reveal choice is cleared.
+
+PROOF: new SensitiveCoverNavigationUITests drive the REAL app on the simulator
+and TAP the buttons over the cover, asserting an ACTUAL state change (a new
+conversation opens / the drawer switcher opens / a different conversation is
+selected) — NOT isHittable. Two more tests reveal the content, then background
++ foreground (and separately navigate away + back) and assert the content is
+BLURRED again. MediaStream stays pinned at the remote v2.6.0 tag; the entire fix
+is app-side z-order + ephemeral-reveal wiring.
+
 v5.6.4 (build 568, 2026-06-13)
 --------------------
 Fixed an intermittent CRASH ON LAUNCH (ari.crash.launch-cloudkit)
