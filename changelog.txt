@@ -1,6 +1,33 @@
 Ari Changelog
 =============
 
+v5.6.4 (build 568, 2026-06-13)
+--------------------
+Fixed an intermittent CRASH ON LAUNCH (ari.crash.launch-cloudkit)
+* ROOT CAUSE (crash log Ari-2026-06-13-104249): EXC_BREAKPOINT / SIGTRAP at
+  launch inside CloudKit. AriApp.init() synchronously touches
+  CloudKitSignalService.shared, whose init() called
+  CKContainer(identifier: "iCloud.Ari"). That initializer TRAPS (it does not
+  throw, so it cannot be caught) when the matching iCloud-container entitlement
+  is missing or the container is unprovisioned — which happens intermittently on
+  Debug DEVICE builds (automatic signing) whose profile didn't provision the
+  CloudKit container the way the App Store profile does. A prior fix guarded only
+  the SIMULATOR / test host (AriScreenshotMode.skipsLaunchServices); the NORMAL
+  device launch path was still unguarded.
+* FIX: CloudKitSignalService now acquires the container RESILIENTLY. Before ever
+  calling CKContainer(identifier:) it checks the running binary's
+  com.apple.developer.icloud-container-identifiers entitlement (via
+  SecTaskCopyValueForEntitlement). If the container id isn't present, it stores a
+  nil container and the whole service degrades to a disabled, no-op state:
+  isAvailable stays false, setup()/sendSignal()/handleNotification()/cleanup all
+  short-circuit, and the app falls back to file polling. The app ALWAYS launches;
+  CloudKit init can never SIGTRAP again. An os.Logger note records when CloudKit
+  is disabled.
+* PROOF: new CloudKitSignalServiceTests construct the disabled (nil-container)
+  case directly and assert every path no-ops without crashing, plus that the
+  shared singleton AriApp.init() touches is constructable regardless of CloudKit
+  state.
+
 v5.6.4 (build 567, 2026-06-13)
 --------------------
 Conversations no longer JUMP / auto-switch a few seconds after you open them

@@ -10,6 +10,7 @@
 
 import CloudKit
 import Foundation
+import os
 #if os(iOS)
 import UIKit
 #elseif os(macOS)
@@ -27,13 +28,22 @@ extension Notification.Name {
 class CloudKitSignalService: ObservableObject {
     static let shared = CloudKitSignalService()
 
-    private let container: CKContainer
-    private let privateDB: CKDatabase
+    private static let log = Logger(subsystem: "com.blaineam.Ari", category: "CloudKitSignal")
+
+    /// CloudKit container identifier — must match the iCloud entitlement.
+    private static let containerIdentifier = "iCloud.Ari"
+
+    /// The CloudKit container. NIL when the container could not be acquired
+    /// (missing/unprovisioned iCloud entitlement). The whole service degrades
+    /// to a disabled, no-op state in that case so launch never crashes.
+    private let container: CKContainer?
+    private let privateDB: CKDatabase?
     private let zoneID = CKRecordZone.ID(zoneName: "DispatchSignals", ownerName: CKCurrentUserDefaultName)
     private let signalRecordType = "DispatchSignal"
     private let subscriptionID = "dispatch-signal-changes"
 
-    /// Whether CloudKit is set up and usable
+    /// Whether CloudKit is set up and usable. Also gates whether the container
+    /// itself was ever acquired — if `container` is nil this can never be true.
     @Published var isAvailable = false
 
     // MARK: - Callbacks (set by AriApp)
@@ -84,14 +94,121 @@ class CloudKitSignalService: ObservableObject {
 
     // MARK: - Init
 
-    private init() {
-        container = CKContainer(identifier: "iCloud.Ari")
-        privateDB = container.privateCloudDatabase
+    private convenience init() {
+        // RESILIENT ACQUISITION — never let CloudKit unavailability crash launch.
+        //
+        // CRASH HISTORY (build 567, crash log Ari-2026-06-13-104249): on Debug
+        // DEVICE builds (automatic signing) the iCloud/CloudKit container is not
+        // always provisioned the way the App Store profile is. When the
+        // entitlement is absent or the container can't be created,
+        // `CKContainer(identifier:)` SIGTRAPs (EXC_BREAKPOINT) — an uncatchable
+        // trap that took down `AriApp.init()` at launch, intermittently.
+        //
+        // We first verify the app actually carries the matching iCloud-container
+        // entitlement. Only if it's present do we touch `CKContainer(identifier:)`.
+        // If it's absent — or container acquisition yields nil — we store nil and
+        // every CloudKit path below no-ops. The app always launches.
+        self.init(container: Self.acquireContainer())
+    }
+
+    /// Designated initializer. `container == nil` puts the service in the
+    /// disabled, no-op state (every CloudKit path short-circuits, `isAvailable`
+    /// stays false). Exposed `internal` so unit tests can construct the disabled
+    /// case directly without needing a provisioned container.
+    init(container: CKContainer?) {
+        self.container = container
+        self.privateDB = container?.privateCloudDatabase
+        if container == nil {
+            Self.log.notice("CloudKit container unavailable (no iCloud-container entitlement / unprovisioned) — CloudKit signals DISABLED, falling back to file polling. App launch unaffected.")
+        }
+    }
+
+    /// Acquire the CloudKit container without ever trapping launch.
+    ///
+    /// `CKContainer(identifier:)` traps (does NOT throw) when the matching
+    /// iCloud-container entitlement is missing or the container is unprovisioned,
+    /// so we cannot catch it. Instead we pre-check the embedded entitlements for
+    /// the container identifier and only construct the container when it's present.
+    private static func acquireContainer() -> CKContainer? {
+        guard hasICloudContainerEntitlement(containerIdentifier) else {
+            return nil
+        }
+        // Entitlement present — safe to construct. Still defensive about the
+        // optional database below; any later CloudKit operation is guarded too.
+        return CKContainer(identifier: containerIdentifier)
+    }
+
+    /// Returns true when the running build carries
+    /// `com.apple.developer.icloud-container-identifiers` containing the given
+    /// identifier. This is the gate that distinguishes a properly provisioned
+    /// build (App Store / matching dev profile) from a Debug device build whose
+    /// automatic-signed profile didn't include the CloudKit container — the
+    /// latter is exactly the "sometimes crashes on launch" case.
+    ///
+    /// Detection strategy (all public API, App-Store-safe):
+    ///  • DEVICE builds (Debug/dev/ad-hoc) embed `embedded.mobileprovision`,
+    ///    whose Entitlements dict lists the provisioned iCloud containers. This
+    ///    is exactly the failing case, and we can read it directly — if the
+    ///    container id isn't there, we KNOW CKContainer(identifier:) would trap.
+    ///  • App Store builds strip the embedded profile (entitlements live in the
+    ///    code signature, which has no public read API on iOS). App Store builds
+    ///    are always provisioned correctly via the distribution profile and have
+    ///    never crashed, so when no embedded profile is present we treat the
+    ///    entitlement as present and proceed.
+    private static func hasICloudContainerEntitlement(_ identifier: String) -> Bool {
+        guard let entitlements = embeddedProvisioningEntitlements() else {
+            // No embedded profile → App Store / TestFlight distribution build.
+            // These are provisioned correctly; allow container creation.
+            return true
+        }
+        guard let containers = entitlements["com.apple.developer.icloud-container-identifiers"] else {
+            // Profile present but carries NO iCloud containers — this is the
+            // unprovisioned Debug device build that traps. Disable CloudKit.
+            return false
+        }
+        if let array = containers as? [String] {
+            return array.contains(identifier)
+        }
+        if let single = containers as? String {
+            return single == identifier
+        }
+        return false
+    }
+
+    /// Parse `embedded.mobileprovision` (present only on device dev/ad-hoc
+    /// builds) and return its Entitlements dictionary, or nil when absent
+    /// (App Store builds, simulator builds). The profile is a CMS/PKCS7 blob;
+    /// we extract the embedded plist between the plist XML markers.
+    private static func embeddedProvisioningEntitlements() -> [String: Any]? {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        // Locate the embedded XML plist inside the signed container.
+        guard let start = data.range(of: Data("<?xml".utf8))?.lowerBound,
+              let end = data.range(of: Data("</plist>".utf8))?.upperBound,
+              start < end else {
+            return nil
+        }
+        let plistData = data.subdata(in: start..<end)
+        guard let profile = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
+              let entitlements = profile["Entitlements"] as? [String: Any] else {
+            return nil
+        }
+        return entitlements
     }
 
     // MARK: - Setup (call once at app launch)
 
     func setup() async {
+        // If the container could not be acquired (no entitlement / unprovisioned
+        // Debug device build), CloudKit signals are disabled. The app runs on
+        // file polling. Never crash, never set isAvailable.
+        guard let container, let privateDB else {
+            Self.log.notice("setup() skipped — CloudKit container unavailable; using file polling only")
+            return
+        }
+
         // Check iCloud availability
         do {
             let status = try await container.accountStatus()
@@ -171,7 +288,9 @@ class CloudKitSignalService: ObservableObject {
     private static let maxPayloadSize = 90_000
 
     func sendSignal(type: String, contextID: String? = nil, payloadJSON: Data? = nil) {
-        guard isAvailable else { return }
+        // isAvailable can only be true when the container was acquired, but guard
+        // privateDB explicitly so a nil container is impossible to dereference.
+        guard isAvailable, let privateDB else { return }
 
         let recordID = CKRecord.ID(recordName: UUID().uuidString, zoneID: zoneID)
         let record = CKRecord(recordType: signalRecordType, recordID: recordID)
@@ -205,7 +324,7 @@ class CloudKitSignalService: ObservableObject {
     // MARK: - Handle Remote Notification (called from app delegate)
 
     func handleNotification(userInfo: [String: Any]) async {
-        guard isAvailable else { return }
+        guard isAvailable, privateDB != nil else { return }
 
         guard let nsUserInfo = userInfo as? [String: NSObject] else {
             print("☁️ [CloudKitSignal] Invalid notification userInfo format — skipping")
@@ -224,6 +343,8 @@ class CloudKitSignalService: ObservableObject {
     // MARK: - Fetch Changes (incremental using change tokens)
 
     private func fetchDatabaseChanges() async {
+        guard let privateDB else { return }
+
         // Step 1: Fetch database-level changes to find which zones changed
         var changedZoneIDs: [CKRecordZone.ID] = []
 
@@ -256,6 +377,8 @@ class CloudKitSignalService: ObservableObject {
     }
 
     private func fetchZoneChanges() async {
+        guard let privateDB else { return }
+
         do {
             let changes = try await privateDB.recordZoneChanges(inZoneWith: zoneID, since: zoneChangeToken)
 
@@ -316,7 +439,7 @@ class CloudKitSignalService: ObservableObject {
     // MARK: - Cleanup Old Signals
 
     private func cleanupOldSignals() async {
-        guard isAvailable else { return }
+        guard isAvailable, let privateDB else { return }
 
         let cutoff = Date().addingTimeInterval(-3600) // 1 hour ago
         let predicate = NSPredicate(format: "timestamp < %@", cutoff as NSDate)
