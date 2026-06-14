@@ -60,7 +60,15 @@ final class SensitiveCoverNavigationUITests: XCTestCase {
         let drawerButton = app.buttons["chat.header.drawerButton"]
         XCTAssertTrue(drawerButton.waitForExistence(timeout: 20), "Drawer button should exist")
         drawerButton.tap()
+        // Retry the drawer tap once if the row doesn't appear: a preceding async
+        // conversation reload (or a prior blind tap) can still be settling
+        // SwiftUI when this fires, so the first drawer tap occasionally no-ops
+        // (the reported flake in multi-suite serial runs). Mirror the openCogMenu
+        // retry so the open is deterministic.
         let row = app.buttons["chat.drawer.row.\(title)"]
+        if !row.waitForExistence(timeout: 10) {
+            drawerButton.tap()
+        }
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Drawer row '\(title)' should exist")
         row.tap()
     }
@@ -216,6 +224,13 @@ final class SensitiveCoverNavigationUITests: XCTestCase {
         XCTAssertTrue(revealAll.waitForExistence(timeout: 10),
                       "Verified adult must get a Reveal All button on the cover")
         revealAll.tap()
+        // Retry the Reveal All tap once if the cover hasn't begun dismissing: the
+        // tap can land during the cover's fade animation and no-op (the reported
+        // flake in multi-suite serial runs). Mirror the drawer/cog retry so the
+        // reveal is deterministic.
+        if !waitForGone(app.staticTexts["Sensitive Content"], timeout: 4), revealAll.exists {
+            revealAll.tap()
+        }
 
         // After revealing, the cover is gone.
         XCTAssertTrue(waitForGone(app.staticTexts["Sensitive Content"], timeout: 8),
@@ -250,6 +265,13 @@ final class SensitiveCoverNavigationUITests: XCTestCase {
         let revealAll = app.buttons["Reveal All"]
         XCTAssertTrue(revealAll.waitForExistence(timeout: 10), "Reveal All button should exist")
         revealAll.tap()
+        // Retry the Reveal All tap once if the cover hasn't begun dismissing: the
+        // tap can land during the cover's fade animation and no-op (the reported
+        // flake in multi-suite serial runs). Mirror the drawer/cog retry so the
+        // reveal is deterministic.
+        if !waitForGone(app.staticTexts["Sensitive Content"], timeout: 4), revealAll.exists {
+            revealAll.tap()
+        }
         XCTAssertTrue(waitForGone(app.staticTexts["Sensitive Content"], timeout: 8),
                       "After Reveal All the cover must be dismissed")
 

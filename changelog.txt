@@ -1,6 +1,18 @@
 Ari Changelog
 =============
 
+v5.6.4 (build 573, 2026-06-14)
+--------------------
+Re-pinned MediaStream v2.7.2 -> v2.7.3 (persistent slideshow dismiss +
+back-to-grid bar above the shield).
+* Picks up MediaStream v2.7.3's persistent dismiss / back-to-grid bar shown
+  above the shield whenever any item is shielded — fixes the "no button to
+  dismiss the blocked gallery" bug. Resolved MediaStream revision confirmed ==
+  v2.7.3 tag (9fd4eae715b3721fdcc0bf2fc33f9654a79444a1).
+* No Ari source changes — SPM pin bump only; existing AriUITests SCA gallery
+  suite still builds/links against 2.7.3 (added drawer/reveal tap-retry guards
+  to de-flake the serial multi-suite run).
+
 v5.6.4 (build 572, 2026-06-13)
 --------------------
 Re-pinned MediaStream v2.7.1 -> v2.7.2 (slideshow whole-gallery Done +

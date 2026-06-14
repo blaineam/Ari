@@ -50,7 +50,15 @@ final class ConversationJumpUITests: XCTestCase {
         XCTAssertTrue(drawerButton.waitForExistence(timeout: 20), "Drawer button should exist")
         drawerButton.tap()
 
+        // Retry the drawer tap once if the row doesn't appear: a preceding async
+        // conversation reload (or a prior blind tap) can still be settling
+        // SwiftUI when this fires, so the first drawer tap occasionally no-ops
+        // (the reported flake in multi-suite serial runs). Mirror the openCogMenu
+        // retry so the open is deterministic.
         let row = app.buttons["chat.drawer.row.\(title)"]
+        if !row.waitForExistence(timeout: 10) {
+            drawerButton.tap()
+        }
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Drawer row '\(title)' should exist")
         row.tap()
     }
