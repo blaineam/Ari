@@ -12,6 +12,17 @@ defaults write com.apple.dt.Xcode IDESkipPackagePluginFingerprintValidatation -b
 
 REPO="$CI_PRIMARY_REPOSITORY_PATH"
 
+# Give every Xcode Cloud upload a UNIQUE, increasing build number so it never
+# collides with an existing TestFlight build. The committed CURRENT_PROJECT_VERSION
+# fell below ASC's max (builds already up to 578), which silently failed the upload
+# after a successful archive. CI_BUILD_NUMBER is monotonic per workflow (~run number,
+# currently >578) so it clears the existing builds and keeps climbing.
+if [ -n "$CI_BUILD_NUMBER" ]; then
+    echo "==> Setting CFBundleVersion to CI_BUILD_NUMBER=$CI_BUILD_NUMBER"
+    ( cd "$REPO" && xcrun agvtool new-version -all "$CI_BUILD_NUMBER" ) \
+        || echo "⚠️ agvtool new-version failed (continuing with committed version)"
+fi
+
 # ── Gemma 4 E2B MLX model ────────────────────────────────────────────────────
 MODEL_DIR="$REPO/Ari/Local/gemma-4-e2b-it-4bit"
 mkdir -p "$MODEL_DIR"
