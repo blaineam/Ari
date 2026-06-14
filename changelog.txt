@@ -1,6 +1,30 @@
 Ari Changelog
 =============
 
+v5.6.4 (build 571, 2026-06-13)
+--------------------
+Closed the REMAINING sensitive-content export leaks in the cog/••• menu
+(ari.guards.menu-export-leak)
+* BUG: build 570 hid "View Media Gallery" while a conversation's sensitive cover
+  was up and UNREVEALED, but the SAME cog/••• menu still offered "Share
+  Conversation" (which renders the whole conversation — including sensitive
+  images — into an HTML/PNG export) and "Export Generated Images" (which writes
+  the image files straight to disk). Both EXPORTED the sensitive content — a leak.
+* FIX (HARD BLOCK): while the conversation is sensitive AND not revealed, every
+  sensitive-content export action in the cog/••• menu — "Share Conversation",
+  "Export Generated Images", and "View Media Gallery" — is now HIDDEN, gated by
+  the same SensitiveContentGuard condition the gallery action already used. If
+  ANY unrevealed sensitive item is present, the whole export is blocked (an
+  export can't safely emit a partial transcript). The actions RETURN the instant
+  a verified adult reveals (or has the 18+ bypass).
+* No regression: non-sensitive conversations and the post-reveal state keep every
+  action; the cog/••• menu button stays reachable over the cover (build 569); and
+  new-conversation / drawer / switch-conversation all keep working.
+* Proof: AriUITests/SensitiveGalleryBypassUITests drives the real app on a booted
+  simulator (tap-and-assert) — Share Conversation, Export Generated Images, and
+  View Media Gallery are all ABSENT while covered + unrevealed, then all return
+  after Reveal All. Built clean (warnings-as-errors) for iOS and watchOS.
+
 v5.6.4 (build 570, 2026-06-13)
 --------------------
 Closed a SENSITIVE-CONTENT gallery bypass (ari.guards.gallery-bypass-via-menu)

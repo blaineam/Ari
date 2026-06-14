@@ -133,13 +133,14 @@ final class SensitiveGalleryBypassUITests: XCTestCase {
         XCTAssertFalse(galleryByLabel.exists,
                        "No 'View Media Gallery' labeled action may be present while covered")
 
-        // NO REGRESSION: other menu actions are still present and usable.
+        // NO REGRESSION: non-exfiltration menu actions are still present and usable.
+        // (ari.guards.menu-export-leak now ALSO gates Share Conversation / Export
+        // Generated Images while covered, so the stable "still present" anchor is a
+        // non-export action like Attach Document — see the dedicated export-leak test
+        // below for the share/export absent-then-return assertions.)
         let attachDoc = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Attach Document")).firstMatch
         XCTAssertTrue(attachDoc.exists,
-                      "Other cog-menu actions (e.g. Attach Document) must remain present — only the gallery action is gated")
-        let shareConvo = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Share Conversation")).firstMatch
-        XCTAssertTrue(shareConvo.exists,
-                      "Share Conversation must remain present — only the gallery action is gated")
+                      "Non-exfiltration cog-menu actions (e.g. Attach Document) must remain present — only sensitive-content export actions are gated")
     }
 
     /// The OTHER header navigation (new-conversation menu + drawer switcher) must
@@ -161,13 +162,83 @@ final class SensitiveGalleryBypassUITests: XCTestCase {
                       "New-conversation menu must open over the cover (build 569 reachable button preserved)")
         dismissMenu(app)
 
-        // Drawer switcher opens over the cover.
+        // Drawer switcher opens over the cover. Retry the tap once: the preceding
+        // blind dismissMenu() tap can still be settling SwiftUI's menu dismissal
+        // when this fires, so the first drawer tap occasionally no-ops (flake) —
+        // mirror the openCogMenu retry so the assertion is deterministic.
         let drawer = app.buttons["chat.header.drawerButton"]
         XCTAssertTrue(drawer.waitForExistence(timeout: 5), "Drawer button should exist")
+        let drawerOpen = app.descendants(matching: .any)["chat.drawer.title"]
+        let drawerRow = app.buttons["chat.drawer.row.NavTest Conversation 1"]
         drawer.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["chat.drawer.title"].waitForExistence(timeout: 5)
-                        || app.buttons["chat.drawer.row.NavTest Conversation 1"].waitForExistence(timeout: 5),
+        if !(drawerOpen.waitForExistence(timeout: 5) || drawerRow.exists) {
+            drawer.tap()
+        }
+        XCTAssertTrue(drawerOpen.waitForExistence(timeout: 6) || drawerRow.waitForExistence(timeout: 6),
                       "Drawer switcher must open over the cover")
+    }
+
+    // MARK: - ari.guards.menu-export-leak: share/export actions gated while covered.
+
+    /// THE LEAK (build 570 follow-up): while the conversation is sensitive +
+    /// UNREVEALED, the cog/••• menu still offered "Share Conversation" (renders the
+    /// whole conversation incl. sensitive images to HTML/PNG) and "Export Generated
+    /// Images" (writes the image files to disk) — both exfiltrate sensitive content.
+    /// HARD BLOCK: both actions must be ABSENT while covered, alongside the gallery
+    /// action, while NON-export actions (Attach Document) and header navigation
+    /// remain. After Reveal All (verified adult), all three return.
+    @MainActor
+    func testShareAndExportActionsAbsentWhileCoveredThenReturnAfterReveal() throws {
+        let app = launchCoveredWithMedia(adultVerified: true)
+        openConversation(app, title: "NavTest Conversation 3")
+        assertCoverShown(app)
+        attach(app.screenshot(), "07-cover-shown-export-leak")
+
+        // --- WHILE COVERED + UNREVEALED: every sensitive-content export action is gone.
+        XCTAssertTrue(openCogMenu(app),
+                      "Tapping the cog/menu button over the cover must OPEN the menu (build 569 reachable-button must not regress)")
+        attach(app.screenshot(), "08-cog-menu-open-export-gated")
+
+        let share = app.buttons["chat.menu.shareConversation"]
+        let shareByLabel = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Share Conversation")).firstMatch
+        XCTAssertFalse(share.waitForExistence(timeout: 3),
+                       "'Share Conversation' must be UNAVAILABLE while the sensitive cover is unrevealed (export leak closed)")
+        XCTAssertFalse(shareByLabel.exists,
+                       "No 'Share Conversation' labeled action may be present while covered")
+
+        let export = app.buttons["chat.menu.exportGeneratedImages"]
+        let exportByLabel = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Export Generated Images")).firstMatch
+        XCTAssertFalse(export.waitForExistence(timeout: 2),
+                       "'Export Generated Images' must be UNAVAILABLE while the sensitive cover is unrevealed (export leak closed)")
+        XCTAssertFalse(exportByLabel.exists,
+                       "No 'Export Generated Images' labeled action may be present while covered")
+
+        // The gallery action stays gated too (build 570) — proven here together.
+        XCTAssertFalse(app.buttons["chat.menu.viewMediaGallery"].exists,
+                       "'View Media Gallery' must remain gated while covered (build 570)")
+
+        // NO REGRESSION: a non-exfiltration action remains reachable.
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Attach Document")).firstMatch.exists,
+                      "Non-export cog-menu actions (Attach Document) must remain present while covered")
+        dismissMenu(app)
+
+        // --- REVEAL (verified adult → Reveal All): all three actions return.
+        let revealAll = app.buttons["Reveal All"]
+        XCTAssertTrue(revealAll.waitForExistence(timeout: 10),
+                      "Verified adult must get a Reveal All button on the cover")
+        revealAll.tap()
+        XCTAssertTrue(waitForGone(app.staticTexts["Sensitive Content"], timeout: 8),
+                      "After Reveal All the cover must be dismissed")
+        attach(app.screenshot(), "09-revealed-export-leak")
+
+        XCTAssertTrue(openCogMenu(app), "Cog menu must reopen after reveal")
+        XCTAssertTrue(app.buttons["chat.menu.shareConversation"].waitForExistence(timeout: 5),
+                      "After revealing, 'Share Conversation' must become available again")
+        XCTAssertTrue(app.buttons["chat.menu.exportGeneratedImages"].waitForExistence(timeout: 5),
+                      "After revealing, 'Export Generated Images' must become available again")
+        XCTAssertTrue(app.buttons["chat.menu.viewMediaGallery"].waitForExistence(timeout: 5),
+                      "After revealing, 'View Media Gallery' must become available again")
+        attach(app.screenshot(), "10-export-actions-restored")
     }
 
     // MARK: - LAYER 2: reveal restores the action; gallery never shows raw media.

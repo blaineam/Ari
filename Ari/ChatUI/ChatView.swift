@@ -2658,18 +2658,36 @@ struct ChatView: View {
             if let messages = chatModel.current?.messages, messages.count > 1 {
                 Divider()
 
-                Button(action: {
-                    showingShareFormatDialog = true
-                }) {
-                    Label("Share Conversation", systemImage: "square.and.arrow.up")
-                }
-
-                // Check if there are any generated images in the current conversation
-                if messages.contains(where: { $0.imageFilename != nil }) {
+                // MENU-EXPORT LEAK GUARD (ari.guards.menu-export-leak): "Share
+                // Conversation" renders the WHOLE conversation — including any
+                // sensitive image — into an HTML/PNG export, and "Export Generated
+                // Images" writes the image files straight to disk. Both exfiltrate
+                // sensitive content, so while the conversation's sensitive cover is
+                // up and UNREVEALED they are HIDDEN with the SAME gate the gallery
+                // action uses (`currentConversationGalleryBlocked` → SensitiveContent
+                // Guard.conversationDirectMediaBlocked). HARD BLOCK: if ANY unrevealed
+                // sensitive item is present, the whole action is hidden (an export
+                // is all-or-nothing — we can't safely emit a partial transcript). The
+                // actions return the instant a verified adult reveals (or has the 18+
+                // bypass). Non-sensitive conversations and the post-reveal state are
+                // fully functional. The cog/••• menu BUTTON itself stays reachable
+                // over the cover (build 569); only these export actions are gated.
+                if !currentConversationGalleryBlocked {
                     Button(action: {
-                        showingExportFolderPicker = true
+                        showingShareFormatDialog = true
                     }) {
-                        Label("Export Generated Images", systemImage: "square.and.arrow.up.on.square")
+                        Label("Share Conversation", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("chat.menu.shareConversation")
+
+                    // Check if there are any generated images in the current conversation
+                    if messages.contains(where: { $0.imageFilename != nil }) {
+                        Button(action: {
+                            showingExportFolderPicker = true
+                        }) {
+                            Label("Export Generated Images", systemImage: "square.and.arrow.up.on.square")
+                        }
+                        .accessibilityIdentifier("chat.menu.exportGeneratedImages")
                     }
                 }
 
