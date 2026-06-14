@@ -1,6 +1,16 @@
 Ari Changelog
 =============
 
+v5.6.4 (build 572, 2026-06-13)
+--------------------
+Re-pinned MediaStream v2.7.1 -> v2.7.2 (slideshow whole-gallery Done +
+share/export leak gating).
+* Picks up MediaStream v2.7.2's slideshow whole-gallery "Done" control and the
+  tightened share/download leak gating the gallery needs. Resolved MediaStream
+  revision confirmed == v2.7.2 tag (97f5532b955e5205a10b853b470104155edcd4cb).
+* No Ari source changes — SPM pin bump only; existing AriUITests SCA gallery
+  suite still builds/links against 2.7.2.
+
 v5.6.4 (build 571, 2026-06-13)
 --------------------
 Closed the REMAINING sensitive-content export leaks in the cog/••• menu
