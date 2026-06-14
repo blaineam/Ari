@@ -109,7 +109,7 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-5.6.0 brings Apple Intelligence chat. On supported devices Ari talks to Apple's on-device foundation model directly in the app — streaming answers, full conversation history, and text-to-speech, with zero data leaving your device and no API key. If Apple Intelligence is off or still downloading, Ari explains why and falls back to its built-in local model automatically. The "Ask Ari" Siri shortcut uses it too when available.
+Ari now brings Apple Intelligence chat. On supported devices Ari talks to Apple's on-device foundation model directly in the app — streaming answers, full conversation history, and text-to-speech, with zero data leaving your device and no API key. If Apple Intelligence is off or still downloading, Ari explains why and falls back to its built-in local model automatically. The "Ask Ari" Siri shortcut uses it too when available.
 
 Find any chat with Spotlight — even by what's in its pictures. Regular conversations now appear in system Spotlight, and Ari can index the contents of their images entirely on-device: text in screenshots and photos becomes searchable, and recognized objects and scenes become keywords. It's controlled by a new "Index Image Contents" setting, and private conversations, their media, and Fortress Mode sessions are never indexed.
 
