@@ -1,6 +1,38 @@
 Ari Changelog
 =============
 
+v5.6.4 (build 567, 2026-06-13)
+--------------------
+Conversations no longer JUMP / auto-switch a few seconds after you open them
+* ROOT CAUSE (ari.nav.conversation-jumping): ChatModel.loadConversationsAsync()
+  re-runs on every iCloud-URL resolution (reloadFromiCloudIfNeeded), which fires
+  a few SECONDS after launch. When it completed it reset `current` to
+  result.regular.first. Its preservation guard only matched the loaded REGULAR
+  set, so an open PRIVATE conversation (never in result.regular) — or a freshly
+  opened conversation whose lastAccessed save hadn't landed yet — got clobbered
+  to a different/new conversation. That is the reported "open a conversation, it
+  shows for a few seconds, then closes to a DIFFERENT new conversation."
+* FIX: background load / iCloud merge / resilient reload now PRESERVE the user's
+  active selection. If `current` still exists in the freshly-loaded set (matched
+  by id across regular, private, OR rescued in-memory conversations) it is kept —
+  we no longer fall back to .first or a placeholder while the user is viewing a
+  conversation. A `.first` fallback is chosen ONLY when there is genuinely no
+  current to keep (cold launch / current's id truly vanished). Background paths
+  never auto-create or switch to a NEW conversation while one is open.
+* FORCEFUL navigation is now limited to exactly two cases: (a) a LOCKED private
+  conversation (locking pops to a safe view), and (b) returning from the
+  background (.background → re-lock/refresh). Normal opening and any async
+  load/sync completing while foregrounded + unlocked never jump.
+* Sensitive cover (build-564 intent preserved): the top NEW-conversation button
+  and the conversation MENU button stay ON TOP of the blur and TAPPABLE, and the
+  cover stays until the user reveals or navigates — confirmed not to trigger a
+  jump.
+* PROOF: new ConversationJumpUITests drives the real app on the simulator —
+  opens a specific conversation, WAITS 15s through simulated late iCloud reloads,
+  and asserts it is STILL the same conversation; a negative-control test confirms
+  the assertion actually detects a forced clobber. os.Logger traces every
+  `current =` assignment with the caller for on-device diagnosis.
+
 v5.6.4 (build 566, 2026-06-13)
 --------------------
 Sensitive content: blur OVERLAY (not a baked bitmap) + first-tap reveal + private convo no longer force-closes

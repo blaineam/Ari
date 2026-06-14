@@ -2150,6 +2150,20 @@ struct ChatView: View {
                     }
                     .glassEffect(.regular, in: .circle)
                     .buttonStyle(PlainButtonStyle())
+
+                    // ari.nav.conversation-jumping: queryable marker carrying the
+                    // CURRENT conversation's id + title so the XCUITest can assert
+                    // (after a 15s wait) that an async load/merge/reload did NOT
+                    // jump the user to a different conversation. Identifier is
+                    // stable; the accessibility LABEL is the live current id|title.
+                    // 1pt frame (not zero) so it materializes in the a11y tree.
+                    Color.clear
+                        .frame(width: 1, height: 1)
+                        .accessibilityElement()
+                        .accessibilityIdentifier("chat.header.currentConversation")
+                        .accessibilityLabel(
+                            "\(chatModel.current?.id.uuidString ?? "nil")|\(chatModel.current.map(getConversationTitle) ?? "nil")"
+                        )
                 }
                 
                 // Right section - new conversation and settings
@@ -2201,8 +2215,16 @@ struct ChatView: View {
                         }
                         .glassEffect(.regular, in: .circle)
                         .buttonStyle(PlainButtonStyle())
+                        // ari.guards.convo-blur-cohesion: the TOP "new
+                        // conversation" button must stay tappable over the
+                        // sensitive cover so the user can navigate at their own
+                        // timing.
+                        .accessibilityIdentifier("chat.header.newConversationButton")
 
                         mainMenu
+                            // ari.guards.convo-blur-cohesion: the conversation
+                            // MENU button must also stay tappable over the cover.
+                            .accessibilityIdentifier("chat.header.menuButton")
                     }
                 }
                 .frame(width: geometry.size.width / 2 - 40)
@@ -5860,6 +5882,10 @@ struct ChatView: View {
             .padding(.horizontal, 10)
         }
         .buttonStyle(PlainButtonStyle())
+        // ari.nav.conversation-jumping: stable per-conversation id so the
+        // XCUITest can open a SPECIFIC conversation by title and later assert
+        // it is still the current one after the async load/merge has fired.
+        .accessibilityIdentifier("chat.drawer.row.\(getConversationTitle(conversation))")
         .background(Color.clear)
         .contextMenu {
             // Template execution controls

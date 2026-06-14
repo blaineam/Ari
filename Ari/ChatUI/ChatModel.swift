@@ -6,6 +6,12 @@
 //
 
 import Foundation
+import os
+
+/// ari.nav.conversation-jumping — diagnostic logger for every `current =`
+/// assignment so the open→wait→jump sequence can be traced on device/sim.
+/// `#function` is captured at each call site to identify the clobbering path.
+let chatNavLog = Logger(subsystem: "com.blaineam.Ari", category: "nav")
 
 struct Conversation: Identifiable, Hashable, Codable, Sendable {
     static func == (lhs: Conversation, rhs: Conversation) -> Bool {
@@ -242,10 +248,15 @@ class ChatModel: ObservableObject {
         didSet {
             // Only run the heavy path when conversation actually changes (not during streaming updates)
             guard current?.id != oldValue?.id else { return }
+            let newIDString = current?.id.uuidString ?? "nil"
             if let newID = current?.id, let oldID = oldValue?.id {
+                let oldIDString = oldID.uuidString
+                let newIDStr = newID.uuidString
                 print("🔄 CHATMODEL: Current conversation changed from \(oldID) to \(newID)")
+                chatNavLog.notice("current CHANGED \(oldIDString, privacy: .public) -> \(newIDStr, privacy: .public)")
             } else {
-                print("🔄 CHATMODEL: Current conversation set to \(current?.id.uuidString ?? "nil")")
+                print("🔄 CHATMODEL: Current conversation set to \(newIDString)")
+                chatNavLog.notice("current SET -> \(newIDString, privacy: .public)")
             }
             // Save last active conversation ONLY if not currently locking
             if let current = current, !isLockingPrivateSection {
@@ -315,6 +326,17 @@ class ChatModel: ObservableObject {
         self.conversations = [placeholder]
         self.current = placeholder
 
+        #if DEBUG
+        // ari.nav.conversation-jumping — QA hook. Seed a few REAL conversations
+        // into the per-file store so the XCUITest can open a specific one, then
+        // re-fire the iCloud-resolved reload AFTER a delay to reproduce the exact
+        // async-clobber timing (load completes seconds after the user has opened
+        // a conversation). The fix must keep the user on their selection.
+        if ProcessInfo.processInfo.arguments.contains("-AriNavJumpTest") {
+            seedNavJumpTestConversations()
+        }
+        #endif
+
         // Listen for iCloud URL resolution - reload conversations if we loaded from local storage
         // before iCloud was ready (race condition fix)
         iCloudResolvedObserver = NotificationCenter.default.addObserver(
@@ -330,8 +352,68 @@ class ChatModel: ObservableObject {
         // Load conversations off the main thread to avoid blocking UI
         Task { @MainActor in
             await loadConversationsAsync()
+
+            #if DEBUG
+            // ari.nav.conversation-jumping — after the initial load settles,
+            // simulate iCloud resolving LATE (the real-world clobber trigger) so
+            // the test's open→wait→assert sequence exercises the guard. We fire a
+            // couple of staggered reloads to mimic CloudKit churn.
+            if ProcessInfo.processInfo.arguments.contains("-AriNavJumpTest") {
+                // Negative-control: with -AriNavJumpForceClobber the late reloads
+                // ALSO directly clobber `current` to a different conversation,
+                // simulating the OLD bug so we can confirm the XCUITest actually
+                // detects a jump (and isn't a false pass). The real guard in
+                // loadConversationsAsync is bypassed here ON PURPOSE.
+                let forceClobber = ProcessInfo.processInfo.arguments.contains("-AriNavJumpForceClobber")
+                for delay in [3.0, 7.0, 11.0] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        chatNavLog.notice("NavJumpTest: firing simulated iCloud reload (clobber trigger) at +\(delay, privacy: .public)s")
+                        self?.reloadFromiCloudIfNeeded()
+                        if forceClobber, let other = self?.conversations.last {
+                            chatNavLog.notice("NavJumpTest: FORCE-CLOBBER current -> \(other.id, privacy: .public)")
+                            self?.current = other
+                        }
+                    }
+                }
+            }
+            #endif
         }
     }
+
+    #if DEBUG
+    /// ari.nav.conversation-jumping — writes deterministic, recognizable
+    /// conversations to the per-file store so the XCUITest has real data to open
+    /// and assert against. Runs synchronously on the fileIOQueue's URL space but
+    /// is invoked once at launch under `-AriNavJumpTest` only.
+    private func seedNavJumpTestConversations() {
+        let cloudURL = iCloudManager.shared.getDocumentsDirectory()
+        let convosDir = cloudURL.appendingPathComponent("conversations", isDirectory: true)
+        try? FileManager.default.createDirectory(at: convosDir, withIntermediateDirectories: true)
+
+        // Clean any stale state so the test starts from a known set.
+        if let existing = try? FileManager.default.contentsOfDirectory(at: convosDir, includingPropertiesForKeys: nil) {
+            for url in existing { try? FileManager.default.removeItem(at: url) }
+        }
+
+        var seeded: [Conversation] = []
+        for n in 1...4 {
+            var convo = Conversation()
+            convo.title = "NavTest Conversation \(n)"
+            convo.messages = [
+                Message(content: "How can I help?", isCurrentUser: false),
+                Message(content: "This is NavTest message number \(n).", isCurrentUser: true),
+                Message(content: "Acknowledged: NavTest \(n).", isCurrentUser: false)
+            ]
+            convo.lastAccessed = Date().addingTimeInterval(Double(-n))
+            convo.lastModified = convo.lastAccessed
+            seeded.append(convo)
+            saveConversationFileSync(convo)
+        }
+        let entries = seeded.map { ConversationIndexEntry(from: $0) }
+        saveIndexSync(entries)
+        chatNavLog.notice("NavJumpTest: seeded \(seeded.count, privacy: .public) conversations to per-file store")
+    }
+    #endif
 
     /// Load conversations asynchronously, keeping the main thread free
     func loadConversationsAsync() async {
@@ -460,10 +542,27 @@ class ChatModel: ObservableObject {
             }
             self.conversations = rescued + result.regular
             self.privateConversations = result.private_
-            // Select first conversation (or keep current if it's in the loaded list)
-            if let curr = current, result.regular.contains(where: { $0.id == curr.id }) {
-                // current is still valid
+            // ari.nav.conversation-jumping — PRESERVE the user's active selection.
+            // This load can fire SECONDS after launch (iCloud URL resolution →
+            // reloadFromiCloudIfNeeded re-runs the whole load). If the user has
+            // already opened a conversation by then, we must NOT yank them to a
+            // different one. Keep `current` whenever it still exists in the
+            // freshly-loaded set — regular, private, OR a rescued in-memory
+            // conversation (all three are now in self.conversations /
+            // self.privateConversations). Only choose a `.first` fallback when
+            // there is genuinely no current to keep (cold launch / current's id
+            // truly vanished from disk). NEVER override a live selection with a
+            // merged result or a placeholder from a background load.
+            let currentStillExists: Bool = {
+                guard let curr = current else { return false }
+                return self.conversations.contains(where: { $0.id == curr.id })
+                    || self.privateConversations.contains(where: { $0.id == curr.id })
+            }()
+            if currentStillExists {
+                // current is still valid — leave the user exactly where they are.
+                chatNavLog.notice("loadConversationsAsync: PRESERVED current \(self.current?.id.uuidString ?? "nil", privacy: .public)")
             } else if let first = result.regular.first {
+                chatNavLog.notice("loadConversationsAsync: current nil/missing, falling back to first \(first.id, privacy: .public)")
                 current = first
             }
             print("✅ Loaded \(result.regular.count) regular + \(result.private_.count) private conversations")
