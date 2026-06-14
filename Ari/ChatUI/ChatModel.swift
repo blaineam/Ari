@@ -575,7 +575,19 @@ class ChatModel: ObservableObject {
         // Apply results on main thread
         usingPerFileStorage = result.isPerFile
 
-        if !result.regular.isEmpty || !result.private_.isEmpty {
+        // Enter the reconcile block when disk produced anything OR when we hold
+        // in-memory conversations that still need to survive the reload (regular
+        // rescue, or a just-created private convo awaiting its debounced save).
+        let haveInMemoryToPreserve = self.conversations.contains(where: { convo in
+            !(convo.messages.count == 1 &&
+              convo.messages.first?.content == defaultMessage.content &&
+              convo.history.isEmpty)
+        }) || self.privateConversations.contains(where: { convo in
+            !(convo.messages.count == 1 &&
+              convo.messages.first?.content == defaultMessage.content &&
+              convo.history.isEmpty)
+        })
+        if !result.regular.isEmpty || !result.private_.isEmpty || haveInMemoryToPreserve {
             // COLD-LAUNCH RACE GUARD (ari.watch.conversation-sync): a watch
             // relay request can land during launch and append/create a real
             // conversation BEFORE this load finishes. Wholesale-replacing the
@@ -596,7 +608,34 @@ class ChatModel: ObservableObject {
                 for convo in rescued { saveConversationFile(convo) }
             }
             self.conversations = rescued + result.regular
-            self.privateConversations = result.private_
+
+            // ari.private-convos.recover-and-create — PRIVATE-SIDE rescue, the
+            // mirror of the regular rescue above. After FaceID unlock the user
+            // can create a brand-new private conversation; its async per-file
+            // save is debounced (~150ms) and may not have hit disk yet when a
+            // late iCloud-resolved reload fires. Wholesale-replacing
+            // privateConversations with the freshly-loaded set would CLOBBER
+            // that just-created convo (it isn't in `result.private_` yet) and
+            // kick the user back to the previous no-private state. Preserve any
+            // in-memory private convo with real content that isn't in the loaded
+            // set, and ensure it is flushed to per-file storage.
+            let loadedPrivateIDs = Set(result.private_.map(\.id))
+            let rescuedPrivate = self.privateConversations.filter { convo in
+                !loadedPrivateIDs.contains(convo.id) &&
+                !(convo.messages.count == 1 &&
+                  convo.messages.first?.content == defaultMessage.content &&
+                  convo.history.isEmpty)
+            }
+            if !rescuedPrivate.isEmpty {
+                print("🛟 [PerFile] Rescued \(rescuedPrivate.count) in-memory PRIVATE conversation(s) written during reload (e.g. new private convo after FaceID)")
+                for convo in rescuedPrivate {
+                    saveConversationFile(convo)
+                    dirtyConversationIDs.insert(convo.id)
+                }
+                privateConversationsNeedSave = true
+            }
+            self.privateConversations = rescuedPrivate + result.private_
+            if !rescuedPrivate.isEmpty { save() }
             // ari.nav.conversation-jumping — PRESERVE the user's active selection.
             // This load can fire SECONDS after launch (iCloud URL resolution →
             // reloadFromiCloudIfNeeded re-runs the whole load). If the user has
@@ -693,8 +732,184 @@ class ChatModel: ObservableObject {
             }
         }
 
+        // PRIVATE RECOVERY (ari.private-convos.recover-and-create): if the
+        // per-file store loaded ZERO private conversations but a monolithic
+        // private store (active `private_conversations.encrypted`, or its
+        // `.migrated`/`.zip` backup) still holds them, import those convos into
+        // per-file storage now. This recovers private conversations that were
+        // stranded when an earlier per-file migration renamed the monolith to
+        // `.migrated` WITHOUT actually writing the private convos into per-file
+        // storage (the index ended up with 0 private entries). DATA-SAFE: the
+        // `.migrated`/`.zip` backups are NEVER deleted; we only read them and
+        // write fresh per-file `<UUID>.encrypted` files + private index entries.
+        if private_.isEmpty {
+            if let recovered = Self.recoverStrandedPrivateConversations(cloudURL: cloudURL,
+                                                                        convosDir: convosDir,
+                                                                        currentIndex: index) {
+                private_ = recovered
+            }
+        }
+
         return (regular.sorted { $0.lastAccessed > $1.lastAccessed },
                 private_.sorted { $0.lastAccessed > $1.lastAccessed })
+    }
+
+    /// Recover private conversations stranded in a monolithic encrypted store.
+    ///
+    /// Called from `loadAllFromPerFileStorageSync` ONLY when the per-file index
+    /// produced zero private conversations. Looks for a monolithic private store
+    /// in priority order:
+    ///   1. `private_conversations.encrypted`        (active monolith, if present)
+    ///   2. `private_conversations.encrypted.migrated` (renamed by an earlier migration)
+    ///   3. `private_conversations.encrypted.zip`      (older zipped backup)
+    /// Decrypts + decodes the conversations, writes each as a per-file
+    /// `<UUID>.encrypted` conversation, and persists the index with the recovered
+    /// private entries appended. Returns the recovered conversations, or nil if
+    /// nothing was found/decodable.
+    ///
+    /// DATA-SAFE: the source backups (`.migrated`, `.zip`) are NEVER deleted or
+    /// renamed here — they remain on disk as the durable recovery source.
+    nonisolated static func recoverStrandedPrivateConversations(
+        cloudURL: URL,
+        convosDir: URL,
+        currentIndex: [ConversationIndexEntry]
+    ) -> [Conversation]? {
+        let fm = FileManager.default
+
+        // Resolve the bytes of the best available monolithic private store.
+        func decryptedConversations() -> [Conversation]? {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+
+            // Helper: decrypt an encrypted blob, decode current then V2 format.
+            func decode(encrypted: Data) -> [Conversation]? {
+                guard let decrypted = try? EncryptionManager.shared.decrypt(encrypted) else { return nil }
+                if let convos = try? JSONDecoder().decode([Conversation].self, from: decrypted) {
+                    return convos
+                }
+                // Legacy V2 (pre-lastAccessed) fallback.
+                if let old = try? JSONDecoder().decode([ConversationV2].self, from: decrypted) {
+                    return old.map { o in
+                        Conversation(
+                            id: o.id, title: o.title, messages: o.messages, history: o.history,
+                            lastUsedProvider: o.lastUsedProvider, lastUsedModel: o.lastUsedModel,
+                            isPrivate: o.isPrivate, lastModified: o.lastModified, lastAccessed: o.lastModified
+                        )
+                    }
+                }
+                return nil
+            }
+
+            // 1 + 2: active monolith, then .migrated (both are raw encrypted blobs).
+            for name in ["private_conversations.encrypted", "private_conversations.encrypted.migrated"] {
+                let url = cloudURL.appendingPathComponent(name)
+                if fm.fileExists(atPath: url.path),
+                   let data = try? Data(contentsOf: url),
+                   let convos = decode(encrypted: data), !convos.isEmpty {
+                    convoIndexLog.notice("Private recovery: decoded \(convos.count, privacy: .public) convos from \(name, privacy: .public)")
+                    return convos
+                }
+            }
+
+            // 3: zipped backup — unzip the single entry, then decrypt it.
+            let zipURL = cloudURL.appendingPathComponent("private_conversations.encrypted.zip")
+            if fm.fileExists(atPath: zipURL.path),
+               let encrypted = unzipSingleEntry(at: zipURL),
+               let convos = decode(encrypted: encrypted), !convos.isEmpty {
+                convoIndexLog.notice("Private recovery: decoded \(convos.count, privacy: .public) convos from .zip backup")
+                return convos
+            }
+
+            return nil
+        }
+
+        guard let recovered = decryptedConversations(), !recovered.isEmpty else { return nil }
+
+        // Drop placeholder/empty convos; force isPrivate (defensive).
+        let nonEmpty: [Conversation] = recovered.compactMap { convo in
+            let isPlaceholder = convo.messages.count == 1
+                && convo.messages.first?.content == defaultMessage.content
+                && convo.history.isEmpty
+            if isPlaceholder { return nil }
+            var c = convo
+            c.isPrivate = true
+            return c
+        }
+        guard !nonEmpty.isEmpty else { return nil }
+
+        // Write each recovered private convo as a per-file encrypted conversation.
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        var written: [Conversation] = []
+        for convo in nonEmpty {
+            let url = convosDir.appendingPathComponent("\(convo.id.uuidString).encrypted")
+            // Don't clobber a per-file private convo that already exists on disk
+            // (idempotent re-runs); just count it as present.
+            if fm.fileExists(atPath: url.path) {
+                written.append(convo)
+                continue
+            }
+            guard let json = try? encoder.encode(convo),
+                  let encrypted = try? EncryptionManager.shared.encrypt(json) else {
+                convoIndexLog.warning("Private recovery: failed to encrypt convo \(convo.id.uuidString, privacy: .public)")
+                continue
+            }
+            do {
+                try encrypted.write(to: url, options: [.atomic, .completeFileProtection])
+                written.append(convo)
+            } catch {
+                convoIndexLog.warning("Private recovery: failed to write convo \(convo.id.uuidString, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
+        }
+        guard !written.isEmpty else { return nil }
+
+        // Persist the index: keep all existing entries, append the recovered
+        // private entries (de-duped by id).
+        let existingIDs = Set(currentIndex.map(\.id))
+        let newPrivateEntries = written
+            .filter { !existingIDs.contains($0.id) }
+            .map { ConversationIndexEntry(from: $0) }
+        let newIndex = currentIndex + newPrivateEntries
+        let indexURL = convosDir.appendingPathComponent("index.json")
+        if let out = try? encoder.encode(newIndex) {
+            try? out.write(to: indexURL, options: .atomic)
+        }
+
+        convoIndexLog.notice("Private recovery: imported \(written.count, privacy: .public) stranded private conversation(s) into per-file storage.")
+        return written
+    }
+
+    /// Minimal single-entry unzip (no external deps) using libcompression via
+    /// Foundation's `NSData`? — we instead shell out to the system unzip into a
+    /// temp dir, since the only `.zip` we read is a one-off recovery backup.
+    nonisolated private static func unzipSingleEntry(at zipURL: URL) -> Data? {
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory.appendingPathComponent("ari-priv-unzip-\(UUID().uuidString)", isDirectory: true)
+        try? fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+        #if os(iOS) || os(watchOS)
+        // Process/unzip is unavailable in the app sandbox on device; on those
+        // platforms the `.migrated` blob (priority 2) is the live source, and
+        // the `.zip` path is exercised only by the hermetic macOS unit tests.
+        return nil
+        #else
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        proc.arguments = ["-o", "-q", zipURL.path, "-d", tmpDir.path]
+        do { try proc.run(); proc.waitUntilExit() } catch { return nil }
+        guard proc.terminationStatus == 0,
+              let names = try? fm.contentsOfDirectory(atPath: tmpDir.path) else { return nil }
+        // Pick the first regular file (the encrypted blob).
+        for name in names {
+            let url = tmpDir.appendingPathComponent(name)
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue,
+               let data = try? Data(contentsOf: url) {
+                return data
+            }
+        }
+        return nil
+        #endif
     }
 
     /// Self-healing index rebuild for the REGULAR per-file store.

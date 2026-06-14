@@ -1,6 +1,42 @@
 Ari Changelog
 =============
 
+v5.6.4 (build 575, 2026-06-14)
+--------------------
+Private-conversation recovery + create-new-private fix; gallery sensitive-cover
+escape hatch.
+* DATA RECOVERY (private conversations): all private conversations had vanished
+  and a new one couldn't be created. An earlier per-file migration renamed the
+  monolithic private_conversations.encrypted -> .migrated WITHOUT writing the
+  private convos into the per-file store, so the index ended up with 0 private
+  entries and the active monolith was gone — the loader returned []. The
+  per-file loader now RECOVERS: when the per-file private store loads empty but a
+  monolithic private store exists (active .encrypted, or its .migrated / .zip
+  backup), it decrypts those convos and imports them into per-file storage (one
+  <UUID>.encrypted file each + private index entries). DATA-SAFE: the .migrated /
+  .zip backups are never deleted or renamed. Covered by
+  PrivateConversationRecoveryTests (recover-from-.migrated, round-trip,
+  active-monolith-priority, placeholder-skip, no-op-without-monolith, idempotent).
+* FIX (create new private conversation): after FaceID unlock, a freshly created
+  private conversation was being clobbered by the late iCloud-resolved reload
+  (loadConversationsAsync wholesale-replaced privateConversations with the
+  just-loaded set before the new convo's debounced save flushed), kicking the
+  user back to the no-private state. The reload now applies the same
+  preservation guard the regular store uses: in-memory private convos with real
+  content that aren't in the freshly-loaded set are rescued, flushed to per-file
+  storage, and kept selected. Covered by PrivateConvoCreateSurvivesReloadTests
+  (create -> reload -> survives + stays current).
+* FIX (sensitive media gallery — stuck with no way out): the full-screen
+  sensitive cover over the media gallery showed only "Reveal All" and covered the
+  gallery's own nav, so a user who didn't want to reveal was trapped on a blurred
+  screen. The gallery's sensitive cover now shows a persistent "Done" control
+  layered above the surface block that dismisses the gallery (wired to the same
+  dismiss the gallery's close uses) without revealing any media. Reveal-gating is
+  unchanged. Proven on-device-sim by SensitiveGalleryCoverDismissUITests
+  (cover-shown-with-Done -> tap -> gallery dismissed, before/after screenshots).
+* QA harness: the -AriScreenshotScene router now fires exactly once (latched) so
+  dismissing an auto-opened gallery doesn't immediately reopen it.
+
 v5.6.4 (build 574, 2026-06-14)
 --------------------
 Xcode Cloud macro-trust fix + self-healing conversation index.

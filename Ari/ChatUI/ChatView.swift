@@ -888,6 +888,12 @@ struct ChatView: View {
 
     // Media Gallery
     @State private var showingMediaGallery = false
+    /// Screenshot/QA automation: the scene router (`-AriScreenshotScene`) must
+    /// fire exactly ONCE. This outer `.onAppear` re-runs every time the chat view
+    /// re-appears (e.g. after a fullScreenCover like the media gallery dismisses);
+    /// without this latch the router would re-open the gallery the instant the
+    /// user dismisses it (ari.guards.gallery-cover-dismiss test artifact).
+    @State private var didRouteScreenshotScene = false
     @State private var showMediaGrid = true
     @AppStorage("MediaGallery_SlideshowDuration") private var slideshowDuration: Double = 5.0
 
@@ -1147,7 +1153,8 @@ struct ChatView: View {
         .onAppear {
             // Screenshot automation: route to the requested scene once the UI settles.
             // Sheets/drawer are driven by their existing @State so the real views render.
-            if AriScreenshotMode.isActive {
+            if AriScreenshotMode.isActive && !didRouteScreenshotScene {
+                didRouteScreenshotScene = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                     switch AriScreenshotMode.scene {
                     case "sidebar":          isDrawerOpen = true
@@ -15379,6 +15386,39 @@ struct MediaGallerySheetModifier: ViewModifier {
                             policy: sensitiveGuard,
                             flaggedSensitive: galleryShouldBulkBlock
                         )
+                        // ari.guards.gallery-cover-dismiss (USER QA build 575):
+                        // the gallery-bulk surface block covers the gallery's OWN
+                        // nav (its Done / back-to-grid bar) and itself offers ONLY
+                        // "Reveal All" — no way out. A user who does NOT want to
+                        // reveal was STUCK on a blurred full screen. Layer a
+                        // persistent Done control ABOVE the surface block, in this
+                        // presenting layer, that dismisses the fullScreenCover —
+                        // wired to the SAME `showingMediaGallery = false` the
+                        // gallery's own onDismiss uses. Shown ONLY while the cover
+                        // is actually up + unrevealed (so it never adds chrome when
+                        // the gallery's own nav is visible). Reveal-gating is
+                        // untouched: this exits the gallery, it never reveals media.
+                        .overlay(alignment: .topLeading) {
+                            if galleryShouldBulkBlock
+                                && !(sensitiveGuard.isRevealed(galleryBulkBlockKey)
+                                     && sensitiveGuard.canRevealSensitiveContent) {
+                                Button {
+                                    showingMediaGallery = false
+                                } label: {
+                                    Label("Done", systemImage: "chevron.backward")
+                                        .font(.body.weight(.semibold))
+                                        .labelStyle(.titleAndIcon)
+                                        .padding(.horizontal, 14)
+                                        .padding(.vertical, 8)
+                                        .background(.ultraThinMaterial, in: Capsule())
+                                }
+                                .tint(.primary)
+                                .padding(.leading, 16)
+                                .padding(.top, 12)
+                                .accessibilityIdentifier("gallery.sensitiveCover.done")
+                                .accessibilityLabel("Done, close media gallery")
+                            }
+                        }
                         // ari.guards.gallery-bypass-via-menu: a queryable marker so
                         // the XCUITest can assert the gallery shows the BLOCK (not raw
                         // media) whenever it is reached while the bulk block is up.
