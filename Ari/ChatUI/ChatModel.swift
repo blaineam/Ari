@@ -7,6 +7,11 @@
 
 import Foundation
 import os
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// ari.nav.conversation-jumping — diagnostic logger for every `current =`
 /// assignment so the open→wait→jump sequence can be traced on device/sim.
@@ -395,14 +400,33 @@ class ChatModel: ObservableObject {
             for url in existing { try? FileManager.default.removeItem(at: url) }
         }
 
+        // ari.guards.gallery-bypass-via-menu: under -AriGalleryBypassTest, seed
+        // real on-disk media into the conversations so the cog/••• menu's "View
+        // Media Gallery" action and the media gallery itself are exercisable. The
+        // UITest forces the sensitive cover (-AriForceSensitiveConvo) and asserts
+        // the gallery-open action is GONE while covered, and that the gallery (if
+        // reached) shows the block — not raw media.
+        let seedMedia = ProcessInfo.processInfo.arguments.contains("-AriGalleryBypassTest")
+
         var seeded: [Conversation] = []
         for n in 1...4 {
             var convo = Conversation()
             convo.title = "NavTest Conversation \(n)"
+            var botReply = Message(content: "Acknowledged: NavTest \(n).", isCurrentUser: false)
+            if seedMedia {
+                // Write a real PNG into the GeneratedImages dir AriMessageMediaItem
+                // resolves (Storage.getURL(for: .cloud) == iCloud documents dir) so
+                // the gallery has a non-empty item list and the menu item appears.
+                let filename = "navtest_gallery_\(n).png"
+                let genDir = cloudURL.appendingPathComponent("GeneratedImages", isDirectory: true)
+                try? FileManager.default.createDirectory(at: genDir, withIntermediateDirectories: true)
+                try? Self.solidPNGData().write(to: genDir.appendingPathComponent(filename))
+                botReply.imageFilename = filename
+            }
             convo.messages = [
                 Message(content: "How can I help?", isCurrentUser: false),
                 Message(content: "This is NavTest message number \(n).", isCurrentUser: true),
-                Message(content: "Acknowledged: NavTest \(n).", isCurrentUser: false)
+                botReply
             ]
             convo.lastAccessed = Date().addingTimeInterval(Double(-n))
             convo.lastModified = convo.lastAccessed
@@ -412,6 +436,33 @@ class ChatModel: ObservableObject {
         let entries = seeded.map { ConversationIndexEntry(from: $0) }
         saveIndexSync(entries)
         chatNavLog.notice("NavJumpTest: seeded \(seeded.count, privacy: .public) conversations to per-file store")
+    }
+
+    /// Tiny opaque PNG for seeded gallery media (ari.guards.gallery-bypass-via-menu).
+    /// Real bytes so the gallery item decodes; the test's analyzer is the
+    /// flag-everything debug analyzer, so actual pixel content is irrelevant.
+    private static func solidPNGData() -> Data {
+        let size = 16
+        #if canImport(UIKit)
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
+        let image = renderer.image { ctx in
+            UIColor.systemTeal.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        }
+        return image.pngData() ?? Data()
+        #elseif canImport(AppKit)
+        let image = NSImage(size: NSSize(width: size, height: size))
+        image.lockFocus()
+        NSColor.systemTeal.setFill()
+        NSRect(x: 0, y: 0, width: size, height: size).fill()
+        image.unlockFocus()
+        guard let tiff = image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return Data() }
+        return png
+        #else
+        return Data()
+        #endif
     }
     #endif
 

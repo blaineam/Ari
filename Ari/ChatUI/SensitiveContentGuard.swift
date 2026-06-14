@@ -683,6 +683,42 @@ final class SensitiveMediaGuard: ObservableObject {
         keys.contains { verdicts[$0] == .sensitive }
     }
 
+    /// GALLERY-BYPASS GUARD (ari.guards.gallery-bypass-via-menu): true when a
+    /// conversation is showing the sensitive cover UNREVEALED — exactly when a
+    /// direct media-gallery open (cog/••• menu "View Media Gallery", a chat
+    /// image tap that jumps to the gallery, the QA gallery scene) would expose
+    /// sensitive media WITHOUT the user ever revealing. The cog/••• menu BUTTON
+    /// itself stays reachable (build 569 navigation fix); only the gallery-OPEN
+    /// ACTIONS consult this so they disappear/disable while covered.
+    ///
+    /// `flaggedSensitive` mirrors the conversation cover's own flag (any media
+    /// analyzed sensitive, or the debug force override). Reuses the same
+    /// guard-active + not-revealed test the conversation cover uses, so the menu
+    /// gate and the on-screen cover are always consistent. Once a verified adult
+    /// reveals (or the bypass is on), this returns false and the gallery opens.
+    func conversationDirectMediaBlocked(
+        conversationID: UUID,
+        flaggedSensitive: Bool
+    ) -> Bool {
+        #if DEBUG
+        // Under -AriSensitiveDebugFlagAll the analyzer flags EVERYTHING, so any
+        // media conversation is sensitive even before per-item analysis has been
+        // cached. Treat that as flagged so the gallery fail-closes the instant it
+        // is reached (no scroll-in analysis window where it could leak) — mirrors
+        // the real-world guarantee: guard active + analyzer would flag ⇒ block.
+        let flagged = flaggedSensitive
+            || forceConversationSensitiveForTesting
+            || (Self.isDebugFlagAllActive && !(isAdultBypassEnabled && isAdultVerified))
+        let active = isGuardActive
+            || (forceConversationSensitiveForTesting && !(isAdultBypassEnabled && isAdultVerified))
+        #else
+        let flagged = flaggedSensitive
+        let active = isGuardActive
+        #endif
+        guard active, flagged else { return false }
+        return !isRevealed(conversationShieldKey(conversationID))
+    }
+
     /// How a flagged conversation should be presented. Pre-558 a private
     /// conversation that contained sensitive content FORCE-CLOSED on open
     /// (navigation popped back to a regular conversation) when the user's age

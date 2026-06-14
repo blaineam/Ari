@@ -1,6 +1,32 @@
 Ari Changelog
 =============
 
+v5.6.4 (build 570, 2026-06-13)
+--------------------
+Closed a SENSITIVE-CONTENT gallery bypass (ari.guards.gallery-bypass-via-menu)
+* BUG: when a conversation was deemed sensitive and its cover was shown
+  UNREVEALED, the cog/••• menu still offered a "View Media Gallery" action.
+  Opening it showed the media WITHOUT you ever revealing — defeating the guard.
+* TWO-LAYER FIX:
+  1. GATE THE MENU ACTION — while the conversation's sensitive cover is up and
+     UNREVEALED, the "View Media Gallery" action (and the chat-image jump-to-
+     gallery routes) are now unavailable. The rest of the cog/••• menu — and the
+     menu button staying tappable OVER the cover (build 569) — is untouched. The
+     action returns the moment a verified adult reveals.
+  2. DEFENSE IN DEPTH — the media gallery itself now applies the sensitive guard
+     on open: if it is reached by ANY route while the conversation is sensitive
+     and unrevealed, it shows the bulk block (same reveal / age-gate rules),
+     never raw media. So the gallery can never be a bypass regardless of how it
+     is opened.
+* PROOF: new AriUITests/SensitiveGalleryBypassUITests drives the real app on a
+  booted sim — taps the cog menu over the cover and asserts the gallery action
+  is ABSENT (while other actions still work, no 569 regression), asserts a
+  directly-opened gallery shows the block (chat.sensitiveCover) not raw media,
+  and asserts the action returns + the gallery opens unblocked after revealing.
+* RE-PIN: updated the shared MediaStream package v2.6.0 → v2.7.1, pulling its
+  SCA gallery fixes (single Done when the whole gallery is bulk-blocked, and
+  scenePhase background re-guard so a reveal never survives backgrounding).
+
 v5.6.4 (build 569, 2026-06-13)
 --------------------
 Fixed the SENSITIVE-CONTENT COVER trapping you (ari.guards.convo-cover-navigation)

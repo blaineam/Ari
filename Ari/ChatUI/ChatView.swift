@@ -2673,8 +2673,17 @@ struct ChatView: View {
                     }
                 }
 
-                // Check if there are any media items (images or videos) in the conversation
-                if messages.contains(where: { $0.imageFilename != nil || $0.userImageFilename != nil || $0.userImageFilenames != nil }) {
+                // Check if there are any media items (images or videos) in the conversation.
+                // GALLERY-BYPASS GUARD (ari.guards.gallery-bypass-via-menu): while the
+                // conversation's sensitive cover is up and UNREVEALED, the gallery-open
+                // action is HIDDEN so the cog/••• menu can't be used to view sensitive
+                // media without revealing. The rest of the menu (incl. this button being
+                // reachable over the cover, build 569) is untouched — only this one
+                // direct-media action is gated, and it returns the moment a verified
+                // adult reveals. Defense in depth: even if the gallery is reached another
+                // way, MediaGallerySheetModifier applies the bulk block on open.
+                if messages.contains(where: { $0.imageFilename != nil || $0.userImageFilename != nil || $0.userImageFilenames != nil }),
+                   !currentConversationGalleryBlocked {
                     Button(action: {
                         print("🐛 [COG MENU] Button tapped")
                         print("🐛 [COG MENU] lastViewedMediaIndex = \(chatModel.current?.lastViewedMediaIndex?.description ?? "nil")")
@@ -2696,6 +2705,7 @@ struct ChatView: View {
                     }) {
                         Label("View Media Gallery", systemImage: "photo.on.rectangle.angled")
                     }
+                    .accessibilityIdentifier("chat.menu.viewMediaGallery")
                 }
             }
 
@@ -6554,6 +6564,20 @@ struct ChatView: View {
     /// (cache read; per-image shields drive the analysis as media renders).
     private var currentConversationFlaggedSensitive: Bool {
         sensitiveGuard.anySensitive(in: currentConversationImageKeys())
+    }
+
+    /// GALLERY-BYPASS GUARD (ari.guards.gallery-bypass-via-menu): true when the
+    /// open conversation is showing the sensitive cover UNREVEALED, so a direct
+    /// media-gallery open would leak sensitive media without the user ever
+    /// revealing. The cog/••• menu BUTTON itself stays reachable over the cover
+    /// (build 569); only the gallery-OPEN actions consult this and hide while it
+    /// is true. Becomes false once a verified adult reveals (or has the bypass).
+    private var currentConversationGalleryBlocked: Bool {
+        guard let id = chatModel.current?.id else { return false }
+        return sensitiveGuard.conversationDirectMediaBlocked(
+            conversationID: id,
+            flaggedSensitive: currentConversationFlaggedSensitive
+        )
     }
 
     private func setupInitialState() {
@@ -13444,6 +13468,18 @@ struct ChatView: View {
             return
         }
 
+        // GALLERY-BYPASS GUARD (ari.guards.gallery-bypass-via-menu): a chat image
+        // tap that jumps straight into the gallery is another direct-media route.
+        // While the conversation cover is up and UNREVEALED, refuse to open it so
+        // this path can't bypass the guard either. (The cover itself, drawn over
+        // the chat, normally prevents the tap; this is belt-and-suspenders for the
+        // jump-to-gallery callbacks.) The gallery's own bulk block is the final
+        // backstop if it is somehow reached anyway.
+        if currentConversationGalleryBlocked {
+            print("🛡️ [gallery] open suppressed — conversation sensitive cover is unrevealed")
+            return
+        }
+
         // Build media items directly here to ensure videos are included
         var mediaItems: [any MediaItem] = []
 
@@ -15277,10 +15313,20 @@ struct MediaGallerySheetModifier: ViewModifier {
         "gallery-bulk:\(chatModel.current?.id.uuidString ?? "none")"
     }
 
-    /// True when enough of the open gallery's items have already analyzed
-    /// sensitive to warrant ONE bulk block instead of per-item shields (shared
-    /// SensitiveBulkPolicy threshold). Cache-read only — never triggers
-    /// analysis; flips on as items scroll into view and get analyzed.
+    /// True when the open gallery must show ONE bulk block instead of (or on top
+    /// of) per-item shields. Cache-read only — never triggers analysis.
+    ///
+    /// Two reasons to bulk-block:
+    ///  1. Enough of the gallery's items have already analyzed sensitive to cross
+    ///     the shared SensitiveBulkPolicy threshold (flips on as items scroll in).
+    ///  2. DEFENSE IN DEPTH (ari.guards.gallery-bypass-via-menu): the conversation
+    ///     is in the sensitive-cover, UNREVEALED state. If the gallery is reached
+    ///     by ANY route while the conversation cover is up — even before the
+    ///     gallery's own items have been re-analyzed — it must show the block, not
+    ///     raw media. This closes the window where a fresh gallery open (its items
+    ///     not yet analyzed) would briefly under-count and skip the bulk block.
+    ///     Once a verified adult reveals (revealedAllInSession), this goes false
+    ///     and the gallery un-blocks with the rest of the session.
     @MainActor
     private var galleryShouldBulkBlock: Bool {
         guard sensitiveGuard.isGuardActive, let conversation = chatModel.current else { return false }
@@ -15288,8 +15334,15 @@ struct MediaGallerySheetModifier: ViewModifier {
             ($0 as? SensitiveGuardedMediaItem)?.shieldKey
         }
         let sensitiveCount = keys.filter { sensitiveGuard.anySensitive(in: [$0]) }.count
-        return SensitiveBulkPolicy.shouldBulkBlock(sensitiveCount: sensitiveCount,
-                                                   totalCount: keys.count)
+        if SensitiveBulkPolicy.shouldBulkBlock(sensitiveCount: sensitiveCount,
+                                               totalCount: keys.count) {
+            return true
+        }
+        // Conversation-level cover up + unrevealed → block the gallery wholesale.
+        return sensitiveGuard.conversationDirectMediaBlocked(
+            conversationID: conversation.id,
+            flaggedSensitive: sensitiveCount > 0
+        )
     }
 
     func body(content: Content) -> some View {
@@ -15308,6 +15361,24 @@ struct MediaGallerySheetModifier: ViewModifier {
                             policy: sensitiveGuard,
                             flaggedSensitive: galleryShouldBulkBlock
                         )
+                        // ari.guards.gallery-bypass-via-menu: a queryable marker so
+                        // the XCUITest can assert the gallery shows the BLOCK (not raw
+                        // media) whenever it is reached while the bulk block is up.
+                        // Mirrors the conversation cover's `chat.sensitiveCover`
+                        // marker; 1pt, non-hit-testing so it never blocks the gallery's
+                        // own Reveal / Done controls.
+                        .overlay(alignment: .top) {
+                            if galleryShouldBulkBlock
+                                && !(sensitiveGuard.isRevealed(galleryBulkBlockKey)
+                                     && sensitiveGuard.canRevealSensitiveContent) {
+                                Color.clear
+                                    .frame(width: 1, height: 1)
+                                    .allowsHitTesting(false)
+                                    .accessibilityElement()
+                                    .accessibilityIdentifier("chat.sensitiveCover")
+                                    .accessibilityLabel("Sensitive content cover shown")
+                            }
+                        }
                         // FIRST-TAP REVEAL FIX (build 566): the identity keys ONLY
                         // on showMediaGrid (grid↔slideshow switch). It must NOT
                         // key on reveal state. Under the OVERLAY-not-baked arch a
