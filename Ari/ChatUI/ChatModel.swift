@@ -18,6 +18,10 @@ import AppKit
 /// `#function` is captured at each call site to identify the clobbering path.
 let chatNavLog = Logger(subsystem: "com.blaineam.Ari", category: "nav")
 
+/// Self-healing per-file conversation index — logs when a truncated/missing
+/// index.json is rebuilt from the per-file conversation files on disk.
+let convoIndexLog = Logger(subsystem: "com.blaineam.Ari", category: "convo-index")
+
 struct Conversation: Identifiable, Hashable, Codable, Sendable {
     static func == (lhs: Conversation, rhs: Conversation) -> Bool {
         lhs.id == rhs.id
@@ -628,14 +632,34 @@ class ChatModel: ObservableObject {
 
     /// Load all conversations from per-file storage (background-safe, does NOT touch @Published)
     nonisolated private func loadAllFromPerFileStorageSync(cloudURL: URL) -> (regular: [Conversation], private_: [Conversation]) {
-        let indexURL = cloudURL.appendingPathComponent("conversations", isDirectory: true)
-            .appendingPathComponent("index.json")
-        guard FileManager.default.fileExists(atPath: indexURL.path),
-              let data = try? Data(contentsOf: indexURL) else { return ([], []) }
+        let convosDir = cloudURL.appendingPathComponent("conversations", isDirectory: true)
+        let indexURL = convosDir.appendingPathComponent("index.json")
 
+        // Read whatever index is currently on disk. A missing, truncated, or
+        // otherwise unparseable index decodes to an empty list here — the
+        // self-heal below covers all of those cases uniformly.
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let index = try? decoder.decode([ConversationIndexEntry].self, from: data) else { return ([], []) }
+        var index: [ConversationIndexEntry] = {
+            guard FileManager.default.fileExists(atPath: indexURL.path),
+                  let data = try? Data(contentsOf: indexURL),
+                  let decoded = try? decoder.decode([ConversationIndexEntry].self, from: data)
+            else { return [] }
+            return decoded
+        }()
+
+        // SELF-HEAL (regular store only): if the conversations directory holds
+        // MORE per-file regular conversations than index.json lists — or the
+        // index is missing/empty while regular files exist — rebuild the index
+        // from the files actually on disk and persist it. This recovers from a
+        // truncated index.json that strands intact per-file conversations.
+        // Encrypted (private) files are NEVER scanned/rebuilt here. Deleted
+        // conversations stay deleted: a deleted conversation removes its file,
+        // so a from-disk scan can never resurrect it.
+        if let healed = Self.rebuildRegularIndexIfNeeded(conversationsDir: convosDir,
+                                                          existingIndex: index) {
+            index = healed
+        }
 
         var regular: [Conversation] = []
         var private_: [Conversation] = []
@@ -671,6 +695,85 @@ class ChatModel: ObservableObject {
 
         return (regular.sorted { $0.lastAccessed > $1.lastAccessed },
                 private_.sorted { $0.lastAccessed > $1.lastAccessed })
+    }
+
+    /// Self-healing index rebuild for the REGULAR per-file store.
+    ///
+    /// Scans `conversationsDir` for `<UUID>.json` conversation files (the
+    /// regular store only — `.encrypted` private files are never touched) and
+    /// compares the count against the regular entries already in
+    /// `existingIndex`. If the directory holds MORE regular conversation files
+    /// than the index lists (the truncated-index case), or the index lists none
+    /// while regular files exist (the missing/empty-index case), the index is
+    /// rebuilt from the files actually on disk and persisted, and the new full
+    /// index (rebuilt regular entries + the existing private entries, untouched)
+    /// is returned.
+    ///
+    /// Returns `nil` when no heal is needed (the on-disk file count matches or
+    /// is fewer than the indexed regular entries — e.g. after a normal load or
+    /// a user deletion, where the deleted conversation's file is already gone).
+    /// Because every rebuilt entry is derived from a file that exists on disk,
+    /// a user-deleted conversation (whose file was removed) can never reappear.
+    nonisolated static func rebuildRegularIndexIfNeeded(
+        conversationsDir: URL,
+        existingIndex: [ConversationIndexEntry]
+    ) -> [ConversationIndexEntry]? {
+        let fm = FileManager.default
+
+        // Enumerate the regular per-file conversations actually on disk:
+        // exactly "<UUID>.json" (NOT ".encrypted", NOT "index.json").
+        guard let names = try? fm.contentsOfDirectory(atPath: conversationsDir.path) else {
+            return nil
+        }
+        let regularFileIDs: [UUID] = names.compactMap { name in
+            guard name.hasSuffix(".json"), name != "index.json" else { return nil }
+            let base = String(name.dropLast(".json".count))
+            return UUID(uuidString: base)
+        }
+
+        let indexedRegularIDs = Set(existingIndex.filter { !$0.isPrivate }.map(\.id))
+
+        // Heal only when the directory has strictly more regular conversation
+        // files than the index accounts for. (Equal or fewer → index is fine,
+        // or a deletion already pruned the index; nothing to recover.)
+        guard regularFileIDs.count > indexedRegularIDs.count else { return nil }
+
+        let fileDecoder = JSONDecoder()
+        fileDecoder.dateDecodingStrategy = .iso8601
+
+        var rebuiltRegular: [ConversationIndexEntry] = []
+        for id in regularFileIDs {
+            let fileURL = conversationsDir.appendingPathComponent("\(id.uuidString).json")
+            guard let data = try? Data(contentsOf: fileURL),
+                  let convo = try? fileDecoder.decode(Conversation.self, from: data) else {
+                convoIndexLog.warning("Skipping unreadable regular conversation file during index rebuild: \(id.uuidString, privacy: .public)")
+                continue
+            }
+            // Defensive: a private conversation should never be stored as a
+            // plaintext .json, but if one somehow decodes, do not index it here.
+            if convo.isPrivate { continue }
+            rebuiltRegular.append(ConversationIndexEntry(from: convo))
+        }
+
+        // Nothing actually recovered (all candidate files were unreadable) — bail.
+        guard rebuiltRegular.count > indexedRegularIDs.count else { return nil }
+
+        // Preserve the existing private (encrypted) index entries verbatim.
+        let privateEntries = existingIndex.filter { $0.isPrivate }
+        let newIndex = rebuiltRegular + privateEntries
+
+        let recovered = rebuiltRegular.count - indexedRegularIDs.count
+        convoIndexLog.notice("Self-healed conversation index: rebuilt \(rebuiltRegular.count, privacy: .public) regular entries from disk (\(recovered, privacy: .public) recovered; index had \(indexedRegularIDs.count, privacy: .public)).")
+
+        // Persist the rebuilt index.
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let indexURL = conversationsDir.appendingPathComponent("index.json")
+        if let out = try? encoder.encode(newIndex) {
+            try? out.write(to: indexURL, options: .atomic)
+        }
+
+        return newIndex
     }
 
     /// Reloads conversations from iCloud after URL resolution (fixes race condition)

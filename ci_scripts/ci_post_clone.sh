@@ -6,6 +6,10 @@
 
 set -e
 
+# Trust SPM macros/plugins in Xcode Cloud's fresh env (MLX uses MLXHuggingFaceMacros)
+defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
+defaults write com.apple.dt.Xcode IDESkipPackagePluginFingerprintValidatation -bool YES
+
 REPO="$CI_PRIMARY_REPOSITORY_PATH"
 
 # ── Gemma 4 E2B MLX model ────────────────────────────────────────────────────

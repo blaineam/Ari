@@ -1,6 +1,30 @@
 Ari Changelog
 =============
 
+v5.6.4 (build 574, 2026-06-14)
+--------------------
+Xcode Cloud macro-trust fix + self-healing conversation index.
+* CI: Xcode Cloud archives (iOS + macOS) have failed since #568 with
+  'Macro "MLXHuggingFaceMacros" from package "mlx-swift-lm" must be enabled
+  before it can be used' — a fresh Xcode Cloud env won't run an unapproved SPM
+  macro. ci_scripts/ci_post_clone.sh now writes the two skip-fingerprint-
+  validation defaults (IDESkipMacroFingerprintValidation +
+  IDESkipPackagePluginFingerprintValidatation) before resolving packages, so
+  the MLX macro/plugin auto-enable and the archive passes. Upload-to-TestFlight
+  behavior is unchanged.
+* RESILIENCE (conversations): a truncated conversations/index.json recently
+  stranded conversations (285 per-file conversation files intact, index listed
+  only 3). The per-file regular store now self-heals on load: if the
+  conversations directory holds MORE <UUID>.json conversation files than
+  index.json lists (or the index is missing/empty while files exist), the index
+  is rebuilt from the files actually on disk (each entry derived from its
+  conversation file) and persisted, logged via os.Logger. Encrypted (private)
+  conversations are never scanned or rebuilt. A user-deleted conversation can
+  never reappear — its file is gone, so a from-disk scan won't resurrect it.
+  Covered by ConversationIndexSelfHealTests (truncated-index rebuild,
+  missing-index rebuild, no-op when matched, deleted-not-resurrected,
+  private-preserved).
+
 v5.6.4 (build 573, 2026-06-14)
 --------------------
 Re-pinned MediaStream v2.7.2 -> v2.7.3 (persistent slideshow dismiss +
