@@ -2434,7 +2434,7 @@
 			repositoryURL = "https://github.com/blaineam/MediaStream";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 2.7.3;
+				minimumVersion = 2.7.4;
 			};
 		};
 		0DFFA9C52FD006BE00286A0D /* XCRemoteSwiftPackageReference "grpc-swift" */ = {
@@ -2498,7 +2498,7 @@
 			repositoryURL = "https://github.com/blaineam/MediaStream";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 2.7.3;
+				minimumVersion = 2.7.4;
 			};
 		};
 		0DFFA9DA2FD006BE00286A0D /* XCRemoteSwiftPackageReference "KeyStone" */ = {
