@@ -314,18 +314,24 @@ class CodeSessionManager: ObservableObject {
             let (inputRate, outputRate): (Double, Double) = {
                 switch provider {
                 case "Anthropic":
+                    if m.contains("fable") || m.contains("mythos") { return (10.0, 50.0) }
+                    // Opus 4.6+ dropped to $5/$25; older Opus was $15/$75
+                    if m.contains("opus-4-8") || m.contains("opus-4-7") || m.contains("opus-4-6") { return (5.0, 25.0) }
                     if m.contains("opus-4")   { return (15.0, 75.0) }
+                    if m.contains("sonnet-5") { return (3.0, 15.0) }
                     if m.contains("sonnet-4") { return (3.0, 15.0) }
-                    if m.contains("haiku-4")  { return (0.80, 4.0) }
+                    if m.contains("haiku-4")  { return (1.0, 5.0) }
                     if m.contains("opus")     { return (15.0, 75.0) }
                     if m.contains("sonnet")   { return (3.0, 15.0) }
-                    if m.contains("haiku")    { return (0.80, 4.0) }
+                    if m.contains("haiku")    { return (1.0, 5.0) }
                     return (3.0, 15.0) // safe default
 
                 case "OpenAI":
                     // GPT-5 family
+                    if m.contains("gpt-5.5-pro") { return (30.0, 180.0) }
                     if m.contains("gpt-5.5")     { return (3.0, 15.0) }
                     if m.contains("gpt-5.4-pro") { return (6.0, 30.0) }
+                    if m.contains("gpt-5.4-mini") { return (0.25, 1.0) }
                     if m.contains("gpt-5.4")     { return (2.5, 15.0) }
                     if m.contains("gpt-5.2")     { return (1.75, 10.0) }
                     if m.contains("gpt-5-mini") || m.contains("gpt-5mini") { return (0.25, 1.0) }

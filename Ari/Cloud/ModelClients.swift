@@ -276,7 +276,7 @@ extension CloudModelClient {
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
         if !imagesToProcess.isEmpty &&
-           ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-image-1.5", "gpt-image-1"].contains(model) {
+           (model.hasPrefix("gpt-5") || model.hasPrefix("gpt-image-")) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -295,7 +295,7 @@ extension CloudModelClient {
             "messages": messages
         ]
 
-        if ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano"].contains(model) {
+        if model.hasPrefix("gpt-5") {
             // GPT-5 family models only support temperature=1
             requestBody["temperature"] = 1.0
         } else {
@@ -381,7 +381,7 @@ extension CloudModelClient {
             ["role": "system", "content": systemContent]
         ]
 
-        let visionCapableForHistory = ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-image-1.5", "gpt-image-1"].contains(model)
+        let visionCapableForHistory = model.hasPrefix("gpt-5") || model.hasPrefix("gpt-image-")
         for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
             let role = chat.role == .user ? "user" : "assistant"
             // Re-emit historical user-turn images as image_url content blocks
@@ -426,7 +426,7 @@ extension CloudModelClient {
             "stream_options": ["include_usage": true]
         ]
 
-        if ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.4-2026-03-05", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano"].contains(model) {
+        if model.hasPrefix("gpt-5") {
             // GPT-5 family models only support temperature=1
             requestBody["temperature"] = 1.0
         } else {
@@ -793,15 +793,19 @@ extension CloudModelClient {
         let lower = model.lowercased()
         // Opus 4.6 family (4-6, 4-6-thinking, 4-6-20251015, 4-6-1m, etc.)
         if lower.hasPrefix("claude-opus-4-6") { return true }
-        // Opus 4.7+ — current "Claude Opus 4.7 (1M context)" and successors.
+        // Opus 4.7+ — sampling params fully removed (400 if sent).
         if lower.hasPrefix("claude-opus-4-7") { return true }
         if lower.hasPrefix("claude-opus-4-8") { return true }
-        // Sonnet 4.7+ shares the deprecation.
+        // Sonnet 4.7+ shares the deprecation; Sonnet 5 rejects non-default
+        // sampling params outright.
         if lower.hasPrefix("claude-sonnet-4-7") { return true }
         if lower.hasPrefix("claude-sonnet-4-8") { return true }
-        // Future "claude-opus-5*" / "claude-sonnet-5*" — assume deprecated.
-        if lower.hasPrefix("claude-opus-5") { return true }
         if lower.hasPrefix("claude-sonnet-5") { return true }
+        // Claude Fable 5 / Mythos 5: temperature/top_p/top_k removed.
+        if lower.hasPrefix("claude-fable") { return true }
+        if lower.hasPrefix("claude-mythos") { return true }
+        // Future "claude-opus-5*" — assume removed there too.
+        if lower.hasPrefix("claude-opus-5") { return true }
         return false
     }
 
@@ -2800,13 +2804,12 @@ extension CloudModelClient {
             }
         case .openai:
             // Use the selected OpenAI model for image generation
-            let selectedModel = UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-image-1.5"
-            if selectedModel == "gpt-image-1.5" {
-                model = "gpt-image-1.5"
-            } else if selectedModel == "gpt-image-1" {
-                model = "gpt-image-1"
+            // (gpt-image-1.x is deprecated — gpt-image-2 is the current line)
+            let selectedModel = UserDefaults.standard.string(forKey: "SelectedOpenAIModel") ?? "gpt-image-2"
+            if selectedModel.hasPrefix("gpt-image-") {
+                model = selectedModel
             } else {
-                model = "gpt-image-1.5"
+                model = "gpt-image-2"
             }
             if !inputImageDataArray.isEmpty {
                 urlString = "https://api.openai.com/v1/images/edits"
@@ -2814,18 +2817,16 @@ extension CloudModelClient {
                 urlString = "https://api.openai.com/v1/images/generations"
             }
         case .gemini:
-            // Use Gemini image generation models
-            let selectedModel = UserDefaults.standard.string(forKey: "SelectedGeminiModel") ?? "gemini-3-pro-image-preview"
-            if selectedModel == "gemini-3-pro-image-preview" || selectedModel == "imagen-4" {
+            // Use Gemini image generation models (GA line: gemini-3-pro-image,
+            // gemini-3.1-flash-image, gemini-3.1-flash-lite-image — all served
+            // via generateContent; Imagen's predict endpoint is retired)
+            let selectedModel = UserDefaults.standard.string(forKey: "SelectedGeminiModel") ?? "gemini-3.1-flash-image"
+            if selectedModel.contains("-image") {
                 model = selectedModel
             } else {
-                model = "gemini-3-pro-image-preview"
+                model = "gemini-3.1-flash-image"
             }
-            if model == "imagen-4" {
-                urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):predict"
-            } else {
-                urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
-            }
+            urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent"
         default:
             // Other providers don't support image generation yet
             return nil
@@ -3127,6 +3128,7 @@ extension CloudModelClient {
     func createGrokVideo(
         prompt: String,
         apiKey: String,
+        model: String = "grok-imagine-video",
         duration: Int = 5,
         aspectRatio: String? = nil,
         resolution: String? = nil,
@@ -3143,7 +3145,7 @@ extension CloudModelClient {
         request.timeoutInterval = 120
 
         var requestBody: [String: Any] = [
-            "model": "grok-imagine-video",
+            "model": model,
             "prompt": prompt,
             "duration": duration
         ]
@@ -3285,6 +3287,7 @@ extension CloudModelClient {
     func generateGrokVideoAndWait(
         prompt: String,
         apiKey: String,
+        model: String = "grok-imagine-video",
         duration: Int = 5,
         aspectRatio: String? = nil,
         resolution: String? = nil,
@@ -3295,6 +3298,7 @@ extension CloudModelClient {
         let requestId = try await createGrokVideo(
             prompt: prompt,
             apiKey: apiKey,
+            model: model,
             duration: duration,
             aspectRatio: aspectRatio,
             resolution: resolution,

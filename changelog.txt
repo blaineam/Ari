@@ -1,6 +1,51 @@
 Ari Changelog
 =============
 
+v5.8.0 (build 583, 2026-07-06)
+--------------------
+Refreshed the cloud model catalog across every provider and updated the
+on-device MLX runtime.
+* ANTHROPIC: added Claude Opus 4.8, Claude Sonnet 5, and Claude Fable 5;
+  default chat model is now Claude Sonnet 5. Sonnet 5 and Fable/Mythos join the
+  set of models that reject the `temperature` parameter.
+* OPENAI: added GPT-5.5 Pro, GPT-5.4 Mini/Nano, and GPT Image 2; retired the
+  deprecated GPT-5 / GPT-5 Mini / GPT-5 Nano and GPT Image 1.x entries.
+* GROK: added Grok Imagine Video 1.5 and Grok Build 0.1 (coding).
+* GEMINI: added Gemini 3.5 Flash (GA), the GA image line (Gemini 3 Pro Image,
+  Gemini 3.1 Flash Image, Flash Lite Image), and Veo 3.1 Fast/Lite; the
+  deprecated Gemini 2.5 line and preview image IDs are migrated forward on
+  launch. Default Gemini model is now Gemini 3.5 Flash.
+* MLX: updated mlx-swift to 0.31.6 and mlx-swift-lm to 3.31.4 for the latest
+  on-device inference performance.
+
+v5.7.0 (build 582, 2026-06-25)
+--------------------
+Lighter installs: the on-device Gemma model is no longer bundled. Apple
+Intelligence is the default, and the right-sized Gemma is downloaded on first
+launch. Plus a fix for duplicate downloaded-model entries.
+* INSTALL SIZE: removed the ~3.4 GB bundled gemma-4-e2b-it-4bit model from the
+  app. Installs are dramatically smaller and distribute faster. The model is no
+  longer copied into the app bundle (dropped from the Xcode Resources phase).
+* DEFAULT MODEL: Apple Intelligence is now the default chat backend whenever
+  it's available — for fresh installs and for existing users who relied on the
+  bundled model and have no local model downloaded (previously they'd open onto
+  a local backend pointing at nothing).
+* FIRST-LAUNCH OFFER: a simple, skippable sheet now explains the on-device
+  Gemma 4 vision model (private, offline image understanding) and offers to
+  download it. It picks the best-fitting Gemma 4 vision variant for the
+  device's memory (e2b ~3.6 GB on smaller devices, up to e4b/26b-a4b on larger
+  ones) instead of shipping one one-size-fits-all copy. Skipping keeps Apple
+  Intelligence as the text backend.
+* FIX (duplicate downloads): a model could appear twice in the downloaded list
+  when its mlx-models/ symlink name differed from its Hugging Face repo's
+  directory name (the dedup was keyed on display name). listDownloadedModels
+  now dedups on the resolved physical directory, so each model on disk shows
+  exactly once regardless of how it's reached.
+* Local-model resolution no longer has any "fall back to the bundled model"
+  paths; an undownloaded local model cleanly reports not-downloaded and the app
+  routes to Apple Intelligence / cloud. Deleting the active local model hands
+  off to Apple Intelligence when available.
+
 v5.6.4 (build 575, 2026-06-14)
 --------------------
 Private-conversation recovery + create-new-private fix; gallery sensitive-cover

@@ -934,8 +934,8 @@ struct ChatView: View {
     @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-4-e2b-it-4bit"
     @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-5.5"
     @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4.3"
-    @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-4-6"
-    @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = "gemini-2.5-flash"
+    @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-5"
+    @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = "gemini-3.5-flash"
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
     @AppStorage("SelectedBedrockModel") private var selectedBedrockModel = "anthropic.claude-sonnet-4-6-v1:0"
     @AppStorage("AutoSelectOpenAI") private var autoSelectOpenAI = false
@@ -1852,7 +1852,7 @@ struct ChatView: View {
                         if p == .drawThings { return true }
                         if p == .grok && m.hasPrefix("grok-imagine-") { return true }
                         if p == .openai && m.hasPrefix("gpt-image-") { return true }
-                        if p == .gemini && (m == "imagen-4" || m.hasPrefix("veo-") || m == "gemini-3-pro-image-preview") { return true }
+                        if p == .gemini && (m.contains("-image") || m.hasPrefix("imagen-") || m.hasPrefix("veo-")) { return true }
                         return false
                     }(),
                     onConfirm: { asImageGeneration in
@@ -2887,24 +2887,16 @@ struct ChatView: View {
                 Divider()
             }
 
-            // Local Models - always available
+            // Local Models — the recommended Gemma model is no longer bundled;
+            // local models appear here only once downloaded.
             Menu {
-                // Bundled model (always available, cannot be deleted)
-                Button(action: {
-                    switchToModel(provider: .local, model: "gemma-4-e2b-it-4bit")
-                }) {
-                    HStack {
-                        Text("Gemma 4 E2B (Bundled)")
-                        if !useSelectedModel && selectedLocalModel == "gemma-4-e2b-it-4bit" {
-                            Image(systemName: "checkmark")
-                        }
+                if downloadedModels.isEmpty {
+                    Button {
+                        NotificationCenter.default.post(name: .showGemmaDownloadBanner, object: nil)
+                    } label: {
+                        Label("Download a Recommended Model…", systemImage: "arrow.down.circle")
                     }
-                }
-
-                if !downloadedModels.isEmpty {
-                    Divider()
-
-                    // Downloaded models
+                } else {
                     ForEach(downloadedModels, id: \.self) { model in
                         Button(action: {
                             switchToModel(provider: .local, model: model)
@@ -6459,23 +6451,11 @@ struct ChatView: View {
 
     // MARK: - Helper Methods
     private func getModelPath(for modelName: String) -> String {
-        // First check if it's the bundled default model
-        if modelName == "gemma-4-e2b-it-4bit" {
-            if let bundlePath = Bundle.main.path(forResource: "gemma-4-e2b-it-4bit", ofType: nil) {
-                return bundlePath
-            }
-        }
-
-        // Check mlx-models/ and Hub cache via centralized resolver
+        // No bundled model anymore — resolve from downloaded models only.
+        // Empty path means "not downloaded"; callers fall back gracefully.
         if let resolved = MLXModelDownloader.resolveModelDirectory(modelName) {
             return resolved.path
         }
-
-        // If model not found, fallback to bundled model (but avoid infinite recursion)
-        if modelName != "gemma-4-e2b-it-4bit" {
-            return getModelPath(for: "gemma-4-e2b-it-4bit")
-        }
-
         return ""
     }
 
@@ -6486,9 +6466,7 @@ struct ChatView: View {
         // 1. MLX models via centralized resolver (checks mlx-models/ and Hub cache)
         let downloaded = MLXModelDownloader.shared.listDownloadedModels()
         for model in downloaded {
-            if model.name != MLXModelRegistry.bundledModelName {
-                models.append(model.name)
-            }
+            models.append(model.name)
         }
 
         // 2. Legacy GGUF files in ~/Documents/
@@ -6652,9 +6630,11 @@ struct ChatView: View {
     private func modelSupportsVision() -> Bool {
         switch selectedCloudProvider {
         case .openai:
-            return ["gpt-5.5", "gpt-5.4", "gpt-5.4-pro", "gpt-5.2", "gpt-5.2-pro", "gpt-5.1", "gpt-5", "gpt-5-mini", "gpt-5-nano", "gpt-image-1.5", "gpt-image-1"].contains(selectedOpenAIModel)
+            // Every current OpenAI catalog model accepts image input
+            return ModelSelectionHelper.openAIModels.contains(selectedOpenAIModel)
         case .grok:
-            return ["grok-4.3", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309", "grok-imagine-image", "grok-imagine-image-quality", "grok-imagine-video"].contains(selectedGrokModel)
+            // Every current Grok catalog model accepts image input
+            return ModelSelectionHelper.grokModels.contains(selectedGrokModel)
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
         case .gemini:
@@ -7047,7 +7027,7 @@ struct ChatView: View {
                 guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty else { return }
                 titleResponse = try await conversationBot.selectedModelClient.makeOpenAIRequest(
                     prompt: titlePrompt,
-                    model: model.contains("mini") ? model : "gpt-5-mini",
+                    model: model.contains("mini") ? model : "gpt-5.4-mini",
                     apiKey: key,
                     history: []
                 )
@@ -7055,7 +7035,7 @@ struct ChatView: View {
                 guard let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !key.isEmpty else { return }
                 titleResponse = try await conversationBot.selectedModelClient.makeGeminiRequest(
                     prompt: titlePrompt,
-                    model: "gemini-2.0-flash",
+                    model: "gemini-3.1-flash-lite",
                     apiKey: key,
                     history: []
                 )
@@ -8430,21 +8410,21 @@ struct ChatView: View {
                 // Switch to grok-imagine-image
                 currentConv.selectedModel = "grok-imagine-image"
             } else if provider == .openai {
-                // Switch to gpt-image-1
-                currentConv.selectedModel = "gpt-image-1"
+                // Switch to gpt-image-2
+                currentConv.selectedModel = "gpt-image-2"
             } else if provider == .gemini {
-                // Switch to gemini-2.5-flash-image
-                currentConv.selectedModel = "gemini-2.5-flash-image"
+                // Switch to gemini-3.1-flash-image
+                currentConv.selectedModel = "gemini-3.1-flash-image"
             } else if provider == .anthropic {
-                // Anthropic doesn't have image gen - use Gemini Imagen
+                // Anthropic doesn't have image gen - use Gemini image gen
                 currentConv.selectedProvider = .gemini
-                currentConv.selectedModel = "gemini-2.5-flash-image"
+                currentConv.selectedModel = "gemini-3.1-flash-image"
                 useSelectedModel = true
                 selectedCloudProvider = .gemini
             } else {
-                // Default to Gemini Imagen for other providers
+                // Default to Gemini image gen for other providers
                 currentConv.selectedProvider = .gemini
-                currentConv.selectedModel = "gemini-2.5-flash-image"
+                currentConv.selectedModel = "gemini-3.1-flash-image"
                 useSelectedModel = true
                 selectedCloudProvider = .gemini
             }
@@ -10879,13 +10859,13 @@ struct ChatView: View {
             } else if provider == .grok {
                 pendingImageGenerationTargetModel = "Grok Imagine (grok-imagine-image)"
             } else if provider == .openai {
-                pendingImageGenerationTargetModel = "GPT Image (gpt-image-1)"
+                pendingImageGenerationTargetModel = "GPT Image (gpt-image-2)"
             } else if provider == .gemini {
-                pendingImageGenerationTargetModel = "Gemini Image (gemini-3-pro-image-preview)"
+                pendingImageGenerationTargetModel = "Gemini Image (gemini-3.1-flash-image)"
             } else if provider == .anthropic {
-                pendingImageGenerationTargetModel = "GPT Image (gpt-image-1)"
+                pendingImageGenerationTargetModel = "GPT Image (gpt-image-2)"
             } else {
-                pendingImageGenerationTargetModel = "GPT Image (gpt-image-1)"
+                pendingImageGenerationTargetModel = "GPT Image (gpt-image-2)"
             }
             showImageGenerationConfirmDialog = true
             return
@@ -11556,7 +11536,7 @@ struct ChatView: View {
 
         // Determine which provider to use for image generation
         var imageProvider: ModelProvider = .openai
-        var imageModel: String = "gpt-image-1.5" // Track the actual model used
+        var imageModel: String = "gpt-image-2" // Track the actual model used
         var apiKey: String? = nil
         var providerExplicitlySelected = false  // Track if user explicitly selected a provider
 
@@ -11869,9 +11849,9 @@ struct ChatView: View {
         print("🎬 Conversation model: \(conversationModel)")
         print("🎬 ========================================")
 
-        // Check if this is Grok video generation
-        if conversationProvider == .grok && conversationModel == "grok-imagine-video" {
-            await handleGrokVideoGeneration(prompt: prompt, conversationID: conversationID, targetConversation: targetConversation, isCurrentlyViewed: isCurrentlyViewed, inputImageData: inputImageData)
+        // Check if this is Grok video generation (grok-imagine-video, grok-imagine-video-1.5)
+        if conversationProvider == .grok && conversationModel.hasPrefix("grok-imagine-video") {
+            await handleGrokVideoGeneration(prompt: prompt, conversationID: conversationID, targetConversation: targetConversation, isCurrentlyViewed: isCurrentlyViewed, grokVideoModel: conversationModel, inputImageData: inputImageData)
             return
         }
 
@@ -12103,7 +12083,7 @@ struct ChatView: View {
         }
     }
 
-    private func handleGrokVideoGeneration(prompt: String, conversationID: UUID, targetConversation: Conversation, isCurrentlyViewed: Bool, inputImageData: Data? = nil) async {
+    private func handleGrokVideoGeneration(prompt: String, conversationID: UUID, targetConversation: Conversation, isCurrentlyViewed: Bool, grokVideoModel: String = "grok-imagine-video", inputImageData: Data? = nil) async {
         var targetConversation = targetConversation
 
         // Get Grok API key
@@ -12159,6 +12139,7 @@ struct ChatView: View {
             let (videoData, _) = try await client.generateGrokVideoAndWait(
                 prompt: prompt,
                 apiKey: apiKey,
+                model: grokVideoModel,
                 duration: grokVideoDuration,
                 aspectRatio: grokVideoAspectRatio,
                 resolution: grokVideoResolution,
@@ -12214,7 +12195,7 @@ struct ChatView: View {
                 targetConv.messages[lastIndex].videoGenerationProgress = 100
                 targetConv.messages[lastIndex].content = "✨ Video generated successfully!"
                 targetConv.messages[lastIndex].generatedByProvider = .grok
-                targetConv.messages[lastIndex].generatedByModel = "grok-imagine-video"
+                targetConv.messages[lastIndex].generatedByModel = grokVideoModel
 
                 await MainActor.run {
                     chatModel.update(targetConv)
@@ -12566,7 +12547,7 @@ struct ChatView: View {
         if conversationProvider == .drawThings {
             return .modelBased
         } else if conversationProvider == .openai {
-            if ["gpt-image-1.5", "gpt-image-1"].contains(conversationModel) {
+            if conversationModel.hasPrefix("gpt-image-") {
                 return .modelBased
             }
         } else if conversationProvider == .grok {
@@ -12574,7 +12555,7 @@ struct ChatView: View {
                 return .modelBased
             }
         } else if conversationProvider == .gemini {
-            if ["gemini-3-pro-image-preview", "gemini-2.5-flash-image", "imagen-4"].contains(conversationModel) {
+            if conversationModel.contains("-image") || conversationModel.hasPrefix("imagen-") {
                 return .modelBased
             }
         }
@@ -12620,9 +12601,9 @@ struct ChatView: View {
             }
         }
 
-        // Check for Grok video model
+        // Check for Grok video models (grok-imagine-video, grok-imagine-video-1.5)
         if conversationProvider == .grok {
-            if conversationModel == "grok-imagine-video" {
+            if conversationModel.hasPrefix("grok-imagine-video") {
                 return true
             }
         }
@@ -12831,9 +12812,8 @@ struct ChatView: View {
     }
 
     private func getLocalModelDisplayName(_ modelFilename: String) -> String {
-        // Special case for bundled model
         if modelFilename == "gemma-4-e2b-it-4bit" {
-            return "Gemma 4 E2B (Bundled)"
+            return "Gemma 4 E2B"
         }
         // For other models, clean up display name
         return modelFilename.replacingOccurrences(of: ".gguf", with: "")

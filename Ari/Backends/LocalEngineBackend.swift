@@ -18,11 +18,11 @@ final class LocalEngineBackend: ChatModelBackend {
 
     /// - Parameter modelName: the local model to use. Defaults to the model
     ///   configured for App Intents (same default the Siri path has always
-    ///   used), falling back to the bundled Gemma model.
+    ///   used), falling back to the recommended on-device model name.
     init(modelName: String? = nil) {
         self.modelName = modelName
             ?? UserDefaults.standard.string(forKey: "AppIntentsModel")
-            ?? "gemma-4-e2b-it-4bit"
+            ?? MLXModelRegistry.recommendedLocalModelName
     }
 
     var displayName: String {
@@ -38,23 +38,12 @@ final class LocalEngineBackend: ChatModelBackend {
             : .unavailable(.modelNotDownloaded)
     }
 
-    /// Resolve the on-disk directory for a local MLX model: bundled model
-    /// first, then downloaded models via the centralized resolver.
+    /// Resolve the on-disk directory for a local MLX model via the centralized
+    /// resolver (mlx-models/ symlinks + Hub cache). Returns nil when the model
+    /// isn't downloaded — the backend then reports `.modelNotDownloaded`, and
+    /// the chat selector falls back to Apple Intelligence / cloud.
     static func resolveModelPath(for modelName: String) -> String? {
-        if modelName == "gemma-4-e2b-it-4bit",
-           let bundlePath = Bundle.main.path(forResource: "gemma-4-e2b-it-4bit", ofType: nil) {
-            return bundlePath
-        }
-        if let resolved = MLXModelDownloader.resolveModelDirectory(modelName) {
-            return resolved.path
-        }
-        // Fall back to the bundled model so the backend keeps working when a
-        // previously selected downloaded model has been deleted.
-        if modelName != "gemma-4-e2b-it-4bit",
-           let bundlePath = Bundle.main.path(forResource: "gemma-4-e2b-it-4bit", ofType: nil) {
-            return bundlePath
-        }
-        return nil
+        MLXModelDownloader.resolveModelDirectory(modelName)?.path
     }
 
     /// Single-turn response using the engine's cleaned final output (the

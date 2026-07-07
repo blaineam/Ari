@@ -185,11 +185,10 @@ final class ImageModelCatalogTests: XCTestCase {
         let entities = ModelCatalog.imageEntities(from: fullyConfiguredSource(), editing: false)
         let ids = Set(entities.map(\.modelID))
 
-        XCTAssertTrue(ids.contains("gpt-image-1.5"))
-        XCTAssertTrue(ids.contains("gpt-image-1"))
+        XCTAssertTrue(ids.contains("gpt-image-2"))
         XCTAssertTrue(ids.contains("grok-imagine-image"))
-        XCTAssertTrue(ids.contains("gemini-3-pro-image-preview"))
-        XCTAssertTrue(ids.contains("imagen-4"))
+        XCTAssertTrue(ids.contains("gemini-3-pro-image"))
+        XCTAssertTrue(ids.contains("gemini-3.1-flash-image"))
         XCTAssertTrue(entities.contains { $0.provider == .drawThings })
 
         // No chat / video / local models leak into the image picker.
@@ -229,14 +228,14 @@ final class ImageModelCatalogTests: XCTestCase {
         var source = fullyConfiguredSource()
         source.useSelectedModel = true
         source.selectedProvider = .openai
-        source.selectedModels[.openai] = "gpt-image-1.5"
+        source.selectedModels[.openai] = "gpt-image-2"
 
         let def = ModelCatalog.defaultImageEntity(from: source, editing: false)
         XCTAssertEqual(def?.provider, .openai)
-        XCTAssertEqual(def?.modelID, "gpt-image-1.5")
+        XCTAssertEqual(def?.modelID, "gpt-image-2")
 
         let editDefault = ModelCatalog.defaultImageEntity(from: source, editing: true)
-        XCTAssertEqual(editDefault?.modelID, "gpt-image-1.5")
+        XCTAssertEqual(editDefault?.modelID, "gpt-image-2")
     }
 
     func testDefaultFallsBackInPipelineOrderWhenSelectionIsChatModel() {

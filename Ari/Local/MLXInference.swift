@@ -81,9 +81,37 @@ public struct MLXModelRegistry {
         return models
     }()
 
-    /// Default bundled model (ships with the app)
-    public static let bundledModelName = "gemma-4-e2b-it-4bit"
-    public static let bundledModelRepo = "mlx-community/gemma-4-e2b-it-4bit"
+    /// The recommended on-device model. It is NO LONGER bundled with the app —
+    /// it is offered for download on first launch (see GemmaOnboardingView) so
+    /// installs stay light and each device gets a model that fits its hardware.
+    /// This name is the nominal default for the local-model selection.
+    public static let recommendedLocalModelName = "gemma-4-e2b-it-4bit"
+    public static let recommendedLocalModelRepo = "mlx-community/gemma-4-e2b-it-4bit"
+
+    /// Gemma 4 vision models the first-launch download can offer, ordered by
+    /// preference (best general quality first). `estimatedMB` ≈ on-disk weight
+    /// size, which is also roughly the GPU memory needed at load.
+    public static let gemmaVisionTiers: [(name: String, repoID: String, estimatedMB: Int)] = [
+        ("gemma-4-e4b-it-4bit",     "mlx-community/gemma-4-e4b-it-4bit",     5200),
+        ("gemma-4-26b-a4b-it-4bit", "mlx-community/gemma-4-26b-a4b-it-4bit", 5000),
+        ("gemma-4-e2b-it-4bit",     "mlx-community/gemma-4-e2b-it-4bit",     3600),
+    ]
+
+    /// Pick the best Gemma 4 vision model that fits a device with the given
+    /// safe memory limit (MB). Applies the same 20% load overhead the model
+    /// list uses, and always falls back to the smallest (e2b) tier so every
+    /// device gets a valid recommendation.
+    public static func recommendedGemmaForDevice(limitMB: Int) -> (name: String, repoID: String, estimatedMB: Int) {
+        for tier in gemmaVisionTiers where Int(Double(tier.estimatedMB) * 1.2) <= limitMB {
+            return tier
+        }
+        return gemmaVisionTiers.last!  // e2b baseline — smallest, fits anything modern
+    }
+
+    /// The best Gemma 4 vision model for the current device's memory.
+    public static var recommendedGemmaForThisDevice: (name: String, repoID: String, estimatedMB: Int) {
+        recommendedGemmaForDevice(limitMB: LLM.deviceModelSizeLimitMB)
+    }
 }
 
 // MARK: - MLX Crash Sentinel
@@ -753,13 +781,35 @@ public class MLXModelDownloader: ObservableObject {
     /// Same data as listDownloadedModels but exposes the partial flag so the
     /// UI can badge interrupted downloads + offer Resume.
     public func listDownloadedModelsDetailed() -> [(name: String, size: String, isPartial: Bool)] {
-        var seen = Set<String>()
+        // Dedup by the RESOLVED physical directory, not by display name. An
+        // mlx-models/ symlink and the Hub-cache directory it points at are the
+        // same model on disk; if the symlink name differs from the Hub repo's
+        // last path component (custom downloads, renamed entries) a name-keyed
+        // Set lets both through and the model shows up twice. Keying on the
+        // canonical resolved path collapses every alias to a single entry.
+        var seenNames = Set<String>()
+        var seenPaths = Set<String>()
         var results: [(name: String, size: String, isPartial: Bool)] = []
+
+        func canonicalPath(_ url: URL) -> String {
+            url.resolvingSymlinksInPath().standardizedFileURL.path
+        }
 
         func entry(name: String, dir: URL, partial: Bool) -> (name: String, size: String, isPartial: Bool) {
             let totalSize = Self.directorySize(dir)
             let sizeStr = ByteCountFormatter.string(fromByteCount: Int64(totalSize), countStyle: .file)
             return (name: name, size: partial ? "\(sizeStr) • Partial" : sizeStr, isPartial: partial)
+        }
+
+        // Returns true and records the entry if this directory hasn't been
+        // emitted yet (by canonical path OR display name); false to skip.
+        func add(name: String, dir: URL, partial: Bool) -> Bool {
+            let path = canonicalPath(dir)
+            guard !seenPaths.contains(path), !seenNames.contains(name) else { return false }
+            seenPaths.insert(path)
+            seenNames.insert(name)
+            results.append(entry(name: name, dir: dir, partial: partial))
+            return true
         }
 
         // Scan mlx-models/ (symlinks)
@@ -772,11 +822,9 @@ public class MLXModelDownloader: ObservableObject {
                 let resolved = url.resolvingSymlinksInPath()
                 let name = url.lastPathComponent
                 if Self.isCompleteModelDirectory(resolved) {
-                    seen.insert(name)
-                    results.append(entry(name: name, dir: resolved, partial: false))
+                    _ = add(name: name, dir: resolved, partial: false)
                 } else if Self.isPartialModelDirectory(resolved) {
-                    seen.insert(name)
-                    results.append(entry(name: name, dir: resolved, partial: true))
+                    _ = add(name: name, dir: resolved, partial: true)
                 }
             }
         }
@@ -788,13 +836,10 @@ public class MLXModelDownloader: ObservableObject {
                 if let models = try? FileManager.default.contentsOfDirectory(at: orgDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
                     for modelDir in models {
                         let name = modelDir.lastPathComponent
-                        guard !seen.contains(name) else { continue }
                         if Self.isCompleteModelDirectory(modelDir) {
-                            seen.insert(name)
-                            results.append(entry(name: name, dir: modelDir, partial: false))
+                            _ = add(name: name, dir: modelDir, partial: false)
                         } else if Self.isPartialModelDirectory(modelDir) {
-                            seen.insert(name)
-                            results.append(entry(name: name, dir: modelDir, partial: true))
+                            _ = add(name: name, dir: modelDir, partial: true)
                         }
                     }
                 }

@@ -11,6 +11,10 @@ import Tessera
 struct ContentView: View {
     @AppStorage("UseSelectedModel") private var useSelectedModel: Bool = false
     @AppStorage("SelectedLocalModel") private var selectedLocalModel: String = "gemma-4-e2b-it-4bit"
+    /// Whether the first-launch "download the on-device Gemma vision model"
+    /// sheet has been shown. Offered once to anyone without a local model.
+    @AppStorage("HasOfferedGemmaDownload") private var hasOfferedGemmaDownload: Bool = false
+    @State private var showGemmaOnboarding: Bool = false
     @State private var bot: Bot? = nil
     @State private var previousLocalModel: String = ""
     @State private var isReloadingModel: Bool = false
@@ -50,27 +54,65 @@ struct ContentView: View {
     }
 
     private func getModelPath(for modelName: String) -> String {
-        // First check if it's the bundled default model
-        if modelName == "gemma-4-e2b-it-4bit" {
-            if let bundlePath = Bundle.main.path(forResource: "gemma-4-e2b-it-4bit", ofType: nil) {
-                return bundlePath
-            }
-        }
-
-        // Check mlx-models/ and Hub cache via centralized resolver
+        // No bundled model anymore — resolve from downloaded models only.
+        // An empty path means "not downloaded"; LLM.init / Bot treat that as a
+        // no-local-model state and fall back to the cloud / Apple Intelligence
+        // backend, while the first-launch sheet offers the Gemma download.
         if let resolved = MLXModelDownloader.resolveModelDirectory(modelName) {
             return resolved.path
         }
-
-        // If model not found, fallback to bundled model (but avoid infinite recursion)
-        if modelName != "gemma-4-e2b-it-4bit" {
-            return getModelPath(for: "gemma-4-e2b-it-4bit")
-        }
-
-        // No model available at all — return empty string so LLM.init handles gracefully
         return ""
     }
-    
+
+    /// Decide whether to present the first-launch Gemma download offer. Shown
+    /// once to anyone who has no fully-downloaded local model — this covers
+    /// fresh installs AND existing users who relied on the (now-removed)
+    /// bundled model. If a local model is already present, mark it offered so
+    /// the sheet never appears.
+    private func maybePresentGemmaOnboarding() {
+        guard !AriScreenshotMode.isActive, !hasOfferedGemmaDownload, !showPrivacyBlur else { return }
+        let hasLocalModel = MLXModelDownloader.shared
+            .listDownloadedModelsDetailed()
+            .contains { !$0.isPartial }
+        if hasLocalModel {
+            hasOfferedGemmaDownload = true
+        } else {
+            showGemmaOnboarding = true
+        }
+    }
+
+    /// Start downloading the best on-device Gemma vision model for this device
+    /// and make it the selected local model. If Apple Intelligence is available
+    /// it becomes the active chat backend while the (multi-GB) download runs, so
+    /// the user has a working assistant immediately instead of a local model
+    /// that errors until the files land. Without Apple Intelligence the local
+    /// model becomes usable once the download finishes (chat shows a
+    /// "downloading…" state in the meantime).
+    private func startRecommendedGemmaDownload() {
+        let rec = MLXModelRegistry.recommendedGemmaForThisDevice
+        MLXModelDownloader.startDownload(repoID: rec.repoID, modelName: rec.name)
+        selectedLocalModel = rec.name
+        UserDefaults.standard.set(rec.name, forKey: "SelectedLocalModel")
+        UserDefaults.standard.set(rec.name, forKey: "AppIntentsModel")
+        if ChatBackendSelector.foundationModelsBackend()?.availability.isAvailable == true {
+            UserDefaults.standard.set(ModelProvider.appleIntelligence.rawValue, forKey: "SelectedCloudProvider")
+            useSelectedModel = true
+        }
+        hasOfferedGemmaDownload = true
+        showGemmaOnboarding = false
+    }
+
+    /// User declined the on-device model. Keep Apple Intelligence as the chat
+    /// backend when it's available so text chat still works out of the box.
+    private func skipGemmaOnboarding() {
+        if ChatBackendSelector.foundationModelsBackend()?.availability.isAvailable == true {
+            UserDefaults.standard.set(ModelProvider.appleIntelligence.rawValue, forKey: "SelectedCloudProvider")
+            useSelectedModel = true
+        }
+        hasOfferedGemmaDownload = true
+        showGemmaOnboarding = false
+    }
+
     var body: some View {
         Group {
             if let bot = bot {
@@ -177,6 +219,26 @@ struct ContentView: View {
             if wasPrivate {
                 triggerPrivateAuth()
             }
+
+            // First-launch: offer the on-device Gemma vision download (skippable).
+            // Deferred when the privacy lock is up so it never covers the unlock UI.
+            if !wasPrivate {
+                maybePresentGemmaOnboarding()
+            }
+        }
+        .sheet(isPresented: $showGemmaOnboarding) {
+            GemmaOnboardingView(
+                recommended: MLXModelRegistry.recommendedGemmaForThisDevice,
+                appleIntelligenceAvailable: ChatBackendSelector.foundationModelsBackend()?.availability.isAvailable == true,
+                onDownload: startRecommendedGemmaDownload,
+                onSkip: skipGemmaOnboarding
+            )
+            #if os(macOS)
+            .frame(width: 460)
+            #endif
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .showGemmaDownloadBanner)) { _ in
+            showGemmaOnboarding = true
         }
         .onChange(of: useSelectedModel) { oldValue, newValue in
             // Preserve history
@@ -403,4 +465,111 @@ struct ContentView: View {
 
 #Preview {
     ContentView()
+}
+
+// MARK: - First-launch on-device model offer
+
+/// Simple, skippable sheet shown on first launch explaining why the user might
+/// want the on-device Gemma 4 vision model. Ari now defaults to Apple
+/// Intelligence (text) and downloads the right-sized Gemma model per device
+/// instead of bundling a one-size-fits-all copy — keeping installs lightweight.
+struct GemmaOnboardingView: View {
+    /// The best-fitting Gemma vision model for this device (name/repo/size).
+    let recommended: (name: String, repoID: String, estimatedMB: Int)
+    let appleIntelligenceAvailable: Bool
+    let onDownload: () -> Void
+    let onSkip: () -> Void
+
+    private var sizeText: String {
+        String(format: "%.1f GB", Double(recommended.estimatedMB) / 1024.0)
+    }
+
+    private var displayName: String {
+        recommended.name
+            .replacingOccurrences(of: "-4bit", with: "")
+            .replacingOccurrences(of: "-it", with: "")
+            .replacingOccurrences(of: "-", with: " ")
+    }
+
+    var body: some View {
+        // Content scrolls and text is fixed-size so nothing truncates on small
+        // detents; the action buttons stay pinned to the bottom.
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 20) {
+                    Image(systemName: "eye.circle.fill")
+                        .font(.system(size: 56))
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(.tint)
+
+                    Text("Add On-Device Vision")
+                        .font(.title2.weight(.bold))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    VStack(spacing: 12) {
+                        if appleIntelligenceAvailable {
+                            Text("Ari uses Apple Intelligence for private, on-device text. To also send **photos and images** to a fully on-device model, download Gemma 4.")
+                        } else {
+                            Text("Download Gemma 4 to chat with a fully on-device model that understands **photos and images** — private and working offline, no account or API key needed.")
+                        }
+                        Text("We download the version that best fits this device, so it runs well without bloating your install.")
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 24)
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.down.circle")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(displayName)
+                                .font(.subheadline.weight(.semibold))
+                            Text("About \(sizeText) • one-time download")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity)
+                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                    .padding(.horizontal, 24)
+                }
+                .padding(.top, 28)
+                .padding(.bottom, 16)
+                .frame(maxWidth: .infinity)
+            }
+
+            VStack(spacing: 10) {
+                Button(action: onDownload) {
+                    Text("Download Gemma 4 (\(sizeText))")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button("Skip for Now", action: onSkip)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        #endif
+        .interactiveDismissDisabled(true)
+    }
+}
+
+extension Notification.Name {
+    /// Posted by the local-models menu (or anywhere) to re-present the
+    /// first-launch "Add On-Device Vision" download banner on demand.
+    static let showGemmaDownloadBanner = Notification.Name("ari.showGemmaDownloadBanner")
 }

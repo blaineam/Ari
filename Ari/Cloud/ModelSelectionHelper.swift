@@ -11,48 +11,51 @@ struct ModelSelectionHelper {
     // Available models by provider (restricted to latest versions)
     static let openAIModels = [
         "gpt-5.5",
+        "gpt-5.5-pro",
         "gpt-5.4",
         "gpt-5.4-pro",
+        "gpt-5.4-mini",
+        "gpt-5.4-nano",
         "gpt-5.2",
         "gpt-5.2-pro",
         "gpt-5.1",
-        "gpt-5",
-        "gpt-5-mini",
-        "gpt-5-nano",
-        "gpt-image-1.5",
-        "gpt-image-1"
+        "gpt-image-2"
     ]
-    
+
     static let grokModels = [
         "grok-imagine-image",
         "grok-imagine-image-quality",
         "grok-imagine-video",
+        "grok-imagine-video-1.5",
         "grok-4.3",
         "grok-4.20-0309-reasoning",
         "grok-4.20-0309-non-reasoning",
-        "grok-4.20-multi-agent-0309"
+        "grok-4.20-multi-agent-0309",
+        "grok-build-0.1"
     ]
-    
+
     static let anthropicModels = [
+        "claude-fable-5",
+        "claude-opus-4-8",
         "claude-opus-4-7",
         "claude-opus-4-6",
+        "claude-sonnet-5",
         "claude-sonnet-4-6",
         "claude-sonnet-4-5-20250929",
         "claude-opus-4-5-20251101",
-        "claude-opus-4-1-20250805",
         "claude-haiku-4-5-20251001"
     ]
 
     static let geminiModels = [
         "gemini-3.1-pro-preview",
-        "gemini-3-flash-preview",
+        "gemini-3.5-flash",
         "gemini-3.1-flash-lite",
-        "gemini-3-pro-image-preview",
-        "imagen-4",
-        "gemini-2.5-pro",
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "veo-3.1-generate-preview"
+        "gemini-3-pro-image",
+        "gemini-3.1-flash-image",
+        "gemini-3.1-flash-lite-image",
+        "veo-3.1-generate-preview",
+        "veo-3.1-fast-generate-preview",
+        "veo-3.1-lite-generate-preview"
     ]
 
     // Keywords for different task types
@@ -139,11 +142,11 @@ struct ModelSelectionHelper {
         case .openai:
             // GPT-5.5 for complex reasoning, agentic, and coding tasks
             if analysis.isReasoning || analysis.isMath {
-                return isComplex ? "gpt-5.5" : "gpt-5-mini"
+                return isComplex ? "gpt-5.5" : "gpt-5.4-mini"
             }
             // GPT-5.5 excels at coding and tool-heavy workflows
             else if analysis.isCoding {
-                return isComplex ? "gpt-5.5" : "gpt-5-mini"
+                return isComplex ? "gpt-5.5" : "gpt-5.4-mini"
             }
             // GPT-5.5 for research and analysis
             else if analysis.isResearch || analysis.isAnalysis {
@@ -151,7 +154,7 @@ struct ModelSelectionHelper {
             }
             // Quick responses
             else if analysis.isQuick {
-                return "gpt-5-nano"
+                return "gpt-5.4-nano"
             }
             // Default to GPT-5.5 for general tasks
             else {
@@ -193,29 +196,31 @@ struct ModelSelectionHelper {
             }
             
         case .anthropic:
-            // Claude Opus 4.7 is the most capable for complex reasoning and agentic coding
+            // Claude Opus 4.8 is the most capable Opus for complex reasoning and
+            // agentic work. (Claude Fable 5 is in the catalog for manual selection
+            // but priced above Opus-tier, so auto-select stays on Opus.)
             if (analysis.isReasoning || analysis.isResearch) && isComplex {
-                return "claude-opus-4-7"
+                return "claude-opus-4-8"
             }
-            // Claude Sonnet 4.6 excels at coding with superior performance
+            // Claude Sonnet 5 reaches near-Opus quality on coding at Sonnet cost
             else if analysis.isCoding {
-                return "claude-sonnet-4-6"
+                return "claude-sonnet-5"
             }
-            // Claude Sonnet 4.6 for analysis tasks
+            // Claude Sonnet 5 for analysis tasks
             else if analysis.isAnalysis {
-                return "claude-sonnet-4-6"
+                return "claude-sonnet-5"
             }
-            // Claude Opus 4.6 for creative tasks requiring deep analysis
+            // Claude Opus 4.8 for creative tasks requiring deep analysis
             else if analysis.isCreative || (analysis.isResearch && !isComplex) {
-                return "claude-opus-4-6"
+                return "claude-opus-4-8"
             }
             // Claude Haiku 4.5 for quick responses and simple tasks
             else if analysis.isQuick || wordCount < 30 {
                 return "claude-haiku-4-5-20251001"
             }
-            // Default to Claude Sonnet 4.6 for general tasks
+            // Default to Claude Sonnet 5 for general tasks
             else {
-                return "claude-sonnet-4-6"
+                return "claude-sonnet-5"
             }
 
         case .gemini:
@@ -223,17 +228,17 @@ struct ModelSelectionHelper {
             if (analysis.isReasoning || analysis.isResearch) && isComplex {
                 return "gemini-3.1-pro-preview"
             }
-            // Gemini 3 Flash Preview for coding tasks (fast and capable)
+            // Gemini 3.5 Flash for coding tasks (GA workhorse, fast and capable)
             else if analysis.isCoding {
-                return "gemini-3-flash-preview"
+                return "gemini-3.5-flash"
             }
             // Gemini 3.1 Flash Lite for quick tasks (fastest)
             else if analysis.isQuick || wordCount < 30 {
                 return "gemini-3.1-flash-lite"
             }
-            // Gemini 2.5 Flash for general tasks (stable, good balance)
+            // Gemini 3.5 Flash for general tasks (stable, good balance)
             else {
-                return "gemini-2.5-flash"
+                return "gemini-3.5-flash"
             }
 
         case .ollama, .local, .appleIntelligence, .drawThings, .bedrock:
@@ -247,39 +252,42 @@ struct ModelSelectionHelper {
         case .openai:
             switch model {
             case "gpt-5.5": return "GPT-5.5"
+            case "gpt-5.5-pro": return "GPT-5.5 Pro"
             case "gpt-5.4": return "GPT-5.4"
             case "gpt-5.4-pro": return "GPT-5.4 Pro"
+            case "gpt-5.4-mini": return "GPT-5.4 Mini"
+            case "gpt-5.4-nano": return "GPT-5.4 Nano"
             case "gpt-5.2": return "GPT-5.2"
             case "gpt-5.2-pro": return "GPT-5.2 Pro"
             case "gpt-5.1": return "GPT-5.1"
-            case "gpt-5": return "GPT-5"
-            case "gpt-5-mini": return "GPT-5 Mini"
-            case "gpt-5-nano": return "GPT-5 Nano"
-            case "gpt-image-1.5": return "GPT Image 1.5"
-            case "gpt-image-1": return "GPT Image 1"
+            case "gpt-image-2": return "GPT Image 2"
             default: return model
             }
-            
+
         case .grok:
             switch model {
             case "grok-imagine-image": return "Grok Imagine Image"
             case "grok-imagine-image-quality": return "Grok Imagine Image (Quality)"
             case "grok-imagine-video": return "Grok Imagine Video"
+            case "grok-imagine-video-1.5": return "Grok Imagine Video 1.5"
             case "grok-4.3": return "Grok 4.3"
             case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
             case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
             case "grok-4.20-multi-agent-0309": return "Grok 4.20 Multi-Agent"
+            case "grok-build-0.1": return "Grok Build 0.1 (Coding)"
             default: return model
             }
-            
+
         case .anthropic:
             switch model {
+            case "claude-fable-5": return "Claude Fable 5"
+            case "claude-opus-4-8": return "Claude Opus 4.8"
             case "claude-opus-4-7": return "Claude Opus 4.7"
             case "claude-opus-4-6": return "Claude Opus 4.6"
+            case "claude-sonnet-5": return "Claude Sonnet 5"
             case "claude-sonnet-4-6": return "Claude Sonnet 4.6"
             case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
             case "claude-opus-4-5-20251101": return "Claude Opus 4.5"
-            case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
             case "claude-haiku-4-5-20251001": return "Claude Haiku 4.5"
             default: return model
             }
@@ -287,14 +295,14 @@ struct ModelSelectionHelper {
         case .gemini:
             switch model {
             case "gemini-3.1-pro-preview": return "Gemini 3.1 Pro (Preview)"
-            case "gemini-3-flash-preview": return "Gemini 3 Flash (Preview)"
+            case "gemini-3.5-flash": return "Gemini 3.5 Flash"
             case "gemini-3.1-flash-lite": return "Gemini 3.1 Flash Lite"
-            case "gemini-3-pro-image-preview": return "Gemini 3 Pro Image (Preview)"
-            case "imagen-4": return "Imagen 4"
-            case "gemini-2.5-pro": return "Gemini 2.5 Pro"
-            case "gemini-2.5-flash": return "Gemini 2.5 Flash"
-            case "gemini-2.5-flash-lite": return "Gemini 2.5 Flash Lite"
+            case "gemini-3-pro-image": return "Gemini 3 Pro Image"
+            case "gemini-3.1-flash-image": return "Gemini 3.1 Flash Image"
+            case "gemini-3.1-flash-lite-image": return "Gemini 3.1 Flash Lite Image"
             case "veo-3.1-generate-preview": return "Veo 3.1 (Video)"
+            case "veo-3.1-fast-generate-preview": return "Veo 3.1 Fast (Video)"
+            case "veo-3.1-lite-generate-preview": return "Veo 3.1 Lite (Video)"
             default: return model
             }
 

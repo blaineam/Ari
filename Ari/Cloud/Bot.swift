@@ -184,8 +184,8 @@ class Bot: LLM {
     @AppStorage("SelectedCloudProvider") private var appStorageSelectedProvider: ModelProvider = .local
     @AppStorage("SelectedOpenAIModel") private var appStorageSelectedOpenAIModel: String = "gpt-5.5"
     @AppStorage("SelectedGrokModel") private var appStorageSelectedGrokModel: String = "grok-4.3"
-    @AppStorage("SelectedAnthropicModel") private var appStorageSelectedAnthropicModel: String = "claude-sonnet-4-6"
-    @AppStorage("SelectedGeminiModel") private var appStorageSelectedGeminiModel: String = "gemini-2.5-flash"
+    @AppStorage("SelectedAnthropicModel") private var appStorageSelectedAnthropicModel: String = "claude-sonnet-5"
+    @AppStorage("SelectedGeminiModel") private var appStorageSelectedGeminiModel: String = "gemini-3.5-flash"
     @AppStorage("SelectedOllamaModel") private var appStorageSelectedOllamaModel: String = "llama3.2"
     @AppStorage("AutoSelectOpenAI") private var appStorageAutoSelectOpenAI: Bool = false
     @AppStorage("AutoSelectGrok") private var appStorageAutoSelectGrok: Bool = false
@@ -343,17 +343,26 @@ class Bot: LLM {
         let oldToNewMapping: [String: String] = [
             "gemini-3-pro-preview": "gemini-3.1-pro-preview",
             "gemini-3-pro": "gemini-3.1-pro-preview",
-            "gemini-3-flash": "gemini-3-flash-preview",
-            "gemini-3-nano": "gemini-2.5-flash-lite",
-            "gemini-2.0-flash-exp": "gemini-2.5-flash",
-            "gemini-1.5-pro": "gemini-2.5-pro",
-            "gemini-1.5-pro-latest": "gemini-2.5-pro",
-            "gemini-1.5-flash": "gemini-2.5-flash",
-            "gemini-1.5-flash-latest": "gemini-2.5-flash",
-            "gemini-1.5-flash-8b": "gemini-2.5-flash-lite",
-            "imagen-3.0-generate-001": "gemini-2.5-flash-image",
-            "imagen-3.0-fast-generate-001": "gemini-2.5-flash-image",
-            "veo-3.1": "gemini-2.5-flash" // No video yet, fallback to text
+            "gemini-3-flash": "gemini-3.5-flash",
+            "gemini-3-flash-preview": "gemini-3.5-flash",
+            "gemini-3-nano": "gemini-3.1-flash-lite",
+            "gemini-2.0-flash-exp": "gemini-3.5-flash",
+            "gemini-1.5-pro": "gemini-3.1-pro-preview",
+            "gemini-1.5-pro-latest": "gemini-3.1-pro-preview",
+            "gemini-1.5-flash": "gemini-3.5-flash",
+            "gemini-1.5-flash-latest": "gemini-3.5-flash",
+            "gemini-1.5-flash-8b": "gemini-3.1-flash-lite",
+            // Gemini 2.5 line is deprecated (API shutdown 2026-10-16)
+            "gemini-2.5-pro": "gemini-3.1-pro-preview",
+            "gemini-2.5-flash": "gemini-3.5-flash",
+            "gemini-2.5-flash-lite": "gemini-3.1-flash-lite",
+            "gemini-2.5-flash-image": "gemini-3.1-flash-image",
+            // Image line went GA (Imagen 4 shuts down 2026-08-17)
+            "gemini-3-pro-image-preview": "gemini-3-pro-image",
+            "imagen-4": "gemini-3.1-flash-image",
+            "imagen-3.0-generate-001": "gemini-3.1-flash-image",
+            "imagen-3.0-fast-generate-001": "gemini-3.1-flash-image",
+            "veo-3.1": "veo-3.1-generate-preview"
         ]
 
         // Migrate instance model
@@ -563,7 +572,7 @@ class Bot: LLM {
                     }
                     apiKey = key
                     var modelToUse = autoSelectGemini ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .gemini) : selectedGeminiModel
-                    if ["imagen-4", "veo-3.1-generate-preview"].contains(modelToUse) { modelToUse = "gemini-2.5-flash" }
+                    if modelToUse.contains("-image") || modelToUse.hasPrefix("imagen-") || modelToUse.hasPrefix("veo-") { modelToUse = "gemini-3.5-flash" }
                     lastUsedProvider = .gemini
                     lastUsedModel = modelToUse
                     response = try await selectedModelClient.makeGeminiRequestStreaming(
@@ -667,7 +676,10 @@ class Bot: LLM {
                 self.response = loadError
             } else if modelPath.isEmpty || !isModelLoaded {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
-                let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
+                let isDownloading = !localModelName.isEmpty && MLXModelDownloader.shared.activeDownloads[localModelName] != nil
+                let errorMsg = isDownloading
+                    ? "**\(modelName) is downloading…**\n\nThe model is still downloading to your device — this can take a few minutes on first launch. Try again once it finishes; you can track progress in **Settings → Model Management**."
+                    : "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
                 setOutput(to: errorMsg)
                 self.response = errorMsg
             } else if await isMemoryTooTightForGeneration() {
@@ -807,7 +819,7 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
-                    let geminiChatModel = ["imagen-4", "veo-3.1-generate-preview"].contains(selectedGeminiModel) ? "gemini-2.5-flash" : selectedGeminiModel
+                    let geminiChatModel = (selectedGeminiModel.contains("-image") || selectedGeminiModel.hasPrefix("imagen-") || selectedGeminiModel.hasPrefix("veo-")) ? "gemini-3.5-flash" : selectedGeminiModel
                     lastUsedProvider = .gemini
                     lastUsedModel = geminiChatModel
                     response = try await selectedModelClient.makeGeminiRequestStreaming(
@@ -916,7 +928,10 @@ class Bot: LLM {
                 self.response = loadError
             } else if modelPath.isEmpty || !isModelLoaded {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
-                let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
+                let isDownloading = !localModelName.isEmpty && MLXModelDownloader.shared.activeDownloads[localModelName] != nil
+                let errorMsg = isDownloading
+                    ? "**\(modelName) is downloading…**\n\nThe model is still downloading to your device — this can take a few minutes on first launch. Try again once it finishes; you can track progress in **Settings → Model Management**."
+                    : "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
                 setOutput(to: errorMsg)
                 self.response = errorMsg
             } else if await isMemoryTooTightForGeneration() {
@@ -1054,7 +1069,7 @@ class Bot: LLM {
                         return
                     }
                     apiKey = key
-                    let geminiChatModel = ["imagen-4", "veo-3.1-generate-preview"].contains(selectedGeminiModel) ? "gemini-2.5-flash" : selectedGeminiModel
+                    let geminiChatModel = (selectedGeminiModel.contains("-image") || selectedGeminiModel.hasPrefix("imagen-") || selectedGeminiModel.hasPrefix("veo-")) ? "gemini-3.5-flash" : selectedGeminiModel
                     lastUsedProvider = .gemini
                     lastUsedModel = geminiChatModel
 
@@ -1169,7 +1184,10 @@ class Bot: LLM {
             await awaitModelLoad()
             if modelPath.isEmpty || !isModelLoaded {
                 let modelName = localModelName.isEmpty ? "local model" : localModelName
-                let errorMsg = "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
+                let isDownloading = !localModelName.isEmpty && MLXModelDownloader.shared.activeDownloads[localModelName] != nil
+                let errorMsg = isDownloading
+                    ? "**\(modelName) is downloading…**\n\nThe model is still downloading to your device — this can take a few minutes on first launch. Try again once it finishes; you can track progress in **Settings → Model Management**."
+                    : "**\(modelName) is not available.**\n\nThe model files are not downloaded. Go to **Settings → Model Management** to download a model, or switch to a cloud provider."
                 setOutput(to: errorMsg)
                 self.response = errorMsg
             } else {

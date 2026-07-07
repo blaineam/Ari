@@ -105,8 +105,8 @@ struct ModelManagementView: View {
     }
 
     let allAvailableModels: [AvailableModel] = [
-        // Bundled — already in app bundle, never needs downloading
-        AvailableModel(name: "gemma-4-e2b-it-4bit",                                   repoID: "mlx-community/gemma-4-e2b-it-4bit",                                   estimatedMB: 3600, isBundled: true),
+        // Recommended on-device model — offered for download on first launch
+        AvailableModel(name: "gemma-4-e2b-it-4bit",                                   repoID: "mlx-community/gemma-4-e2b-it-4bit",                                   estimatedMB: 3600, isBundled: false),
         // Small (fits any modern device)
         AvailableModel(name: "SmolVLM-500M-Instruct-bf16",                            repoID: "mlx-community/SmolVLM-500M-Instruct-bf16",                            estimatedMB: 500,  isBundled: false),
         AvailableModel(name: "DeepSeek-R1-Distill-Qwen-1.5B-4bit",                   repoID: "mlx-community/DeepSeek-R1-Distill-Qwen-1.5B-4bit",                   estimatedMB: 900,  isBundled: false),
@@ -257,89 +257,10 @@ struct ModelManagementView: View {
         NavigationView {
             List {
                 Section("Downloaded Models") {
-                    // Show bundled model first
-                    HStack {
-                        VStack(alignment: .leading) {
-                            HStack {
-                                Text("Gemma 4 E2B")
-                                    .font(.headline)
-                                if appIntentsModel == "gemma-4-e2b-it-4bit" {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.purple)
-                                        .font(.caption)
-                                }
-                                if isLocalVisionEnabled && mmprojManager.modelHasVisionSupport("gemma-4-e2b-it-4bit") {
-                                    Image(systemName: "eye.circle.fill")
-                                        .foregroundColor(.blue)
-                                        .font(.caption)
-                                }
-                            }
-                            HStack {
-                                Text("~2.5 GB • Bundled (MLX)")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                if isLocalVisionEnabled, let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") {
-                                    Text("• \(mmprojName)")
-                                        .font(.caption)
-                                        .foregroundColor(.blue)
-                                }
-                            }
-                        }
-                        Spacer()
-                    }
-                    .padding(.vertical, 2)
-                    .contextMenu {
-                        if isLocalVisionEnabled {
-                            // Vision/mmproj association menu - hidden when vision disabled
-                            if mmprojManager.downloadedMmproj.isEmpty {
-                                Button {
-                                } label: {
-                                    Label("Download an mmproj for vision", systemImage: "info.circle")
-                                }
-                                .disabled(true)
-                            } else {
-                                Menu {
-                                    ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
-                                        Button {
-                                            mmprojManager.setMmproj(mmprojName, forModel: "gemma-4-e2b-it-4bit")
-                                        } label: {
-                                            if mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") == mmprojName {
-                                                Label(mmprojName, systemImage: "checkmark")
-                                            } else {
-                                                Text(mmprojName)
-                                            }
-                                        }
-                                    }
-
-                                    if mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") != nil {
-                                        Divider()
-                                        Button(role: .destructive) {
-                                            mmprojManager.removeMmprojAssociation(forModel: "gemma-4-e2b-it-4bit")
-                                        } label: {
-                                            Label("Remove Vision", systemImage: "eye.slash")
-                                        }
-                                    }
-                                } label: {
-                                    if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") {
-                                        Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
-                                    } else {
-                                        Label("Set Vision Model", systemImage: "eye.circle")
-                                    }
-                                }
-                            }
-
-                            Divider()
-                        }
-                        Button {
-                            appIntentsModel = "gemma-4-e2b-it-4bit"
-                            UserDefaults.standard.set("gemma-4-e2b-it-4bit", forKey: "AppIntentsModel")
-                        } label: {
-                            if appIntentsModel == "gemma-4-e2b-it-4bit" {
-                                Label("Using for Siri & Shortcuts", systemImage: "checkmark")
-                            } else {
-                                Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
-                            }
-                        }
+                    if downloadedModels.isEmpty {
+                        Text("No models downloaded yet")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
                     }
                     ForEach(downloadedModels, id: \.name) { model in
                         HStack {
@@ -834,88 +755,11 @@ struct ModelManagementView: View {
                 .font(.headline)
                 .padding(.horizontal)
 
-            // Show bundled model first
-            HStack {
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text("Gemma 4 E2B")
-                            .font(.system(.body, design: .default))
-                            .fontWeight(.medium)
-                        if appIntentsModel == "gemma-4-e2b-it-4bit" {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(.purple)
-                                .font(.caption)
-                        }
-                        if mmprojManager.modelHasVisionSupport("gemma-4-e2b-it-4bit") {
-                            Image(systemName: "eye.circle.fill")
-                                .foregroundColor(.blue)
-                                .font(.caption)
-                        }
-                    }
-                    HStack {
-                        Text("~2.5 GB • Bundled (MLX)")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") {
-                            Text("• \(mmprojName)")
-                                .font(.caption)
-                                .foregroundColor(.blue)
-                        }
-                    }
-                }
-                Spacer()
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .background(Color.secondary.opacity(0.1))
-            .cornerRadius(8)
-            .contextMenu {
-                // Vision/mmproj association menu
-                if mmprojManager.downloadedMmproj.isEmpty {
-                    Button { } label: {
-                        Label("Download an mmproj for vision", systemImage: "info.circle")
-                    }
-                    .disabled(true)
-                } else {
-                    Menu {
-                        ForEach(mmprojManager.downloadedMmproj, id: \.self) { mmprojName in
-                            Button {
-                                mmprojManager.setMmproj(mmprojName, forModel: "gemma-4-e2b-it-4bit")
-                            } label: {
-                                if mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") == mmprojName {
-                                    Label(mmprojName, systemImage: "checkmark")
-                                } else {
-                                    Text(mmprojName)
-                                }
-                            }
-                        }
-                        if mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") != nil {
-                            Divider()
-                            Button(role: .destructive) {
-                                mmprojManager.removeMmprojAssociation(forModel: "gemma-4-e2b-it-4bit")
-                            } label: {
-                                Label("Remove Vision", systemImage: "eye.slash")
-                            }
-                        }
-                    } label: {
-                        if let mmprojName = mmprojManager.getMmprojName(forModel: "gemma-4-e2b-it-4bit") {
-                            Label("Vision: \(mmprojName)", systemImage: "eye.circle.fill")
-                        } else {
-                            Label("Set Vision Model", systemImage: "eye.circle")
-                        }
-                    }
-                }
-                Divider()
-                Button {
-                    appIntentsModel = "gemma-4-e2b-it-4bit"
-                    UserDefaults.standard.set("gemma-4-e2b-it-4bit", forKey: "AppIntentsModel")
-                } label: {
-                    if appIntentsModel == "gemma-4-e2b-it-4bit" {
-                        Label("Using for Siri & Shortcuts", systemImage: "checkmark")
-                    } else {
-                        Label("Use for Siri & Shortcuts", systemImage: "rectangle.and.hand.point.up.left.filled")
-                    }
-                }
+            if downloadedModels.isEmpty {
+                Text("No models downloaded yet")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal)
             }
 
             ForEach(downloadedModels, id: \.name) { model in
@@ -1521,7 +1365,8 @@ struct ModelManagementView: View {
         let mlxModels = MLXModelDownloader.shared.listDownloadedModelsDetailed()
         var partial: Set<String> = []
         for model in mlxModels {
-            guard model.name != MLXModelRegistry.bundledModelName else { continue }
+            // No bundled model to hide anymore — every downloaded model (including
+            // the recommended Gemma) belongs in the Downloaded section.
             models.append((name: model.name, size: model.size))
             if model.isPartial { partial.insert(model.name) }
         }
@@ -1601,12 +1446,20 @@ struct ModelManagementView: View {
         loadDownloadedModels()
 
         if name == selectedLocalModel {
-            selectedLocalModel = MLXModelRegistry.bundledModelName
-            UserDefaults.standard.set(MLXModelRegistry.bundledModelName, forKey: "SelectedLocalModel")
+            selectedLocalModel = MLXModelRegistry.recommendedLocalModelName
+            UserDefaults.standard.set(MLXModelRegistry.recommendedLocalModelName, forKey: "SelectedLocalModel")
+            // The recommended model is no longer bundled and may not be
+            // downloaded — if so, hand off to Apple Intelligence when available
+            // so the chat backend doesn't point at a missing model.
+            if MLXModelDownloader.resolveModelDirectory(MLXModelRegistry.recommendedLocalModelName) == nil,
+               ChatBackendSelector.foundationModelsBackend()?.availability.isAvailable == true {
+                UserDefaults.standard.set(true, forKey: "UseSelectedModel")
+                UserDefaults.standard.set(ModelProvider.appleIntelligence.rawValue, forKey: "SelectedCloudProvider")
+            }
         }
         if name == appIntentsModel {
-            appIntentsModel = MLXModelRegistry.bundledModelName
-            UserDefaults.standard.set(MLXModelRegistry.bundledModelName, forKey: "AppIntentsModel")
+            appIntentsModel = MLXModelRegistry.recommendedLocalModelName
+            UserDefaults.standard.set(MLXModelRegistry.recommendedLocalModelName, forKey: "AppIntentsModel")
         }
 
         if let message = failureMessage {

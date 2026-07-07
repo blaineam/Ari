@@ -36,22 +36,12 @@ import ImageIO
 
 /// Get the model path for an MLX model directory
 private func getLocalModelPath(for modelName: String) -> String {
-    if modelName == "gemma-4-e2b-it-4bit" {
-        if let bundlePath = Bundle.main.path(forResource: "gemma-4-e2b-it-4bit", ofType: nil) {
-            return bundlePath
-        }
-    }
-
-    // Check mlx-models/ and Hub cache via centralized resolver
+    // No bundled model anymore — resolve from downloaded models (mlx-models/
+    // symlinks + Hub cache). Empty string means "not downloaded"; callers
+    // handle that gracefully (cloud / Apple Intelligence fallback).
     if let resolved = MLXModelDownloader.resolveModelDirectory(modelName) {
         return resolved.path
     }
-
-    // Fallback to bundled model (avoid infinite recursion)
-    if modelName != "gemma-4-e2b-it-4bit" {
-        return getLocalModelPath(for: "gemma-4-e2b-it-4bit")
-    }
-
     return ""
 }
 
@@ -104,16 +94,15 @@ enum ModelDisplayName {
     static func openAI(_ modelId: String) -> String {
         switch modelId {
         case "gpt-5.5": return "GPT-5.5"
+        case "gpt-5.5-pro": return "GPT-5.5 Pro"
         case "gpt-5.4": return "GPT-5.4"
         case "gpt-5.4-pro": return "GPT-5.4 Pro"
+        case "gpt-5.4-mini": return "GPT-5.4 Mini"
+        case "gpt-5.4-nano": return "GPT-5.4 Nano"
         case "gpt-5.2": return "GPT-5.2"
         case "gpt-5.2-pro": return "GPT-5.2 Pro"
         case "gpt-5.1": return "GPT-5.1"
-        case "gpt-5": return "GPT-5"
-        case "gpt-5-mini": return "GPT-5 Mini"
-        case "gpt-5-nano": return "GPT-5 Nano"
-        case "gpt-image-1.5": return "GPT Image 1.5"
-        case "gpt-image-1": return "GPT Image 1"
+        case "gpt-image-2": return "GPT Image 2"
         default: return modelId
         }
     }
@@ -124,21 +113,25 @@ enum ModelDisplayName {
         case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
         case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
         case "grok-4.20-multi-agent-0309": return "Grok 4.20 Multi-Agent"
+        case "grok-build-0.1": return "Grok Build 0.1 (Coding)"
         case "grok-imagine-image": return "Grok Imagine Image"
         case "grok-imagine-image-quality": return "Grok Imagine Image (Quality)"
         case "grok-imagine-video": return "Grok Imagine Video"
+        case "grok-imagine-video-1.5": return "Grok Imagine Video 1.5"
         default: return modelId
         }
     }
 
     static func anthropic(_ modelId: String) -> String {
         switch modelId {
+        case "claude-fable-5": return "Claude Fable 5"
+        case "claude-opus-4-8": return "Claude Opus 4.8"
         case "claude-opus-4-7": return "Claude Opus 4.7"
         case "claude-opus-4-6": return "Claude Opus 4.6"
+        case "claude-sonnet-5": return "Claude Sonnet 5"
         case "claude-sonnet-4-6": return "Claude Sonnet 4.6"
         case "claude-sonnet-4-5-20250929": return "Claude Sonnet 4.5"
         case "claude-opus-4-5-20251101": return "Claude Opus 4.5"
-        case "claude-opus-4-1-20250805": return "Claude Opus 4.1"
         case "claude-haiku-4-5-20251001": return "Claude Haiku 4.5"
         default: return modelId
         }
@@ -147,14 +140,14 @@ enum ModelDisplayName {
     static func gemini(_ modelId: String) -> String {
         switch modelId {
         case "gemini-3.1-pro-preview": return "Gemini 3.1 Pro (Preview)"
-        case "gemini-3-flash-preview": return "Gemini 3 Flash (Preview)"
+        case "gemini-3.5-flash": return "Gemini 3.5 Flash"
         case "gemini-3.1-flash-lite": return "Gemini 3.1 Flash Lite"
-        case "gemini-3-pro-image-preview": return "Gemini 3 Pro Image (Preview)"
-        case "imagen-4": return "Imagen 4"
-        case "gemini-2.5-pro": return "Gemini 2.5 Pro"
-        case "gemini-2.5-flash": return "Gemini 2.5 Flash"
-        case "gemini-2.5-flash-lite": return "Gemini 2.5 Flash Lite"
+        case "gemini-3-pro-image": return "Gemini 3 Pro Image"
+        case "gemini-3.1-flash-image": return "Gemini 3.1 Flash Image"
+        case "gemini-3.1-flash-lite-image": return "Gemini 3.1 Flash Lite Image"
         case "veo-3.1-generate-preview": return "Veo 3.1 (Video)"
+        case "veo-3.1-fast-generate-preview": return "Veo 3.1 Fast (Video)"
+        case "veo-3.1-lite-generate-preview": return "Veo 3.1 Lite (Video)"
         default: return modelId
         }
     }
@@ -219,9 +212,12 @@ struct LiveModelCatalogDataSource: ModelCatalogDataSource {
     var fortressModeEnabled: Bool { FortressMode.shared.isEnabled }
 
     func downloadedLocalModelNames() -> [String] {
-        var names = [MLXModelRegistry.bundledModelName]
+        // The recommended model is no longer bundled, so only list models that
+        // are actually present on disk. An empty result is valid — it means the
+        // user hasn't downloaded any local model yet.
+        var names: [String] = []
         for model in MLXModelDownloader.shared.listDownloadedModelsDetailed()
-        where !model.isPartial && model.name != MLXModelRegistry.bundledModelName {
+        where !model.isPartial {
             names.append(model.name)
         }
         return names
@@ -250,17 +246,17 @@ struct LiveModelCatalogDataSource: ModelCatalogDataSource {
         let defaults = UserDefaults.standard
         switch provider {
         case .local:
-            return defaults.string(forKey: "SelectedLocalModel") ?? MLXModelRegistry.bundledModelName
+            return defaults.string(forKey: "SelectedLocalModel") ?? MLXModelRegistry.recommendedLocalModelName
         case .appleIntelligence:
             return ModelCatalog.appleIntelligenceModelID
         case .openai:
             return defaults.string(forKey: "SelectedOpenAIModel") ?? "gpt-5.5"
         case .anthropic:
-            return defaults.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-4-6"
+            return defaults.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-5"
         case .grok:
             return defaults.string(forKey: "SelectedGrokModel") ?? "grok-4.3"
         case .gemini:
-            return defaults.string(forKey: "SelectedGeminiModel") ?? "gemini-2.5-flash"
+            return defaults.string(forKey: "SelectedGeminiModel") ?? "gemini-3.5-flash"
         case .ollama:
             return configuredOllamaModel
         case .bedrock:
@@ -298,7 +294,7 @@ enum ModelCatalog {
         switch provider {
         case .openai: return modelID.hasPrefix("gpt-image-")
         case .grok: return modelID.hasPrefix("grok-imagine-image")
-        case .gemini: return modelID == "gemini-3-pro-image-preview" || modelID == "imagen-4"
+        case .gemini: return modelID.contains("-image") || modelID.hasPrefix("imagen-")
         case .drawThings: return true
         default: return false
         }
@@ -635,8 +631,8 @@ enum IntentModelRouter {
            let provider = fallback.provider {
             return ResolvedModel(provider: provider, modelID: fallback.modelID, displayName: fallback.displayName)
         }
-        let bundled = MLXModelRegistry.bundledModelName
-        return ResolvedModel(provider: .local, modelID: bundled, displayName: bundled)
+        let fallback = MLXModelRegistry.recommendedLocalModelName
+        return ResolvedModel(provider: .local, modelID: fallback, displayName: fallback)
     }
 
     /// Run a single text response through the app's pipelines.
@@ -736,8 +732,8 @@ enum IntentModelRouter {
             guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !apiKey.isEmpty else {
                 throw AriIntentError.message("Please set your Gemini API key in Ari's settings.")
             }
-            let chatModel = ["imagen-4", "veo-3.1-generate-preview", "gemini-3-pro-image-preview"].contains(model.modelID)
-                ? "gemini-2.5-flash" : model.modelID
+            let chatModel = (model.modelID.contains("-image") || model.modelID.hasPrefix("imagen-") || model.modelID.hasPrefix("veo-"))
+                ? "gemini-3.5-flash" : model.modelID
             return try await client.makeGeminiRequestStreaming(
                 prompt: prompt,
                 model: chatModel,
@@ -940,50 +936,52 @@ enum AIProviderEnum: String, AppEnum {
 
 enum OpenAIModelEnum: String, AppEnum {
     case gpt5_5 = "gpt-5.5"
+    case gpt5_5_pro = "gpt-5.5-pro"
     case gpt5_4 = "gpt-5.4"
     case gpt5_4_pro = "gpt-5.4-pro"
+    case gpt5_4_mini = "gpt-5.4-mini"
+    case gpt5_4_nano = "gpt-5.4-nano"
     case gpt5_2 = "gpt-5.2"
     case gpt5_2_pro = "gpt-5.2-pro"
     case gpt5_1 = "gpt-5.1"
-    case gpt5 = "gpt-5"
-    case gpt5_mini = "gpt-5-mini"
-    case gpt5_nano = "gpt-5-nano"
-    case gptImage1_5 = "gpt-image-1.5"
-    case gptImage1 = "gpt-image-1"
+    case gptImage2 = "gpt-image-2"
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "OpenAI Model")
     static var caseDisplayRepresentations: [OpenAIModelEnum: DisplayRepresentation] = [
         .gpt5_5: "GPT-5.5",
+        .gpt5_5_pro: "GPT-5.5 Pro",
         .gpt5_4: "GPT-5.4",
         .gpt5_4_pro: "GPT-5.4 Pro",
+        .gpt5_4_mini: "GPT-5.4 Mini",
+        .gpt5_4_nano: "GPT-5.4 Nano",
         .gpt5_2: "GPT-5.2",
         .gpt5_2_pro: "GPT-5.2 Pro",
         .gpt5_1: "GPT-5.1",
-        .gpt5: "GPT-5",
-        .gpt5_mini: "GPT-5 Mini",
-        .gpt5_nano: "GPT-5 Nano",
-        .gptImage1_5: "GPT Image 1.5",
-        .gptImage1: "GPT Image 1"
+        .gptImage2: "GPT Image 2"
     ]
 }
 
 enum AnthropicModelEnum: String, AppEnum {
+    case fable5 = "claude-fable-5"
+    case opus4_8 = "claude-opus-4-8"
     case opus4_7 = "claude-opus-4-7"
     case opus4_6 = "claude-opus-4-6"
+    case sonnet5 = "claude-sonnet-5"
     case sonnet4_6 = "claude-sonnet-4-6"
     case sonnet4_5 = "claude-sonnet-4-5-20250929"
     case opus4_5 = "claude-opus-4-5-20251101"
-    case opus4_1 = "claude-opus-4-1-20250805"
     case haiku4_5 = "claude-haiku-4-5-20251001"
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Anthropic Model")
     static var caseDisplayRepresentations: [AnthropicModelEnum: DisplayRepresentation] = [
+        .fable5: "Claude Fable 5",
+        .opus4_8: "Claude Opus 4.8",
         .opus4_7: "Claude Opus 4.7",
         .opus4_6: "Claude Opus 4.6",
+        .sonnet5: "Claude Sonnet 5",
         .sonnet4_6: "Claude Sonnet 4.6",
         .sonnet4_5: "Claude Sonnet 4.5",
         .opus4_5: "Claude Opus 4.5",
-        .opus4_1: "Claude Opus 4.1",
         .haiku4_5: "Claude Haiku 4.5"
     ]
 }
@@ -993,13 +991,15 @@ enum GrokModelEnum: String, AppEnum {
     case grok4_20_reasoning = "grok-4.20-0309-reasoning"
     case grok4_20_non_reasoning = "grok-4.20-0309-non-reasoning"
     case grok4_20_multi_agent = "grok-4.20-multi-agent-0309"
+    case grokBuild0_1 = "grok-build-0.1"
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Grok Model")
     static var caseDisplayRepresentations: [GrokModelEnum: DisplayRepresentation] = [
         .grok4_3: "Grok 4.3",
         .grok4_20_reasoning: "Grok 4.20 (Reasoning)",
         .grok4_20_non_reasoning: "Grok 4.20 (Non-Reasoning)",
-        .grok4_20_multi_agent: "Grok 4.20 Multi-Agent"
+        .grok4_20_multi_agent: "Grok 4.20 Multi-Agent",
+        .grokBuild0_1: "Grok Build 0.1 (Coding)"
     ]
 }
 
@@ -1232,7 +1232,7 @@ struct AskAri: AppIntent {
             case .local:
                 let name = UserDefaults.standard.string(forKey: "AppIntentsModel")
                     ?? UserDefaults.standard.string(forKey: "SelectedLocalModel")
-                    ?? MLXModelRegistry.bundledModelName
+                    ?? MLXModelRegistry.recommendedLocalModelName
                 return make(.local, name)
             case .bedrock:
                 return make(.bedrock, UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-6-v1:0")
@@ -2118,7 +2118,7 @@ enum AriSettingsCatalog {
             id: "SelectedAnthropicModel",
             displayName: "Anthropic Model",
             kind: .choice(ModelSelectionHelper.anthropicModels),
-            defaultValue: "claude-sonnet-4-6"
+            defaultValue: "claude-sonnet-5"
         ),
         AriSettingDefinition(
             id: "SelectedGrokModel",
@@ -2130,7 +2130,7 @@ enum AriSettingsCatalog {
             id: "SelectedGeminiModel",
             displayName: "Gemini Model",
             kind: .choice(ModelSelectionHelper.geminiModels),
-            defaultValue: "gemini-2.5-flash"
+            defaultValue: "gemini-3.5-flash"
         ),
         AriSettingDefinition(
             id: "SelectedOllamaModel",

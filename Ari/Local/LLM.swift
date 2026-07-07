@@ -684,7 +684,7 @@ open class LLM: ObservableObject {
         #if SCREENSHOT_BUILD
         return nil
         #else
-        var actualPath = modelPath
+        let actualPath = modelPath
         let isGGUF = actualPath.hasSuffix(".gguf")
         let loadLog = NSHomeDirectory() + "/ari_model_load.log"
 
@@ -699,16 +699,11 @@ open class LLM: ObservableObject {
             let configPath = URL(fileURLWithPath: actualPath).appendingPathComponent("config.json")
             if !FileManager.default.fileExists(atPath: configPath.path) {
                 try? "❌ config.json NOT found at: \(configPath.path)\n".append(toFile: loadLog)
-                if let bundlePath = Bundle.main.path(forResource: MLXModelRegistry.bundledModelName, ofType: nil),
-                   FileManager.default.fileExists(
-                       atPath: URL(fileURLWithPath: bundlePath).appendingPathComponent("config.json").path
-                   ) {
-                    print("🔄 [MLX] Falling back to bundled model at: \(bundlePath)")
-                    actualPath = bundlePath
-                } else {
-                    print("❌ [MLX] Failed to find model at: \(actualPath) (no bundle fallback available)")
-                    return nil
-                }
+                // No bundled model to fall back to — the local model simply
+                // isn't downloaded. Callers surface this as a no-local-model
+                // state and route to Apple Intelligence / cloud.
+                print("❌ [MLX] Failed to find model at: \(actualPath) (not downloaded)")
+                return nil
             }
         }
 

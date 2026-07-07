@@ -246,19 +246,28 @@ struct AriApp: App {
         // Patch downloaded models that are missing chat templates
         MLXModelDownloader.patchExistingModels()
 
-        // Default chat backend for fresh installs: prefer Apple's on-device
-        // foundation model when it's available; otherwise keep the existing
-        // local engine. Runs once and never overrides a user's explicit
-        // model choice (only fires when UseSelectedModel was never set).
+        // Default chat backend: prefer Apple's on-device foundation model when
+        // it's available. The Gemma model is no longer bundled, so this applies
+        // both to fresh installs AND to existing users who relied on the bundled
+        // model and now have no local model downloaded — without it they'd open
+        // to a local backend pointing at nothing. Runs once (guarded by the
+        // applied flag) and never overrides a user who has a local model on disk.
         if !AriScreenshotMode.isActive,
            !UserDefaults.standard.bool(forKey: "AppleIntelligenceDefaultApplied"),
-           UserDefaults.standard.object(forKey: "UseSelectedModel") == nil,
            let foundation = ChatBackendSelector.foundationModelsBackend(),
            foundation.availability.isAvailable {
-            UserDefaults.standard.set(true, forKey: "UseSelectedModel")
-            UserDefaults.standard.set(ModelProvider.appleIntelligence.rawValue, forKey: "SelectedCloudProvider")
-            UserDefaults.standard.set(true, forKey: "AppleIntelligenceDefaultApplied")
-            print("✨ Fresh install: defaulting chat backend to Apple Intelligence")
+            let useSelectedSet = UserDefaults.standard.object(forKey: "UseSelectedModel") != nil
+            let usingLocal = !UserDefaults.standard.bool(forKey: "UseSelectedModel")
+            let selectedLocal = UserDefaults.standard.string(forKey: "SelectedLocalModel")
+                ?? MLXModelRegistry.recommendedLocalModelName
+            let hasLocalModel = MLXModelDownloader.resolveModelDirectory(selectedLocal) != nil
+            // Fresh install (never chose), or currently on local with nothing downloaded.
+            if !useSelectedSet || (usingLocal && !hasLocalModel) {
+                UserDefaults.standard.set(true, forKey: "UseSelectedModel")
+                UserDefaults.standard.set(ModelProvider.appleIntelligence.rawValue, forKey: "SelectedCloudProvider")
+                UserDefaults.standard.set(true, forKey: "AppleIntelligenceDefaultApplied")
+                print("✨ Defaulting chat backend to Apple Intelligence (no local model downloaded)")
+            }
         }
 
         // Clean up old temp files from previous sessions
