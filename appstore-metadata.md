@@ -46,13 +46,9 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-Lighter, faster install. Ari no longer bundles a one-size-fits-all AI model, so the download is dramatically smaller and installs much quicker.
+OpenAI's new GPT-5.6 models are here. Pick GPT-5.6 Sol (flagship), Terra (balanced), or Luna (fast and cost-efficient) in the model picker and in Shortcuts — and when Ari auto-selects a model for you, complex reasoning, coding, and research now go to Sol while everyday chat uses Terra.
 
-Apple Intelligence is now the default. On supported devices (iOS 26 / macOS 26) Ari chats with Apple's private on-device model right out of the box — no setup, no API key, and nothing leaves your device.
-
-Optional on-device vision, sized to your device. On first launch Ari offers to download Google's Gemma 4 model so you can send photos and images to a fully on-device assistant that works offline. Ari automatically picks the best-fitting Gemma version for your hardware instead of shipping one heavy copy for everyone — and you can always skip it. Manage or switch models anytime in Settings.
-
-Fixed: a downloaded model could occasionally appear twice in your model list. Downloads are now de-duplicated correctly.
+Fixed: animated images (GIF, APNG, WebP) streamed from a personal media server with a self-signed certificate no longer show a black screen in the full-screen viewer.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
