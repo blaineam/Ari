@@ -10,6 +10,9 @@ import Foundation
 struct ModelSelectionHelper {
     // Available models by provider (restricted to latest versions)
     static let openAIModels = [
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
         "gpt-5.5",
         "gpt-5.5-pro",
         "gpt-5.4",
@@ -140,25 +143,25 @@ struct ModelSelectionHelper {
         
         switch provider {
         case .openai:
-            // GPT-5.5 for complex reasoning, agentic, and coding tasks
+            // GPT-5.6 Sol for complex reasoning, agentic, and coding tasks
             if analysis.isReasoning || analysis.isMath {
-                return isComplex ? "gpt-5.5" : "gpt-5.4-mini"
+                return isComplex ? "gpt-5.6-sol" : "gpt-5.4-mini"
             }
-            // GPT-5.5 excels at coding and tool-heavy workflows
+            // GPT-5.6 Sol excels at coding and tool-heavy workflows
             else if analysis.isCoding {
-                return isComplex ? "gpt-5.5" : "gpt-5.4-mini"
+                return isComplex ? "gpt-5.6-sol" : "gpt-5.4-mini"
             }
-            // GPT-5.5 for research and analysis
+            // GPT-5.6 Sol for research and analysis
             else if analysis.isResearch || analysis.isAnalysis {
-                return "gpt-5.5"
+                return "gpt-5.6-sol"
             }
             // Quick responses
             else if analysis.isQuick {
                 return "gpt-5.4-nano"
             }
-            // Default to GPT-5.5 for general tasks
+            // Default to GPT-5.6 Terra for general tasks
             else {
-                return "gpt-5.5"
+                return "gpt-5.6-terra"
             }
             
         case .grok:
@@ -251,6 +254,9 @@ struct ModelSelectionHelper {
         switch provider {
         case .openai:
             switch model {
+            case "gpt-5.6-sol": return "GPT-5.6 Sol"
+            case "gpt-5.6-terra": return "GPT-5.6 Terra"
+            case "gpt-5.6-luna": return "GPT-5.6 Luna"
             case "gpt-5.5": return "GPT-5.5"
             case "gpt-5.5-pro": return "GPT-5.5 Pro"
             case "gpt-5.4": return "GPT-5.4"

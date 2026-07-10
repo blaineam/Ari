@@ -93,6 +93,9 @@ enum AppIntentPrivacyPolicy {
 enum ModelDisplayName {
     static func openAI(_ modelId: String) -> String {
         switch modelId {
+        case "gpt-5.6-sol": return "GPT-5.6 Sol"
+        case "gpt-5.6-terra": return "GPT-5.6 Terra"
+        case "gpt-5.6-luna": return "GPT-5.6 Luna"
         case "gpt-5.5": return "GPT-5.5"
         case "gpt-5.5-pro": return "GPT-5.5 Pro"
         case "gpt-5.4": return "GPT-5.4"
@@ -935,6 +938,9 @@ enum AIProviderEnum: String, AppEnum {
 }
 
 enum OpenAIModelEnum: String, AppEnum {
+    case gpt5_6_sol = "gpt-5.6-sol"
+    case gpt5_6_terra = "gpt-5.6-terra"
+    case gpt5_6_luna = "gpt-5.6-luna"
     case gpt5_5 = "gpt-5.5"
     case gpt5_5_pro = "gpt-5.5-pro"
     case gpt5_4 = "gpt-5.4"
@@ -948,6 +954,9 @@ enum OpenAIModelEnum: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "OpenAI Model")
     static var caseDisplayRepresentations: [OpenAIModelEnum: DisplayRepresentation] = [
+        .gpt5_6_sol: "GPT-5.6 Sol",
+        .gpt5_6_terra: "GPT-5.6 Terra",
+        .gpt5_6_luna: "GPT-5.6 Luna",
         .gpt5_5: "GPT-5.5",
         .gpt5_5_pro: "GPT-5.5 Pro",
         .gpt5_4: "GPT-5.4",

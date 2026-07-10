@@ -328,6 +328,9 @@ class CodeSessionManager: ObservableObject {
 
                 case "OpenAI":
                     // GPT-5 family
+                    if m.contains("gpt-5.6-terra") { return (2.5, 15.0) }
+                    if m.contains("gpt-5.6-luna") { return (1.0, 6.0) }
+                    if m.contains("gpt-5.6")     { return (5.0, 30.0) }
                     if m.contains("gpt-5.5-pro") { return (30.0, 180.0) }
                     if m.contains("gpt-5.5")     { return (3.0, 15.0) }
                     if m.contains("gpt-5.4-pro") { return (6.0, 30.0) }
