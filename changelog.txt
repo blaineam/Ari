@@ -1,6 +1,17 @@
 Ari Changelog
 =============
 
+v5.8.1 (build 584, 2026-07-10)
+--------------------
+OpenAI's new GPT-5.6 models, plus a fix for animated images from
+self-signed media servers.
+* OPENAI: added the GPT-5.6 family — Sol (flagship), Terra (balanced), and
+  Luna (fast/cost-efficient); auto-select now routes complex reasoning,
+  coding, and research to Sol and general chat to Terra.
+* MEDIA: updated MediaStream to 2.7.4, fixing remote animated images
+  (GIF/APNG/WebP) rendering as a black screen in the full-screen viewer when
+  streamed from a media server with a self-signed certificate.
+
 v5.8.0 (build 583, 2026-07-06)
 --------------------
 Refreshed the cloud model catalog across every provider and updated the
@@ -10,9 +21,6 @@ on-device MLX runtime.
   set of models that reject the `temperature` parameter.
 * OPENAI: added GPT-5.5 Pro, GPT-5.4 Mini/Nano, and GPT Image 2; retired the
   deprecated GPT-5 / GPT-5 Mini / GPT-5 Nano and GPT Image 1.x entries.
-* OPENAI: added the GPT-5.6 family — Sol (flagship), Terra (balanced), and
-  Luna (fast/cost-efficient); auto-select now routes complex reasoning,
-  coding, and research to Sol and general chat to Terra.
 * GROK: added Grok Imagine Video 1.5 and Grok Build 0.1 (coding).
 * GEMINI: added Gemini 3.5 Flash (GA), the GA image line (Gemini 3 Pro Image,
   Gemini 3.1 Flash Image, Flash Lite Image), and Veo 3.1 Fast/Lite; the
@@ -20,9 +28,6 @@ on-device MLX runtime.
   launch. Default Gemini model is now Gemini 3.5 Flash.
 * MLX: updated mlx-swift to 0.31.6 and mlx-swift-lm to 3.31.4 for the latest
   on-device inference performance.
-* MEDIA: updated MediaStream to 2.7.4, fixing remote animated images
-  (GIF/APNG/WebP) rendering as a black screen in the full-screen viewer when
-  streamed from a media server with a self-signed certificate.
 
 v5.7.0 (build 582, 2026-06-25)
 --------------------
