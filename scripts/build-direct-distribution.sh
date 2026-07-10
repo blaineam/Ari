@@ -193,12 +193,18 @@ else
 EOF
 
     EXPORT_LOG="$LOGS_DIR/Ari-Direct-export.log"
+    # API-key auth: uploads sign xcodebuild out of the Xcode account, so
+    # -allowProvisioningUpdates alone can't regenerate a stale Developer ID
+    # profile (e.g. one that predates a renewed Developer ID certificate).
     if ! xcodebuild \
         -exportArchive \
         -archivePath "$DIRECT_ARCHIVE" \
         -exportOptionsPlist "$DIRECT_OPTS_PLIST" \
         -exportPath "$DIRECT_EXPORT_DIR" \
-        -allowProvisioningUpdates >"$EXPORT_LOG" 2>&1
+        -allowProvisioningUpdates \
+        -authenticationKeyPath "$ASC_API_KEY_PATH" \
+        -authenticationKeyID "$ASC_API_KEY_ID" \
+        -authenticationKeyIssuerID "$ASC_API_ISSUER_ID" >"$EXPORT_LOG" 2>&1
     then
         err "export failed — see $EXPORT_LOG"
         tail -60 "$EXPORT_LOG" >&2
