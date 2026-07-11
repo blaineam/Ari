@@ -186,8 +186,21 @@ else
     <string>$TEAM_ID</string>
     <key>destination</key>
     <string>export</string>
-    <key>signingStyle</key>
-    <string>automatic</string>
+$( if [[ -n "${DIRECT_SIGNING_CERTIFICATE:-}" ]]; then
+    # With several same-name Developer ID certs installed, automatic signing
+    # picks its own (possibly not in the Xcode-managed Direct profile) and
+    # then tries a cloud "repair" that API keys aren't allowed to perform for
+    # Developer ID. Pin cert (SHA-1) + profile via .local-ci.conf and sign
+    # manually instead. The app's APNs/iCloud entitlements make the profile
+    # mandatory, so the mapping must name a profile that contains the cert.
+    printf '    <key>signingStyle</key>\n    <string>manual</string>\n'
+    printf '    <key>signingCertificate</key>\n    <string>%s</string>\n' "$DIRECT_SIGNING_CERTIFICATE"
+    printf '    <key>provisioningProfiles</key>\n    <dict>\n        <key>%s</key>\n        <string>%s</string>\n    </dict>\n' \
+        "${DIRECT_BUNDLE_ID:-com.blaineam.Ari}" \
+        "${DIRECT_PROVISIONING_PROFILE:-Mac Team Direct Provisioning Profile: com.blaineam.Ari}"
+else
+    printf '    <key>signingStyle</key>\n    <string>automatic</string>\n'
+fi )
 </dict>
 </plist>
 EOF
