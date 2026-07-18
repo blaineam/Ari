@@ -2326,6 +2326,12 @@ struct AppleIntelligenceStatusRow: View {
             Text("Apple's on-device foundation model (FoundationModels framework). Private by design: prompts never leave this device and no API key is required.")
                 .font(.caption)
                 .foregroundColor(.secondary)
+            // Image input is genuinely reduced on this SDK, not absent. Stating
+            // the mechanism here means the capability isn't oversold in the one
+            // place users go to understand what a provider can do.
+            Text("Image attachments: supported via on-device analysis. This model can't see images directly, so attached images are read with Apple's Vision framework — text, tables, lists, barcodes and subject matter — and described to the model. Nothing leaves your device.")
+                .font(.caption)
+                .foregroundColor(.secondary)
             HStack(spacing: 6) {
                 switch availability {
                 case .available:

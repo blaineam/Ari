@@ -21,14 +21,57 @@ struct ChatBackendMessage: Equatable, Sendable {
 
     var role: Role
     var content: String
+    /// JPEG data for images attached to this turn, in attachment order.
+    /// Empty for assistant turns and for text-only user turns.
+    var images: [Data]
+
+    init(role: Role, content: String, images: [Data] = []) {
+        self.role = role
+        self.content = content
+        self.images = images
+    }
 
     /// Map Ari's existing `Chat` history entries into backend messages.
     static func from(_ chats: [Chat]) -> [ChatBackendMessage] {
         chats.map { chat in
             ChatBackendMessage(
                 role: chat.role == .user ? .user : .assistant,
-                content: chat.content
+                content: chat.content,
+                images: chat.imageDataArray ?? []
             )
+        }
+    }
+}
+
+// MARK: - Image input capability
+
+/// How — and whether — a backend can accept image attachments.
+///
+/// This is deliberately three-valued rather than a `Bool`. "The model reads the
+/// pixels" and "the image is described to a text-only model by Vision" produce
+/// very different answer quality, and the UI needs to be able to tell the user
+/// which one they are getting instead of quietly degrading.
+enum ChatBackendImageSupport: Equatable, Sendable {
+    /// The backend cannot accept images at all; attachments must be blocked.
+    case unsupported
+    /// The model itself consumes the image (a true vision/multimodal model).
+    case native
+    /// The image is analyzed on-device with the Vision framework and passed to
+    /// a text-only model as a description.
+    case visionAssisted
+
+    var acceptsImages: Bool { self != .unsupported }
+
+    /// Short user-facing explanation of what will happen to an attached image.
+    /// Nil when there is nothing worth saying (native support is the norm).
+    var userExplanation: String? {
+        switch self {
+        case .unsupported:
+            return nil
+        case .native:
+            return nil
+        case .visionAssisted:
+            return "This on-device model can't see images directly. Attached images are analyzed on this device with Apple's Vision framework — text, tables, lists, barcodes and subject matter are extracted — and that description is sent to the model. Nothing leaves your device. For full image understanding, choose a cloud vision model."
         }
     }
 }
@@ -106,6 +149,20 @@ protocol ChatModelBackend {
     /// never trigger a model load or download.
     var availability: ChatBackendAvailability { get }
 
+    /// Whether this backend accepts image attachments, and by what mechanism.
+    /// Defaults to `.unsupported` so a backend must opt in deliberately.
+    var imageSupport: ChatBackendImageSupport { get }
+
+    /// Stream a response to `prompt` with `images` (JPEG data) attached to the
+    /// current turn. Backends whose `imageSupport` is `.unsupported` may ignore
+    /// `images`; the default implementation does exactly that.
+    func streamResponse(
+        to prompt: String,
+        images: [Data],
+        history: [ChatBackendMessage],
+        instructions: String?
+    ) -> AsyncThrowingStream<String, Error>
+
     /// Stream a response to `prompt` given the prior turns in `history`.
     /// Yields *deltas* (newly generated text), not cumulative snapshots.
     /// `instructions` carries the assistant persona/system prompt; backends
@@ -128,6 +185,20 @@ protocol ChatModelBackend {
 }
 
 extension ChatModelBackend {
+    /// Default: backends opt in to image input explicitly.
+    var imageSupport: ChatBackendImageSupport { .unsupported }
+
+    /// Default: ignore attachments and answer the text prompt. Backends that
+    /// declare a non-`.unsupported` `imageSupport` must override this.
+    func streamResponse(
+        to prompt: String,
+        images: [Data],
+        history: [ChatBackendMessage],
+        instructions: String?
+    ) -> AsyncThrowingStream<String, Error> {
+        streamResponse(to: prompt, history: history, instructions: instructions)
+    }
+
     /// Default: run the stream to completion and return the assembled text.
     func respond(
         to prompt: String,

@@ -622,7 +622,6 @@ class Bot: LLM {
 
                 case .appleIntelligence:
                     // Apple's on-device foundation model (FoundationModels framework).
-                    // Text-only for now — image input arrives with the OS 27 SDK.
                     // Falls back to the local engine automatically when unavailable.
                     lastUsedProvider = .appleIntelligence
                     lastUsedModel = "Apple Intelligence"
@@ -866,11 +865,13 @@ class Bot: LLM {
 
                 case .appleIntelligence:
                     // Apple's on-device foundation model (FoundationModels framework).
-                    // Text-only for now — image input arrives with the OS 27 SDK.
-                    // Falls back to the local engine automatically when unavailable.
+                    // The OS 26 SDK has no image-input API, so attachments are
+                    // described on-device with Vision and passed as text — see
+                    // VisionImageContext.swift. Falls back to the local engine
+                    // automatically when Apple Intelligence is unavailable.
                     lastUsedProvider = .appleIntelligence
                     lastUsedModel = "Apple Intelligence"
-                    response = try await respondWithAppleIntelligence(to: input)
+                    response = try await respondWithAppleIntelligence(to: input, images: imageDataArray)
 
                 case .local:
                     // User explicitly selected local model - use it
@@ -1117,11 +1118,13 @@ class Bot: LLM {
 
                 case .appleIntelligence:
                     // Apple's on-device foundation model (FoundationModels framework).
-                    // Text-only for now — image input arrives with the OS 27 SDK.
-                    // Falls back to the local engine automatically when unavailable.
+                    // The OS 26 SDK has no image-input API, so attachments are
+                    // described on-device with Vision and passed as text — see
+                    // VisionImageContext.swift. Falls back to the local engine
+                    // automatically when Apple Intelligence is unavailable.
                     lastUsedProvider = .appleIntelligence
                     lastUsedModel = "Apple Intelligence"
-                    response = try await respondWithAppleIntelligence(to: input)
+                    response = try await respondWithAppleIntelligence(to: input, images: imageDataArray)
 
                 case .local:
                     // User explicitly selected local model - use it
@@ -1261,8 +1264,14 @@ class Bot: LLM {
     /// is unavailable (ineligible device, Apple Intelligence off, model still
     /// downloading) this surfaces the reason and automatically falls back to
     /// Ari's existing local inference engine.
+    ///
+    /// `images` carries JPEG data for anything the user attached to this turn.
+    /// The OS 26 FoundationModels SDK cannot accept images, so the backend
+    /// describes them on-device with Vision and passes the description as text.
+    /// Both the Apple Intelligence path and the local-engine fallback receive
+    /// the attachments, so behaviour is consistent either way.
     @MainActor
-    private func respondWithAppleIntelligence(to input: String) async throws -> String {
+    private func respondWithAppleIntelligence(to input: String, images: [Data] = []) async throws -> String {
         guard let foundation = ChatBackendSelector.foundationModelsBackend() else {
             throw ChatBackendError.unavailable(.deviceNotEligible)
         }
@@ -1275,6 +1284,7 @@ class Bot: LLM {
             var assembled = ""
             for try await delta in foundation.streamResponse(
                 to: input,
+                images: images,
                 history: backendHistory,
                 instructions: AriPersona.instructions
             ) {
@@ -1294,8 +1304,24 @@ class Bot: LLM {
             lastUsedModel = "\(fallback.displayName) (Apple Intelligence fallback)"
             var assembled = "_\(reason.userMessage) Answering with \(fallback.displayName) instead._\n\n"
             await selectedModelClient.setOutput(to: assembled)
+
+            // If the fallback engine can't take images natively, describe them
+            // with Vision here rather than letting `streamResponse` drop them
+            // on the floor. Attachments must never disappear silently.
+            let fallbackInput: String
+            if !images.isEmpty, !fallback.imageSupport.acceptsImages {
+                fallbackInput = await VisionImagePromptAssembler.compose(
+                    prompt: input,
+                    images: images,
+                    builder: VisionImageContextBuilder()
+                )
+            } else {
+                fallbackInput = input
+            }
+
             for try await delta in fallback.streamResponse(
-                to: input,
+                to: fallbackInput,
+                images: images,
                 history: backendHistory,
                 instructions: AriPersona.instructions
             ) {
