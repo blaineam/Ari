@@ -1,6 +1,33 @@
 Ari Changelog
 =============
 
+v5.9.0 (unreleased)
+--------------------
+A loopback inference API, so developer tools on your device can run prompts
+through any model Ari can reach.
+* LOCAL API: new opt-in HTTP endpoint on 127.0.0.1 (Settings -> Local
+  Inference API). OpenAI-compatible /v1/models and /v1/chat/completions, plus
+  /v1/health. Dispatches through Ari's existing provider layer, so a single
+  endpoint reaches OpenAI, Anthropic, Grok, Gemini, Ollama, Bedrock, Apple
+  Intelligence, and on-device MLX models.
+* LOCAL API: OFF BY DEFAULT. Every request requires an Authorization: Bearer
+  token that Ari generates and stores in the keychain (constant-time compared).
+  Requests carrying an Origin header are refused and no CORS headers are ever
+  emitted, so a web page cannot drive the endpoint. Bound loopback-only, with
+  every off-device interface prohibited.
+* LOCAL API: tool-calling passthrough. Callers may send OpenAI-style tool
+  definitions; Ari renders them into the prompt and returns parsed tool_calls.
+  Because Ari has no native provider tool-calling, /v1/models and /v1/health
+  advertise tool_mode: "prompted" so clients can judge reliability rather than
+  assume it. External tool names are matched EXACTLY -- unlike the in-app
+  parser, no alias or fuzzy correction is applied to a caller's schema.
+* LOCAL API: while enabled, the token is also published to a 0600 file so
+  command-line tools can find it without copy-paste; it is deleted when the
+  API is turned off.
+* CLOUD: chat requests to Anthropic and Gemini now accept an optional
+  maxTokens. The API path requests a much larger budget, so long single
+  responses are no longer silently truncated at the 4096/8192 chat defaults.
+
 v5.8.1 (build 584, 2026-07-10)
 --------------------
 OpenAI's new GPT-5.6 models, plus a fix for animated images from

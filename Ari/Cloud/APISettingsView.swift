@@ -951,6 +951,17 @@ struct APISettingsViewiOS: View {
 
                 Section(header:
                     HStack {
+                        Image(systemName: "terminal.fill")
+                            .foregroundColor(.teal)
+                        Text("Local Inference API")
+                            .font(.headline)
+                    }
+                ) {
+                    LocalInferenceAPISettingsSection()
+                }
+
+                Section(header:
+                    HStack {
                         Image(systemName: "lock.shield.fill")
                             .foregroundColor(.gray)
                         Text("Privacy & Security")
@@ -1252,6 +1263,7 @@ struct APISettingsViewMacOS: View {
                     ollamaSection
                     drawThingsSection
                     passphraseManagementSection
+                    localInferenceAPISection
                     privacyNotice
                 }
                 .padding(20)
@@ -1879,6 +1891,29 @@ struct APISettingsViewMacOS: View {
     // MARK: - Passphrase Management Section
     @State private var showPassphraseManagement = false
 
+    // MARK: - Local Inference API Section
+    private var localInferenceAPISection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "terminal.fill")
+                    .foregroundColor(.teal)
+                    .font(.title3)
+                Text("Local Inference API")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Text("Serves a loopback-only HTTP API so developer tools on this Mac can run prompts through any model Ari can reach. Off by default; every request needs the access token below.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            LocalInferenceAPISettingsSection()
+        }
+        .padding()
+        .background(Color.gray.opacity(0.1))
+        .cornerRadius(10)
+    }
+
     // MARK: - Fortress Mode Section
     private var fortressModeSection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -2363,5 +2398,112 @@ struct AppleIntelligenceSettingsSection: View {
                 AppleIntelligenceStatusRow()
             }
         }
+    }
+}
+
+// MARK: - Local Inference API
+
+/// Settings UI for the loopback inference API (LocalInferenceServer).
+///
+/// Deliberately blunt about what enabling this does: it turns Ari into a local
+/// API server that other processes on this Mac can drive, spending the user's
+/// API credits. Off by default; the token is required on every request.
+struct LocalInferenceAPISettingsSection: View {
+    @ObservedObject private var server = LocalInferenceServer.shared
+    @AppStorage(LocalInferenceServer.enabledDefaultsKey) private var enabled: Bool = false
+    @AppStorage(LocalInferenceServer.portDefaultsKey) private var port: Int = Int(LocalInferenceServer.defaultPort)
+    @State private var showToken = false
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: $enabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Enable local inference API")
+                    Text("Lets developer tools on this device run prompts through any model Ari can reach.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .onChange(of: enabled) { _, isOn in
+                if isOn {
+                    server.ensureToken()
+                    try? server.start(port: UInt16(port))
+                } else {
+                    server.stop()
+                }
+            }
+
+            if enabled {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(server.isRunning ? Color.green : Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text(server.isRunning
+                         ? "Listening on 127.0.0.1:\(String(server.boundPort))"
+                         : "Starting…")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                if let error = server.lastError {
+                    Text(error)
+                        .font(.caption2)
+                        .foregroundColor(.red)
+                }
+
+                // Token row
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Access token")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    HStack {
+                        Text(showToken ? (server.currentToken ?? "—") : "••••••••••••••••")
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer()
+                        Button(showToken ? "Hide" : "Show") { showToken.toggle() }
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                        Button(copied ? "Copied" : "Copy") {
+                            copyToken()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.caption)
+                    }
+                    Button("Regenerate token") {
+                        _ = server.regenerateToken()
+                        showToken = false
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption2)
+                    .foregroundColor(.orange)
+                }
+
+                Text("Every request must send `Authorization: Bearer <token>`. The API is reachable only from this device (127.0.0.1) and never from the network.")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+
+                Text("Tool calling is prompt-based: Ari has no native function-calling, so tool schemas are rendered into the prompt and calls parsed from the model's text. Reliability varies by model — small on-device models often cannot follow it.")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+        .onAppear { server.startIfEnabled() }
+    }
+
+    private func copyToken() {
+        guard let token = server.currentToken else { return }
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(token, forType: .string)
+        #else
+        UIPasteboard.general.string = token
+        #endif
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
     }
 }

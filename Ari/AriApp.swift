@@ -273,6 +273,12 @@ struct AriApp: App {
         // Clean up old temp files from previous sessions
         TempFileManager.shared.cleanupOldTempFiles()
 
+        // Loopback inference API — starts ONLY when the user has explicitly
+        // enabled it in Settings → Local Inference API. No-op otherwise.
+        Task { @MainActor in
+            LocalInferenceServer.shared.startIfEnabled()
+        }
+
         // Migrate secrets from legacy storage (UserDefaults/iCloud KVP) to iCloud Keychain
         // This only runs once - subsequent launches skip if migration already completed
         KeychainManager.shared.migrateFromLegacyStorage()
