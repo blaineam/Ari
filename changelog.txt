@@ -21,9 +21,26 @@ through any model Ari can reach.
   advertise tool_mode: "prompted" so clients can judge reliability rather than
   assume it. External tool names are matched EXACTLY -- unlike the in-app
   parser, no alias or fuzzy correction is applied to a caller's schema.
-* LOCAL API: while enabled, the token is also published to a 0600 file so
-  command-line tools can find it without copy-paste; it is deleted when the
-  API is turned off.
+* LOCAL API: the token is stored as a generic password in the macOS LOGIN
+  keychain (service "ari-local-api"), so command-line clients can read it with
+  `security find-generic-password` -- the same shape Knox already uses for its
+  own key. No plaintext file is written anywhere. The first read by another
+  program raises the standard macOS keychain approval prompt, which is a
+  deliberate per-client consent gate. Provider API keys stay in the separate,
+  app-locked data-protection keychain and are never readable this way.
+* LOCAL API: ARI_LOCAL_API_TOKEN in Ari's launch environment pins the token for
+  automated/CI setups, bypassing the keychain (and persisting nothing).
+* LOCAL API: clients never receive provider credentials. Ari makes the upstream
+  call itself; keys go only into outbound Authorization headers, never into a
+  response, error, or log. Upstream error text is additionally scrubbed of
+  anything credential-shaped before it reaches a caller.
+* LOCAL API: OpenAI conformance -- SSE streaming (stream: true), a usage block
+  (estimated, flagged as such), OpenAI-style error envelopes with type/param/
+  code, and standard tools/tool_calls. Verified against the unmodified official
+  openai Python SDK 2.46.0, including a full tool round-trip.
+* LOCAL API: Ollama-compatible /api/tags and /api/chat for tools that speak
+  Ollama. The stock `ollama` CLI still cannot connect because Ollama has no
+  auth concept; auth is not being dropped for it.
 * CLOUD: chat requests to Anthropic and Gemini now accept an optional
   maxTokens. The API path requests a much larger budget, so long single
   responses are no longer silently truncated at the 4096/8192 chat defaults.

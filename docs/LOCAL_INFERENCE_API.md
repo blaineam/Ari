@@ -8,6 +8,33 @@ reimplementing Ari's provider catalog and key handling.
 Implementation: [`Ari/LocalAPI/LocalInferenceServer.swift`](../Ari/LocalAPI/LocalInferenceServer.swift)
 and [`Ari/LocalAPI/LocalAPIToolProtocol.swift`](../Ari/LocalAPI/LocalAPIToolProtocol.swift).
 
+## Ari makes the calls — clients never receive provider credentials
+
+This is the central point of the design, so it is worth stating precisely.
+
+A client sends a **prompt**. Ari resolves the model, pulls the matching provider
+credential from **its own keychain**, calls the provider, and returns the
+**text**. The provider key never crosses the socket.
+
+Concretely:
+
+- Nothing in `Ari/LocalAPI/` reads, stores, or references a provider API key.
+  Credentials are fetched inside `IntentModelRouter.respond` and handed straight
+  to the provider client.
+- Provider keys are only ever written into an **outbound `Authorization` header**
+  on Ari's own HTTPS request. They are never placed in a response body, an error
+  message, or a log line.
+- `/v1/models` returns catalog metadata (id, provider, display name) — no secrets.
+- As defence in depth, upstream error text is passed through
+  `redactSecrets(_:)`, which strips anything shaped like a credential
+  (`sk-…`, `xai-…`, `AKIA…`, `AIza…`, bearer tokens) before it reaches a client.
+  No provider is known to echo keys; this guards the one channel where upstream
+  bytes reach the caller at all.
+
+So a compromised client can **spend** your credits while the API is enabled. It
+cannot **steal your keys** or use them anywhere else. Revoking access is turning
+the toggle off or regenerating the token — not rotating every provider key.
+
 ## Enabling it
 
 **Settings → Local Inference API → Enable.** It is **off by default** — turning a
@@ -29,24 +56,49 @@ Loopback is deliberately **not** treated as a trust boundary: any local process 
 including a web page issuing a cross-origin form POST — could otherwise drive the
 user's paid API keys and, through a client like Knox, its filesystem tools.
 
-### Token handoff
+### Token handoff — keychain, no file on disk
 
-The token lives in the keychain, but that is the *data-protection* keychain
-(`keychain-access-groups` + synchronizable), which command-line tools cannot
-read. So while the API is **enabled**, Ari also publishes the token to a `0600`
-file — the pattern Jupyter and Docker use — and **deletes it when the API is
-disabled**:
+On macOS the token is stored as a generic password in the **login keychain**:
 
-- Unsandboxed: `~/.ari/local-api-token`
-- Sandboxed (macOS): `~/Library/Containers/<bundle id>/Data/.ari/local-api-token`
+| | |
+|---|---|
+| Service | `ari-local-api` |
+| Account | your macOS short username |
+| Read it | `security find-generic-password -s ari-local-api -w` |
 
-**Trade-off, stated plainly:** a `0600` file is weaker at rest than the keychain —
-readable by any process running as this user, whereas the keychain requires the
-app's entitlement. That is the cost of letting local tools connect without manual
-copy-paste. For the stronger posture, disable the API when not in use (which
-deletes the file) and paste the token from Settings instead.
+This is deliberately a *different* keychain from the one holding provider API
+keys. Provider keys live in the data-protection keychain (`keychain-access-groups`
++ synchronizable), locked to Ari and unreadable by any command-line tool — which
+is exactly right, because nothing outside Ari ever needs them. This token has the
+opposite job: it exists to be handed to another local process, so it lives where
+a client can read it. Knox already reads its own key the same way
+(`knox-anthropic-api`), so no new mechanism was needed.
 
-**Regenerate token** invalidates the old token immediately and republishes.
+Nothing is written to the filesystem.
+
+**Expect a keychain prompt the first time a client reads it.** The item is created
+with the default ACL, so only Ari is pre-trusted; macOS asks the user to approve
+any other program. That prompt is a feature — an explicit, per-client consent
+gate that a plaintext file could never provide. "Always Allow" persists it.
+
+**Regenerate token** in Settings invalidates the old token immediately.
+
+### `ARI_LOCAL_API_TOKEN` (automation / CI)
+
+Setting `ARI_LOCAL_API_TOKEN` in Ari's launch environment pins the token and
+skips the keychain entirely (nothing is persisted):
+
+```sh
+ARI_LOCAL_API_TOKEN="ari-$(openssl rand -hex 32)" open -a Ari
+```
+
+This exists because the keychain handoff is deliberately one-directional. Ari can
+write its own item, but a **sandboxed** app cannot silently adopt an item created
+by another program — the sandbox keychain check denies it even with an allow-all
+ACL — and an external reader needs interactive approval. Neither works unattended.
+
+It is not a weakening of the model: setting it requires control of Ari's launch
+environment, which is strictly more access than reading the token would grant.
 
 ## Endpoints
 
@@ -76,9 +128,27 @@ Ollama, Draw Things, Bedrock).
 
 ### `POST /v1/chat/completions`
 
-OpenAI-shaped. Accepts `model`, `messages`, optional `tools`, optional
-`max_tokens` (default 16384). Returns an OpenAI `chat.completion`, with
-`tool_calls` and `finish_reason: "tool_calls"` when the model invokes a tool.
+OpenAI chat-completions shape. Accepts `model`, `messages`, `tools`, `stream`,
+and `max_tokens` (default 16384); unknown fields are ignored. Returns a
+`chat.completion` with `usage`, `logprobs: null`, and `tool_calls` +
+`finish_reason: "tool_calls"` when the model invokes a tool.
+
+`stream: true` returns **Server-Sent Events** in the `chat.completion.chunk`
+shape, terminated by `data: [DONE]`. Because `IntentModelRouter.respond` produces
+final text only, the answer is emitted as one content delta rather than token by
+token — a valid SSE stream that stock clients consume correctly, just not
+incremental.
+
+Errors use OpenAI's envelope, so SDKs map them to their own typed errors:
+
+```json
+{ "error": { "message": "…", "type": "invalid_request_error",
+             "param": null, "code": "model_not_found" } }
+```
+
+**`usage` is estimated.** Ari's provider clients don't surface upstream token
+counts, so counts are derived from character length (~4 chars/token) and marked
+`"ari_estimated": true`. Don't bill against them.
 
 ```sh
 curl -s http://127.0.0.1:8765/v1/chat/completions \
@@ -131,11 +201,42 @@ On-device models are *reachable* through this API but, as of this writing, canno
 complete a long agentic task. The limits are context window and protocol
 adherence, not the transport.
 
+## Ollama-compatible endpoints
+
+For tools that speak Ollama rather than OpenAI:
+
+- `GET /api/tags` — model list in Ollama's shape. `size`/`digest` are `0`/`""`
+  because Ari does not expose weights; inventing values would be worse than
+  reporting none.
+- `POST /api/chat` — NDJSON when `stream` is true (the Ollama default), a single
+  JSON object when false.
+
+**The stock `ollama` CLI cannot talk to this endpoint.** Ollama has no notion of
+authentication, so `OLLAMA_HOST=127.0.0.1:8765 ollama list` gets a 401. Dropping
+auth to accommodate it would let any local process spend the user's credits, so
+auth stays. Any Ollama *client library* that can set an `Authorization` header
+works fine.
+
+## Verified interoperability
+
+Checked against the unmodified official **`openai` Python SDK 2.46.0** pointed at
+`base_url="http://127.0.0.1:8765/v1"`, with no Ari-specific code:
+
+| Call | Result |
+|---|---|
+| `client.models.list()` | 59 models |
+| `client.chat.completions.create(...)` | text + `usage` |
+| `stream=True` | deltas assembled correctly |
+| `tools=[...]` | `finish_reason="tool_calls"`, parsed `tool_calls` |
+| tool round-trip (`role: "tool"` back in) | final answer incorporating the result |
+| unknown model | raises `NotFoundError` (typed from the error envelope) |
+
 ## Known limitations
 
-- **No streaming.** `IntentModelRouter.respond` returns final text only, so
-  responses are non-streamed. SSE would need a streaming variant of that path.
+- **Streaming is not incremental.** SSE is emitted as a single content delta once
+  the full answer is ready (see above).
 - **No image input** through the endpoint yet, though the underlying router
   supports `imageDataArray`.
+- **`usage` counts are estimates**, not metered values.
 - Connections are closed after each response (no keep-alive), matching
   `LocalHTTPServer`. Clients doing slow, long runs should not pool sockets.

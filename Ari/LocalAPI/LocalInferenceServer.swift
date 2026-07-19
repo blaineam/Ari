@@ -72,71 +72,20 @@ final class LocalInferenceServer: ObservableObject {
     /// The current API token, generating and persisting one on first use.
     @discardableResult
     func ensureToken() -> String {
-        if let existing = KeychainManager.shared.getString(forKey: Self.tokenKeychainKey),
-           !existing.isEmpty {
-            return existing
-        }
+        if let existing = LocalAPITokenStore.read(), !existing.isEmpty { return existing }
         let token = Self.generateToken()
-        _ = KeychainManager.shared.setString(token, forKey: Self.tokenKeychainKey)
+        LocalAPITokenStore.write(token)
         return token
     }
 
-    var currentToken: String? {
-        KeychainManager.shared.getString(forKey: Self.tokenKeychainKey)
-    }
+    var currentToken: String? { LocalAPITokenStore.read() }
 
     /// Replace the token. Any client holding the old one is immediately locked out.
     @discardableResult
     func regenerateToken() -> String {
         let token = Self.generateToken()
-        _ = KeychainManager.shared.setString(token, forKey: Self.tokenKeychainKey)
-        // Keep the handoff file in step, so clients aren't left holding a
-        // token that no longer works with no way to discover the new one.
-        if isRunning { publishTokenFile(token) }
+        LocalAPITokenStore.write(token)
         return token
-    }
-
-    // MARK: - Token handoff file
-    //
-    // The token lives in the keychain, but the keychain here is the
-    // data-protection keychain (keychain-access-groups + synchronizable), which
-    // command-line tools cannot read. Without a handoff the user would have to
-    // copy-paste the token into every client by hand.
-    //
-    // So while the API is ENABLED, Ari also publishes the token to a 0600 file
-    // in the user's home directory — the same pattern Jupyter, Docker and other
-    // local dev servers use. It is written only while the server is enabled and
-    // deleted the moment it is turned off.
-    //
-    // Trade-off, stated plainly: a 0600 file is weaker at rest than the
-    // keychain. It is readable by any process running AS THIS USER, whereas the
-    // keychain requires the app's entitlement. That is the cost of making local
-    // tools work without manual copy-paste. Users who want the stronger posture
-    // can leave this file out of the loop by disabling the API when not in use
-    // (which deletes it) and pasting the token from Settings instead.
-    static var tokenFileURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".ari", isDirectory: true)
-            .appendingPathComponent("local-api-token")
-    }
-
-    private func publishTokenFile(_ token: String) {
-        let url = Self.tokenFileURL
-        do {
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(),
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700]
-            )
-            try Data(token.utf8).write(to: url, options: [.atomic])
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        } catch {
-            lastError = "could not publish token file: \(error.localizedDescription)"
-        }
-    }
-
-    private func removeTokenFile() {
-        try? FileManager.default.removeItem(at: Self.tokenFileURL)
     }
 
     private static func generateToken() -> String {
@@ -171,7 +120,7 @@ final class LocalInferenceServer: ObservableObject {
     func start(port: UInt16? = nil) throws {
         guard !isRunning else { return }
         lastError = nil
-        publishTokenFile(ensureToken())
+        ensureToken()
 
         let stored = UInt16(UserDefaults.standard.integer(forKey: Self.portDefaultsKey))
         let wanted = port ?? (stored == 0 ? Self.defaultPort : stored)
@@ -225,8 +174,6 @@ final class LocalInferenceServer: ObservableObject {
         listener = nil
         isRunning = false
         boundPort = 0
-        // The handoff file exists only while the server does.
-        removeTokenFile()
     }
 
     // MARK: - Request reading
@@ -349,21 +296,32 @@ final class LocalInferenceServer: ObservableObject {
                 "tool_mode_detail": "Tool schemas are rendered into the system prompt and calls are parsed from model text. No Ari backend supports native provider tool-calling. Reliability varies by model.",
             ], on: conn)
 
-        case ("GET", "/v1/models"):
+        case ("GET", "/v1/models"), ("GET", "/models"):
             send(status: 200, json: modelsPayload(), on: conn)
 
-        case ("POST", "/v1/chat/completions"):
+        // Ollama-compatible model list, so tools that speak Ollama can
+        // enumerate Ari's catalog without a special case.
+        case ("GET", "/api/tags"):
+            send(status: 200, json: ollamaTagsPayload(), on: conn)
+
+        case ("POST", "/v1/chat/completions"), ("POST", "/chat/completions"):
             // Require a non-simple content type: another layer that a browser
             // form POST cannot satisfy without a preflight we never answer.
             let ctype = Self.header("Content-Type", in: headerText) ?? ""
             guard ctype.lowercased().contains("application/json") else {
-                send(status: 415, json: ["error": ["message": "Content-Type must be application/json"]], on: conn)
+                sendError(status: 415, message: "Content-Type must be application/json",
+                          type: "invalid_request_error", on: conn)
                 return
             }
-            Task { @MainActor in await self.handleChatCompletion(body: body, conn: conn) }
+            Task { @MainActor in await self.handleChatCompletion(body: body, conn: conn, dialect: .openAI) }
+
+        // Ollama-compatible chat.
+        case ("POST", "/api/chat"):
+            Task { @MainActor in await self.handleChatCompletion(body: body, conn: conn, dialect: .ollama) }
 
         default:
-            send(status: 404, json: ["error": ["message": "no such endpoint: \(method) \(path)"]], on: conn)
+            sendError(status: 404, message: "no such endpoint: \(method) \(path)",
+                      type: "invalid_request_error", code: "unknown_endpoint", on: conn)
         }
     }
 
@@ -383,6 +341,9 @@ final class LocalInferenceServer: ObservableObject {
             [
                 "id": e.id,                       // "<Provider>::<model id>"
                 "object": "model",
+                // OpenAI clients expect `created`; Ari's catalog is static, so
+                // report a stable epoch rather than inventing churn.
+                "created": 0,
                 "owned_by": e.providerRawValue,
                 "display_name": e.displayName,
                 "ari_provider": e.providerRawValue,
@@ -395,26 +356,61 @@ final class LocalInferenceServer: ObservableObject {
         return ["object": "list", "data": data, "tool_mode": "prompted"]
     }
 
-    // MARK: - /v1/chat/completions
+    // MARK: - /api/tags (Ollama-compatible)
 
     @MainActor
-    private func handleChatCompletion(body: Data, conn: NWConnection) async {
+    private func ollamaTagsPayload() -> [String: Any] {
+        let entities = ModelCatalog.entities(from: ModelCatalog.liveSource)
+        let models: [[String: Any]] = entities.map { e in
+            [
+                "name": e.id,
+                "model": e.id,
+                "modified_at": "1970-01-01T00:00:00Z",
+                // Ari does not expose weights, so size/digest are not
+                // meaningful. Report zeros rather than fabricating values.
+                "size": 0,
+                "digest": "",
+                "details": [
+                    "parent_model": "",
+                    "format": "ari",
+                    "family": e.providerRawValue,
+                    "families": [e.providerRawValue],
+                    "parameter_size": "",
+                    "quantization_level": "",
+                ] as [String: Any],
+            ]
+        }
+        return ["models": models]
+    }
+
+    // MARK: - /v1/chat/completions
+
+    /// Which wire dialect the caller is speaking. The engine is identical; only
+    /// the envelope differs.
+    enum ChatDialect { case openAI, ollama }
+
+    @MainActor
+    private func handleChatCompletion(body: Data, conn: NWConnection, dialect: ChatDialect) async {
         guard let root = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
-            send(status: 400, json: ["error": ["message": "body must be a JSON object"]], on: conn)
+            sendError(status: 400, message: "body must be a JSON object",
+                      type: "invalid_request_error", on: conn)
             return
         }
         guard let rawMessages = root["messages"] as? [[String: Any]], !rawMessages.isEmpty else {
-            send(status: 400, json: ["error": ["message": "`messages` is required and must be non-empty"]], on: conn)
+            sendError(status: 400, message: "`messages` is required and must be non-empty",
+                      type: "invalid_request_error", code: "missing_messages", on: conn)
             return
         }
+
+        // Ollama streams by default; OpenAI does not.
+        let wantsStream = (root["stream"] as? Bool) ?? (dialect == .ollama)
 
         // Resolve the requested model against the live catalog.
         let requested = (root["model"] as? String) ?? ""
         guard let resolved = resolveModel(requested) else {
-            send(status: 404, json: ["error": [
-                "message": "unknown model \"\(requested)\". GET /v1/models for the available list.",
-                "type": "model_not_found",
-            ]], on: conn)
+            sendError(status: 404,
+                      message: "unknown model \"\(requested)\". GET /v1/models for the available list.",
+                      type: "invalid_request_error", code: "model_not_found", on: conn)
             return
         }
 
@@ -474,25 +470,133 @@ final class LocalInferenceServer: ObservableObject {
                 }
             }
 
-            let payload: [String: Any] = [
-                "id": "aricmpl-\(UUID().uuidString.prefix(12))",
-                "object": "chat.completion",
-                "created": Int(Date().timeIntervalSince1970),
-                "model": ModelCatalog.entityID(provider: resolved.provider, modelID: resolved.modelID),
-                "tool_mode": "prompted",
-                "choices": [[
-                    "index": 0,
-                    "message": message,
-                    "finish_reason": parsed.calls.isEmpty ? "stop" : "tool_calls",
-                ]],
+            let modelID = ModelCatalog.entityID(provider: resolved.provider, modelID: resolved.modelID)
+            let finish = parsed.calls.isEmpty ? "stop" : "tool_calls"
+            let completionID = "aricmpl-\(UUID().uuidString.prefix(12))"
+            let created = Int(Date().timeIntervalSince1970)
+
+            // Usage. Ari's provider clients don't surface upstream token counts,
+            // so these are ESTIMATES from character length (~4 chars/token) and
+            // are flagged as such. Never present a guess as a metered number.
+            let promptChars = folded.history.reduce(folded.prompt.count) { $0 + $1.content.count }
+            let usage: [String: Any] = [
+                "prompt_tokens": promptChars / 4,
+                "completion_tokens": text.count / 4,
+                "total_tokens": (promptChars + text.count) / 4,
+                "ari_estimated": true,
             ]
-            send(status: 200, json: payload, on: conn)
+
+            switch dialect {
+            case .ollama:
+                sendOllamaChat(modelID: modelID, content: text, streaming: wantsStream,
+                               usage: usage, on: conn)
+            case .openAI:
+                if wantsStream {
+                    sendOpenAIStream(completionID: completionID, created: created, modelID: modelID,
+                                     message: message, finish: finish, usage: usage, on: conn)
+                } else {
+                    send(status: 200, json: [
+                        "id": completionID,
+                        "object": "chat.completion",
+                        "created": created,
+                        "model": modelID,
+                        "tool_mode": "prompted",
+                        "usage": usage,
+                        "choices": [[
+                            "index": 0,
+                            "message": message,
+                            "logprobs": NSNull(),
+                            "finish_reason": finish,
+                        ]],
+                    ], on: conn)
+                }
+            }
 
         } catch {
-            send(status: 502, json: ["error": [
-                "message": error.localizedDescription,
-                "type": "upstream_error",
-            ]], on: conn)
+            sendError(status: 502, message: error.localizedDescription,
+                      type: "upstream_error", on: conn)
+        }
+    }
+
+    // MARK: - Streaming envelopes
+
+    /// Server-sent events in OpenAI's `chat.completion.chunk` shape.
+    ///
+    /// `IntentModelRouter.respond` returns final text only, so there is no
+    /// incremental source to relay — the whole answer is emitted as one content
+    /// delta followed by a terminating chunk and `[DONE]`. That is a valid SSE
+    /// stream and unmodified OpenAI clients consume it correctly; it simply
+    /// arrives all at once rather than token by token.
+    @MainActor
+    private func sendOpenAIStream(
+        completionID: String, created: Int, modelID: String,
+        message: [String: Any], finish: String, usage: [String: Any],
+        on conn: NWConnection
+    ) {
+        func chunk(_ delta: [String: Any], finish: Any) -> String {
+            let obj: [String: Any] = [
+                "id": completionID,
+                "object": "chat.completion.chunk",
+                "created": created,
+                "model": modelID,
+                "choices": [["index": 0, "delta": delta, "finish_reason": finish]],
+            ]
+            let data = (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{}".utf8)
+            return "data: \(String(decoding: data, as: UTF8.self))\n\n"
+        }
+
+        var body = chunk(["role": "assistant"], finish: NSNull())
+        if let content = message["content"] as? String, !content.isEmpty {
+            body += chunk(["content": content], finish: NSNull())
+        }
+        if let toolCalls = message["tool_calls"] {
+            body += chunk(["tool_calls": toolCalls], finish: NSNull())
+        }
+        body += chunk([:], finish: finish)
+        // Optional per OpenAI's stream_options; harmless to always include.
+        if let usageData = try? JSONSerialization.data(withJSONObject: [
+            "id": completionID, "object": "chat.completion.chunk", "created": created,
+            "model": modelID, "choices": [], "usage": usage,
+        ]) {
+            body += "data: \(String(decoding: usageData, as: UTF8.self))\n\n"
+        }
+        body += "data: [DONE]\n\n"
+
+        sendRaw(status: 200, contentType: "text/event-stream; charset=utf-8",
+                body: Data(body.utf8), on: conn)
+    }
+
+    /// Ollama's `/api/chat` envelope — NDJSON when streaming, one object when not.
+    @MainActor
+    private func sendOllamaChat(
+        modelID: String, content: String, streaming: Bool,
+        usage: [String: Any], on conn: NWConnection
+    ) {
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        func obj(_ msg: String, done: Bool) -> [String: Any] {
+            var o: [String: Any] = [
+                "model": modelID,
+                "created_at": stamp,
+                "message": ["role": "assistant", "content": msg],
+                "done": done,
+            ]
+            if done {
+                o["done_reason"] = "stop"
+                o["prompt_eval_count"] = usage["prompt_tokens"] ?? 0
+                o["eval_count"] = usage["completion_tokens"] ?? 0
+            }
+            return o
+        }
+        func line(_ o: [String: Any]) -> String {
+            let d = (try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8)
+            return String(decoding: d, as: UTF8.self) + "\n"
+        }
+        if streaming {
+            let body = line(obj(content, done: false)) + line(obj("", done: true))
+            sendRaw(status: 200, contentType: "application/x-ndjson",
+                    body: Data(body.utf8), on: conn)
+        } else {
+            send(status: 200, json: obj(content, done: true), on: conn)
         }
     }
 
@@ -610,13 +714,24 @@ final class LocalInferenceServer: ObservableObject {
     ) {
         let body = (try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted]))
             ?? Data("{\"error\":{\"message\":\"response encoding failed\"}}".utf8)
+        sendRaw(status: status, contentType: "application/json; charset=utf-8",
+                body: body, on: conn, extraHeaders: extraHeaders)
+    }
+
+    private nonisolated func sendRaw(
+        status: Int,
+        contentType: String,
+        body: Data,
+        on conn: NWConnection,
+        extraHeaders: [String: String] = [:]
+    ) {
         let reason = ["200": "OK", "400": "Bad Request", "401": "Unauthorized",
                       "403": "Forbidden", "404": "Not Found", "413": "Payload Too Large",
                       "415": "Unsupported Media Type", "500": "Internal Server Error",
                       "502": "Bad Gateway"][String(status)] ?? "OK"
         var headers = """
         HTTP/1.1 \(status) \(reason)\r
-        Content-Type: application/json; charset=utf-8\r
+        Content-Type: \(contentType)\r
         Content-Length: \(body.count)\r
         Cache-Control: no-store\r
         Connection: close\r
@@ -628,5 +743,162 @@ final class LocalInferenceServer: ObservableObject {
         var out = Data(headers.utf8)
         out.append(body)
         conn.send(content: out, completion: .contentProcessed { _ in conn.cancel() })
+    }
+
+    /// OpenAI-style error envelope: { error: { message, type, param, code } }.
+    private nonisolated func sendError(
+        status: Int,
+        message: String,
+        type: String,
+        code: String? = nil,
+        on conn: NWConnection,
+        extraHeaders: [String: String] = [:]
+    ) {
+        send(status: status, json: ["error": [
+            "message": Self.redactSecrets(message),
+            "type": type,
+            "param": NSNull(),
+            "code": code as Any? ?? NSNull(),
+        ]], on: conn, extraHeaders: extraHeaders)
+    }
+
+    /// Defence in depth for the one place upstream text crosses back to a
+    /// client: provider error bodies. No provider is known to echo credentials,
+    /// and Ari never puts a key in an error itself — but an error string is the
+    /// only channel where upstream bytes reach the caller, so scrub anything
+    /// shaped like a credential before it leaves the process.
+    nonisolated static func redactSecrets(_ text: String) -> String {
+        var out = text
+        let patterns = [
+            "sk-[A-Za-z0-9_\\-]{16,}",          // OpenAI / Anthropic style
+            "xai-[A-Za-z0-9_\\-]{16,}",         // xAI
+            "AKIA[0-9A-Z]{16}",                 // AWS access key id
+            "AIza[0-9A-Za-z_\\-]{30,}",         // Google
+            "ari-[0-9a-f]{64}",                 // this API's own token
+            "(?i)bearer\\s+[A-Za-z0-9._\\-]{16,}",
+        ]
+        for p in patterns {
+            guard let re = try? NSRegularExpression(pattern: p) else { continue }
+            out = re.stringByReplacingMatches(
+                in: out,
+                range: NSRange(out.startIndex..., in: out),
+                withTemplate: "«redacted»"
+            )
+        }
+        return out
+    }
+}
+
+// MARK: - Token storage
+
+/// Where the local-API token lives.
+///
+/// On macOS this deliberately uses the **file-based login keychain**, not the
+/// data-protection keychain that `KeychainManager` uses for provider API keys.
+///
+/// Why the difference: provider keys should be as locked down as possible, and
+/// nothing outside Ari ever needs them. This token is the opposite — its whole
+/// job is to be handed to another local process (Knox, a script, an editor), so
+/// it has to live somewhere a command-line client can read. The data-protection
+/// keychain (which `keychain-access-groups` + `kSecAttrSynchronizable` select)
+/// is unreadable by CLI tools, which is exactly why an earlier iteration of this
+/// had to fall back to a plaintext file. A login-keychain generic password
+/// removes that file entirely: it is encrypted at rest, unlocked with the login
+/// keychain, and readable via
+///
+///     security find-generic-password -s ari-local-api -w
+///
+/// This is the same shape Knox already uses for its own Anthropic key
+/// (`knox-anthropic-api`), so clients need no new mechanism.
+///
+/// ACCESS CONTROL: the item is created with the default ACL, so only Ari is
+/// pre-trusted. The first time a different program (e.g. `security` on behalf of
+/// Knox) reads it, macOS prompts the user to allow access. That prompt is the
+/// feature — it is an explicit, per-client consent gate that a 0600 file could
+/// never provide. "Always Allow" persists the grant.
+///
+/// NOTE: this stores only Ari's OWN endpoint token. No provider API key is ever
+/// written here, returned by the API, or otherwise exposed to a client.
+enum LocalAPITokenStore {
+
+    /// Keychain service name. Clients look this up by name.
+    static let service = "ari-local-api"
+
+    static var account: String {
+        #if os(macOS)
+        return NSUserName()
+        #else
+        return "ari"
+        #endif
+    }
+
+    private static func baseQuery() -> [String: Any] {
+        var q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        #if os(macOS)
+        // Force the legacy file-based login keychain — the whole point, since
+        // the data-protection keychain is invisible to command-line clients.
+        q[kSecUseDataProtectionKeychain as String] = false
+        #endif
+        return q
+    }
+
+    /// Developer / CI override: `ARI_LOCAL_API_TOKEN` in Ari's environment wins
+    /// over the keychain, and nothing is persisted.
+    ///
+    /// This exists because the keychain handoff is deliberately one-directional:
+    /// Ari can write its own item, but a *sandboxed* app cannot silently adopt
+    /// one created by another program (the sandbox keychain check denies it even
+    /// with an allow-all ACL), and an external reader needs a one-time user
+    /// approval. Neither is workable for an automated or headless setup, so the
+    /// launcher can pin the token instead — the same escape hatch Jupyter and
+    /// other local servers provide.
+    ///
+    /// Not a weakening of the model: setting this requires control of Ari's
+    /// launch environment, which is strictly more access than reading the token.
+    static var environmentOverride: String? {
+        let v = ProcessInfo.processInfo.environment["ARI_LOCAL_API_TOKEN"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (v?.isEmpty == false) ? v : nil
+    }
+
+    static func read() -> String? {
+        if let override = environmentOverride { return override }
+        var q = baseQuery()
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let token = String(data: data, encoding: .utf8)
+        else { return nil }
+        return token
+    }
+
+    @discardableResult
+    static func write(_ token: String) -> Bool {
+        // An environment-pinned token is authoritative and intentionally not
+        // persisted — don't touch the keychain behind the operator's back.
+        if environmentOverride != nil { return true }
+        delete()
+        var q = baseQuery()
+        q[kSecValueData as String] = Data(token.utf8)
+        q[kSecAttrLabel as String] = "Ari Local Inference API token"
+        q[kSecAttrDescription as String] = "Bearer token for Ari's loopback inference API"
+        #if os(macOS)
+        // Available whenever the login keychain is unlocked.
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        #else
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        #endif
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+    }
+
+    @discardableResult
+    static func delete() -> Bool {
+        SecItemDelete(baseQuery() as CFDictionary) == errSecSuccess
     }
 }
