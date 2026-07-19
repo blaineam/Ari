@@ -1,29 +1,46 @@
-#!/usr/bin/env zsh
-# Capture Ari Helper iOS + watchOS screenshots via the no-MLX AriScreenshots
-# target (iPhone) and the AriWatch app's own screenshot mode (watch).
+#!/usr/bin/env bash
+# Capture Ari Helper iOS + watchOS App Store screenshots.
+#
+# iPhone + iPad run through the shared, status-bar-guarded capture library
+# (_shared/screenshots/capture-lib.sh): it sweeps every OTHER third-party app
+# off the shared simulator before install, relaunches the target if a
+# "back to <App>" breadcrumb is detected, and OCRs the top strip so a
+# contaminated frame FAILS the run instead of shipping. (An "◀ Enter Space"
+# breadcrumb reached the live iPhone + iPad hero shots before this existed.)
 #
 # The AriScreenshots target excludes MLX (which can't build for the iOS
-# simulator here) and renders the real UI with fictional demo data driven by
-# `-AriScreenshotMode 1 -AriScreenshotScene <scene>`. Output PNGs land in
-# screenshots/<DEVICE_KEY>/NN-<scene>.png ready for Monkr framing.
+# simulator here) and renders the real UI with fictional demo data. Demo mode
+# is switched on via seeded UserDefaults — AriScreenshotMode (Bool) and
+# AriScreenshotScene (String) both fall back to UserDefaults.standard — so the
+# shared cap_seed/cap_launch/cap_screenshot helpers drive it directly.
+#
+# Output: screenshots/<DEVICE_KEY>/NN-<scene>.png ready for Monkr framing via
+# ../../_shared/update-screenshots.sh (see .local-screenshots.conf).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Shared capture helpers — used here for status-bar hygiene: these simulators
-# are shared with ~20 other apps, and an app left running can stamp a
-# "back to <App>" breadcrumb into our status bar. See capture-lib.sh.
-source "$(cd "$(dirname "$0")/../../../_shared/screenshots" && pwd)/capture-lib.sh"
+# shellcheck disable=SC1091
+source "../../_shared/screenshots/capture-lib.sh"
 
-DEVICE_NAME="${DEVICE_NAME:-iPhone 17 Pro Max}"
-DEVICE_KEY="${DEVICE_KEY:-iphone-6.9}"
 BUNDLE_ID="com.blaineam.Ari"
-DD=".build-screenshots-iphone"
-OUT="screenshots/$DEVICE_KEY"
-# App Store order (image/vision require demo assets in Assets.xcassets).
+SCHEME="AriScreenshots"
+PROJECT="Ari.xcodeproj"
+# iPadOS prints the FOREGROUND app's own name in the status bar; name it so the
+# guard treats only OTHER apps' names as leaks.
+export CAP_APP_NAME="Ari"
+
+# ASC display order — verified against the LIVE 5.8.1 listing (01 chat,
+# 02 model-management, …). image/vision require demo assets in Assets.xcassets.
 SCENES=(chat model-management sidebar api-settings image vision)
 
-# Mute the Mac during capture (sim chimes / any stray audio from scene
-# renders) and ALWAYS restore the previous volume, even on failure.
+# device name | output key
+DEVICES=(
+  "iPhone 17 Pro Max:iphone-6.9"
+  "iPad Pro 13-inch (M4):ipad-13"
+)
+
+# Mute the Mac during capture (sim chimes / stray audio from scene renders) and
+# ALWAYS restore the previous volume, even on failure.
 SAVED_VOLUME=$(osascript -e 'output volume of (get volume settings)' 2>/dev/null || echo "")
 restore_volume() {
   [[ -n "$SAVED_VOLUME" ]] && osascript -e "set volume output volume $SAVED_VOLUME" 2>/dev/null || true
@@ -31,48 +48,67 @@ restore_volume() {
 trap restore_volume EXIT
 [[ -n "$SAVED_VOLUME" ]] && osascript -e 'set volume output volume 0' 2>/dev/null || true
 
-UDID=$(xcrun simctl list devices available | grep -F "$DEVICE_NAME (" | head -1 | grep -oE "[0-9A-F-]{36}")
-[[ -z "$UDID" ]] && { echo "No available '$DEVICE_NAME' simulator"; exit 1; }
-echo "• Simulator: $DEVICE_NAME ($UDID)"
-
+# Build the no-MLX AriScreenshots target once; the sim binary is universal and
+# installs on both the iPhone and iPad simulators.
+DD=".build-screenshots-iphone"
 echo "• Building AriScreenshots (no-MLX) for iphonesimulator…"
-xcodebuild -project Ari.xcodeproj -scheme AriScreenshots -sdk iphonesimulator \
-  -destination "platform=iOS Simulator,id=$UDID" -configuration Debug \
-  -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO build >/dev/null
+mkdir -p "$DD"
+xcodebuild -project "$PROJECT" -scheme "$SCHEME" -sdk iphonesimulator \
+  -destination "generic/platform=iOS Simulator" -configuration Debug \
+  -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO build >"$DD/build.log" 2>&1 || {
+    echo "  build failed; tail of log:"; tail -40 "$DD/build.log"; exit 1; }
 APP=$(find "$DD/Build/Products" -name "AriScreenshots.app" -maxdepth 3 | head -1)
+[[ -z "$APP" ]] && { echo "AriScreenshots.app not found after build"; exit 1; }
 
 # Strip the bundled multi-GB local model from the install candidate — the
 # screenshot scenes never run inference and the copy/install otherwise takes
 # minutes (see screenshot-constraints memory).
-for model_dir in "$APP"/*gemma*(N) "$APP"/Models(N) "$APP"/*.gguf(N); do
-  [[ -e "$model_dir" ]] && { echo "  – stripping $(basename "$model_dir") from .app"; rm -rf "$model_dir"; }
-done
+find "$APP" -maxdepth 1 \( -iname '*gemma*' -o -name 'Models' -o -name '*.gguf' \) -print0 2>/dev/null \
+  | while IFS= read -r -d '' model_dir; do
+      echo "  – stripping $(basename "$model_dir") from .app"; rm -rf "$model_dir"
+    done
 
-xcrun simctl boot "$UDID" 2>/dev/null || true
-xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
-xcrun simctl install "$UDID" "$APP"
-cap_clean_statusbar "$UDID"
+for entry in "${DEVICES[@]}"; do
+  DEVICE_NAME="${entry%%:*}"
+  DEVICE_KEY="${entry##*:}"
+  OUT="screenshots/$DEVICE_KEY"
+  echo ""
+  echo "• $DEVICE_NAME → $OUT"
+  UDID=$(cap_resolve_udid "$DEVICE_NAME")
+  cap_boot "$UDID"
+  # Pin Light appearance so the set is coherent across devices (the shared
+  # simulators can carry different Light/Dark settings; the listing is Light).
+  xcrun simctl ui "$UDID" appearance light >/dev/null 2>&1 || true
+  # Sweep foreign apps (breadcrumb source) + pin the App-Store-clean status bar.
+  cap_clean_statusbar "$UDID" "$BUNDLE_ID"
 
-mkdir -p "$OUT"; rm -f "$OUT"/*.png 2>/dev/null || true
-i=1
-for scene in "${SCENES[@]}"; do
-  xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
-  xcrun simctl launch "$UDID" "$BUNDLE_ID" -AriScreenshotMode 1 -AriScreenshotScene "$scene" >/dev/null 2>&1
-  sleep 4
-  printf -v n "%02d" "$i"
-  xcrun simctl io "$UDID" screenshot "$OUT/$n-$scene.png" >/dev/null 2>&1
-  cap_verify_statusbar "$OUT/$n-$scene.png" || { echo "  ✗ $n-$scene.png rejected — status bar leak" >&2; exit 1; }
-  echo "  ✓ $n-$scene.png"
-  i=$((i+1))
+  xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+  xcrun simctl uninstall "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
+  xcrun simctl install "$UDID" "$APP"
+
+  # Demo mode on; scene selected per-shot below.
+  cap_seed_bool "$UDID" "$BUNDLE_ID" AriScreenshotMode true
+
+  rm -rf "$OUT"; mkdir -p "$OUT"
+  i=1
+  for scene in "${SCENES[@]}"; do
+    cap_seed "$UDID" "$BUNDLE_ID" AriScreenshotScene "$scene" >/dev/null
+    cap_launch "$UDID" "$BUNDLE_ID"
+    printf -v n "%02d" "$i"
+    cap_screenshot "$UDID" "$OUT/$n-$scene.png"
+    i=$((i+1))
+  done
+  cap_teardown "$UDID" "$BUNDLE_ID"
+  echo "• Done → $OUT"
 done
-xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
-echo "• Done → $OUT"
 
 # ---------------------------------------------------------------------------
 # Apple Watch leg (watch-46mm): the AriWatch app has its own screenshot mode
 # (WatchSessionClient.isScreenshotMode) with canned, fictional demo chats —
 # no WCSession, no speech. Raw PNGs land in screenshots/watch-46mm/ for the
-# Ari-watch.monkr frame (416x496 → APP_WATCH_SERIES_10).
+# Ari-watch.monkr frame (416x496 → APP_WATCH_SERIES_10). watchOS has no
+# "back to <App>" breadcrumb and a different status bar, so the iOS OCR guard
+# does not apply here.
 # ---------------------------------------------------------------------------
 WATCH_DEVICE_NAME="${WATCH_DEVICE_NAME:-Apple Watch Series 11 (46mm)}"
 WATCH_KEY="watch-46mm"
@@ -95,9 +131,6 @@ WATCH_APP=$(find "$WATCH_DD/Build/Products" -name "AriWatch.app" -maxdepth 3 | h
 xcrun simctl boot "$WUDID" 2>/dev/null || true
 xcrun simctl bootstatus "$WUDID" -b >/dev/null 2>&1 || true
 xcrun simctl install "$WUDID" "$WATCH_APP"
-# Watch: sweep foreign apps (same breadcrumb risk) but keep the watch-specific
-# override — the watch status bar has no cellular/wifi affordances to pin.
-cap_terminate_foreign "$WUDID"
 xcrun simctl status_bar "$WUDID" override --time "9:41" 2>/dev/null || true
 
 mkdir -p "$WATCH_OUT"; rm -f "$WATCH_OUT"/*.png 2>/dev/null || true
