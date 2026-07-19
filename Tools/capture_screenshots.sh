@@ -9,6 +9,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Shared capture helpers — used here for status-bar hygiene: these simulators
+# are shared with ~20 other apps, and an app left running can stamp a
+# "back to <App>" breadcrumb into our status bar. See capture-lib.sh.
+source "$(cd "$(dirname "$0")/../../../_shared/screenshots" && pwd)/capture-lib.sh"
+
 DEVICE_NAME="${DEVICE_NAME:-iPhone 17 Pro Max}"
 DEVICE_KEY="${DEVICE_KEY:-iphone-6.9}"
 BUNDLE_ID="com.blaineam.Ari"
@@ -46,8 +51,7 @@ done
 xcrun simctl boot "$UDID" 2>/dev/null || true
 xcrun simctl bootstatus "$UDID" -b >/dev/null 2>&1 || true
 xcrun simctl install "$UDID" "$APP"
-xcrun simctl status_bar "$UDID" override --time "9:41" \
-  --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 2>/dev/null || true
+cap_clean_statusbar "$UDID"
 
 mkdir -p "$OUT"; rm -f "$OUT"/*.png 2>/dev/null || true
 i=1
@@ -57,6 +61,7 @@ for scene in "${SCENES[@]}"; do
   sleep 4
   printf -v n "%02d" "$i"
   xcrun simctl io "$UDID" screenshot "$OUT/$n-$scene.png" >/dev/null 2>&1
+  cap_verify_statusbar "$OUT/$n-$scene.png" || { echo "  ✗ $n-$scene.png rejected — status bar leak" >&2; exit 1; }
   echo "  ✓ $n-$scene.png"
   i=$((i+1))
 done
@@ -90,6 +95,9 @@ WATCH_APP=$(find "$WATCH_DD/Build/Products" -name "AriWatch.app" -maxdepth 3 | h
 xcrun simctl boot "$WUDID" 2>/dev/null || true
 xcrun simctl bootstatus "$WUDID" -b >/dev/null 2>&1 || true
 xcrun simctl install "$WUDID" "$WATCH_APP"
+# Watch: sweep foreign apps (same breadcrumb risk) but keep the watch-specific
+# override — the watch status bar has no cellular/wifi affordances to pin.
+cap_terminate_foreign "$WUDID"
 xcrun simctl status_bar "$WUDID" override --time "9:41" 2>/dev/null || true
 
 mkdir -p "$WATCH_OUT"; rm -f "$WATCH_OUT"/*.png 2>/dev/null || true
