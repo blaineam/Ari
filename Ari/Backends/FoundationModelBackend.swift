@@ -7,13 +7,21 @@
 //  LanguageModelSession rebuilt from the conversation transcript, and
 //  converts the framework's cumulative streaming snapshots into deltas.
 //
-//  Image attachments: the OS 26 SDK has no image-input API, so attachments are
-//  described on-device with the Vision framework and folded into the prompt as
-//  text. See VisionImageContext.swift and docs/APPLE_INTELLIGENCE_VISION.md for
-//  the verification trail and the OS 27 migration path.
+//  Image attachments take one of two paths, chosen at runtime:
+//
+//    * NATIVE (OS 27 SDK + a model reporting `.vision`): the image itself is
+//      handed to the model via `Attachment`, so it reasons over pixels.
+//    * VISION-ASSISTED (OS 26, or a model without `.vision`): the image is
+//      described on-device with the Vision framework and folded into the
+//      prompt as text.
+//
+//  Both stay entirely on device. See docs/APPLE_INTELLIGENCE_VISION.md for the
+//  measured token costs and the verification trail.
 //
 
 import Foundation
+import CoreGraphics
+import ImageIO
 
 #if canImport(FoundationModels)
 import FoundationModels
@@ -33,15 +41,30 @@ final class FoundationModelBackend: ChatModelBackend {
         self.imageContextBuilder = imageContextBuilder
     }
 
-    /// The OS 26 FoundationModels SDK has no image-input API: `Transcript.Segment`
-    /// exposes only `.text` and `.structure`, and there is no `Attachment` type.
-    /// (Native multimodal prompting — `Attachment` / `ImageAttachmentContent` /
-    /// `Transcript.Segment.attachment(_:)` — is iOS/macOS 27.0 and later.)
+    /// Whether the system model can consume the pixels directly.
     ///
-    /// So images are described on-device with Vision and passed as text. When
-    /// Ari adopts the OS 27 SDK this becomes a runtime check that reports
-    /// `.native` on 27+ and `.visionAssisted` on 26.
-    var imageSupport: ChatBackendImageSupport { .visionAssisted }
+    /// Three independent conditions must all hold, and each can fail on its
+    /// own, so this is a runtime query rather than a constant:
+    ///
+    ///   1. The app must be *compiled* against an SDK that has `Attachment`.
+    ///      `canImport(_version:)` discriminates: the FoundationModels module
+    ///      is 1.5.2 in the OS 26 SDK and 2.0.59 in the OS 27 SDK.
+    ///   2. The device must be *running* OS 27 or later.
+    ///   3. The model must actually report the `.vision` capability. Apple
+    ///      exposes this explicitly (`SystemLanguageModel.capabilities`), so
+    ///      there is no need to infer it from the OS version — and inferring
+    ///      it would be wrong, since capabilities can differ by device.
+    ///
+    /// Anything short of all three degrades to the Vision-assisted path, which
+    /// still works and is still fully on-device.
+    var imageSupport: ChatBackendImageSupport {
+        #if canImport(FoundationModels, _version: 2.0)
+        if #available(iOS 27.0, macOS 27.0, visionOS 27.0, *) {
+            if model.capabilities.contains(.vision) { return .native }
+        }
+        #endif
+        return .visionAssisted
+    }
 
     var availability: ChatBackendAvailability {
         switch model.availability {
@@ -85,20 +108,40 @@ final class FoundationModelBackend: ChatModelBackend {
                         throw ChatBackendError.unavailable(.other("Apple Intelligence is unavailable."))
                     }
 
-                    // Describe attached images on-device with Vision and fold
-                    // the description into the prompt. See VisionImageContext.swift
-                    // for why this is text rather than a native attachment.
-                    let composedPrompt = await self.composePrompt(prompt, images: images)
-
                     let session = Self.makeSession(
                         history: history,
                         instructions: instructions ?? AriPersona.instructions
                     )
 
+                    // Native attachments when the model can see pixels;
+                    // otherwise describe the images with Vision and send text.
+                    let stream: LanguageModelSession.ResponseStream<String>
+                    #if canImport(FoundationModels, _version: 2.0)
+                    if #available(iOS 27.0, macOS 27.0, visionOS 27.0, *),
+                       self.imageSupport == .native,
+                       case let attachments = await self.attachableImages(images),
+                       !attachments.isEmpty {
+                        stream = session.streamResponse {
+                            prompt
+                            for attachment in attachments {
+                                Attachment(attachment.image, orientation: attachment.orientation)
+                            }
+                        }
+                    } else {
+                        stream = session.streamResponse(
+                            to: await self.composePrompt(prompt, images: images)
+                        )
+                    }
+                    #else
+                    stream = session.streamResponse(
+                        to: await self.composePrompt(prompt, images: images)
+                    )
+                    #endif
+
                     // streamResponse yields cumulative snapshots of the
                     // response so far; convert them into deltas.
                     var previous = ""
-                    for try await snapshot in session.streamResponse(to: composedPrompt) {
+                    for try await snapshot in stream {
                         let current = snapshot.content
                         if current.hasPrefix(previous) {
                             let delta = String(current.dropFirst(previous.count))
@@ -122,12 +165,66 @@ final class FoundationModelBackend: ChatModelBackend {
         }
     }
 
-    // MARK: - Image preprocessing
+    // MARK: - Native image attachments (OS 27+)
+
+    #if canImport(FoundationModels, _version: 2.0)
+
+    /// A decoded attachment plus the EXIF orientation it should be displayed
+    /// at. Passing orientation matters: the framework transforms the image
+    /// before handing it to the model, and a sideways photo reads as a
+    /// sideways scene.
+    @available(iOS 27.0, macOS 27.0, visionOS 27.0, *)
+    struct AttachableImage {
+        let image: CGImage
+        let orientation: CGImagePropertyOrientation?
+    }
+
+    /// Decode attached JPEG data into images the model can consume, capped so
+    /// attachments cannot crowd out the conversation.
+    ///
+    /// Measured on macOS 27.0 (see docs/APPLE_INTELLIGENCE_VISION.md): the
+    /// framework downscales internally, so one image costs a *bounded*
+    /// ~147–195 tokens no matter its resolution — a 4032x3024 photo costs the
+    /// same as a 1024x1024 one — and cost is exactly linear in count. That
+    /// makes a simple count cap the right control, unlike the OCR path where
+    /// the text is unbounded.
+    @available(iOS 27.0, macOS 27.0, visionOS 27.0, *)
+    func attachableImages(_ images: [Data]) async -> [AttachableImage] {
+        guard !images.isEmpty else { return [] }
+        return images.prefix(Self.maxNativeAttachments).compactMap(Self.decode(_:))
+    }
+
+    /// Upper bound on images per turn. At the measured ~195 tokens each this
+    /// is ~1,560 tokens of the 8,192-token window, leaving ample room for
+    /// instructions, history and the response.
+    static let maxNativeAttachments = 8
+
+    /// Decode JPEG data to a `CGImage`, preserving any EXIF orientation.
+    @available(iOS 27.0, macOS 27.0, visionOS 27.0, *)
+    static func decode(_ data: Data) -> AttachableImage? {
+        guard !data.isEmpty,
+              let source = CGImageSourceCreateWithData(
+                  data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary
+              ),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+        var orientation: CGImagePropertyOrientation?
+        if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+           let raw = props[kCGImagePropertyOrientation] as? UInt32 {
+            orientation = CGImagePropertyOrientation(rawValue: raw)
+        }
+        return AttachableImage(image: image, orientation: orientation)
+    }
+
+    #endif
+
+    // MARK: - Image preprocessing (Vision-assisted fallback)
 
     /// Run Vision over `images` and prepend the resulting descriptions to the
     /// user's prompt. Returns `prompt` unchanged when there are no images.
     ///
-    /// The system model has a 4,096-token window shared between input and
+    /// The system model has a small window shared between input and
     /// output, so the description is budgeted rather than dumped in wholesale.
     /// On 26.4+ the allowance is derived from the real tokenizer and the
     /// model's actual remaining window; on 26.0–26.3 the static character
@@ -151,8 +248,9 @@ final class FoundationModelBackend: ChatModelBackend {
         )
     }
 
-    /// Reserve of the 4,096-token window left free for instructions, prior
-    /// turns and the model's own response.
+    /// Reserve of the context window (read at runtime from `contextSize` —
+    /// measured 4,096 on OS 26, 8,192 on OS 27) left free for instructions,
+    /// prior turns and the model's own response.
     static let reservedTokenBudget = 2_600
 
     /// How many characters of Vision context we can afford, given how many
@@ -200,15 +298,20 @@ final class FoundationModelBackend: ChatModelBackend {
             toolDefinitions: []
         )))
         for message in history {
-            // Prior turns are not re-analyzed with Vision — that would mean
-            // re-running OCR over the whole conversation on every send. Instead
-            // the turn is annotated so a follow-up like "what about the second
-            // one?" still has a referent, and the model knows the detail is no
-            // longer in context.
+            // Prior turns' images are not re-sent: re-attaching every past
+            // image would grow the prompt without bound, and on the fallback
+            // path would mean re-running OCR over the whole conversation on
+            // every send. The turn is annotated instead, so a follow-up like
+            // "what about the second one?" still has a referent and the model
+            // knows that detail is no longer in front of it.
+            //
+            // Wording is deliberately neutral about *how* the image was
+            // conveyed, since that differs between the native and
+            // Vision-assisted paths.
             var content = message.content
             if message.role == .user, !message.images.isEmpty {
                 let count = message.images.count
-                content += "\n\n(This turn included \(count) attached image\(count == 1 ? "" : "s"), described earlier in the conversation.)"
+                content += "\n\n(This turn included \(count) attached image\(count == 1 ? "" : "s"), no longer available in full detail.)"
             }
             let segments: [Transcript.Segment] = [.text(Transcript.TextSegment(content: content))]
             switch message.role {
