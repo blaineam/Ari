@@ -1,8 +1,27 @@
 Ari Changelog
 =============
 
-v5.9.0 (unreleased)
+Unreleased
 --------------------
+Image attachments now work with Apple Intelligence, handled entirely
+on-device.
+* APPLE INTELLIGENCE: you can now attach images when the Apple Intelligence
+  provider is selected. Apple's on-device foundation model cannot accept
+  images in the current OS 26 SDK, so Ari analyzes each attachment on-device
+  with the Vision framework — extracting document structure, text, tables,
+  lists, barcodes and subject matter — and passes that description to the
+  model. Nothing leaves the device.
+* APPLE INTELLIGENCE: the reduced capability is stated plainly in the chat
+  attachment strip and in Settings, so image support is never oversold. For
+  full image understanding, choose a cloud vision model.
+* APPLE INTELLIGENCE: the Vision description is budgeted against the model's
+  real 4,096-token context window (measured with the system tokenizer on
+  iOS/macOS 26.4+), so a text-dense screenshot can no longer crowd out the
+  conversation or the response.
+* APPLE INTELLIGENCE: attachments are no longer silently discarded when Ari
+  falls back to the local engine because Apple Intelligence is unavailable —
+  the fallback receives the same on-device image description.
+
 A loopback inference API, so developer tools on your device can run prompts
 through any model Ari can reach.
 * LOCAL API: new opt-in HTTP endpoint on 127.0.0.1 (Settings -> Local

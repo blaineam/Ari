@@ -5500,6 +5500,18 @@ struct ChatView: View {
                             .foregroundColor(.secondary)
                     }
                     .padding(.horizontal)
+                } else if let note = appleIntelligenceImageNote {
+                    // Vision-assisted, not native: say so up front rather than
+                    // letting the user assume the model saw the picture.
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .foregroundColor(.purple)
+                        Text(note)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal)
                 }
             } else {
                 HStack {
@@ -5543,6 +5555,18 @@ struct ChatView: View {
                         Text("Current model doesn't support images")
                             .font(.caption)
                             .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal)
+                } else if let note = appleIntelligenceImageNote {
+                    // Vision-assisted, not native: say so up front rather than
+                    // letting the user assume the model saw the picture.
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .foregroundColor(.purple)
+                        Text(note)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal)
                 }
@@ -5616,6 +5640,18 @@ struct ChatView: View {
                             .foregroundColor(.secondary)
                     }
                     .padding(.horizontal)
+                } else if let note = appleIntelligenceImageNote {
+                    // Vision-assisted, not native: say so up front rather than
+                    // letting the user assume the model saw the picture.
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .foregroundColor(.purple)
+                        Text(note)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.horizontal)
                 }
             } else {
                 HStack {
@@ -5659,6 +5695,18 @@ struct ChatView: View {
                         Text("Current model doesn't support images")
                             .font(.caption)
                             .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal)
+                } else if let note = appleIntelligenceImageNote {
+                    // Vision-assisted, not native: say so up front rather than
+                    // letting the user assume the model saw the picture.
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .foregroundColor(.purple)
+                        Text(note)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.horizontal)
                 }
@@ -6665,8 +6713,24 @@ struct ChatView: View {
         case .bedrock:
             return false
         case .appleIntelligence:
-            return false // Image input arrives with the OS 27 Foundation Models SDK
+            // The OS 26 FoundationModels SDK has no image-input API, but images
+            // are still usable: they're analyzed on-device with Vision and the
+            // description is passed to the model as text (see
+            // VisionImageContext.swift). That works whether Apple Intelligence
+            // itself is available or Ari has degraded to the local engine, so
+            // the affordance is never dead — only reduced, and `appleIntelligenceImageNote`
+            // tells the user exactly how.
+            return ChatBackendSelector.supportsFoundationModels
         }
+    }
+
+    /// Explanation shown under attached images when the selected provider can't
+    /// see pixels directly and is reading a Vision-derived description instead.
+    /// Nil for providers with native vision, so the note only appears when it
+    /// actually changes what the user should expect.
+    private var appleIntelligenceImageNote: String? {
+        guard selectedCloudProvider == .appleIntelligence else { return nil }
+        return ChatBackendImageSupport.visionAssisted.userExplanation
     }
 
     private func setupVoiceManager() {

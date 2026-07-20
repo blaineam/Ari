@@ -7,6 +7,11 @@
 //  LanguageModelSession rebuilt from the conversation transcript, and
 //  converts the framework's cumulative streaming snapshots into deltas.
 //
+//  Image attachments: the OS 26 SDK has no image-input API, so attachments are
+//  described on-device with the Vision framework and folded into the prompt as
+//  text. See VisionImageContext.swift and docs/APPLE_INTELLIGENCE_VISION.md for
+//  the verification trail and the OS 27 migration path.
+//
 
 import Foundation
 
@@ -19,6 +24,24 @@ final class FoundationModelBackend: ChatModelBackend {
     var displayName: String { "Apple Intelligence" }
 
     private let model = SystemLanguageModel.default
+
+    /// Vision preprocessor used to describe attached images. Injectable so
+    /// tests can supply a deterministic builder instead of running real OCR.
+    private let imageContextBuilder: VisionImageContextBuilding
+
+    init(imageContextBuilder: VisionImageContextBuilding = VisionImageContextBuilder()) {
+        self.imageContextBuilder = imageContextBuilder
+    }
+
+    /// The OS 26 FoundationModels SDK has no image-input API: `Transcript.Segment`
+    /// exposes only `.text` and `.structure`, and there is no `Attachment` type.
+    /// (Native multimodal prompting — `Attachment` / `ImageAttachmentContent` /
+    /// `Transcript.Segment.attachment(_:)` — is iOS/macOS 27.0 and later.)
+    ///
+    /// So images are described on-device with Vision and passed as text. When
+    /// Ari adopts the OS 27 SDK this becomes a runtime check that reports
+    /// `.native` on 27+ and `.visionAssisted` on 26.
+    var imageSupport: ChatBackendImageSupport { .visionAssisted }
 
     var availability: ChatBackendAvailability {
         switch model.availability {
@@ -43,6 +66,15 @@ final class FoundationModelBackend: ChatModelBackend {
         history: [ChatBackendMessage],
         instructions: String?
     ) -> AsyncThrowingStream<String, Error> {
+        streamResponse(to: prompt, images: [], history: history, instructions: instructions)
+    }
+
+    func streamResponse(
+        to prompt: String,
+        images: [Data],
+        history: [ChatBackendMessage],
+        instructions: String?
+    ) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -53,6 +85,11 @@ final class FoundationModelBackend: ChatModelBackend {
                         throw ChatBackendError.unavailable(.other("Apple Intelligence is unavailable."))
                     }
 
+                    // Describe attached images on-device with Vision and fold
+                    // the description into the prompt. See VisionImageContext.swift
+                    // for why this is text rather than a native attachment.
+                    let composedPrompt = await self.composePrompt(prompt, images: images)
+
                     let session = Self.makeSession(
                         history: history,
                         instructions: instructions ?? AriPersona.instructions
@@ -61,7 +98,7 @@ final class FoundationModelBackend: ChatModelBackend {
                     // streamResponse yields cumulative snapshots of the
                     // response so far; convert them into deltas.
                     var previous = ""
-                    for try await snapshot in session.streamResponse(to: prompt) {
+                    for try await snapshot in session.streamResponse(to: composedPrompt) {
                         let current = snapshot.content
                         if current.hasPrefix(previous) {
                             let delta = String(current.dropFirst(previous.count))
@@ -85,6 +122,66 @@ final class FoundationModelBackend: ChatModelBackend {
         }
     }
 
+    // MARK: - Image preprocessing
+
+    /// Run Vision over `images` and prepend the resulting descriptions to the
+    /// user's prompt. Returns `prompt` unchanged when there are no images.
+    ///
+    /// The system model has a 4,096-token window shared between input and
+    /// output, so the description is budgeted rather than dumped in wholesale.
+    /// On 26.4+ the allowance is derived from the real tokenizer and the
+    /// model's actual remaining window; on 26.0–26.3 the static character
+    /// heuristic in `VisionImagePromptAssembler` is the only guard.
+    func composePrompt(_ prompt: String, images: [Data]) async -> String {
+        guard !images.isEmpty else { return prompt }
+
+        var budget = VisionImagePromptAssembler.defaultCharacterBudget
+        if #available(iOS 26.4, macOS 26.4, visionOS 26.4, *) {
+            // Where the real tokenizer is available, size the character budget
+            // against the model's actual remaining window rather than the
+            // static heuristic.
+            budget = await Self.characterBudget(for: prompt, model: model, default: budget)
+        }
+
+        return await VisionImagePromptAssembler.compose(
+            prompt: prompt,
+            images: images,
+            builder: imageContextBuilder,
+            characterBudget: budget
+        )
+    }
+
+    /// Reserve of the 4,096-token window left free for instructions, prior
+    /// turns and the model's own response.
+    static let reservedTokenBudget = 2_600
+
+    /// How many characters of Vision context we can afford, given how many
+    /// tokens the user's own prompt already costs.
+    ///
+    /// Measures the prompt with the real tokenizer, subtracts it and the
+    /// reserve from the model's window, then converts the remaining token
+    /// allowance to characters at ~3.5 chars/token (Apple's stated ratio for
+    /// Latin-alphabet languages). Falls back to the static budget if
+    /// `tokenCount` fails for any reason.
+    @available(iOS 26.4, macOS 26.4, visionOS 26.4, *)
+    static func characterBudget(
+        for prompt: String,
+        model: SystemLanguageModel,
+        default fallback: Int
+    ) async -> Int {
+        guard let promptTokens = try? await model.tokenCount(for: prompt) else {
+            return fallback
+        }
+        let remaining = model.contextSize - reservedTokenBudget - promptTokens
+        guard remaining > 0 else { return minimumCharacterBudget }
+        return max(minimumCharacterBudget, min(fallback, Int(Double(remaining) * 3.5)))
+    }
+
+    /// Never shrink the Vision context below this — under roughly this size the
+    /// description stops being useful and the user is better served by the
+    /// "couldn't extract anything" path.
+    static let minimumCharacterBudget = 400
+
     // MARK: - Session construction
 
     /// Build a session seeded with the persona instructions and the prior
@@ -103,7 +200,17 @@ final class FoundationModelBackend: ChatModelBackend {
             toolDefinitions: []
         )))
         for message in history {
-            let segments: [Transcript.Segment] = [.text(Transcript.TextSegment(content: message.content))]
+            // Prior turns are not re-analyzed with Vision — that would mean
+            // re-running OCR over the whole conversation on every send. Instead
+            // the turn is annotated so a follow-up like "what about the second
+            // one?" still has a referent, and the model knows the detail is no
+            // longer in context.
+            var content = message.content
+            if message.role == .user, !message.images.isEmpty {
+                let count = message.images.count
+                content += "\n\n(This turn included \(count) attached image\(count == 1 ? "" : "s"), described earlier in the conversation.)"
+            }
+            let segments: [Transcript.Segment] = [.text(Transcript.TextSegment(content: content))]
             switch message.role {
             case .user:
                 entries.append(.prompt(Transcript.Prompt(segments: segments)))

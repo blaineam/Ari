@@ -25,7 +25,7 @@ Your conversations show up in system Spotlight too — including by what's IN th
 
 More to love: built-in Text-to-Speech (your device voice or the premium Ava voice); long-press any message to copy it or to retry a prompt — even across models; code syntax highlighting with one-tap code-block copy; and a Previous Chats menu that syncs your history across your Apple devices via iCloud.
 
-On devices with Apple Intelligence (iOS 26 / macOS 26), Ari chats using Apple's on-device foundation model by default — fully private, no API key, and no internet connection required. Prefer something else? Pick any model from the menu.
+On devices with Apple Intelligence (iOS 26 / macOS 26), Ari chats using Apple's on-device foundation model by default — fully private, no API key, and no internet connection required. You can attach images too: Apple's on-device model can't see pictures directly, so Ari reads each one on-device with the Vision framework — text, tables, lists, barcodes and subject matter — and describes it to the model, without anything leaving your device. Prefer full image understanding? Pick any vision model from the menu.
 
 You can download and run on-device models with a tap. On first launch Ari offers to download Google's Gemma 4 vision model — and automatically picks the version that best fits your device — so you can send photos and images to a fully offline assistant. There are more tested models with simple download buttons, or you can paste a URL to a specific model you want to use.
 
