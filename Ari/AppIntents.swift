@@ -643,7 +643,8 @@ enum IntentModelRouter {
         to prompt: String,
         model: ResolvedModel,
         history: [Chat] = [],
-        imageDataArray: [Data] = []
+        imageDataArray: [Data] = [],
+        maxTokens: Int? = nil
     ) async throws -> String {
         // Fortress Mode: same provider gate as Bot.respond.
         guard FortressMode.shared.isProviderAllowed(model.provider) else {
@@ -715,7 +716,8 @@ enum IntentModelRouter {
                 model: model.modelID,
                 apiKey: apiKey,
                 history: history,
-                imageDataArray: imageDataArray
+                imageDataArray: imageDataArray,
+                maxTokens: maxTokens
             )
 
         case .grok:
@@ -742,7 +744,8 @@ enum IntentModelRouter {
                 model: chatModel,
                 apiKey: apiKey,
                 history: history,
-                imageDataArray: imageDataArray
+                imageDataArray: imageDataArray,
+                maxTokens: maxTokens
             )
 
         case .ollama:

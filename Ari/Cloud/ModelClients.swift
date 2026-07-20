@@ -901,7 +901,8 @@ extension CloudModelClient {
         history: [Chat] = [],
         imageData: Data? = nil,
         imageDataArray: [Data] = [],
-        systemPrompt: String = ""
+        systemPrompt: String = "",
+        maxTokens: Int? = nil
     ) async throws -> String {
         guard let url = URL(string: "https://api.anthropic.com/v1/messages") else {
             throw ModelError.invalidURL
@@ -967,7 +968,10 @@ extension CloudModelClient {
             "model": model,
             "system": anthropicStreamSystem,
             "messages": messages,
-            "max_tokens": 4096,
+            // Anthropic REQUIRES max_tokens. 4096 suits chat; callers needing a
+            // long single response (the local inference API returning a full
+            // report) pass a larger budget rather than being silently truncated.
+            "max_tokens": maxTokens ?? 4096,
             "stream": true  // Enable streaming
         ]
         // Temperature deprecated on Opus 4.6+/4.7+ and Sonnet 4.7+ — see
@@ -1409,7 +1413,8 @@ extension CloudModelClient {
         history: [Chat] = [],
         imageData: Data? = nil,
         imageDataArray: [Data] = [],
-        systemPrompt: String = ""
+        systemPrompt: String = "",
+        maxTokens: Int? = nil
     ) async throws -> String {
         // Gemini streaming API — API key sent via header (not query params) to avoid log exposure
         let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(model):streamGenerateContent"
@@ -1471,7 +1476,7 @@ extension CloudModelClient {
                 "temperature": 0.7,
                 "topK": 40,
                 "topP": 0.95,
-                "maxOutputTokens": 8192
+                "maxOutputTokens": maxTokens ?? 8192
             ]
         ]
 
