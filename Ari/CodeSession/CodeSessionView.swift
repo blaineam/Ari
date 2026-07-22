@@ -2,7 +2,8 @@
 //  CodeSessionView.swift
 //  Ari
 //
-//  UI for managing code sessions — workspace selection, tool approval, session history (macOS only)
+//  UI for managing code sessions — workspace selection, tool approval, session history
+//  (macOS full UI + iOS CodeSessionView variant).
 //  Supports multiple workspace directories per conversation.
 //
 
@@ -11,6 +12,62 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 #endif
+
+// MARK: - Number ticker (shared macOS + iOS)
+
+/// +/- buttons + editable field. Reliable on macOS; binds to `@Published` ints.
+struct CodeSessionNumberTicker: View {
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var step: Int = 1
+    var width: CGFloat = 40
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button {
+                value = max(range.lowerBound, value - step)
+            } label: {
+                Image(systemName: "minus.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(value <= range.lowerBound ? Color.secondary.opacity(0.35) : Color.accentColor)
+            }
+            .buttonStyle(.plain)
+            .disabled(value <= range.lowerBound)
+            .help("Decrease")
+
+            TextField(
+                "",
+                value: Binding(
+                    get: { value },
+                    set: { newVal in
+                        value = min(range.upperBound, max(range.lowerBound, newVal))
+                    }
+                ),
+                format: .number
+            )
+            #if os(macOS)
+            .textFieldStyle(.roundedBorder)
+            #endif
+            .multilineTextAlignment(.center)
+            .frame(width: width)
+            .monospacedDigit()
+            #if os(iOS)
+            .keyboardType(.numberPad)
+            #endif
+
+            Button {
+                value = min(range.upperBound, value + step)
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(value >= range.upperBound ? Color.secondary.opacity(0.35) : Color.accentColor)
+            }
+            .buttonStyle(.plain)
+            .disabled(value >= range.upperBound)
+            .help("Increase")
+        }
+    }
+}
 
 /// Cross-platform background color helper. SwiftUI lacks a unified
 /// semantic-color API for window/control/text backgrounds, so we adapt per OS.
@@ -43,6 +100,7 @@ fileprivate enum AriBG {
 struct CodeSessionView: View {
     @ObservedObject var sessionManager = CodeSessionManager.shared
     @ObservedObject var chatModel = ChatModel.shared
+    @ObservedObject private var numericSettings = CodeSessionNumericSettings.shared
     @Environment(\.dismiss) var dismiss
     @State private var newWhitelistCommand = ""
     @State private var newDangerousCommand = ""
@@ -138,7 +196,10 @@ struct CodeSessionView: View {
                 VStack(spacing: 16) {
                     workspaceSection
                     if sessionManager.isActive {
+                        localSandboxSection
+                        subagentsWorktreesSection
                         securitySection
+                        memorySection
                         gitSettingsSection
                         pendingApprovalsSection
                         // commandHistorySection (tool calls) and
@@ -255,6 +316,385 @@ struct CodeSessionView: View {
         }
     }
 
+    // MARK: - Local Sandbox
+
+    private var localSandboxSection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Local Sandbox & Shell Helper", systemImage: "lock.shield.fill")
+                    .font(.headline)
+
+                Text("Code Sessions run on this device. macOS App Sandbox blocks normal shell — for reliable `echo`, `git`, `npm`, etc. install the optional Shell Helper (runs outside the App Sandbox).")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Picker("Mode", selection: Binding(
+                    get: { sessionManager.sandboxMode },
+                    set: { sessionManager.sandboxMode = $0 }
+                )) {
+                    ForEach(CodeSessionSandboxMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onAppear { sessionManager.refreshShellHelperStatus() }
+
+                Text(sessionManager.sandboxMode.subtitle)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 12) {
+                    Label(
+                        sessionManager.isShellHelperInstalled
+                            ? "Helper: ready (v2)"
+                            : (ShellExecutor.helperNeedsUpgrade ? "Helper: outdated — update required" : "Helper: not installed"),
+                        systemImage: sessionManager.isShellHelperInstalled ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption2)
+                    .foregroundColor(
+                        sessionManager.isShellHelperInstalled ? .green
+                            : .orange
+                    )
+
+                    if sessionManager.isShellHelperInstalled {
+                        Label("Shell can run host CLIs", systemImage: "terminal.fill")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                // Always show how-to when helper is missing or outdated
+                if !sessionManager.isShellHelperInstalled || ShellExecutor.helperNeedsUpgrade {
+                    shellHelperSetupGuide
+                } else {
+                    Text("Shell Helper is installed. Terminal and agent `run_command` use it automatically. Re-run setup only if shell stops working.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Button {
+                        Task { await sessionManager.setupShellHelper() }
+                    } label: {
+                        Label("Reinstall / update Shell Helper", systemImage: "arrow.clockwise")
+                    }
+                    .controlSize(.small)
+                }
+
+                Text("Isolation: App Sandbox · workspace bookmarks · path-confined files/git · Shell Helper for host CLI (when installed).")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Numbered walkthrough for installing the Application Scripts helper.
+    private var shellHelperSetupGuide: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("How to set up Shell Helper (one-time)")
+                .font(.subheadline.weight(.semibold))
+
+            VStack(alignment: .leading, spacing: 6) {
+                setupStep(1, "Click the button below — a macOS folder picker opens.")
+                setupStep(2, "Do not browse away. Leave the pre-selected folder selected (it should end with Application Scripts/…Ari).")
+                setupStep(3, "Click Open (or Grant Access). Ari writes exec.sh into that folder.")
+                setupStep(4, "Status above should show Helper: ready. Then try Terminal: echo hello.")
+            }
+
+            Text("Exact folder (macOS will open here):")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+            Text(shellHelperFolderDisplayPath)
+                .font(.system(.caption2, design: .monospaced))
+                .textSelection(.enabled)
+                .padding(6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.08))
+                .cornerRadius(4)
+
+            Text("If the picker is empty or wrong: Go → Go to Folder… in Finder and paste the path above, then select that Ari folder and click Open.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Button {
+                Task { await sessionManager.setupShellHelper() }
+            } label: {
+                Label(
+                    ShellExecutor.helperNeedsUpgrade
+                        ? "Update Shell Helper now"
+                        : "Setup Shell Helper now",
+                    systemImage: "terminal.fill"
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.regular)
+
+            Text("Why: App Sandbox blocks most shells. The helper is a tiny script Apple allows via Application Scripts so git/swift/npm work on your Mac.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .background(Color.orange.opacity(0.08))
+        .cornerRadius(8)
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.orange.opacity(0.25), lineWidth: 1)
+        )
+    }
+
+    private func setupStep(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("\(n).")
+                .font(.caption.weight(.bold))
+                .foregroundColor(.orange)
+                .frame(width: 16, alignment: .trailing)
+            Text(text)
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var shellHelperFolderDisplayPath: String {
+        let bundleId = Bundle.main.bundleIdentifier ?? "com.blaineam.Ari"
+        if let url = try? FileManager.default.url(
+            for: .applicationScriptsDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: false
+        ) {
+            return url.path
+        }
+        return "~/Library/Application Scripts/\(bundleId)"
+    }
+
+    // MARK: - Subagents & worktrees
+
+    @ObservedObject private var subAgentRegistry = SubAgentRegistry.shared
+    @State private var worktreeRefreshToken = 0
+
+    private var subagentsWorktreesSection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Subagents & Worktrees", systemImage: "person.3.sequence")
+                    .font(.headline)
+
+                Text(SubAgentPreferences.setupWalkthrough)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Toggle("Prune agent worktrees when session deactivates", isOn: $numericSettings.pruneOnDeactivate)
+
+                HStack {
+                    Text("Max concurrent implement agents")
+                        .font(.caption)
+                    Spacer()
+                    CodeSessionNumberTicker(
+                        value: $numericSettings.maxImplement,
+                        range: 1...SubAgentPreferences.maxImplementCap
+                    )
+                }
+                HStack {
+                    Text("Max concurrent research agents")
+                        .font(.caption)
+                    Spacer()
+                    CodeSessionNumberTicker(
+                        value: $numericSettings.maxResearch,
+                        range: 1...SubAgentPreferences.maxResearchCap
+                    )
+                }
+                Text("Default implement=2, research=4. Use − / + or type a number.")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+
+                // Live subagents
+                let running = subAgentRegistry.active.filter { $0.status == .running }
+                if !running.isEmpty {
+                    Divider()
+                    Text("Running").font(.caption.bold())
+                    ForEach(running) { sub in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.mini)
+                                Text("\(sub.mode.rawValue): \(sub.description)")
+                                    .font(.caption)
+                                    .lineLimit(1)
+                            }
+                            if let tool = sub.currentTool {
+                                Text("  \(tool) · iter \(sub.iteration)")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            ForEach(sub.steps.suffix(4)) { step in
+                                Text("  \(step.success ? "✓" : "✗") \(step.tool) \(step.summary)")
+                                    .font(.caption2)
+                                    .foregroundColor(step.success ? .secondary : .red)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+
+                // Ari worktrees on disk
+                Divider()
+                HStack {
+                    Text("Agent worktrees").font(.caption.bold())
+                    Spacer()
+                    Button("Refresh") { worktreeRefreshToken += 1 }
+                        .controlSize(.mini)
+                }
+                .id(worktreeRefreshToken)
+
+                let trees: [GitService.WorktreeInfo] = {
+                    _ = worktreeRefreshToken
+                    guard let url = sessionManager.workspaceURLs.first else { return [] }
+                    return (try? GitService.shared.listAriWorktrees(at: url)) ?? []
+                }()
+
+                if trees.isEmpty {
+                    Text("None under .ari/worktrees/")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                } else {
+                    ForEach(trees, id: \.name) { info in
+                        HStack(alignment: .top, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(info.name).font(.caption.monospaced())
+                                if let b = info.branch {
+                                    Text(b).font(.caption2).foregroundColor(.secondary)
+                                }
+                            }
+                            Spacer()
+                            Button("Prune") {
+                                Task {
+                                    guard let url = sessionManager.workspaceURLs.first else { return }
+                                    _ = try? GitService.shared.removeWorktree(at: url, name: info.name, force: true)
+                                    worktreeRefreshToken += 1
+                                }
+                            }
+                            .controlSize(.mini)
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: - Cross-session Memory
+
+    @ObservedObject private var memoryStore = SessionMemoryStore.shared
+    @State private var newMemoryText: String = ""
+    @State private var newMemoryScope: SessionMemoryEntry.Scope = .global
+
+    private var memorySection: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Cross-session Memory", systemImage: "brain.head.profile")
+                    .font(.headline)
+
+                Toggle("Enable memory", isOn: Binding(
+                    get: { memoryStore.isEnabled },
+                    set: { memoryStore.isEnabled = $0 }
+                ))
+                Toggle("Also use global memory in normal chat", isOn: Binding(
+                    get: { memoryStore.injectIntoAllChats },
+                    set: { memoryStore.injectIntoAllChats = $0 }
+                ))
+                .disabled(!memoryStore.isEnabled)
+
+                Text("Durable notes the agent (or you) save across conversations and app restarts. Workspace memories only apply when that project is open. Never store secrets.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                // Add manually
+                HStack(spacing: 6) {
+                    Picker("", selection: $newMemoryScope) {
+                        Text("Global").tag(SessionMemoryEntry.Scope.global)
+                        Text("Workspace").tag(SessionMemoryEntry.Scope.workspace)
+                    }
+                    .labelsHidden()
+                    .frame(width: 110)
+                    TextField("Remember…", text: $newMemoryText)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { addManualMemory() }
+                    Button("Add") { addManualMemory() }
+                        .disabled(newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+
+                let paths = sessionManager.workspaceURLs.map(\.path)
+                let items = memoryStore.relevant(for: paths, limit: 50)
+                if items.isEmpty {
+                    Text("No memories yet.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                } else {
+                    ForEach(items) { entry in
+                        HStack(alignment: .top, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 4) {
+                                    Text(SessionMemoryStore.shortID(entry.id))
+                                        .font(.system(.caption2, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                    Text(entry.scope)
+                                        .font(.caption2)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(entry.scopeEnum == .global ? Color.blue.opacity(0.15) : Color.green.opacity(0.15))
+                                        .cornerRadius(3)
+                                }
+                                Text(entry.content)
+                                    .font(.caption)
+                                    .textSelection(.enabled)
+                            }
+                            Spacer(minLength: 4)
+                            Button {
+                                _ = memoryStore.delete(id: entry.id)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.caption)
+                                    .foregroundColor(.red)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Delete memory")
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
+                HStack {
+                    Button("Clear global") {
+                        memoryStore.deleteAll(scope: .global)
+                    }
+                    .font(.caption)
+                    Button("Clear workspace") {
+                        memoryStore.deleteAll(scope: .workspace, workspacePath: sessionManager.workspaceURLs.first?.path)
+                    }
+                    .font(.caption)
+                    .disabled(sessionManager.workspaceURLs.isEmpty)
+                    Spacer()
+                    Text("\(memoryStore.entries.count) total")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func addManualMemory() {
+        let text = newMemoryText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let ws = newMemoryScope == .workspace ? sessionManager.workspaceURLs.first?.path : nil
+        if newMemoryScope == .workspace && ws == nil { return }
+        _ = memoryStore.add(content: text, scope: newMemoryScope, workspacePath: ws, source: "user")
+        newMemoryText = ""
+    }
+
     // MARK: - Security Section
 
     private var securitySection: some View {
@@ -263,20 +703,61 @@ struct CodeSessionView: View {
                 Label("Security", systemImage: "lock.shield")
                     .font(.headline)
 
-                Toggle("Auto-approve file reads & directory listings", isOn: Binding(
-                    get: { sessionManager.autoApproveReads },
-                    set: { sessionManager.autoApproveReads = $0 }
-                ))
+                // Claude-style Auto Mode (primary control)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Auto Mode")
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                    Picker("Auto Mode", selection: Binding(
+                        get: { sessionManager.autoMode },
+                        set: { sessionManager.autoMode = $0 }
+                    )) {
+                        ForEach(CodeSessionAutoMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
 
-                Toggle("Auto-approve file writes & edits within workspace", isOn: Binding(
-                    get: { sessionManager.autoApproveWorkspaceEdits },
-                    set: { sessionManager.autoApproveWorkspaceEdits = $0 }
-                ))
+                    Text(sessionManager.autoMode.subtitle)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
-                Toggle("Auto-approve safe read-only shell commands", isOn: Binding(
-                    get: { sessionManager.autoApproveReadCommands },
-                    set: { sessionManager.autoApproveReadCommands = $0 }
-                ))
+                Divider()
+
+                if sessionManager.autoMode == .off {
+                    Toggle("Auto-approve file reads & directory listings", isOn: Binding(
+                        get: { sessionManager.autoApproveReads },
+                        set: { sessionManager.autoApproveReads = $0 }
+                    ))
+
+                    Toggle("Auto-approve file writes & edits within workspace", isOn: Binding(
+                        get: { sessionManager.autoApproveWorkspaceEdits },
+                        set: { sessionManager.autoApproveWorkspaceEdits = $0 }
+                    ))
+
+                    Toggle("Auto-approve safe read-only shell commands", isOn: Binding(
+                        get: { sessionManager.autoApproveReadCommands },
+                        set: { sessionManager.autoApproveReadCommands = $0 }
+                    ))
+
+                    Text("With Auto Mode Off, only these toggles apply. Switch to Smart Auto for Claude-style safety-checked approval of workspace edits, local git, builds/tests, and reads — without auto-running force push, sudo, rm, network installs, browser scripts, or MCP.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                } else {
+                    Label {
+                        Text(sessionManager.autoMode == .smart
+                             ? "Safety verifier is active. Dangerous patterns always ask."
+                             : "Full Auto is active. Force/destructive ops and MCP still ask.")
+                            .font(.caption)
+                    } icon: {
+                        Image(systemName: "checkmark.shield.fill")
+                            .foregroundColor(.green)
+                    }
+                    .foregroundColor(.secondary)
+                }
 
                 Toggle("Run diagnostics after edits (type-check/build)", isOn: Binding(
                     get: { sessionManager.autoDiagnostics },
@@ -288,7 +769,7 @@ struct CodeSessionView: View {
                     set: { sessionManager.autoFormat = $0 }
                 ))
 
-                Text("Safe commands (ls, cat, grep, git status/log/diff, etc.) are auto-approved when the toggle is on. Diagnostics run a type-check or build after each file edit to surface errors immediately. Auto-format runs the language's formatter (gofmt, prettier, rustfmt, ruff, etc.) after each write or edit.")
+                Text("Diagnostics run a type-check or build after each file edit. Auto-format runs the language's formatter after each write or edit.")
                     .font(.caption)
                     .foregroundColor(.secondary)
 
@@ -299,20 +780,14 @@ struct CodeSessionView: View {
                     Text("Max tool-call iterations")
                         .font(.subheadline)
                     Spacer()
-                    Stepper(
-                        value: Binding(
-                            get: { CodeSessionManager.maxAgenticIterations },
-                            set: { CodeSessionManager.maxAgenticIterations = $0 }
-                        ),
-                        in: 10...500,
-                        step: 10
-                    ) {
-                        Text("\(CodeSessionManager.maxAgenticIterations)")
-                            .monospacedDigit()
-                            .frame(minWidth: 36, alignment: .trailing)
-                    }
+                    CodeSessionNumberTicker(
+                        value: $numericSettings.maxAgenticIterations,
+                        range: 10...500,
+                        step: 10,
+                        width: 48
+                    )
                 }
-                Text("How many tool calls the agentic loop can make per message before pausing and asking you to continue. Increase for large refactors; lower to keep sessions shorter.")
+                Text("How many tool calls the agentic loop can make per message before pausing and asking you to continue. Increase for large refactors; lower to keep sessions shorter. (−/+ steps by 10, or type a number.)")
                     .font(.caption)
                     .foregroundColor(.secondary)
 
@@ -449,6 +924,13 @@ struct CodeSessionView: View {
                 Text(call.description)
                     .font(.system(.body, design: .monospaced))
                 Spacer()
+            }
+
+            if let note = call.safetyNote, !note.isEmpty {
+                Label(note, systemImage: "shield.lefthalf.filled")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let path = call.parameters["path"] {
@@ -748,44 +1230,18 @@ struct CodeSessionView: View {
     }
 
     private func toolResultRow(_ result: ToolCallResult) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: result.success ? "checkmark.circle.fill" : "xmark.circle.fill")
-                .font(.caption)
-                .foregroundColor(result.success ? .green : .red)
-
-            Image(systemName: toolIcon(for: result.tool))
-                .font(.system(size: 10))
-                .foregroundColor(.secondary)
-                .frame(width: 14)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(result.tool)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundColor(.primary)
-                if let summary = result.paramSummary {
-                    Text(summary)
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                } else if let err = result.error {
-                    Text(err)
-                        .font(.caption2)
-                        .foregroundColor(.red)
-                        .lineLimit(1)
+        CommandHistoryRow(
+            result: result,
+            isExpanded: expandedToolResultIDs.contains(result.id),
+            toggleExpanded: {
+                if expandedToolResultIDs.contains(result.id) {
+                    expandedToolResultIDs.remove(result.id)
+                } else {
+                    expandedToolResultIDs.insert(result.id)
                 }
-            }
-
-            Spacer()
-
-            if let duration = result.duration {
-                Text(String(format: "%.1fs", duration))
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-                    .monospacedDigit()
-            }
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
+            },
+            iconForTool: { self.toolIcon(for: $0) }
+        )
     }
 
     // MARK: - Plan Mode Section
@@ -1058,6 +1514,31 @@ struct CodeSessionView: View {
                         Text(err).font(.caption2).foregroundColor(.red)
                     }
 
+                    // Open Web — opt-in public HTTPS browsing
+                    Toggle(isOn: Binding(
+                        get: { browserManager.openWebBrowsingEnabled },
+                        set: { enabled in
+                            browserManager.openWebBrowsingEnabled = enabled
+                            // Do not wipe the page on enable — only clear session when turning OFF
+                            // (handled inside SandboxedBrowserManager). When ON, leave current URL
+                            // and let the user navigate to https://…
+                            if !enabled {
+                                browserManager.loadPlaceholder()
+                            }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(browserManager.openWebBrowsingEnabled
+                                 ? "Open Web ON — public HTTPS allowed"
+                                 : "Open Web OFF — loopback/CDN only")
+                            Text("HTTPS public sites when ON. Private/LAN hosts stay blocked. Clicks, typing, and JS still need Smart Auto / approval.")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .toggleStyle(.switch)
+
                     // Address bar
                     HStack(spacing: 6) {
                         Button { browserManager.goBack() } label: { Image(systemName: "chevron.left") }
@@ -1066,7 +1547,12 @@ struct CodeSessionView: View {
                             .buttonStyle(.borderless)
                         Button { browserManager.reload() } label: { Image(systemName: "arrow.clockwise") }
                             .buttonStyle(.borderless)
-                        TextField("http://127.0.0.1:…", text: $browserAddressBar)
+                        TextField(
+                            browserManager.openWebBrowsingEnabled
+                                ? "https://example.com or http://127.0.0.1:…"
+                                : "http://127.0.0.1:…",
+                            text: $browserAddressBar
+                        )
                             .textFieldStyle(.roundedBorder)
                             .onSubmit {
                                 browserManager.load(browserAddressBar)
@@ -1080,7 +1566,7 @@ struct CodeSessionView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundColor(.orange)
-                            Text("Blocked: \(blocked) — only loopback URLs allowed")
+                            Text("Blocked: \(blocked) — \(browserManager.rejectionReason(for: blocked))")
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
                         }
@@ -1156,7 +1642,9 @@ struct CodeSessionView: View {
                         ), in: 0.25...3.0, step: 0.05)
                     }
 
-                    Text("Loads loopback URLs (http://127.0.0.1, http://localhost, http://[::1]) plus the trusted-CDN allow-list below — popular package CDNs like jsdelivr, unpkg, cdnjs, esm.sh, Tailwind Play. Other internet hosts are blocked.")
+                    Text(browserManager.openWebBrowsingEnabled
+                         ? "Open Web on: public HTTPS sites, loopback, and trusted CDNs. Private/LAN (192.168.x, 10.x, …) and non-HTTPS public URLs stay blocked. Session cookies are non-persistent and cleared when Open Web is turned off."
+                         : "Open Web off: only loopback (127.0.0.1 / localhost) and the trusted-CDN allow-list below. Enable Open Web above to browse public HTTPS sites safely.")
                         .font(.caption2)
                         .foregroundColor(.secondary)
 
@@ -1431,6 +1919,12 @@ Instructions and context for the agent...
         case "browser_open": return "safari"
         case "browser_screenshot": return "camera.viewfinder"
         case "browser_get_page_text": return "doc.text.viewfinder"
+        case "browser_info": return "info.circle"
+        case "browser_scroll": return "arrow.up.and.down"
+        case "browser_wait": return "clock"
+        case "browser_back": return "chevron.left"
+        case "browser_forward": return "chevron.right"
+        case "browser_select": return "list.bullet"
         case "browser_eval": return "curlybraces.square"
         case "browser_console_logs": return "scroll"
         case "browser_resize": return "arrow.up.left.and.arrow.down.right"
@@ -1805,21 +2299,21 @@ private struct ElapsedTimerView: View {
 
 // MARK: - iOS Code Session View
 //
-// Pragmatic iOS-side variant. Shares CodeSessionManager.shared with macOS so
-// state stays in sync if you ever inspect both. Feature gaps vs macOS:
-//   - No run_command / git_* writes (shell unavailable on iOS — see ShellExecutor)
-//   - No NSOpenPanel-based file picker for Edit File; UIDocumentPicker only
-//   - No mmproj/skill setup UI yet (skills + LSP are macOS-only)
-// What works: workspace selection via UIDocumentPicker, file ops (read/write/
-// edit/list/glob), browser tools, conversation-anchored diffs (snapshot manager
-// shells out to git on macOS only — iOS will show a "not a git repo / no shell"
-// message in the diff sheet).
+// Full mobile Code Session. Shares CodeSessionManager.shared with macOS.
+// Native tools only — no shell, no LSP:
+//   - Files: read/write/edit/list/glob/search/patch/multiedit
+//   - Git: full git_* surface via in-process libgit2 (HTTPS + PAT)
+//   - Browser, web_search/web_fetch, documents, images, memory, batch/task
+//   - No run_command / lsp / app_open / reveal_in_finder
+// UIDocumentPicker for workspaces; SandboxedBrowserView hosts WKWebView so
+// browser_screenshot works (snapshots hang without a host view).
 
 #if os(iOS)
 
 struct CodeSessionView: View {
     @ObservedObject var sessionManager = CodeSessionManager.shared
     @ObservedObject var chatModel = ChatModel.shared
+    @ObservedObject private var numericSettings = CodeSessionNumericSettings.shared
     @Environment(\.dismiss) var dismiss
     @State private var expandedToolResultIDs: Set<UUID> = []
     @State private var showingPicker = false
@@ -1948,6 +2442,64 @@ struct CodeSessionView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                }
+
+                // Subagents & worktrees (iOS)
+                Section("Subagents & Worktrees") {
+                    Text(SubAgentPreferences.setupWalkthrough)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Toggle("Prune worktrees on deactivate", isOn: $numericSettings.pruneOnDeactivate)
+                    HStack {
+                        Text("Max implement agents")
+                        Spacer()
+                        CodeSessionNumberTicker(
+                            value: $numericSettings.maxImplement,
+                            range: 1...SubAgentPreferences.maxImplementCap
+                        )
+                    }
+                    HStack {
+                        Text("Max research agents")
+                        Spacer()
+                        CodeSessionNumberTicker(
+                            value: $numericSettings.maxResearch,
+                            range: 1...SubAgentPreferences.maxResearchCap
+                        )
+                    }
+                    HStack {
+                        Text("Max tool-call iterations")
+                        Spacer()
+                        CodeSessionNumberTicker(
+                            value: $numericSettings.maxAgenticIterations,
+                            range: 10...500,
+                            step: 10,
+                            width: 48
+                        )
+                    }
+                    Text("Implement uses .ari/worktrees/. Research is read-only on the main tree. Use − / + or type a number.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+
+                    if let url = sessionManager.workspaceURLs.first,
+                       let trees = try? GitService.shared.listAriWorktrees(at: url),
+                       !trees.isEmpty {
+                        ForEach(trees, id: \.name) { info in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(info.name).font(.caption.monospaced())
+                                    if let b = info.branch {
+                                        Text(b).font(.caption2).foregroundColor(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Button("Prune", role: .destructive) {
+                                    _ = try? GitService.shared.removeWorktree(at: url, name: info.name, force: true)
+                                }
+                                .font(.caption)
+                            }
+                        }
+                    }
                 }
 
                 // Tool calls history — same data as macOS, simpler row layout
@@ -2095,15 +2647,15 @@ struct CodeSessionView: View {
                         .foregroundColor(.secondary)
                 }
 
-                // iOS-specific notice
+                // iOS-specific notice — native tools only
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 4) {
-                            Image(systemName: "info.circle")
+                            Image(systemName: "iphone")
                                 .foregroundColor(.secondary)
-                            Text("iOS limitations").font(.caption.bold())
+                            Text("Mobile Code Session").font(.caption.bold())
                         }
-                        Text("run_command, git writes (add/commit/push/pull/checkout/stash), and skills are macOS-only. read/write/edit/list, browser, and read-only git tools work here.")
+                        Text("Full agentic coding with native tools: files, git (in-process), browser, web, documents, images, and memory. There is no terminal — models must use built-in tools instead of shell/LSP.")
                             .font(.caption2)
                             .foregroundColor(.secondary)
                     }

@@ -2,9 +2,10 @@
 //  CodeSessionManager.swift
 //  Ari
 //
-//  Manages agentic code editing sessions — workspace, tool execution, approval flow (macOS only)
+//  Manages agentic code editing sessions — workspace, tool execution, approval flow
+//  (macOS: full tools + shell; iOS: native tools only — files, git, browser, no shell).
 //  Each conversation can have its own workspace(s) and code session state.
-//  Supports multiple workspaces per conversation, web search/fetch, and MCP tool calls.
+//  Supports multiple workspaces per conversation, subagents, worktrees, and MCP.
 //
 
 import Foundation
@@ -66,9 +67,19 @@ class CodeSessionManager: ObservableObject {
     @Published var currentIterationCount: Int = 0
     /// Maximum tool-call iterations before forcing a stop (user-configurable, default 50)
     static var maxAgenticIterations: Int {
-        get { UserDefaults.standard.object(forKey: "CodeSession_MaxAgenticIterations") as? Int ?? 50 }
-        set { UserDefaults.standard.set(newValue, forKey: "CodeSession_MaxAgenticIterations") }
+        get {
+            // Prefer live UI settings when available
+            let fromStore = UserDefaults.standard.object(forKey: "CodeSession_MaxAgenticIterations") as? Int
+            return fromStore ?? 50
+        }
+        set {
+            let clamped = min(500, max(10, newValue))
+            UserDefaults.standard.set(clamped, forKey: "CodeSession_MaxAgenticIterations")
+        }
     }
+
+    /// Once per user turn: if the model answers without tools, we re-prompt once to force tool use.
+    var didToolNudgeThisUserTurn: Bool = false
 
     /// The running agentic loop task (non-nil while loop is executing — used for stop button and guarding streaming)
     @Published var agenticLoopTask: Task<Void, Never>?
@@ -172,29 +183,116 @@ class CodeSessionManager: ObservableObject {
     }
     @Published var workspaceFeedback: WorkspaceFeedback? = nil
 
-    /// Whether the shell helper script is installed (for unsandboxed command execution)
+    /// Whether the shell helper script is installed (for Extended mode only)
     @Published var isShellHelperInstalled: Bool = ShellExecutor.isHelperInstalled
+
+    /// On-device sandbox mode (Local Sandbox by default — no helper/infrastructure).
+    var sandboxMode: CodeSessionSandboxMode {
+        get { CodeSessionSandboxPolicy.mode }
+        set { CodeSessionSandboxPolicy.mode = newValue }
+    }
 
     // MARK: - Shell Helper Setup
 
-    /// Install the shell helper script for unsandboxed command execution.
-    /// Presents an NSOpenPanel for the user to grant write access to Application Scripts.
+    /// Install the shell helper script (Application Scripts / NSUserUnixTask).
+    /// Presents an NSOpenPanel — user must select the pre-filled Application Scripts folder.
     func setupShellHelper() async {
+        let wasUpgrade = ShellExecutor.helperNeedsUpgrade
         do {
             try await ShellExecutor.installHelper()
-            isShellHelperInstalled = true
-            workspaceFeedback = WorkspaceFeedback(message: "Shell access configured successfully", isError: false)
+            // Re-read from disk — only true when the current helper version is present.
+            isShellHelperInstalled = ShellExecutor.isHelperInstalled
+            if isShellHelperInstalled {
+                CodeSessionSandboxPolicy.mode = .extended
+                let path = ShellExecutor.helperScriptURL?.path ?? "(unknown path)"
+                workspaceFeedback = WorkspaceFeedback(
+                    message: wasUpgrade
+                        ? "Shell Helper updated. Path: \(path). Try Terminal: echo hello"
+                        : "Shell Helper installed. Path: \(path). Try Terminal: echo hello",
+                    isError: false
+                )
+            } else {
+                let expected = ShellExecutor.applicationScriptsDirectory?.path
+                    ?? "~/Library/Application Scripts/\(Bundle.main.bundleIdentifier ?? "com.blaineam.Ari")"
+                workspaceFeedback = WorkspaceFeedback(
+                    message: "Helper not detected. In the picker, select exactly: \(expected) — then click Open. Do not pick your project folder.",
+                    isError: true
+                )
+            }
         } catch is CancellationError {
-            workspaceFeedback = WorkspaceFeedback(message: "Shell setup cancelled", isError: true)
+            workspaceFeedback = WorkspaceFeedback(
+                message: "Shell setup cancelled. To try again: Code Session settings → Local Sandbox → Setup Shell Helper now.",
+                isError: true
+            )
         } catch {
-            workspaceFeedback = WorkspaceFeedback(message: "Shell setup failed: \(error.localizedDescription)", isError: true)
+            workspaceFeedback = WorkspaceFeedback(
+                message: "Shell setup failed: \(error.localizedDescription). Open Code Session settings for step-by-step instructions.",
+                isError: true
+            )
         }
+    }
+
+    /// Refresh helper install flag (e.g. after returning to the settings sheet).
+    func refreshShellHelperStatus() {
+        isShellHelperInstalled = ShellExecutor.isHelperInstalled
     }
 
     // MARK: - Private
 
     /// One WorkspaceManager per workspace URL
     private var workspaceManagers: [URL: WorkspaceManager] = [:]
+
+    /// Stack of isolated worktree roots (implement subagents). Top = active override.
+    /// Using a stack allows nested isolation if ever needed; concurrent implement
+    /// must still be serialized because tools always see the top of the stack.
+    private var isolationStack: [URL] = []
+    /// Managers for worktree roots (not listed as user workspaces).
+    private var isolatedWorkspaceManagers: [URL: WorkspaceManager] = [:]
+
+    /// Active isolation root (top of stack), if any.
+    var isolatedWorkspaceOverride: URL? { isolationStack.last }
+
+    /// Optional model inheritance for subagents (set from the active conversation Bot).
+    var preferredSubagentProvider: ModelProvider?
+    var preferredSubagentModel: String?
+
+    /// When > 0, tools run inside a subagent (research or implement).
+    private(set) var subagentDepth: Int = 0
+    /// Allowlist for the current subagent depth (nil = parent / unrestricted built-ins).
+    private(set) var subagentToolAllowlist: Set<String>?
+    /// Native API tool definitions for the active subagent Bot turn (Grok/OpenAI).
+    var subagentNativeToolsOverride: [[String: Any]]?
+    /// Compact system prompt used while a subagent Bot is responding.
+    var subagentSystemPromptOverride: String?
+
+    /// Call from ChatView when starting an agentic turn so subagents match the parent model.
+    func rememberParentModel(provider: ModelProvider, model: String) {
+        preferredSubagentProvider = provider
+        preferredSubagentModel = model.isEmpty ? nil : model
+    }
+
+    /// Enter a subagent tool policy context for the duration of `body`.
+    func withSubagentContext<T>(
+        allowlist: Set<String>,
+        systemPrompt: String?,
+        nativeTools: [[String: Any]]?,
+        _ body: () async throws -> T
+    ) async rethrows -> T {
+        subagentDepth += 1
+        let prevAllow = subagentToolAllowlist
+        let prevPrompt = subagentSystemPromptOverride
+        let prevTools = subagentNativeToolsOverride
+        subagentToolAllowlist = allowlist
+        subagentSystemPromptOverride = systemPrompt
+        subagentNativeToolsOverride = nativeTools
+        defer {
+            subagentDepth = max(0, subagentDepth - 1)
+            subagentToolAllowlist = prevAllow
+            subagentSystemPromptOverride = prevPrompt
+            subagentNativeToolsOverride = prevTools
+        }
+        return try await body()
+    }
 
     /// Look up the WorkspaceManager for a given workspace URL. Returns nil if the
     /// URL isn't an active workspace. Used by ManualEditView so it can read/write
@@ -223,7 +321,7 @@ class CodeSessionManager: ObservableObject {
     let doomLoopThreshold = 5
 
     /// File version history for undo support
-    private let fileVersionStore = FileVersionStore()
+    let fileVersionStore = FileVersionStore()
 
     /// Agent-managed todo list (persists within the session, cleared on conversation switch)
     struct TodoItem {
@@ -252,6 +350,7 @@ class CodeSessionManager: ObservableObject {
     private let autoApproveReadsKey = "CodeSession_AutoApproveReads"
     private let autoApproveWorkspaceEditsKey = "CodeSession_AutoApproveWorkspaceEdits"
     private let autoApproveReadCommandsKey = "CodeSession_AutoApproveReadCommands"
+    private let autoModeKey = "CodeSession_AutoMode"
     private let autoDiagnosticsKey = "CodeSession_AutoDiagnostics"
     private let autoFormatKey = "CodeSession_AutoFormat"
     private let envProtectionKey = "CodeSession_EnvProtection"
@@ -260,6 +359,15 @@ class CodeSessionManager: ObservableObject {
     var envProtection: Bool {
         get { UserDefaults.standard.object(forKey: envProtectionKey) as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: envProtectionKey) }
+    }
+
+    /// Claude-style auto-approve mode. Smart/Full run the safety verifier; Off uses granular toggles.
+    var autoMode: CodeSessionAutoMode {
+        get {
+            let raw = UserDefaults.standard.string(forKey: autoModeKey) ?? CodeSessionAutoMode.off.rawValue
+            return CodeSessionAutoMode(rawValue: raw) ?? .off
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: autoModeKey) }
     }
 
     /// Whether to auto-approve read-only operations (global preference)
@@ -279,6 +387,38 @@ class CodeSessionManager: ObservableObject {
     var autoApproveReadCommands: Bool {
         get { UserDefaults.standard.bool(forKey: autoApproveReadCommandsKey) }
         set { UserDefaults.standard.set(newValue, forKey: autoApproveReadCommandsKey) }
+    }
+
+    /// Safety-verifier context built from the live session.
+    private var safetyContext: ToolSafetyContext {
+        ToolSafetyContext(
+            isPathConfined: { [weak self] path in
+                self?.isPathStrictlyConfinedToAnyWorkspace(path) ?? false
+            },
+            isSafeReadOnlyCommand: { [weak self] cmd in
+                self?.findShellExecutor()?.isSafeReadOnlyCommand(cmd) ?? false
+            },
+            isWhitelistedBinary: { [weak self] binary in
+                guard let self else { return false }
+                #if os(macOS)
+                return self.shellExecutors.values.contains { $0.whitelistedCommands.contains(binary) }
+                    || ShellExecutor.defaultWhitelist.contains(binary)
+                #else
+                return false
+                #endif
+            },
+            isDangerousBinary: { [weak self] binary in
+                guard let self else { return true }
+                #if os(macOS)
+                return self.shellExecutors.values.contains { $0.dangerousCommands.contains(binary) }
+                    || ShellExecutor.defaultDangerousCommands.contains(binary)
+                #else
+                return true
+                #endif
+            },
+            envProtection: envProtection,
+            openWebBrowsingEnabled: SandboxedBrowserManager.shared.openWebBrowsingEnabled
+        )
     }
 
     /// Whether to automatically run diagnostics (linter/type checker) after edits
@@ -342,9 +482,12 @@ class CodeSessionManager: ObservableObject {
                     return (2.5, 10.0)
 
                 case "Grok":
-                    if m.contains("grok-4.20") { return (2.0, 6.0) }
+                    // Grok 4.5 flagship: $2/$6 per 1M (long-context tier is higher; estimate uses base)
+                    if m.contains("grok-4.5") { return (2.0, 6.0) }
+                    if m.contains("grok-4.20") { return (1.25, 2.50) }
+                    if m.contains("grok-build") { return (1.0, 2.0) }
                     if m.contains("grok-4.3")  { return (1.25, 2.50) }
-                    return (1.25, 2.50)
+                    return (2.0, 6.0)
 
                 case "Gemini":
                     if m.contains("3.1-pro")  { return (1.25, 10.0) }
@@ -823,6 +966,7 @@ class CodeSessionManager: ObservableObject {
 
     /// Deactivate the code session for the current conversation
     func deactivateWorkspace(chatModel: ChatModel) {
+        pruneAriWorktreesIfConfigured()
         for manager in workspaceManagers.values {
             manager.stopAccessing()
         }
@@ -892,6 +1036,12 @@ class CodeSessionManager: ObservableObject {
     /// Find the WorkspaceManager that contains a given relative path.
     /// Checks each workspace in order and returns the first one that can validate the path.
     private func findWorkspace(for relativePath: String) -> (WorkspaceManager, URL)? {
+        // Subagent worktree isolation — all paths resolve relative to the worktree root.
+        if let override = isolationStack.last {
+            if let manager = isolatedWorkspaceManagers[override] ?? workspaceManagers[override] {
+                return (manager, override)
+            }
+        }
         for url in workspaceURLs {
             if let manager = workspaceManagers[url] {
                 // Check if the path is valid within this workspace
@@ -907,7 +1057,177 @@ class CodeSessionManager: ObservableObject {
         return nil
     }
 
+    /// Primary git workspace (first root). Used by parent git tools and implement subagents.
+    func primaryGitWorkspaceURL() throws -> URL {
+        guard let url = workspaceURLs.first else { throw ToolError.noWorkspace }
+        return url
+    }
+
+    /// Execute a tool on behalf of a subagent (same pipeline as the parent).
+    func executeToolForAgent(_ call: ToolCall) async throws -> String {
+        try await executeTool(call)
+    }
+
+    /// Run work with file/git tools bound to an isolated worktree directory.
+    /// Re-starts security-scoped access on parent workspaces so iOS bookmarks stay live.
+    func withIsolatedWorkspace<T>(_ url: URL, _ body: () async throws -> T) async throws -> T {
+        // Keep parent security scopes warm (iOS Files provider) while touching children.
+        for manager in workspaceManagers.values {
+            _ = manager.startAccessing()
+        }
+        if isolatedWorkspaceManagers[url] == nil {
+            // Prefer inheriting parent bookmark when worktree is under a known root
+            var bookmark: Data?
+            for (root, data) in workspaceBookmarks {
+                let rootPath = root.resolvingSymlinksInPath().path
+                if url.path.hasPrefix(rootPath) {
+                    bookmark = data
+                    break
+                }
+            }
+            let manager = WorkspaceManager(url: url, bookmark: bookmark)
+            _ = manager.startAccessing()
+            // Also startAccessing on the parent folder URL directly
+            _ = url.startAccessingSecurityScopedResource()
+            isolatedWorkspaceManagers[url] = manager
+        } else {
+            _ = isolatedWorkspaceManagers[url]?.startAccessing()
+        }
+        isolationStack.append(url)
+        defer {
+            if isolationStack.last == url {
+                isolationStack.removeLast()
+            } else {
+                isolationStack.removeAll { $0 == url }
+            }
+        }
+        return try await body()
+    }
+
     /// Find the ShellExecutor for a given workspace URL, or the first available one
+    #if os(macOS)
+    /// Run a command through the live Terminal console (agent or user). Streams output.
+    @discardableResult
+    func executeShellStreaming(
+        command: String,
+        executor: ShellExecutor,
+        timeout: TimeInterval,
+        skipApproval: Bool,
+        source: String
+    ) async throws -> ShellExecutor.CommandResult {
+        let cwd = executor.currentWorkingDirectory.path
+        await MainActor.run {
+            TerminalConsole.shared.beginCommand(command, cwd: cwd, executor: executor)
+        }
+        do {
+            let result = try await executor.execute(
+                command: command,
+                timeout: timeout,
+                skipApproval: skipApproval,
+                onOutput: { chunk, isStderr in
+                    Task { @MainActor in
+                        TerminalConsole.shared.appendStream(chunk, isStderr: isStderr)
+                    }
+                }
+            )
+            await MainActor.run {
+                TerminalConsole.shared.finishCommand(exitCode: result.exitCode, duration: result.duration)
+            }
+            return result
+        } catch {
+            await MainActor.run {
+                TerminalConsole.shared.appendSystem("error: \(error.localizedDescription)")
+                TerminalConsole.shared.finishCommand(exitCode: -1, duration: 0)
+            }
+            throw error
+        }
+    }
+
+    /// User-typed command from the Terminal sidebar. Hard-blocks only; user is driving.
+    func runUserTerminalCommand(_ command: String) async {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard let executor = findShellExecutor() else {
+            TerminalConsole.shared.appendSystem("No workspace shell available — activate a Code Session workspace first.")
+            return
+        }
+        if TerminalConsole.shared.isRunning {
+            TerminalConsole.shared.appendSystem("A command is already running — stop it first.")
+            return
+        }
+        // Hard-block only; interactive terminal is user-initiated.
+        if let reason = ShellExecutor.isHardBlocked(trimmed) {
+            TerminalConsole.shared.appendSystem("[BLOCKED] \(reason)")
+            return
+        }
+        // Still reject catastrophic escapes, but allow /dev/null etc. via ShellExecutor.
+        if let escape = ShellExecutor.detectWorkspaceEscape(command: trimmed, workspace: executor.currentWorkingDirectory.path) {
+            TerminalConsole.shared.appendSystem("[BLOCKED] \(escape)")
+            return
+        }
+        // Prefer working helper (outside App Sandbox) — old v1 installs are upgraded in place
+        await ShellExecutor.tryUpgradeHelperInPlace()
+        if !ShellExecutor.isHelperInstalled {
+            TerminalConsole.shared.appendSystem(
+                "[tip] Shell Helper not installed — App Sandbox may break many CLIs. Open Code Session settings → Setup Shell Access."
+            )
+        }
+        TerminalConsole.shared.rememberUserCommand(trimmed)
+        let modeNote = ShellExecutor.isHelperInstalled
+            ? "[shell: helper outside App Sandbox]"
+            : "[shell: App Sandbox process — install Shell Helper if commands fail]"
+        TerminalConsole.shared.appendSystem(modeNote)
+        do {
+            _ = try await executeShellStreaming(
+                command: trimmed,
+                executor: executor,
+                timeout: 600,
+                skipApproval: true,
+                source: "user"
+            )
+        } catch {
+            TerminalConsole.shared.appendSystem(error.localizedDescription)
+        }
+    }
+
+    func cancelRunningShellCommand() {
+        if let executor = findShellExecutor() {
+            executor.cancelCurrentCommand()
+        }
+        TerminalConsole.shared.cancelRunning()
+    }
+    #endif
+
+    /// Restore a file to a historical before-state from the session timeline (UI / undo).
+    /// Writes the snapshot and records a new timeline entry for the restore itself.
+    @discardableResult
+    func restoreFileVersion(_ version: FileVersion) async -> Bool {
+        let path = version.path
+        guard let (workspace, _) = findWorkspace(for: path) else { return false }
+        do {
+            let current: String
+            if let full = try? workspace.validatePath(path).path,
+               let c = try? String(contentsOfFile: full, encoding: .utf8) {
+                current = c
+            } else {
+                current = ""
+            }
+            let vid = fileVersionStore.recordBeforeState(
+                path: path,
+                content: current,
+                operation: "restore",
+                toolCallID: UUID()
+            )
+            try workspace.writeFile(relativePath: path, content: version.beforeContent)
+            fileVersionStore.recordAfterState(path: path, content: version.beforeContent, versionID: vid)
+            recordFileRead(path: path, workspace: workspace)
+            sessionFilesModified[path, default: 0] += 1
+            return true
+        } catch {
+            return false
+        }
+    }
+
     private func findShellExecutor(for workspaceURL: URL? = nil) -> ShellExecutor? {
         if let url = workspaceURL, let executor = shellExecutors[url] {
             return executor
@@ -1042,7 +1362,10 @@ class CodeSessionManager: ObservableObject {
 
     // MARK: - System Prompt
 
-    func getSystemPromptAddition() -> String {
+    /// - Parameter preferNativeTools: When true (Grok/OpenAI code sessions), tool
+    ///   schemas are sent via the API `tools` parameter. The prompt skips the huge
+    ///   JSON catalog and instructs the model to use native function calling.
+    func getSystemPromptAddition(preferNativeTools: Bool = false) -> String {
         guard isActive, !workspaceURLs.isEmpty else { return "" }
 
         let workspaceList = workspaceURLs.enumerated().map { (i, url) in
@@ -1051,6 +1374,13 @@ class CodeSessionManager: ObservableObject {
 
         let projectRules = loadProjectRules()
 
+        if preferNativeTools {
+            return nativeToolsSystemPrompt(
+                workspaceList: workspaceList,
+                projectRules: projectRules
+            )
+        }
+
         // Wrap the entire tool-definitions block in stable begin/end markers
         // so any device that resumes a synced conversation can strip it back
         // out of the persisted history before feeding the local model. The
@@ -1058,6 +1388,7 @@ class CodeSessionManager: ObservableObject {
         return """
 
         \(LLM.codeSessionToolsBeginMarker)
+        \(mobileCodeSessionBanner())
         You are an AI coding assistant with access to the user's workspace(s):
         \(workspaceList)\(projectRules)
 
@@ -1069,11 +1400,13 @@ class CodeSessionManager: ObservableObject {
 
         The JSON must be valid and self-contained on its own lines. Each tool call should have the "tool" field first, followed by the tool's parameters. Do NOT wrap tool calls in markdown backticks or code fences.
 
-        CRITICAL: You must ACTUALLY output the JSON tool call — do not just describe what you would do or say "I'll use read_file". You must emit the raw JSON object on its own line. After you emit a tool call, STOP and wait for the result before continuing. Do not output multiple tool calls at once.
+        CRITICAL: You must ACTUALLY output the JSON tool call — do not just describe what you would do or say "I'll use read_file". You must emit the raw JSON object on its own line. After you emit a tool call, STOP and wait for the result before continuing.
+
+        You MAY emit multiple tool calls in one response when they are independent read-only operations (read_file, list_files, search_files, glob, web_search, web_fetch, git_status, etc.). For writes/edits, prefer one mutating tool per response so the user can approve safely.
 
         ### Provider-Specific Notes
 
-        Your provider's API may have a native "function calling" or "tool use" feature. DO NOT use it here. Ari does not send tool definitions via the API tools parameter — it parses tool calls out of your plain text output. Always emit tool calls as the JSON format shown above, directly in your normal text response. Never wrap them in `<tool_call>`, `<function_call>`, `functionCall:`, `tool_calls:[...]`, or any provider-specific tagging.
+        Ari primarily parses tool calls from your plain text JSON output. Prefer the JSON format below. If your API also exposes native function calling and Ari has registered tools, native calls are accepted too — but do not invent provider-specific XML wrappers.
 
         ### Worked Example
 
@@ -1084,7 +1417,7 @@ class CodeSessionManager: ObservableObject {
         I'll list the files in the workspace root.
         {"tool": "list_files", "path": "."}
 
-        — STOP HERE. Do NOT continue narrating, do NOT add a second tool call, do NOT explain what you'll do next. The next turn will give you the result, and you can decide what to do then.
+        — STOP HERE after your tool call(s). The next turn will give you the result(s).
 
         ## Available Tools
 
@@ -1108,11 +1441,7 @@ class CodeSessionManager: ObservableObject {
         ### list_files
         List files in a directory.
         {"tool": "list_files", "path": "relative/path", "recursive": "false"}
-
-        ### run_command
-        Execute a shell command in a workspace directory.
-        {"tool": "run_command", "command": "ls -la src/", "timeout": "30"}
-
+        \(runCommandToolCatalogSection())
         ### web_search
         Search the web for information. Returns top results with titles, URLs, and snippets.
         {"tool": "web_search", "query": "swift async await best practices"}
@@ -1221,7 +1550,7 @@ class CodeSessionManager: ObservableObject {
         - `rebase` (optional): "true" to use `--rebase` instead of merge
 
         ### browser_open
-        Navigate the in-app sandboxed browser to a URL.
+        Navigate the in-app browser to a URL.
 
         Allowed targets:
           1. A workspace-relative path: "index.html", "/about.html", "src/page.html".
@@ -1232,14 +1561,18 @@ class CodeSessionManager: ObservableObject {
           2. Loopback URLs: http://127.0.0.1:PORT, http://localhost:PORT, http://[::1]:PORT.
           3. Trusted-CDN URLs from the allow-list (jsdelivr, unpkg, cdnjs,
              esm.sh, cdn.tailwindcss.com, code.jquery.com, googleapis, etc.).
-             For loading external libraries inside a loopback page.
+          4. Public HTTPS websites — only when the user has enabled **Open Web**
+             in the Browser panel. Private/LAN hosts (192.168.x, 10.x, etc.) are
+             always blocked. Prefer https://. Mutating tools (browser_click,
+             browser_type, browser_eval) still require approval under Smart Auto.
 
         {"tool": "browser_open", "url": "index.html"}                       // preferred — auto-serves from workspace
         {"tool": "browser_open", "url": "/about.html"}                      // same
         {"tool": "browser_open", "url": "http://127.0.0.1:8000"}            // explicit loopback
         {"tool": "browser_open", "url": "http://localhost:3000/about"}      // dev server already running
         {"tool": "browser_open", "url": "https://cdn.jsdelivr.net/npm/react@18"}  // CDN allowed
-        - `url` (required): workspace-relative path, loopback URL, or trusted CDN URL.
+        {"tool": "browser_open", "url": "https://example.com/docs"}         // Open Web (if enabled)
+        - `url` (required): workspace path, loopback URL, trusted CDN, or public HTTPS when Open Web is on.
 
         ### browser_screenshot
         Capture the current page in the sandboxed browser as a PNG.
@@ -1314,6 +1647,38 @@ class CodeSessionManager: ObservableObject {
         - `text` (required): text to type
         - `submit` (optional): "true" to call `form.requestSubmit()` after typing
 
+        ### browser_info
+        Current page URL, title, readyState, scroll position, canGoBack/canGoForward. Auto-approved.
+        {"tool": "browser_info"}
+
+        ### browser_scroll
+        Scroll the page. Auto-approved.
+        {"tool": "browser_scroll", "direction": "down"}
+        {"tool": "browser_scroll", "direction": "up", "amount": "800"}
+        {"tool": "browser_scroll", "direction": "top"}
+        {"tool": "browser_scroll", "direction": "bottom"}
+        {"tool": "browser_scroll", "direction": "#main h2"}   // scroll selector into view
+        - `direction` (required): up|down|top|bottom or a CSS selector
+        - `amount` (optional): pixels for up/down (default 600)
+
+        ### browser_wait
+        Wait for a selector, visible text, or load to finish. Auto-approved.
+        {"tool": "browser_wait", "selector": "main h1"}
+        {"tool": "browser_wait", "text": "Sign in"}
+        {"tool": "browser_wait", "timeout": "12"}
+        - `selector` / `text` (optional): wait conditions (at least one recommended)
+        - `timeout` (optional): seconds, default 8, max 30
+
+        ### browser_back / browser_forward
+        History navigation. Auto-approved.
+        {"tool": "browser_back"}
+        {"tool": "browser_forward"}
+
+        ### browser_select
+        Choose a `<select>` option by value or visible label. REQUIRES APPROVAL.
+        {"tool": "browser_select", "selector": "select#country", "value": "us"}
+        {"tool": "browser_select", "selector": "select#country", "label": "United States"}
+
         ### undo_edit
         Revert a file to its state before the last edit or write operation.
         {"tool": "undo_edit", "path": "relative/path/to/file"}
@@ -1330,7 +1695,7 @@ class CodeSessionManager: ObservableObject {
 
         ## Rules
         - Always explain what you're about to do before using a tool.
-        - Use one tool at a time and wait for the result before proceeding.
+        - Independent read-only tools may be called together; wait for results before writes.
         - For write_file, properly escape newlines (\\n), quotes (\\"), and backslashes (\\\\) in the content field.
         - For edit_file, the search string must match the file content exactly.
         - File paths are relative to the workspace root. If multiple workspaces are available, paths are matched against each workspace in order.
@@ -1338,7 +1703,7 @@ class CodeSessionManager: ObservableObject {
         - Use search_files to find code patterns, function definitions, or usage across the codebase.
 
         ## Important Guidelines
-        - Use one tool at a time and wait for the result before proceeding. Do not emit multiple tool calls in a single response.
+        - Prefer parallel read-only tool calls when gathering context; use one mutating tool per turn when possible.
         - **You MUST read a file with read_file before editing or writing to it.** The system enforces this — blind edits will be rejected.
         - For edit_file: Copy the EXACT text from read_file output for the "search" field, including all whitespace and indentation. Do not guess or reformat.
         - The edit_file "search" string must match EXACTLY ONE location in the file. If your search matches multiple places, include more surrounding context to make it unique.
@@ -1398,14 +1763,144 @@ class CodeSessionManager: ObservableObject {
         - `id` (required for load): the skill directory name
 
         ### task
-        Spawn a focused read-only sub-agent to research or analyse something without cluttering your context.
-        {"tool": "task", "description": "Find all usages of deprecated API", "prompt": "Search for calls to oldAPI() and return every file and line number."}
-        - `description` (required): a short label for the task (shown in the UI)
-        - `prompt` (required): the complete instructions for the sub-agent — be specific
-        - The sub-agent can use: read_file, list_files, search_files, glob, web_search, web_fetch, batch
-        - Write operations (write_file, edit_file, run_command, etc.) are NOT available to the sub-agent
-        - Results are returned as a formatted string when the sub-agent finishes (max 10 iterations)
-        - Use for broad searches or analysis tasks so your own context stays focused on the implementation
+        Spawn a sub-agent. Two modes:
+        - **research** (default): read-only on the shared workspace — explore without cluttering your context.
+        - **implement**: creates a git worktree under `.ari/worktrees/<id>` on branch `ari/agent/<id>` so edits do not touch the main working tree. No push/pull from the subagent. You review/merge afterward.
+        {"tool": "task", "description": "Find deprecated API usages", "prompt": "Search for oldAPI() and list every file:line.", "mode": "research"}
+        {"tool": "task", "description": "Add logging helper", "prompt": "Implement a small Logger wrapper and commit.", "mode": "implement"}
+        - `description` (required): short UI label
+        - `prompt` (required): full instructions for the sub-agent
+        - `mode` (optional): research | implement
+        - `branch` / `base_ref` (optional, implement only)
+        - Nested task calls are blocked. Prefer research for exploration; implement for multi-file changes you want isolated.
+
+        ### worktree_list / worktree_diff / worktree_merge / worktree_prune
+        Manage and review Ari agent worktrees created by implement-mode tasks.
+        {"tool": "worktree_list"}
+        {"tool": "worktree_diff", "name": "a1b2c3d4"}   // tree-to-tree patch vs base
+        {"tool": "worktree_merge", "branch": "ari/agent/a1b2c3d4"}  // merge into main HEAD (approval)
+        {"tool": "worktree_prune", "name": "a1b2c3d4"}
+        After implement tasks: worktree_diff → worktree_merge (if good) → worktree_prune.
+
+        \(lspToolCatalogSection())
+        \(localSandboxSection())\(browserCapabilitySection())\(mediaDocumentsSection())\(memoryCapabilitySection())\(sessionMode == .plan ? planModePromptSection() : "")\(mcpToolsPromptSection())\(generateContextSummary())\(platformLimitationsSection())
+        \(LLM.codeSessionToolsEndMarker)
+        """
+    }
+
+    /// Compact system prompt used when tool schemas are sent natively via the API.
+    private func nativeToolsSystemPrompt(workspaceList: String, projectRules: String) -> String {
+        """
+
+        \(LLM.codeSessionToolsBeginMarker)
+        \(mobileCodeSessionBanner())
+        You are an AI coding assistant with full agentic tool use inside Ari's GUI code session.
+        Workspaces:
+        \(workspaceList)\(projectRules)
+
+        ## Tool calling (required for code work)
+        Tool definitions are provided by the API `tools` parameter. Prefer native function/tool calling.
+        Ari also accepts plain-text JSON tool lines as a fallback, e.g.
+        {"tool":"search_files","pattern":"oauth","path":"."}
+        {"tool":"read_file","path":"Ari/Cloud/GrokAuthService.swift"}
+
+        **CRITICAL — never only announce plans:**
+        - If the user asks about code, auth, bugs, or the workspace, you MUST call tools in THIS response.
+        - Do NOT stop after "I'll dig into…" / "I'll inspect…" without a tool call.
+        - First step for code questions: search_files / glob / list_files / read_file (often several in parallel).
+        - Ari executes tools locally (\(iosNativeExecutionSummary())) and returns results on the next turn — then continue.
+
+        ## Parallelism
+        - Call multiple independent read-only tools in one step (read_file, list_files, search_files, glob,
+          web_search, web_fetch, git_status, git_log, git_show, git_diff, browser_*, todoread, batch\(iosLspBatchHint())).
+        - Prefer one mutating operation per step (write_file, edit_file, multiedit, patch, git write tools\(iosShellMutateHint()))
+          so the user can approve safely. batch may only wrap read-only tools.
+
+        ## Hard rules
+        - You MUST read a file with read_file before editing or writing it. Blind edits are rejected.
+        - edit_file search text must match the file EXACTLY once; copy from read_file output.
+        - Prefer edit_file / multiedit / patch over write_file for existing files.
+        - Paths are relative to the workspace root (matched across workspaces in order).
+        - After tool results arrive, continue until the user's request is fully done.
+        - Use todowrite for multi-step work; use question when you need a user decision.
+        - Use task mode=research for broad exploration; task mode=implement for isolated multi-file work in a git worktree.
+        - After implement tasks, review the returned branch and prune with worktree_prune when done.
+        \(localSandboxSection())\(browserCapabilitySection())\(mediaDocumentsSection())\(memoryCapabilitySection())\(sessionMode == .plan ? planModePromptSection() : "")\(mcpToolsPromptSection())\(generateContextSummary())\(platformLimitationsSection())
+        \(LLM.codeSessionToolsEndMarker)
+        """
+    }
+
+    /// Strong iOS banner at the TOP of the prompt so models don't fixate on shell.
+    private func mobileCodeSessionBanner() -> String {
+        #if os(macOS)
+        return ""
+        #else
+        return """
+        ## ⚠️ MOBILE CODE SESSION (iOS) — NATIVE TOOLS ONLY
+
+        You are running on **iPhone/iPad**. There is **no terminal** and **no `run_command`**.
+        There is **no `lsp` server**.
+
+        **Do not refuse the user's task.** Complete it with Ari's built-in tools:
+        | Need | Use |
+        |------|-----|
+        | List / find files | `list_files`, `glob` |
+        | Search code | `search_files` |
+        | Read / edit code | `read_file`, `edit_file`, `multiedit`, `patch`, `write_file` |
+        | Git | `git_status`, `git_diff`, `git_log`, `git_show`, `git_add`, `git_commit`, `git_checkout`, `git_stash`, `git_push`, `git_pull` |
+        | Docs / images | `document_read`, `document_create`, `image_*` |
+        | Web | `web_search`, `web_fetch`, `browser_*` |
+        | Memory | `memory_add` / `memory_search` / … |
+
+        **Forbidden:** saying you cannot help without a shell; calling `run_command`, `bash`, `terminal`, or `lsp`.
+        If you need diagnostics, re-read files and reason from source + `git_diff` — never invent a shell.
+
+        """
+        #endif
+    }
+
+    private func iosNativeExecutionSummary() -> String {
+        #if os(macOS)
+        return "files, shell, git, browser, web, MCP, LSP"
+        #else
+        return "files, git (in-process), browser, web, documents, images, MCP, memory — NO shell, NO lsp"
+        #endif
+    }
+
+    private func iosLspBatchHint() -> String {
+        #if os(macOS)
+        return ", lsp"
+        #else
+        return ""
+        #endif
+    }
+
+    private func iosShellMutateHint() -> String {
+        #if os(macOS)
+        return ", run_command"
+        #else
+        return ""
+        #endif
+    }
+
+    private func runCommandToolCatalogSection() -> String {
+        #if os(macOS)
+        return """
+
+        ### run_command
+        Execute a shell command in a workspace directory (macOS only).
+        Prefer specialized tools when available (list_files, search_files, git_*, etc.).
+        {"tool": "run_command", "command": "ls -la src/", "timeout": "30"}
+
+        """
+        #else
+        return ""
+        #endif
+    }
+
+    private func lspToolCatalogSection() -> String {
+        #if os(macOS)
+        return """
 
         ### lsp
         Query a real Language Server Protocol (LSP) server for semantic code intelligence.
@@ -1426,9 +1921,305 @@ class CodeSessionManager: ObservableObject {
         - `implementations` — find concrete implementations of a protocol/interface
         - `symbols` — list all functions, classes, properties in a file
         - `workspace_symbols` — search for any symbol by name across the whole workspace
-        \(sessionMode == .plan ? planModePromptSection() : "")\(mcpToolsPromptSection())\(generateContextSummary())\(platformLimitationsSection())
-        \(LLM.codeSessionToolsEndMarker)
+
         """
+        #else
+        return ""
+        #endif
+    }
+
+    /// Live browser capability blurb for every model (prompted or native).
+    private func browserCapabilitySection() -> String {
+        let openWeb = SandboxedBrowserManager.shared.openWebBrowsingEnabled
+        let openLine = openWeb
+            ? "Open Web is **ON** — you may browser_open public HTTPS sites. Private/LAN hosts stay blocked."
+            : "Open Web is **OFF** — browser_open is limited to workspace paths, loopback, and trusted CDNs. Ask the user to enable Open Web in the Browser panel for public sites."
+        return """
+
+
+        ## In-app browser (all models)
+        You control Ari's real embedded browser — not a headless server scrape. Prefer browser_* tools over web_fetch when you need to interact with a page (click, type, scroll, wait) or verify UI.
+        \(openLine)
+        Typical flow: browser_open → browser_wait → browser_get_page_text / browser_screenshot → browser_scroll as needed → browser_click / browser_type / browser_select (approval) → screenshot again to verify.
+        Mutating tools (click, type, select, eval) require approval under Smart Auto. Reads, scroll, wait, info, back/forward, screenshot are auto-safe.
+        """
+    }
+
+    /// Explains on-device isolation so the model prefers built-ins over host shell.
+    private func localSandboxSection() -> String {
+        let mode = CodeSessionSandboxPolicy.mode
+        let seatbelt = WorkspaceSeatbelt.isAvailable ? "seatbelt available" : "seatbelt unavailable — Process cwd only"
+        switch mode {
+        case .localStrict:
+            return """
+
+
+            ## Local Sandbox (on-device, no extra infrastructure)
+            Mode: **Local Sandbox** (\(seatbelt)).
+            - File tools and git_* stay inside the user-selected workspace (security-scoped).
+            - Shell (run_command) is confined to this workspace with macOS seatbelt when available — writes outside the workspace are denied by the OS.
+            - Prefer built-in tools over shell: read_file/edit_file/search_files/git_*/lsp/browser_*.
+            - No cloud sandbox or remote agent. Everything runs on this Mac/device.
+            - For full Xcode build control, use Xcode MCP (stdio) instead of unrestricted shell.
+            """
+        case .extended:
+            return """
+
+
+            ## Local Sandbox (Extended)
+            Mode: **Extended** — Shell Helper may run outside App Sandbox for host CLIs. File tools still path-confined. Still no remote/cloud sandbox.
+            Prefer built-in tools when possible.
+            """
+        }
+    }
+
+    private func mediaDocumentsSection() -> String {
+        #if os(macOS)
+        return """
+
+
+        ### Documents, images & light computer control (on-device)
+        - `document_read` / `document_create` — PDF, DOCX, XLSX, PPTX, RTF, text (workspace only)
+        - `image_info` / `image_resize` / `image_convert` / `image_adjust` — Core Image edits (workspace only)
+        - `app_open` / `reveal_in_finder` — open a file with Preview/Pages/etc. or reveal it in Finder
+        Full GUI remote-control of other apps is blocked by App Sandbox. Prefer MCP (e.g. Xcode) for real app automation, or app_open to hand off to a user-facing app.
+        """
+        #else
+        return """
+
+
+        ### Documents & images (on-device, no shell)
+        - `document_read` / `document_create` — PDF, DOCX, XLSX, PPTX, RTF, text (workspace only)
+        - `image_info` / `image_resize` / `image_convert` / `image_adjust` — Core Image edits (workspace only)
+        There is no `app_open` / Finder reveal on iOS — keep files in the workspace and use document_/image_ tools.
+        """
+        #endif
+    }
+
+    /// Cross-session memory tools + injected facts for the prompt.
+    private func memoryCapabilitySection() -> String {
+        let store = SessionMemoryStore.shared
+        let paths = workspaceURLs.map(\.path)
+        let injected = store.promptAddition(workspacePaths: paths)
+        let toolsHelp = """
+
+
+        ### memory_list / memory_search / memory_add / memory_update / memory_delete
+        Durable memory across conversations and app restarts.
+        - scope `global`: user preferences, habits, general facts
+        - scope `workspace`: project conventions for the current workspace only
+        - Never store secrets (API keys, passwords, tokens, private keys)
+        {"tool": "memory_add", "content": "User prefers Swift Package Manager over CocoaPods", "scope": "global", "tags": "prefs,swift"}
+        {"tool": "memory_add", "content": "This app uses MVVM; networking lives in Services/", "scope": "workspace"}
+        {"tool": "memory_search", "query": "swift"}
+        {"tool": "memory_list", "scope": "all"}
+        {"tool": "memory_delete", "id": "a1b2c3d4"}
+        """
+        return toolsHelp + injected
+    }
+
+    // MARK: - Cross-session memory execution
+
+    private func executeMemoryList(scope: String?) -> String {
+        let store = SessionMemoryStore.shared
+        let paths = workspaceURLs.map(\.path)
+        let scopeFilter = (scope ?? "all").lowercased()
+        var items = store.relevant(for: paths, limit: 100)
+        switch scopeFilter {
+        case "global":
+            items = items.filter { $0.scopeEnum == .global }
+        case "workspace":
+            items = items.filter { $0.scopeEnum == .workspace }
+        default:
+            break
+        }
+        if items.isEmpty {
+            return "No memories stored yet. Use memory_add to save durable notes."
+        }
+        return formatMemoryEntries(items)
+    }
+
+    private func executeMemorySearch(query: String) -> String {
+        let store = SessionMemoryStore.shared
+        let paths = workspaceURLs.map(\.path)
+        let items = store.entries(matching: query, workspacePaths: paths)
+        if items.isEmpty {
+            return "No memories matched \"\(query)\"."
+        }
+        return formatMemoryEntries(items)
+    }
+
+    private func executeMemoryAdd(content: String, scope: String?, tags: String?) -> String {
+        let store = SessionMemoryStore.shared
+        let scopeEnum: SessionMemoryEntry.Scope = (scope?.lowercased() == "workspace") ? .workspace : .global
+        let wsPath: String? = scopeEnum == .workspace ? workspaceURLs.first?.path : nil
+        if scopeEnum == .workspace && wsPath == nil {
+            return "Cannot save workspace memory — no workspace is active. Use scope \"global\" or open a workspace."
+        }
+        let tagList = (tags ?? "")
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        // Light-weight secret guard
+        let lower = content.lowercased()
+        let secretHints = ["api_key", "apikey", "password", "secret", "token=", "bearer ", "private key", "-----begin"]
+        if secretHints.contains(where: { lower.contains($0) }) {
+            return "Refused: content looks like a secret. Do not store API keys, passwords, or private keys in memory."
+        }
+        let entry = store.add(
+            content: content,
+            scope: scopeEnum,
+            workspacePath: wsPath,
+            tags: tagList,
+            source: "agent"
+        )
+        return "Saved memory \(SessionMemoryStore.shortID(entry.id)) [\(entry.scope)]: \(entry.content)"
+    }
+
+    private func executeMemoryDelete(id: String) -> String {
+        let store = SessionMemoryStore.shared
+        guard let entry = store.entry(shortID: id) else {
+            return "No memory found with id \"\(id)\". Use memory_list to see ids."
+        }
+        _ = store.delete(id: entry.id)
+        return "Deleted memory \(SessionMemoryStore.shortID(entry.id)): \(entry.content)"
+    }
+
+    private func executeMemoryUpdate(id: String, content: String?, tags: String?) -> String {
+        let store = SessionMemoryStore.shared
+        guard let entry = store.entry(shortID: id) else {
+            return "No memory found with id \"\(id)\"."
+        }
+        let tagList: [String]? = tags.map {
+            $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        }
+        if let content {
+            let lower = content.lowercased()
+            let secretHints = ["api_key", "apikey", "password", "secret", "token=", "bearer ", "private key", "-----begin"]
+            if secretHints.contains(where: { lower.contains($0) }) {
+                return "Refused: content looks like a secret."
+            }
+        }
+        guard let updated = store.update(id: entry.id, content: content, tags: tagList) else {
+            return "Update failed."
+        }
+        return "Updated memory \(SessionMemoryStore.shortID(updated.id)): \(updated.content)"
+    }
+
+    private func formatMemoryEntries(_ items: [SessionMemoryEntry]) -> String {
+        items.map { e in
+            let tags = e.tags.isEmpty ? "" : " tags=\(e.tags.joined(separator: ","))"
+            return "• \(SessionMemoryStore.shortID(e.id)) [\(e.scope)]\(tags): \(e.content)"
+        }.joined(separator: "\n")
+    }
+
+    // MARK: - Document / image / app tools
+
+    private func resolveWorkspaceFile(_ relativePath: String) throws -> (WorkspaceManager, URL) {
+        guard let found = findWorkspace(for: relativePath) else {
+            throw ToolError.general("File not found in any workspace: \(relativePath)")
+        }
+        let url = try found.0.validatePath(relativePath)
+        return (found.0, url)
+    }
+
+    private func executeDocumentRead(path: String) throws -> String {
+        let (_, url) = try resolveWorkspaceFile(path)
+        return try DocumentToolkit.extractText(from: url)
+    }
+
+    private func executeDocumentCreate(path: String, format: String, content: String) throws -> String {
+        guard isPathStrictlyConfinedToAnyWorkspace(path) else {
+            throw ToolError.general("Path not confined to workspace: \(path)")
+        }
+        // validatePath works for new files too
+        guard let found = findWorkspace(for: path) else {
+            throw ToolError.noWorkspace
+        }
+        let url = try found.0.validatePath(path)
+        try DocumentToolkit.createDocument(at: url, format: format, content: content)
+        return "Created \(path) (\(format), \(content.utf8.count) bytes content)"
+    }
+
+    private func executeImageInfo(path: String) throws -> String {
+        let (_, url) = try resolveWorkspaceFile(path)
+        return try ImageToolkit.info(at: url)
+    }
+
+    private func executeImageResize(path: String, output: String?, width: Int?, height: Int?) throws -> String {
+        let (_, src) = try resolveWorkspaceFile(path)
+        let outRel: String
+        if let output, !output.isEmpty {
+            outRel = output
+        } else {
+            let base = (path as NSString).deletingPathExtension
+            let ext = (path as NSString).pathExtension
+            outRel = "\(base)_resized.\(ext.isEmpty ? "png" : ext)"
+        }
+        guard isPathStrictlyConfinedToAnyWorkspace(outRel) else {
+            throw ToolError.general("Path not confined to workspace: \(outRel)")
+        }
+        guard let found = findWorkspace(for: outRel) else { throw ToolError.noWorkspace }
+        let dest = try found.0.validatePath(outRel)
+        try ImageToolkit.resize(at: src, width: width, height: height, output: dest)
+        return "Resized \(path) → \(outRel)"
+    }
+
+    private func executeImageConvert(path: String, output: String) throws -> String {
+        let (_, src) = try resolveWorkspaceFile(path)
+        guard isPathStrictlyConfinedToAnyWorkspace(output) else {
+            throw ToolError.general("Path not confined to workspace: \(output)")
+        }
+        guard let found = findWorkspace(for: output) else { throw ToolError.noWorkspace }
+        let dest = try found.0.validatePath(output)
+        try ImageToolkit.convert(at: src, output: dest)
+        return "Converted \(path) → \(output)"
+    }
+
+    private func executeImageAdjust(path: String, output: String?, brightness: Double, contrast: Double) throws -> String {
+        let (_, src) = try resolveWorkspaceFile(path)
+        let outRel: String
+        if let output, !output.isEmpty {
+            outRel = output
+        } else {
+            let base = (path as NSString).deletingPathExtension
+            let ext = (path as NSString).pathExtension
+            outRel = "\(base)_adjusted.\(ext.isEmpty ? "png" : ext)"
+        }
+        guard isPathStrictlyConfinedToAnyWorkspace(outRel) else {
+            throw ToolError.general("Path not confined to workspace: \(outRel)")
+        }
+        guard let found = findWorkspace(for: outRel) else { throw ToolError.noWorkspace }
+        let dest = try found.0.validatePath(outRel)
+        try ImageToolkit.adjust(at: src, brightness: brightness, contrast: contrast, output: dest)
+        return "Adjusted \(path) → \(outRel) (brightness=\(brightness), contrast=\(contrast))"
+    }
+
+    private func executeAppOpen(path: String?, url: String?, app: String?) throws -> String {
+        #if os(macOS)
+        if let path, !path.isEmpty {
+            let (_, fileURL) = try resolveWorkspaceFile(path)
+            return try AppLaunchToolkit.open(pathOrURL: fileURL.path, app: app)
+        }
+        if let url, !url.isEmpty {
+            guard url.lowercased().hasPrefix("https://") || url.lowercased().hasPrefix("http://") else {
+                throw ToolError.general("app_open url must be http(s)")
+            }
+            return try AppLaunchToolkit.open(pathOrURL: url, app: app)
+        }
+        throw ToolError.missingParameter("path or url")
+        #else
+        throw ToolError.general("app_open is macOS-only. Use document_read / image_* tools on iOS.")
+        #endif
+    }
+
+    private func executeRevealInFinder(path: String) throws -> String {
+        #if os(macOS)
+        let (_, fileURL) = try resolveWorkspaceFile(path)
+        return try AppLaunchToolkit.revealInFinder(path: fileURL.path)
+        #else
+        throw ToolError.general("reveal_in_finder is macOS-only")
+        #endif
     }
 
     /// Per-platform "what's available" footer appended to the tool catalog so
@@ -1438,32 +2229,35 @@ class CodeSessionManager: ObservableObject {
         #if os(macOS)
         return ""
         #else
+        // Banner already leads the prompt; restate briefly at the end as a hard stop.
         return """
 
 
-        ### Platform: iOS
-        You're running on iOS. Exactly two tools are unavailable here — do
-        NOT call them; use the listed substitute instead:
-        - `run_command` → there is no shell on iOS. For "list files" use
-          `list_files`, for "find file by name" use `glob`, for "search file
-          content" use `search_files`. For every git task use the in-process
-          `git_*` tools (they don't depend on a shell).
-        - `lsp` → no language server daemon on iOS. Read code via
-          `read_file` + `search_files`; use git_diff for change inspection.
-
-        Everything else works the same as macOS, including all git writes:
-        `git_add`, `git_commit` (including `amend: "true"`), `git_checkout`
-        (including `create_branch: "true"`), `git_stash` (push/pop/list/apply/
-        drop), `git_push` (including `force: "true"`), `git_pull`. Auth
-        flows through saved HTTPS Personal Access Tokens via Git Settings;
-        SSH remotes need an HTTPS alternative on iOS since there's no
-        ssh-agent.
-
-        All `browser_*` tools (open, screenshot, get_page_text, eval, click,
-        type, resize, zoom, console_logs) and the local HTTP server work
-        identically. File ops, web tools, search tools — identical.
+        ### Platform reminder: iOS (final)
+        - **Never** call `run_command` or `lsp` — they are not available and must not be retried.
+        - Full native surface works: files, git_*, browser_*, web_*, document_*, image_*, memory_*, batch, task, skills.
+        - Git writes work in-process (no shell). Use HTTPS remotes + Git Settings PAT on iOS.
+        - Keep working until the user task is done using only native tools.
         """
         #endif
+    }
+
+    /// Helpful redirect when a model still calls shell/lsp on iOS.
+    private func iosUnavailableToolRedirect(tool: String, attempted: String) -> String {
+        """
+        [iOS mobile Code Session] `\(tool)` is not available — there is no shell/LSP on iPhone/iPad.
+        Do **not** retry \(tool). Do **not** refuse the task.
+
+        Continue with native tools instead:
+        - Files: list_files, glob, search_files, read_file, edit_file, multiedit, patch, write_file
+        - Git: git_status, git_diff, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull
+        - Docs/images: document_read, document_create, image_info, image_resize, image_convert, image_adjust
+        - Web/browser: web_search, web_fetch, browser_*
+        - Memory: memory_list, memory_search, memory_add
+
+        Attempted: \(attempted)
+        Pick the closest native tool and continue.
+        """
     }
 
     /// Additional system prompt section injected when Plan Mode is active
@@ -1522,15 +2316,45 @@ class CodeSessionManager: ObservableObject {
     var didDetectDoomLoop: Bool = false
 
     /// Parse tool calls from LLM output and queue them.
-    /// Enforces single tool call per response to prevent cascade issues (Opus 75-call floods, Grok multi-call chaos).
+    /// Allows parallel read-only tools (up to `CodeSessionNativeTools.maxParallelToolCalls`).
+    /// Mutating tools are limited to one per response, with any preceding read-only calls kept.
     func parseAndQueueToolCalls(from output: String) -> [ToolCall] {
         var calls = ToolCallParser.parse(from: output)
+        let maxParallel = CodeSessionNativeTools.maxParallelToolCalls
 
-        // Enforce single tool call per response
         if calls.count > 1 {
-            print("🛠️ [CodeSession] Truncating \(calls.count) tool calls to 1 (single-call enforcement)")
-            didTruncateToolCalls = true
-            calls = [calls[0]]
+            let allNonMutating = calls.allSatisfy { $0.isReadOnly || $0.tool == "todowrite" || $0.tool == "batch" || $0.tool == "question" }
+            if allNonMutating {
+                if calls.count > maxParallel {
+                    print("🛠️ [CodeSession] Truncating \(calls.count) read-only tool calls to \(maxParallel)")
+                    didTruncateToolCalls = true
+                    calls = Array(calls.prefix(maxParallel))
+                } else {
+                    didTruncateToolCalls = false
+                    print("🛠️ [CodeSession] Accepting \(calls.count) parallel read-only tool calls")
+                }
+            } else {
+                // Keep leading read-only calls, then the first mutating call.
+                var kept: [ToolCall] = []
+                for call in calls {
+                    let nonMutating = call.isReadOnly || call.tool == "todowrite" || call.tool == "batch" || call.tool == "question"
+                    if nonMutating {
+                        if kept.count < maxParallel {
+                            kept.append(call)
+                        }
+                    } else {
+                        kept.append(call)
+                        break
+                    }
+                }
+                if kept.count < calls.count {
+                    print("🛠️ [CodeSession] Truncating \(calls.count) tool calls to \(kept.count) (reads + first mutation)")
+                    didTruncateToolCalls = true
+                } else {
+                    didTruncateToolCalls = false
+                }
+                calls = kept
+            }
         } else {
             didTruncateToolCalls = false
         }
@@ -1552,51 +2376,106 @@ class CodeSessionManager: ObservableObject {
             }
         }
 
+        let mode = autoMode
+        let context = safetyContext
+
         for call in calls {
             var queued = call
+            let verdict = ToolSafetyVerifier.evaluate(call, mode: mode, context: context)
+            queued.safetyNote = verdict.reason
 
-            if autoApproveReads && call.isReadOnly {
+            #if os(iOS)
+            // Shell/LSP don't exist on iPhone — auto-approve so executeTool can return
+            // the native-tools redirect immediately instead of blocking the agent loop
+            // on a useless approval card.
+            if call.tool == "run_command" || call.tool == "lsp" {
                 queued.status = .approved
-            } else if autoApproveWorkspaceEdits && ["write_file", "edit_file", "multiedit", "undo_edit"].contains(call.tool) {
-                if let path = call.parameters["path"],
-                   isPathStrictlyConfinedToAnyWorkspace(path) {
+                queued.safetyNote = "iOS: unavailable tool — will redirect to native alternatives"
+                pendingToolCalls.append(queued)
+                print("🛠️ [CodeSession] iOS auto-approved \(call.tool) for native-tool redirect")
+                continue
+            }
+            #endif
+
+            switch mode {
+            case .smart, .full:
+                // Claude-style: trust the verifier. Blocked still needs a human look.
+                if case .safe = verdict {
                     queued.status = .approved
-                    print("🛠️ [CodeSession] Auto-approved \(call.tool) — path '\(path)' is strictly confined")
-                } else if call.tool == "undo_edit" && call.parameters["path"] == nil {
-                    // undo_edit with no path (undo most recent) is always safe within session
-                    queued.status = .approved
-                    print("🛠️ [CodeSession] Auto-approved undo_edit (no path — most recent file)")
+                    print("🛠️ [CodeSession] Auto Mode \(mode.title): approved \(call.tool) — \(verdict.reason)")
+                } else if case .blocked = verdict {
+                    print("🛠️ [CodeSession] Auto Mode blocked \(call.tool) — \(verdict.reason)")
                 } else {
-                    print("🛠️ [CodeSession] Manual approval required for \(call.tool) — path not strictly confined")
+                    print("🛠️ [CodeSession] Auto Mode holding \(call.tool) for approval — \(verdict.reason)")
                 }
-            } else if autoApproveWorkspaceEdits && call.tool == "patch" {
-                // patch: auto-approve if ALL changed paths are confined
-                if let changesJSON = call.parameters["changes"],
-                   let data = changesJSON.data(using: .utf8),
-                   let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-                    let paths = changes.compactMap { $0["path"] as? String }
-                    if !paths.isEmpty && paths.allSatisfy({ isPathStrictlyConfinedToAnyWorkspace($0) }) {
+
+            case .off:
+                // Granular toggles only (legacy path). Verifier note still attached for UI.
+                if autoApproveReads && call.isReadOnly {
+                    queued.status = .approved
+                } else if autoApproveWorkspaceEdits && ["write_file", "edit_file", "multiedit", "undo_edit"].contains(call.tool) {
+                    if let path = call.parameters["path"],
+                       isPathStrictlyConfinedToAnyWorkspace(path) {
                         queued.status = .approved
-                        print("🛠️ [CodeSession] Auto-approved patch — all \(paths.count) paths confined")
+                        print("🛠️ [CodeSession] Auto-approved \(call.tool) — path '\(path)' is strictly confined")
+                    } else if call.tool == "undo_edit" && call.parameters["path"] == nil {
+                        queued.status = .approved
+                        print("🛠️ [CodeSession] Auto-approved undo_edit (no path — most recent file)")
                     } else {
-                        print("🛠️ [CodeSession] Manual approval required for patch — some paths not confined")
+                        print("🛠️ [CodeSession] Manual approval required for \(call.tool) — path not strictly confined")
                     }
+                } else if autoApproveWorkspaceEdits && call.tool == "patch" {
+                    if let changesJSON = call.parameters["changes"],
+                       let data = changesJSON.data(using: .utf8),
+                       let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                        let paths = changes.compactMap { $0["path"] as? String }
+                        if !paths.isEmpty && paths.allSatisfy({ isPathStrictlyConfinedToAnyWorkspace($0) }) {
+                            queued.status = .approved
+                            print("🛠️ [CodeSession] Auto-approved patch — all \(paths.count) paths confined")
+                        } else {
+                            print("🛠️ [CodeSession] Manual approval required for patch — some paths not confined")
+                        }
+                    }
+                } else if call.tool == "todowrite" {
+                    queued.status = .approved
+                    print("🛠️ [CodeSession] Auto-approved todowrite (in-memory only)")
+                } else if ["memory_list", "memory_search", "memory_add", "memory_delete", "memory_update"].contains(call.tool) {
+                    // Local durable memory — always auto-approve (no external side effects)
+                    queued.status = .approved
+                    print("🛠️ [CodeSession] Auto-approved \(call.tool) (cross-session memory)")
+                } else if autoApproveReadCommands && call.tool == "run_command",
+                          let cmd = call.parameters["command"],
+                          let executor = findShellExecutor(),
+                          executor.isSafeReadOnlyCommand(cmd) {
+                    queued.status = .approved
+                    print("🛠️ [CodeSession] Auto-approved safe read-only command: \(cmd.prefix(80))")
                 }
-            } else if call.tool == "todowrite" {
-                // todowrite only modifies an in-memory list — always auto-approve
-                queued.status = .approved
-                print("🛠️ [CodeSession] Auto-approved todowrite (in-memory only)")
-            } else if autoApproveReadCommands && call.tool == "run_command",
-                      let cmd = call.parameters["command"],
-                      let executor = findShellExecutor(),
-                      executor.isSafeReadOnlyCommand(cmd) {
-                queued.status = .approved
-                print("🛠️ [CodeSession] Auto-approved safe read-only command: \(cmd.prefix(80))")
             }
 
             pendingToolCalls.append(queued)
         }
         return calls
+    }
+
+    /// Turn on Smart Auto Mode and immediately re-evaluate any pending tool calls.
+    /// Safe ones approve; others stay pending with an updated safety note.
+    func enableSmartAutoAndReevaluatePending() {
+        autoMode = .smart
+        let context = safetyContext
+        var approvedAny = false
+        for i in pendingToolCalls.indices {
+            guard pendingToolCalls[i].status == .pending else { continue }
+            let verdict = ToolSafetyVerifier.evaluate(pendingToolCalls[i], mode: .smart, context: context)
+            pendingToolCalls[i].safetyNote = verdict.reason
+            if case .safe = verdict {
+                pendingToolCalls[i].status = .approved
+                approvedAny = true
+                print("🛠️ [CodeSession] Smart Auto (enabled mid-session): approved \(pendingToolCalls[i].tool) — \(verdict.reason)")
+            }
+        }
+        if approvedAny {
+            NotificationCenter.default.post(name: Self.toolCallsApprovedNotification, object: nil)
+        }
     }
 
     /// Approve a pending tool call
@@ -1641,6 +2520,11 @@ class CodeSessionManager: ObservableObject {
             autoApproveReads = true
             autoApproveWorkspaceEdits = true
             autoApproveReadCommands = true
+            // "Always allow" from the notification path escalates into Smart Auto
+            // so subsequent safe ops keep flowing without another prompt.
+            if autoMode == .off {
+                autoMode = .smart
+            }
         }
         NotificationCenter.default.post(name: Self.toolCallsApprovedNotification, object: nil)
     }
@@ -1656,77 +2540,158 @@ class CodeSessionManager: ObservableObject {
         agenticLoopTask = nil
     }
 
-    /// Execute approved tool calls and return results
+    /// Execute approved tool calls and return results.
+    /// Consecutive read-only tools (including `task mode=research`) run in a TaskGroup;
+    /// mutating tools and `task mode=implement` always run serially (isolation override is single-slot).
     func executeApprovedToolCalls() async -> [ToolCallResult] {
         var results: [ToolCallResult] = []
         isExecutingTool = true
 
         let approved = pendingToolCalls.filter { $0.status == .approved }
+        var index = 0
 
-        for call in approved {
-            if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
-                pendingToolCalls[index].status = .executing
+        while index < approved.count {
+            // Gather a maximal prefix of parallel-safe (read-only) calls
+            var parallelBatch: [ToolCall] = []
+            while index < approved.count, approved[index].isReadOnly {
+                parallelBatch.append(approved[index])
+                index += 1
             }
 
-            _ = Self.toolParamSummary(call)
-            currentToolName = call.tool
-            // Use the full human-readable description as the status text (e.g. "Read src/main.swift", "Run: swift build")
-            currentToolSummary = call.description
-
-            let startTime = Date()
-            var result: ToolCallResult
-
-            // Human-readable description used in both the live banner and history (e.g. "Read src/main.swift")
-            let humanDescription = call.description
-            do {
-                let output = try await executeWithRetry(call)
-                result = ToolCallResult(
-                    toolCallID: call.id,
-                    tool: call.tool,
-                    success: true,
-                    output: output,
-                    duration: Date().timeIntervalSince(startTime),
-                    paramSummary: humanDescription
-                )
-            } catch {
-                result = ToolCallResult(
-                    toolCallID: call.id,
-                    tool: call.tool,
-                    success: false,
-                    output: "",
-                    error: error.localizedDescription,
-                    duration: Date().timeIntervalSince(startTime),
-                    paramSummary: humanDescription
-                )
+            if parallelBatch.count > 1 {
+                let batchResults = await executeReadOnlyBatchInParallel(parallelBatch)
+                for result in batchResults {
+                    executedResults.append(result)
+                    results.append(result)
+                }
+            } else if parallelBatch.count == 1 {
+                let result = await executeSingleApprovedCall(parallelBatch[0], attachTruncationNote: true)
+                executedResults.append(result)
+                results.append(result)
             }
 
-            currentToolName = nil
-            currentToolSummary = nil
-
-            if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
-                pendingToolCalls[index].status = result.success ? .completed : .failed
+            // Next mutating call (if any)
+            if index < approved.count, !approved[index].isReadOnly {
+                let result = await executeSingleApprovedCall(approved[index], attachTruncationNote: true)
+                executedResults.append(result)
+                results.append(result)
+                index += 1
             }
-
-            // Append truncation note if we discarded extra tool calls from this response
-            if didTruncateToolCalls && result.success {
-                result = ToolCallResult(
-                    toolCallID: result.toolCallID,
-                    tool: result.tool,
-                    success: result.success,
-                    output: result.output + "\n\n[Note: Additional tool calls were found in your response but only the first was executed. Please proceed one tool at a time and wait for each result.]",
-                    duration: result.duration,
-                    paramSummary: result.paramSummary
-                )
-                didTruncateToolCalls = false
-            }
-
-            executedResults.append(result)
-            results.append(result)
         }
 
         pendingToolCalls.removeAll { $0.status == .completed || $0.status == .failed || $0.status == .rejected }
         isExecutingTool = false
         return results
+    }
+
+    /// Parallel path for independent read-only tools / research tasks.
+    /// Research `task` tools run as concurrent child tasks so their cloud LLM
+    /// rounds overlap; pure file/web tools also fan out. Implement is never here
+    /// (`isReadOnly` is false for implement).
+    private func executeReadOnlyBatchInParallel(_ calls: [ToolCall]) async -> [ToolCallResult] {
+        for call in calls {
+            if let i = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
+                pendingToolCalls[i].status = .executing
+            }
+        }
+        currentToolName = "parallel"
+        currentToolSummary = "\(calls.count) read-only tools"
+
+        // Prefer true concurrency for multi-task research: unstructured Tasks
+        // that hop back to MainActor only around shared state / tool execution.
+        var indexed: [(Int, ToolCallResult)] = []
+        await withTaskGroup(of: (Int, ToolCallResult).self) { group in
+            for (i, call) in calls.enumerated() {
+                if call.tool == "task" {
+                    // Each research subagent is its own async unit — network I/O
+                    // overlaps even though CodeSessionManager is MainActor.
+                    group.addTask {
+                        let result = await self.executeSingleApprovedCall(call, attachTruncationNote: false)
+                        return (i, result)
+                    }
+                } else {
+                    group.addTask {
+                        let result = await self.executeSingleApprovedCall(call, attachTruncationNote: false)
+                        return (i, result)
+                    }
+                }
+            }
+            for await pair in group {
+                indexed.append(pair)
+            }
+        }
+        indexed.sort { $0.0 < $1.0 }
+        currentToolName = nil
+        currentToolSummary = nil
+
+        var out = indexed.map(\.1)
+        if didTruncateToolCalls, let last = out.indices.last, out[last].success {
+            let r = out[last]
+            out[last] = ToolCallResult(
+                toolCallID: r.toolCallID,
+                tool: r.tool,
+                success: r.success,
+                output: r.output + "\n\n[Note: Some additional tool calls from your response were deferred. Independent read-only tools may be parallelized; keep mutations to one step at a time.]",
+                duration: r.duration,
+                paramSummary: r.paramSummary
+            )
+            didTruncateToolCalls = false
+        }
+        return out
+    }
+
+    private func executeSingleApprovedCall(_ call: ToolCall, attachTruncationNote: Bool) async -> ToolCallResult {
+        if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
+            pendingToolCalls[index].status = .executing
+        }
+
+        currentToolName = call.tool
+        currentToolSummary = call.description
+
+        let startTime = Date()
+        let humanDescription = call.description
+        var result: ToolCallResult
+        do {
+            let output = try await executeWithRetry(call)
+            result = ToolCallResult(
+                toolCallID: call.id,
+                tool: call.tool,
+                success: true,
+                output: output,
+                duration: Date().timeIntervalSince(startTime),
+                paramSummary: humanDescription
+            )
+        } catch {
+            result = ToolCallResult(
+                toolCallID: call.id,
+                tool: call.tool,
+                success: false,
+                output: "",
+                error: error.localizedDescription,
+                duration: Date().timeIntervalSince(startTime),
+                paramSummary: humanDescription
+            )
+        }
+
+        currentToolName = nil
+        currentToolSummary = nil
+
+        if let index = pendingToolCalls.firstIndex(where: { $0.id == call.id }) {
+            pendingToolCalls[index].status = result.success ? .completed : .failed
+        }
+
+        if attachTruncationNote, didTruncateToolCalls, result.success {
+            result = ToolCallResult(
+                toolCallID: result.toolCallID,
+                tool: result.tool,
+                success: result.success,
+                output: result.output + "\n\n[Note: Some additional tool calls from your response were deferred. Independent read-only tools may be parallelized; keep mutations to one step at a time.]",
+                duration: result.duration,
+                paramSummary: result.paramSummary
+            )
+            didTruncateToolCalls = false
+        }
+        return result
     }
 
     /// Execute a tool call with automatic retry on transient thrown errors (network timeouts, connection resets).
@@ -1775,6 +2740,14 @@ class CodeSessionManager: ObservableObject {
     }
 
     private func executeTool(_ call: ToolCall) async throws -> String {
+        // Subagent allowlist — research/implement must not escape their tool policy
+        // (also covers nested batch tools).
+        if subagentDepth > 0, let allow = subagentToolAllowlist, !allow.contains(call.tool) {
+            throw ToolError.general(
+                "[\(call.tool) blocked] Not allowed in the current subagent. Permitted: \(allow.sorted().joined(separator: ", "))"
+            )
+        }
+
         // MARK: Plan Mode guard — block destructive tools (only .ari/plan.md writes allowed)
         if sessionMode == .plan {
             let blockedInPlan: Set<String> = ["write_file", "edit_file", "multiedit", "patch", "run_command"]
@@ -1809,7 +2782,11 @@ class CodeSessionManager: ObservableObject {
                     return false
                 })
                 if isSensitive {
+                    #if os(macOS)
                     return "⚠️ Security: '\(path)' may contain credentials. Reading it would expose secrets to the LLM. Use 'run_command' with 'grep' to read only specific non-sensitive lines, or disable credential protection in Code Session settings."
+                    #else
+                    return "⚠️ Security: '\(path)' may contain credentials. Reading it would expose secrets to the LLM. Ask the user for the specific non-sensitive values you need, or disable credential protection in Code Session settings."
+                    #endif
                 }
             }
 
@@ -1899,24 +2876,36 @@ class CodeSessionManager: ObservableObject {
                 }
             }
 
-            // Record version history before writing (for undo support)
+            // Record version history before writing (for undo + session timeline diffs)
+            let trackKey = trackingKey(for: path)
+            var versionID: UUID?
             if workspace.fileExists(relativePath: path) {
                 if let fullPath = try? workspace.validatePath(path).path,
                    let oldContent = try? String(contentsOfFile: fullPath, encoding: .utf8) {
-                    fileVersionStore.recordBeforeState(
-                        path: trackingKey(for: path),
+                    versionID = fileVersionStore.recordBeforeState(
+                        path: trackKey,
                         content: oldContent,
                         operation: "write_file",
                         toolCallID: call.id
                     )
                 }
+            } else {
+                versionID = fileVersionStore.recordBeforeState(
+                    path: trackKey,
+                    content: "",
+                    operation: "write_file",
+                    toolCallID: call.id
+                )
             }
 
             try workspace.writeFile(relativePath: path, content: content)
+            if let versionID {
+                fileVersionStore.recordAfterState(path: trackKey, content: content, versionID: versionID)
+            }
             let writtenLines = content.components(separatedBy: "\n").count
             // Update tracking: record as if we just read the file (we know its contents now)
             recordFileRead(path: path, workspace: workspace)
-            let key = trackingKey(for: path)
+            let key = trackKey
             sessionFilesModified[key, default: 0] += 1
 
             var result = "File written successfully: \(path) (\(writtenLines) lines)"
@@ -1956,11 +2945,13 @@ class CodeSessionManager: ObservableObject {
                 )
             }
 
-            // Record version history before editing (for undo support)
+            // Record version history before editing (for undo + session timeline diffs)
+            let trackKey = trackingKey(for: path)
+            var versionID: UUID?
             if let fullPath = try? workspace.validatePath(path).path,
                let oldContent = try? String(contentsOfFile: fullPath, encoding: .utf8) {
-                fileVersionStore.recordBeforeState(
-                    path: trackingKey(for: path),
+                versionID = fileVersionStore.recordBeforeState(
+                    path: trackKey,
                     content: oldContent,
                     operation: "edit_file",
                     toolCallID: call.id
@@ -1969,10 +2960,13 @@ class CodeSessionManager: ObservableObject {
 
             do {
                 let (_, newContent) = try workspace.editFile(relativePath: path, search: search, replace: replace)
+                if let versionID {
+                    fileVersionStore.recordAfterState(path: trackKey, content: newContent, versionID: versionID)
+                }
                 let lineCount = newContent.components(separatedBy: "\n").count
                 // Update tracking: the file was just modified, record new mod date
                 recordFileRead(path: path, workspace: workspace)
-                let key = trackingKey(for: path)
+                let key = trackKey
                 sessionFilesModified[key, default: 0] += 1
 
                 var result = "File edited successfully: \(path) (\(lineCount) lines)"
@@ -2030,11 +3024,21 @@ class CodeSessionManager: ObservableObject {
             guard let command = call.parameters["command"] else {
                 throw ToolError.missingParameter("command")
             }
+            #if os(iOS)
+            // Never fail the agent loop with "no shell" — redirect to native tools.
+            return iosUnavailableToolRedirect(tool: "run_command", attempted: command)
+            #else
             guard let executor = findShellExecutor() else {
                 throw ToolError.noShellExecutor
             }
             let timeout = TimeInterval(call.parameters["timeout"] ?? "30") ?? 30
-            let result = try await executor.execute(command: command, timeout: min(timeout, 300))
+            let result = try await executeShellStreaming(
+                command: command,
+                executor: executor,
+                timeout: min(timeout, 300),
+                skipApproval: true, // already approved via tool pipeline
+                source: "agent"
+            )
             sessionCommandsRun.append(String(command.prefix(100)))
 
             var output = result.stdout
@@ -2045,6 +3049,7 @@ class CodeSessionManager: ObservableObject {
                 output += "\n[exit code: \(result.exitCode)]"
             }
             return output
+            #endif
 
         case "web_search":
             guard let query = call.parameters["query"] else {
@@ -2202,6 +3207,39 @@ class CodeSessionManager: ObservableObject {
                 submit: call.parameters["submit"] == "true"
             )
 
+        case "browser_info":
+            return try await executeBrowserInfo()
+
+        case "browser_scroll":
+            guard let direction = call.parameters["direction"] ?? call.parameters["selector"] else {
+                throw ToolError.missingParameter("direction (up|down|top|bottom or CSS selector)")
+            }
+            let amount = call.parameters["amount"].flatMap(Double.init) ?? 600
+            return try await executeBrowserScroll(direction: direction, amount: amount)
+
+        case "browser_wait":
+            return try await executeBrowserWait(
+                selector: call.parameters["selector"],
+                text: call.parameters["text"],
+                timeout: call.parameters["timeout"].flatMap(Double.init) ?? 8
+            )
+
+        case "browser_back":
+            return try await executeBrowserBack()
+
+        case "browser_forward":
+            return try await executeBrowserForward()
+
+        case "browser_select":
+            guard let selector = call.parameters["selector"] else {
+                throw ToolError.missingParameter("selector")
+            }
+            return try await executeBrowserSelect(
+                selector: selector,
+                value: call.parameters["value"],
+                label: call.parameters["label"]
+            )
+
         case "undo_edit":
             let path = call.parameters["path"]
             // If path specified, undo that file. Otherwise, undo the most recent edit across all files.
@@ -2308,14 +3346,16 @@ class CodeSessionManager: ObservableObject {
             }
 
             // Phase 2: All validated — record version and write final content
-            fileVersionStore.recordBeforeState(
-                path: trackingKey(for: path),
+            let multiKey = trackingKey(for: path)
+            let multiVID = fileVersionStore.recordBeforeState(
+                path: multiKey,
                 content: originalContent,
                 operation: "multiedit",
                 toolCallID: call.id
             )
 
             try workspace.writeFile(relativePath: path, content: content)
+            fileVersionStore.recordAfterState(path: multiKey, content: content, versionID: multiVID)
             recordFileRead(path: path, workspace: workspace)
             sessionFilesModified[trackingKey(for: path), default: 0] += 1
 
@@ -2360,6 +3400,103 @@ class CodeSessionManager: ObservableObject {
             let summary = todoList.map { "  [\($0.done ? "x" : " ")] \($0.text)" }.joined(separator: "\n")
             return "Todo list updated (\(todoList.count) items):\n\(summary)"
 
+        case "memory_list":
+            return executeMemoryList(scope: call.parameters["scope"])
+
+        case "memory_search":
+            guard let query = call.parameters["query"] else {
+                throw ToolError.missingParameter("query")
+            }
+            return executeMemorySearch(query: query)
+
+        case "memory_add":
+            guard let content = call.parameters["content"] else {
+                throw ToolError.missingParameter("content")
+            }
+            return executeMemoryAdd(
+                content: content,
+                scope: call.parameters["scope"],
+                tags: call.parameters["tags"]
+            )
+
+        case "memory_delete":
+            guard let id = call.parameters["id"] else {
+                throw ToolError.missingParameter("id")
+            }
+            return executeMemoryDelete(id: id)
+
+        case "memory_update":
+            guard let id = call.parameters["id"] else {
+                throw ToolError.missingParameter("id")
+            }
+            return executeMemoryUpdate(
+                id: id,
+                content: call.parameters["content"],
+                tags: call.parameters["tags"]
+            )
+
+        case "document_read":
+            guard let path = call.parameters["path"] else {
+                throw ToolError.missingParameter("path")
+            }
+            return try executeDocumentRead(path: path)
+
+        case "document_create":
+            guard let path = call.parameters["path"],
+                  let format = call.parameters["format"],
+                  let content = call.parameters["content"] else {
+                throw ToolError.missingParameter("path, format, content")
+            }
+            return try executeDocumentCreate(path: path, format: format, content: content)
+
+        case "image_info":
+            guard let path = call.parameters["path"] else {
+                throw ToolError.missingParameter("path")
+            }
+            return try executeImageInfo(path: path)
+
+        case "image_resize":
+            guard let path = call.parameters["path"] else {
+                throw ToolError.missingParameter("path")
+            }
+            return try executeImageResize(
+                path: path,
+                output: call.parameters["output"],
+                width: call.parameters["width"].flatMap(Int.init),
+                height: call.parameters["height"].flatMap(Int.init)
+            )
+
+        case "image_convert":
+            guard let path = call.parameters["path"],
+                  let output = call.parameters["output"] else {
+                throw ToolError.missingParameter("path, output")
+            }
+            return try executeImageConvert(path: path, output: output)
+
+        case "image_adjust":
+            guard let path = call.parameters["path"] else {
+                throw ToolError.missingParameter("path")
+            }
+            return try executeImageAdjust(
+                path: path,
+                output: call.parameters["output"],
+                brightness: Double(call.parameters["brightness"] ?? "0") ?? 0,
+                contrast: Double(call.parameters["contrast"] ?? "0") ?? 0
+            )
+
+        case "app_open":
+            return try executeAppOpen(
+                path: call.parameters["path"],
+                url: call.parameters["url"],
+                app: call.parameters["app"]
+            )
+
+        case "reveal_in_finder":
+            guard let path = call.parameters["path"] else {
+                throw ToolError.missingParameter("path")
+            }
+            return try executeRevealInFinder(path: path)
+
         case "question":
             // Suspend execution and ask the user one or more questions via the CodeSessionView UI.
             // {"tool": "question", "questions": [{"text": "Which approach?", "options": ["Refactor", "New file"]}]}
@@ -2397,7 +3534,16 @@ class CodeSessionManager: ObservableObject {
                   let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
                 throw ToolError.missingParameter("calls must be a valid JSON array")
             }
-            let allowedBatchTools: Set<String> = ["read_file", "list_files", "search_files", "glob", "web_search", "web_fetch"]
+            var allowedBatchTools: Set<String> = [
+                "read_file", "list_files", "search_files", "glob", "web_search", "web_fetch",
+                "browser_get_page_text", "browser_info", "browser_console_logs", "browser_screenshot",
+                "git_status", "git_diff", "git_log", "git_show"
+            ]
+            // Inside a subagent, only tools that appear in BOTH the batch baseline and the
+            // subagent allowlist may run (no browser from implement/research agents).
+            if subagentDepth > 0, let allow = subagentToolAllowlist {
+                allowedBatchTools = allowedBatchTools.intersection(allow)
+            }
             var subCalls: [ToolCall] = []
             for (i, callDict) in arr.enumerated() {
                 guard let toolName = callDict["tool"] as? String else {
@@ -2471,13 +3617,50 @@ class CodeSessionManager: ObservableObject {
             }
 
         case "task":
-            // Spawn a read-only sub-agent to research a specific question and return the findings.
-            // {"tool": "task", "description": "Find all usages of deprecated API", "prompt": "Search for..."}
+            // research (default, read-only) or implement (git worktree isolation).
+            // {"tool":"task","description":"…","prompt":"…","mode":"research|implement"}
             guard let taskDesc = call.parameters["description"],
                   let taskPrompt = call.parameters["prompt"] else {
                 throw ToolError.missingParameter("description and prompt")
             }
-            return try await executeSubAgent(description: taskDesc, prompt: taskPrompt)
+            let spec = SubAgentSpec.from(
+                parameters: call.parameters,
+                description: taskDesc,
+                prompt: taskPrompt
+            )
+            return try await SubAgentRunner.run(spec: spec, manager: self)
+
+        case "worktree_list":
+            return try await executeWorktreeList()
+
+        case "worktree_prune":
+            guard let name = call.parameters["name"] ?? call.parameters["id"] else {
+                throw ToolError.missingParameter("name")
+            }
+            let force = (call.parameters["force"] ?? "true").lowercased() != "false"
+            return try await executeWorktreePrune(name: name, force: force)
+
+        case "worktree_diff":
+            guard let name = call.parameters["name"]
+                    ?? call.parameters["branch"]
+                    ?? call.parameters["id"] else {
+                throw ToolError.missingParameter("name or branch")
+            }
+            let base = call.parameters["base_ref"] ?? call.parameters["base"] ?? "HEAD"
+            return try await executeWorktreeDiff(nameOrBranch: name, baseRef: base)
+
+        case "worktree_merge":
+            // Merge an implement-agent branch into the main workspace HEAD (requires approval).
+            guard isolationStack.isEmpty else {
+                throw ToolError.general("worktree_merge must run on the main workspace, not inside an implement worktree.")
+            }
+            guard let name = call.parameters["name"]
+                    ?? call.parameters["branch"]
+                    ?? call.parameters["id"] else {
+                throw ToolError.missingParameter("name or branch")
+            }
+            let message = call.parameters["message"]
+            return try await executeWorktreeMerge(nameOrBranch: name, message: message)
 
         case "skill":
             // List or load agent skills from ~/Library/Application Support/Ari/Skills/
@@ -2526,7 +3709,15 @@ class CodeSessionManager: ObservableObject {
             #if os(macOS)
             return try await executeLSP(call: call)
             #else
-            return "lsp tool is only available on macOS."
+            let attempted = [
+                call.parameters["operation"],
+                call.parameters["path"],
+                call.parameters["query"]
+            ].compactMap { $0 }.joined(separator: " ")
+            return iosUnavailableToolRedirect(
+                tool: "lsp",
+                attempted: attempted.isEmpty ? "(no params)" : attempted
+            )
             #endif
 
         default:
@@ -2664,7 +3855,7 @@ class CodeSessionManager: ObservableObject {
     // MARK: - Unknown Tool Suggestion
 
     /// Known built-in tool names for similarity matching at the executor level
-    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
+    private static let builtInTools = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
 
     /// Find the closest known tool name to an unknown tool, using Levenshtein distance.
     /// Returns the suggested tool name, or nil if nothing is close enough.
@@ -2996,8 +4187,9 @@ class CodeSessionManager: ObservableObject {
             let key = trackingKey(for: v.path)
             switch v.kind {
             case .edit(let workspace, let oldContent, let newContent):
-                fileVersionStore.recordBeforeState(path: key, content: oldContent, operation: "patch", toolCallID: toolCallID)
+                let vid = fileVersionStore.recordBeforeState(path: key, content: oldContent, operation: "patch", toolCallID: toolCallID)
                 try workspace.writeFile(relativePath: v.path, content: newContent)
+                fileVersionStore.recordAfterState(path: key, content: newContent, versionID: vid)
                 recordFileRead(path: v.path, workspace: workspace)
                 sessionFilesModified[key, default: 0] += 1
                 let lineCount = newContent.components(separatedBy: "\n").count
@@ -3005,9 +4197,10 @@ class CodeSessionManager: ObservableObject {
                 results.append("  ✓ edited \(v.path) (\(lineCount) lines)\(fmt)")
 
             case .delete(let workspace, let oldContent):
-                fileVersionStore.recordBeforeState(path: key, content: oldContent, operation: "patch-delete", toolCallID: toolCallID)
+                let vid = fileVersionStore.recordBeforeState(path: key, content: oldContent, operation: "patch-delete", toolCallID: toolCallID)
                 let fileURL = try workspace.validatePath(v.path)
                 try FileManager.default.removeItem(at: fileURL)
+                fileVersionStore.recordAfterState(path: key, content: "", versionID: vid)
                 sessionFilesModified[key, default: 0] += 1
                 results.append("  ✓ deleted \(v.path)")
 
@@ -3016,8 +4209,9 @@ class CodeSessionManager: ObservableObject {
                 let dstURL = try workspace.validatePath(newPath)
                 // Record old content for undo
                 let oldContent = (try? String(contentsOf: srcURL, encoding: .utf8)) ?? ""
-                fileVersionStore.recordBeforeState(path: key, content: oldContent, operation: "patch-rename", toolCallID: toolCallID)
+                let vid = fileVersionStore.recordBeforeState(path: key, content: oldContent, operation: "patch-rename", toolCallID: toolCallID)
                 try FileManager.default.moveItem(at: srcURL, to: dstURL)
+                fileVersionStore.recordAfterState(path: key, content: oldContent, versionID: vid)
                 sessionFilesModified[key, default: 0] += 1
                 results.append("  ✓ renamed \(v.path) → \(newPath)")
             }
@@ -3218,8 +4412,9 @@ class CodeSessionManager: ObservableObject {
         // Strip leading "./"
         while p.hasPrefix("./") { p = String(p.dropFirst(2)) }
         if p.hasPrefix("/") {
-            // Absolute path — try to make it relative to a workspace
-            for url in workspaceURLs {
+            // Absolute path — try to make it relative to a workspace or active worktree
+            let roots = [isolatedWorkspaceOverride].compactMap { $0 } + workspaceURLs
+            for url in roots {
                 let wsPath = url.path
                 if p.hasPrefix(wsPath) {
                     p = String(p.dropFirst(wsPath.count))
@@ -3227,6 +4422,10 @@ class CodeSessionManager: ObservableObject {
                     break
                 }
             }
+        }
+        // Isolate implement-subagent reads/writes from the parent tree's tracking keys
+        if let o = isolationStack.last {
+            return "wt:\(o.lastPathComponent):\(p)"
         }
         return p
     }
@@ -3271,102 +4470,62 @@ class CodeSessionManager: ObservableObject {
         fileModDatesAtRead.removeAll()
     }
 
-    // MARK: - Sub-Agent (task tool)
+    // MARK: - Worktree tools (parent agent)
 
-    /// Run a lightweight read-only sub-agent to research a question and return findings.
-    /// The sub-agent uses the same cloud model as the parent but is restricted to read-only tools.
-    private func executeSubAgent(description: String, prompt: String) async throws -> String {
-        guard !workspaceURLs.isEmpty else {
-            throw ToolError.noWorkspace
+    private func executeWorktreeList() async throws -> String {
+        let url = try primaryGitWorkspaceURL()
+        let trees = try GitService.shared.listAriWorktrees(at: url)
+        if trees.isEmpty {
+            return "No Ari agent worktrees under \(GitService.ariWorktreesRelativePath)/."
         }
-        let workspaceList = workspaceURLs.enumerated().map { (i, url) in
-            "  \(i + 1). \(url.lastPathComponent)/ (\(url.path))"
+        return trees.map { info in
+            let branch = info.branch.map { " branch=\($0)" } ?? ""
+            return "- \(info.name)\(branch)\n  \(info.path)"
         }.joined(separator: "\n")
+    }
 
-        // Restricted system prompt for the sub-agent
-        let systemPrompt = """
-        You are a research sub-agent. Your ONLY task is: \(description)
+    private func executeWorktreePrune(name: String, force: Bool) async throws -> String {
+        let url = try primaryGitWorkspaceURL()
+        return try GitService.shared.removeWorktree(at: url, name: name, force: force, deleteAgentBranch: true)
+    }
 
-        You have READ-ONLY access to the workspace(s):
-        \(workspaceList)
-
-        ## Available Tools (read-only)
-        {"tool": "read_file", "path": "relative/path/to/file"}
-        {"tool": "list_files", "path": ".", "recursive": "false"}
-        {"tool": "search_files", "pattern": "regex", "path": ".", "file_pattern": "*.swift"}
-        {"tool": "glob", "pattern": "**/*.swift"}
-        {"tool": "web_search", "query": "search query"}
-        {"tool": "web_fetch", "url": "https://example.com"}
-        {"tool": "batch", "calls": [{"tool": "read_file", "path": "..."}, ...]}
-
-        ## Rules
-        - You CANNOT write, edit, delete, or run commands. Read-only tools only.
-        - Respond with a final answer (no tool calls) once you have enough information.
-        - Be concise and focused. Maximum 10 iterations.
-        - Output your tool call as a JSON object on its own line.
-        """
-
-        let fullFirstPrompt = systemPrompt + "\n\n## Task\n" + prompt
-
-        // Create a fresh cloud Bot (no UI subscriptions — purely background)
-        let subBot = Bot(nil, false, nil, false, history: [], forceCloudModel: true)
-
-        let readOnlyTools: Set<String> = ["read_file", "list_files", "search_files", "glob", "web_search", "web_fetch", "batch"]
-        var currentInput = fullFirstPrompt
-        var iterations = 0
-        let maxIterations = 10
-
-        while iterations < maxIterations {
-            guard !Task.isCancelled else {
-                return "[Task '\(description)' was cancelled]"
-            }
-
-            #if os(macOS)
-            await subBot.respond(to: currentInput, with: [NSImage](), conversationID: nil)
-            #else
-            await subBot.respond(to: currentInput, with: [UIImage](), conversationID: nil)
-            #endif
-
-            guard !Task.isCancelled else {
-                return "[Task '\(description)' was cancelled]"
-            }
-
-            let response: String = {
-                let out = subBot.selectedModelClient.output
-                return !out.isEmpty ? out : subBot.response
-            }()
-
-            let toolCalls = ToolCallParser.parse(from: response)
-            if toolCalls.isEmpty {
-                // Final answer — no more tool calls
-                return "[Task: \(description)]\n\(response)\n[End Task]"
-            }
-
-            // Execute read-only tool calls (first one only — sub-agents run serially)
-            var results: [String] = []
-            for toolCall in toolCalls.prefix(1) {
-                if !readOnlyTools.contains(toolCall.tool) {
-                    results.append("[\(toolCall.tool) blocked] Sub-agents may only use read-only tools.")
-                } else {
-                    do {
-                        let result = try await executeTool(toolCall)
-                        results.append("[\(toolCall.tool) result]\n\(result)")
-                    } catch {
-                        results.append("[\(toolCall.tool) error]\n\(error.localizedDescription)")
-                    }
-                }
-            }
-
-            currentInput = results.joined(separator: "\n---\n")
-            iterations += 1
+    private func executeWorktreeDiff(nameOrBranch: String, baseRef: String) async throws -> String {
+        let url = try primaryGitWorkspaceURL()
+        do {
+            return try GitService.shared.worktreeDiff(at: url, branchOrName: nameOrBranch, baseRef: baseRef)
+        } catch {
+            return "[worktree_diff failed] \(error.localizedDescription)"
         }
+    }
 
-        // Hit iteration limit
-        let partial = {
-            let out = subBot.selectedModelClient.output
-            return !out.isEmpty ? out : subBot.response
-        }()
-        return "[Task: \(description)]\nSub-agent reached \(maxIterations) iterations. Partial findings:\n\(partial)\n[End Task]"
+    private func executeWorktreeMerge(nameOrBranch: String, message: String?) async throws -> String {
+        let url = try primaryGitWorkspaceURL()
+        do {
+            return try GitService.shared.mergeAgentBranch(at: url, branchOrName: nameOrBranch, message: message)
+        } catch {
+            return "[worktree_merge failed] \(error.localizedDescription)"
+        }
+    }
+
+    /// Prune Ari worktrees on session deactivate when the setting is on.
+    func pruneAriWorktreesIfConfigured() {
+        guard SubAgentPreferences.pruneOnDeactivate else {
+            return
+        }
+        guard let url = workspaceURLs.first else { return }
+        let trees = (try? GitService.shared.listAriWorktrees(at: url)) ?? []
+        for t in trees {
+            _ = try? GitService.shared.removeWorktree(at: url, name: t.name, force: true)
+        }
+        for manager in isolatedWorkspaceManagers.values {
+            manager.stopAccessing()
+        }
+        isolatedWorkspaceManagers.removeAll()
+        isolationStack.removeAll()
+        subagentDepth = 0
+        subagentToolAllowlist = nil
+        subagentNativeToolsOverride = nil
+        subagentSystemPromptOverride = nil
     }
 
     /// Clear all session context tracking (for conversation switches)
@@ -3425,6 +4584,7 @@ class CodeSessionManager: ObservableObject {
         currentIterationCount = 0
         recentToolSignatures.removeAll()
         didDetectDoomLoop = false
+        didToolNudgeThisUserTurn = false
     }
 
     /// Whether the agentic loop has exceeded max iterations
@@ -3486,10 +4646,22 @@ class CodeSessionManager: ObservableObject {
             return call.parameters["limit"].map { "last \($0)" }
         case "browser_open":
             return call.parameters["url"].map { String($0.prefix(60)) }
+        case "browser_scroll":
+            return call.parameters["direction"] ?? call.parameters["selector"]
+        case "browser_wait":
+            return call.parameters["selector"] ?? call.parameters["text"].map { String($0.prefix(40)) }
+        case "browser_select", "browser_click", "browser_type":
+            return call.parameters["selector"]
         case "browser_eval":
             return call.parameters["js"].map { String($0.prefix(50)) }
         case "browser_console_logs":
             return call.parameters["level"]
+        case "memory_add":
+            return call.parameters["content"].map { String($0.prefix(50)) }
+        case "memory_search":
+            return call.parameters["query"]
+        case "memory_delete", "memory_update":
+            return call.parameters["id"]
         case "run_command":
             return call.parameters["command"].map { String($0.prefix(60)) }
         case "web_search":
@@ -4095,11 +5267,12 @@ class CodeSessionManager: ObservableObject {
         return note
     }
 
-    /// Workspace URL used for libgit2 ops. We pick the first workspace; the AI
-    /// is encouraged to be explicit if a session has multiple.
+    /// Workspace URL used for libgit2 ops. Subagent implement mode overrides to the worktree.
     private func gitWorkspaceURL() throws -> URL {
-        guard let url = workspaceURLs.first else { throw ToolError.noWorkspace }
-        return url
+        if let override = isolationStack.last {
+            return override
+        }
+        return try primaryGitWorkspaceURL()
     }
 
     private func executeGitStatus() async throws -> String {
@@ -4168,10 +5341,9 @@ class CodeSessionManager: ObservableObject {
 
     // MARK: - Sandboxed Browser Tooling (E)
     //
-    // Tools that drive the in-app loopback-only browser. All URL navigation
-    // goes through SandboxedBrowserManager which rejects anything that isn't
-    // 127.0.0.1, ::1, or localhost. The AI cannot use these to reach the
-    // open internet.
+    // Tools that drive the in-app browser. Navigation is gated by
+    // SandboxedBrowserManager: loopback + trusted CDNs always; public HTTPS
+    // only when the user enables Open Web. Private/LAN hosts stay blocked.
 
     private func executeBrowserOpen(url: String) async throws -> String {
         var requested = url.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4224,9 +5396,11 @@ class CodeSessionManager: ObservableObject {
         }
 
         let trimmed = requested
+        let openWeb = await MainActor.run { SandboxedBrowserManager.shared.openWebBrowsingEnabled }
         let ok = await MainActor.run { SandboxedBrowserManager.shared.load(trimmed) }
         if !ok {
-            return "[browser_open] rejected: \(trimmed). Allowed: loopback (http://127.0.0.1, http://localhost, http://[::1]) and the trusted-CDN allow-list (jsdelivr, unpkg, cdnjs, esm.sh, tailwind, jquery, googleapis, etc.)."
+            let reason = SandboxedBrowserManager.rejectionReason(for: trimmed, openWebEnabled: openWeb)
+            return "[browser_open] rejected: \(trimmed). \(reason). Always allowed: loopback + trusted CDNs. Public HTTPS requires Open Web (Browser panel)."
         }
         // Announce to any chat UI listening that the agent has navigated the
         // sandboxed browser — ChatView auto-reveals the Browser sidebar panel
@@ -4341,6 +5515,52 @@ class CodeSessionManager: ObservableObject {
             return String(text.prefix(20_000)) + "\n\n[truncated at 20000 chars]"
         }
         return text
+    }
+
+    private func executeBrowserInfo() async throws -> String {
+        await SandboxedBrowserManager.shared.pageInfo()
+    }
+
+    private func executeBrowserScroll(direction: String, amount: Double) async throws -> String {
+        await SandboxedBrowserManager.shared.scroll(direction: direction, amount: amount)
+    }
+
+    private func executeBrowserWait(selector: String?, text: String?, timeout: Double) async throws -> String {
+        await SandboxedBrowserManager.shared.waitFor(selector: selector, text: text, timeoutSeconds: timeout)
+    }
+
+    private func executeBrowserBack() async throws -> String {
+        let ok = await MainActor.run { () -> Bool in
+            let m = SandboxedBrowserManager.shared
+            guard m.webView.canGoBack else { return false }
+            m.goBack()
+            return true
+        }
+        if !ok { return "[browser_back] nothing to go back to" }
+        await SandboxedBrowserManager.shared.waitForPageLoad()
+        let url = await MainActor.run { SandboxedBrowserManager.shared.currentURL }
+        return "Back → \(url.isEmpty ? "(unknown URL)" : url)"
+    }
+
+    private func executeBrowserForward() async throws -> String {
+        let ok = await MainActor.run { () -> Bool in
+            let m = SandboxedBrowserManager.shared
+            guard m.webView.canGoForward else { return false }
+            m.goForward()
+            return true
+        }
+        if !ok { return "[browser_forward] nothing to go forward to" }
+        await SandboxedBrowserManager.shared.waitForPageLoad()
+        let url = await MainActor.run { SandboxedBrowserManager.shared.currentURL }
+        return "Forward → \(url.isEmpty ? "(unknown URL)" : url)"
+    }
+
+    private func executeBrowserSelect(selector: String, value: String?, label: String?) async throws -> String {
+        if (value == nil || value?.isEmpty == true) && (label == nil || label?.isEmpty == true) {
+            throw ToolError.missingParameter("value or label")
+        }
+        let result = await SandboxedBrowserManager.shared.selectOption(selector: selector, value: value, label: label)
+        return result
     }
 
     private func executeBrowserEval(js: String) async throws -> String {
@@ -4549,7 +5769,11 @@ enum ToolError: LocalizedError {
         case .missingParameter(let params):
             return "Missing required parameter(s): \(params)"
         case .unknownTool(let tool, let suggestion):
-            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, undo_edit, patch, multiedit, glob, todoread, todowrite"
+            #if os(macOS)
+            let availableTools = "read_file, write_file, edit_file, list_files, run_command, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_info, browser_scroll, browser_wait, browser_back, browser_forward, browser_select, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, undo_edit, patch, multiedit, glob, todoread, todowrite, memory_list, memory_search, memory_add, memory_delete, memory_update, document_read, document_create, image_info, image_resize, image_convert, image_adjust, app_open, reveal_in_finder, lsp, batch, skill, task"
+            #else
+            let availableTools = "read_file, write_file, edit_file, list_files, web_search, web_fetch, search_files, diff_files, git_diff, git_status, git_log, git_show, git_add, git_commit, git_checkout, git_stash, git_push, git_pull, browser_open, browser_screenshot, browser_get_page_text, browser_info, browser_scroll, browser_wait, browser_back, browser_forward, browser_select, browser_eval, browser_console_logs, browser_resize, browser_zoom, browser_click, browser_type, undo_edit, patch, multiedit, glob, todoread, todowrite, memory_list, memory_search, memory_add, memory_delete, memory_update, document_read, document_create, image_info, image_resize, image_convert, image_adjust, batch, skill, task — no shell (run_command) or lsp on iOS"
+            #endif
             if let suggestion = suggestion {
                 return "Unknown tool '\(tool)'. Did you mean '\(suggestion)'? Available tools: \(availableTools)"
             }

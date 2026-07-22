@@ -176,6 +176,13 @@ extension KeychainManager {
     // API Keys
     public static let openAIAPIKey = "ari-openai-api-key"
     public static let grokAPIKey = "ari-grok-api-key"
+    /// SuperGrok / SpaceXAI OAuth session (access token used as Bearer on api.x.ai)
+    public static let grokOAuthAccessToken = "ari-grok-oauth-access-token"
+    public static let grokOAuthRefreshToken = "ari-grok-oauth-refresh-token"
+    public static let grokOAuthExpiresAt = "ari-grok-oauth-expires-at"
+    public static let grokOAuthEmail = "ari-grok-oauth-email"
+    public static let grokOAuthClientID = "ari-grok-oauth-client-id"
+    public static let grokOAuthIssuer = "ari-grok-oauth-issuer"
     public static let anthropicAPIKey = "ari-anthropic-api-key"
     public static let geminiAPIKey = "ari-gemini-api-key"
     public static let drawThingsSharedSecret = "ari-drawthings-secret"

@@ -183,7 +183,7 @@ class Bot: LLM {
     @AppStorage("UseSelectedModel") private var appStorageUseSelectedModel: Bool = false
     @AppStorage("SelectedCloudProvider") private var appStorageSelectedProvider: ModelProvider = .local
     @AppStorage("SelectedOpenAIModel") private var appStorageSelectedOpenAIModel: String = "gpt-5.5"
-    @AppStorage("SelectedGrokModel") private var appStorageSelectedGrokModel: String = "grok-4.3"
+    @AppStorage("SelectedGrokModel") private var appStorageSelectedGrokModel: String = "grok-4.5"
     @AppStorage("SelectedAnthropicModel") private var appStorageSelectedAnthropicModel: String = "claude-sonnet-5"
     @AppStorage("SelectedGeminiModel") private var appStorageSelectedGeminiModel: String = "gemini-3.5-flash"
     @AppStorage("SelectedOllamaModel") private var appStorageSelectedOllamaModel: String = "llama3.2"
@@ -501,11 +501,37 @@ class Bot: LLM {
                 var response: String
 
                 // Get code session system prompt for all providers (tools, workspace info, etc.)
-                // Cross-platform — iOS gets the same tool catalog so the cloud
-                // model knows read_file / write_file / git_status / browser_*
-                // exist. run_command / git_stash on iOS return ShellNotAvailable
-                // errors that surface as tool failures the model can see + adapt to.
-                let codeSessionSystemPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
+                // Cross-platform — iOS gets a native-tools-only catalog (no shell/LSP)
+                // with a strong mobile banner so models don't refuse for lack of terminal.
+                // Grok/OpenAI receive native API tool schemas when a code session
+                // is active so agentic models (especially Grok 4.5) can use real
+                // function calling instead of prompt-scraped JSON.
+                // Cross-session memory is always eligible for injection (global
+                // notes), and code sessions also get workspace-scoped memory.
+                let codeSessionActive = CodeSessionManager.shared.isActive
+                let codeSessionSystemPrompt: String = {
+                    // Subagent turns inject a compact role prompt + restricted tool schema
+                    if let override = CodeSessionManager.shared.subagentSystemPromptOverride {
+                        return override
+                    }
+                    if codeSessionActive {
+                        let native = CodeSessionNativeTools.supportsNativeTools(provider: selectedCloudProvider)
+                        return CodeSessionManager.shared.getSystemPromptAddition(preferNativeTools: native)
+                    }
+                    // Normal chat: inject global memory when enabled
+                    let store = SessionMemoryStore.shared
+                    guard store.isEnabled, store.injectIntoAllChats else { return "" }
+                    return store.promptAddition(workspacePaths: [])
+                }()
+                let nativeCodeSessionTools: [[String: Any]] = {
+                    if let override = CodeSessionManager.shared.subagentNativeToolsOverride {
+                        return CodeSessionNativeTools.supportsNativeTools(provider: selectedCloudProvider)
+                            ? override : []
+                    }
+                    guard codeSessionActive,
+                          CodeSessionNativeTools.supportsNativeTools(provider: selectedCloudProvider) else { return [] }
+                    return CodeSessionNativeTools.openAICompatibleToolDefinitions()
+                }()
 
                 switch selectedCloudProvider {
                 case .openai:
@@ -524,18 +550,19 @@ class Bot: LLM {
                         model: modelToUse,
                         apiKey: apiKey,
                         history: history,
-                        systemPrompt: codeSessionSystemPrompt
+                        systemPrompt: codeSessionSystemPrompt,
+                        tools: nativeCodeSessionTools
                     )
 
                 case .grok:
-                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty else {
-                        await selectedModelClient.setOutput(to: "Please set your Grok API key")
+                    guard let key = GrokCredentialResolver.bearerTokenSync(), !key.isEmpty else {
+                        await selectedModelClient.setOutput(to: "Please sign in with SuperGrok or set your Grok API key")
                         working = false
                         return
                     }
                     apiKey = key
                     var modelToUse = autoSelectGrok ? ModelSelectionHelper.selectOptimalModel(for: input, provider: .grok) : selectedGrokModel
-                    if modelToUse.hasPrefix("grok-imagine-") { modelToUse = "grok-4.3" }
+                    if modelToUse.hasPrefix("grok-imagine-") { modelToUse = ModelSelectionHelper.grokDefaultChatModel }
                     lastUsedProvider = .grok
                     lastUsedModel = modelToUse
                     response = try await selectedModelClient.makeGrokRequestStreaming(
@@ -543,7 +570,8 @@ class Bot: LLM {
                         model: modelToUse,
                         apiKey: apiKey,
                         history: history,
-                        systemPrompt: codeSessionSystemPrompt
+                        systemPrompt: codeSessionSystemPrompt,
+                        tools: nativeCodeSessionTools
                     )
 
                 case .anthropic:
@@ -748,7 +776,27 @@ class Bot: LLM {
                 print("🤖 BOT: Converted \(imageDataArray.count) images to data")
 
                 // Get code session system prompt for all providers — cross-platform.
-                let imageCodeSessionPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
+                let imageCodeSessionActive = CodeSessionManager.shared.isActive
+                let imageCodeSessionPrompt: String = {
+                    if let override = CodeSessionManager.shared.subagentSystemPromptOverride {
+                        return override
+                    }
+                    if imageCodeSessionActive {
+                        let native = CodeSessionNativeTools.supportsNativeTools(provider: selectedCloudProvider)
+                        return CodeSessionManager.shared.getSystemPromptAddition(preferNativeTools: native)
+                    }
+                    let store = SessionMemoryStore.shared
+                    guard store.isEnabled, store.injectIntoAllChats else { return "" }
+                    return store.promptAddition(workspacePaths: [])
+                }()
+                let imageNativeTools: [[String: Any]] = {
+                    if let override = CodeSessionManager.shared.subagentNativeToolsOverride {
+                        return CodeSessionNativeTools.supportsNativeTools(provider: selectedCloudProvider) ? override : []
+                    }
+                    guard imageCodeSessionActive,
+                          CodeSessionNativeTools.supportsNativeTools(provider: selectedCloudProvider) else { return [] }
+                    return CodeSessionNativeTools.openAICompatibleToolDefinitions()
+                }()
 
                 switch selectedCloudProvider {
                 case .openai:
@@ -767,19 +815,20 @@ class Bot: LLM {
                         apiKey: apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
-                        systemPrompt: imageCodeSessionPrompt
+                        systemPrompt: imageCodeSessionPrompt,
+                        tools: imageNativeTools
                     )
 
                 case .grok:
                     print("🤖 BOT: Making Grok API request with model: \(selectedGrokModel)")
-                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty else {
-                        print("🤖 BOT: ERROR - No Grok API key found")
-                        await selectedModelClient.setOutput(to: "Please set your Grok API key")
+                    guard let key = GrokCredentialResolver.bearerTokenSync(), !key.isEmpty else {
+                        print("🤖 BOT: ERROR - No Grok SuperGrok session or API key found")
+                        await selectedModelClient.setOutput(to: "Please sign in with SuperGrok or set your Grok API key")
                         working = false
                         return
                     }
                     apiKey = key
-                    let grokChatModel = selectedGrokModel.hasPrefix("grok-imagine-") ? "grok-4.3" : selectedGrokModel
+                    let grokChatModel = selectedGrokModel.hasPrefix("grok-imagine-") ? ModelSelectionHelper.grokDefaultChatModel : selectedGrokModel
                     lastUsedProvider = .grok
                     lastUsedModel = grokChatModel
                     print("🤖 BOT: Calling makeGrokRequestStreaming")
@@ -789,7 +838,8 @@ class Bot: LLM {
                         apiKey: apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
-                        systemPrompt: imageCodeSessionPrompt
+                        systemPrompt: imageCodeSessionPrompt,
+                        tools: imageNativeTools
                     )
                     print("🤖 BOT: Grok API response received - length: \(response.count)")
 
@@ -1001,7 +1051,27 @@ class Bot: LLM {
                 let imageDataArray = images.compactMap { $0.compressedForAPI() }
 
                 // Get code session system prompt for all providers — cross-platform.
-                let macCodeSessionPrompt = CodeSessionManager.shared.isActive ? CodeSessionManager.shared.getSystemPromptAddition() : ""
+                let macCodeSessionActive = CodeSessionManager.shared.isActive
+                let macCodeSessionPrompt: String = {
+                    if let override = CodeSessionManager.shared.subagentSystemPromptOverride {
+                        return override
+                    }
+                    if macCodeSessionActive {
+                        let native = CodeSessionNativeTools.supportsNativeTools(provider: selectedCloudProvider)
+                        return CodeSessionManager.shared.getSystemPromptAddition(preferNativeTools: native)
+                    }
+                    let store = SessionMemoryStore.shared
+                    guard store.isEnabled, store.injectIntoAllChats else { return "" }
+                    return store.promptAddition(workspacePaths: [])
+                }()
+                let macNativeTools: [[String: Any]] = {
+                    if let override = CodeSessionManager.shared.subagentNativeToolsOverride {
+                        return CodeSessionNativeTools.supportsNativeTools(provider: selectedCloudProvider) ? override : []
+                    }
+                    guard macCodeSessionActive,
+                          CodeSessionNativeTools.supportsNativeTools(provider: selectedCloudProvider) else { return [] }
+                    return CodeSessionNativeTools.openAICompatibleToolDefinitions()
+                }()
 
                 switch selectedCloudProvider {
                 case .openai:
@@ -1021,17 +1091,18 @@ class Bot: LLM {
                         apiKey: apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
-                        systemPrompt: macCodeSessionPrompt
+                        systemPrompt: macCodeSessionPrompt,
+                        tools: macNativeTools
                     )
 
                 case .grok:
-                    guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty else {
-                        await selectedModelClient.setOutput(to: "Please set your Grok API key")
+                    guard let key = GrokCredentialResolver.bearerTokenSync(), !key.isEmpty else {
+                        await selectedModelClient.setOutput(to: "Please sign in with SuperGrok or set your Grok API key")
                         working = false
                         return
                     }
                     apiKey = key
-                    let grokChatModel = selectedGrokModel.hasPrefix("grok-imagine-") ? "grok-4.3" : selectedGrokModel
+                    let grokChatModel = selectedGrokModel.hasPrefix("grok-imagine-") ? ModelSelectionHelper.grokDefaultChatModel : selectedGrokModel
                     lastUsedProvider = .grok
                     lastUsedModel = grokChatModel
 
@@ -1041,7 +1112,8 @@ class Bot: LLM {
                         apiKey: apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
-                        systemPrompt: macCodeSessionPrompt
+                        systemPrompt: macCodeSessionPrompt,
+                        tools: macNativeTools
                     )
 
                 case .anthropic:

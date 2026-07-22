@@ -118,18 +118,108 @@ enum MCPConnectionState: Equatable {
 
 // MARK: - MCP Server Configuration
 
+/// How Ari talks to the MCP server.
+enum MCPTransport: String, Codable, CaseIterable, Identifiable {
+    /// JSON-RPC over Streamable HTTP (App Store–safe; URLSession only).
+    case streamableHTTP = "http"
+    /// JSON-RPC over stdio subprocess (macOS only — e.g. Xcode's `xcrun mcpbridge`).
+    case stdio = "stdio"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .streamableHTTP: return "HTTP"
+        case .stdio: return "stdio (local app)"
+        }
+    }
+}
+
 /// Saved MCP server configuration
 struct MCPServerConfig: Codable, Identifiable, Hashable {
     var id: UUID = UUID()
     var name: String
+    /// HTTP endpoint (streamableHTTP). For stdio, use a placeholder like `mcp://stdio/xcode`.
     var endpoint: URL
     var authToken: String?
     var customHeaders: [String: String]?
     var isEnabled: Bool = true
     var lastConnected: Date?
+    /// Transport; defaults to HTTP for configs saved before this field existed.
+    var transport: MCPTransport = .streamableHTTP
+    /// Executable for stdio transport (e.g. `/usr/bin/xcrun`).
+    var command: String?
+    /// Arguments for stdio transport (e.g. `["mcpbridge"]`).
+    var arguments: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, endpoint, authToken, customHeaders, isEnabled, lastConnected
+        case transport, command, arguments
+    }
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        endpoint: URL,
+        authToken: String? = nil,
+        customHeaders: [String: String]? = nil,
+        isEnabled: Bool = true,
+        lastConnected: Date? = nil,
+        transport: MCPTransport = .streamableHTTP,
+        command: String? = nil,
+        arguments: [String]? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.endpoint = endpoint
+        self.authToken = authToken
+        self.customHeaders = customHeaders
+        self.isEnabled = isEnabled
+        self.lastConnected = lastConnected
+        self.transport = transport
+        self.command = command
+        self.arguments = arguments
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        endpoint = try c.decode(URL.self, forKey: .endpoint)
+        authToken = try c.decodeIfPresent(String.self, forKey: .authToken)
+        customHeaders = try c.decodeIfPresent([String: String].self, forKey: .customHeaders)
+        isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        lastConnected = try c.decodeIfPresent(Date.self, forKey: .lastConnected)
+        transport = try c.decodeIfPresent(MCPTransport.self, forKey: .transport) ?? .streamableHTTP
+        command = try c.decodeIfPresent(String.self, forKey: .command)
+        arguments = try c.decodeIfPresent([String].self, forKey: .arguments)
+    }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
+    }
+
+    /// One-line summary for the server list UI.
+    var connectionSummary: String {
+        switch transport {
+        case .streamableHTTP:
+            return endpoint.host ?? endpoint.absoluteString
+        case .stdio:
+            let cmd = command ?? "command"
+            let args = (arguments ?? []).joined(separator: " ")
+            return args.isEmpty ? cmd : "\(cmd) \(args)"
+        }
+    }
+
+    /// Xcode 26.3+ built-in MCP server via `xcrun mcpbridge` (stdio, macOS).
+    static func xcodePreset() -> MCPServerConfig {
+        MCPServerConfig(
+            name: "Xcode",
+            endpoint: URL(string: "mcp://stdio/xcode")!,
+            transport: .stdio,
+            command: "/usr/bin/xcrun",
+            arguments: ["mcpbridge"]
+        )
     }
 }
 
@@ -217,8 +307,9 @@ struct AnyCodable: Codable {
 
 // MARK: - MCP Client
 
-/// Lightweight MCP client using Streamable HTTP transport.
-/// Sandbox-compliant: uses only URLSession, no process spawning.
+/// MCP client supporting Streamable HTTP (all platforms) and stdio (macOS).
+/// HTTP path is App Store–safe (URLSession only). stdio spawns a local process
+/// (e.g. Xcode's mcpbridge) so the agent can control that app via MCP tools.
 class MCPClient: ObservableObject {
     let config: MCPServerConfig
 
@@ -232,6 +323,15 @@ class MCPClient: ObservableObject {
     private var sessionID: String?
     private var requestID: Int = 0
     private let protocolVersion = "2025-03-26"
+
+    #if os(macOS)
+    private var stdioProcess: Process?
+    private var stdioStdin: FileHandle?
+    private var stdioStdout: FileHandle?
+    private let stdioLock = NSLock()
+    private var stdioBuffer = Data()
+    private var pendingStdio: [Int: CheckedContinuation<Any, Error>] = [:]
+    #endif
 
     init(config: MCPServerConfig) {
         self.config = config
@@ -307,8 +407,14 @@ class MCPClient: ObservableObject {
 
     /// Disconnect from the server
     func disconnect() async {
-        // Send session termination if we have a session
-        if sessionID != nil {
+        #if os(macOS)
+        if config.transport == .stdio {
+            stopStdioProcess()
+        }
+        #endif
+
+        // Send session termination if we have a session (HTTP only)
+        if config.transport == .streamableHTTP, sessionID != nil {
             // Best-effort DELETE to terminate session
             var request = URLRequest(url: config.endpoint)
             request.httpMethod = "DELETE"
@@ -443,15 +549,50 @@ class MCPClient: ObservableObject {
         return ""
     }
 
-    // MARK: - HTTP Transport
+    // MARK: - Transport dispatch
 
     private func sendRequest(method: String, params: [String: AnyCodable]?) async throws -> Any {
         requestID += 1
-        let rpcRequest = JSONRPCRequest(id: requestID, method: method, params: params)
-
+        let id = requestID
+        let rpcRequest = JSONRPCRequest(id: id, method: method, params: params)
         let encoder = JSONEncoder()
         let body = try encoder.encode(rpcRequest)
 
+        #if os(macOS)
+        if config.transport == .stdio {
+            return try await sendStdioRequest(id: id, body: body)
+        }
+        #else
+        if config.transport == .stdio {
+            throw MCPError.stdioUnavailable
+        }
+        #endif
+
+        return try await sendHTTPRequest(body: body)
+    }
+
+    private func sendNotification(method: String, params: [String: AnyCodable]?) async throws {
+        let notification = JSONRPCNotification(method: method, params: params)
+        let encoder = JSONEncoder()
+        let body = try encoder.encode(notification)
+
+        #if os(macOS)
+        if config.transport == .stdio {
+            try await sendStdioNotification(body: body)
+            return
+        }
+        #else
+        if config.transport == .stdio {
+            throw MCPError.stdioUnavailable
+        }
+        #endif
+
+        try await sendHTTPNotification(body: body)
+    }
+
+    // MARK: - HTTP Transport
+
+    private func sendHTTPRequest(body: Data) async throws -> Any {
         // Validate endpoint scheme to prevent file:// or other dangerous URL schemes
         guard let scheme = config.endpoint.scheme?.lowercased(),
               scheme == "http" || scheme == "https" else {
@@ -511,12 +652,7 @@ class MCPClient: ObservableObject {
         return rpcResponse.result?.value ?? [String: Any]()
     }
 
-    private func sendNotification(method: String, params: [String: AnyCodable]?) async throws {
-        let notification = JSONRPCNotification(method: method, params: params)
-
-        let encoder = JSONEncoder()
-        let body = try encoder.encode(notification)
-
+    private func sendHTTPNotification(body: Data) async throws {
         var request = URLRequest(url: config.endpoint)
         request.httpMethod = "POST"
         request.httpBody = body
@@ -530,6 +666,173 @@ class MCPClient: ObservableObject {
             sessionID = sid
         }
     }
+
+    // MARK: - stdio Transport (macOS)
+
+    #if os(macOS)
+    private func ensureStdioProcess() throws {
+        if let p = stdioProcess, p.isRunning { return }
+
+        guard let command = config.command, !command.isEmpty else {
+            throw MCPError.stdioMisconfigured
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: command)
+        process.arguments = config.arguments ?? []
+        process.environment = ProcessInfo.processInfo.environment
+
+        let inPipe = Pipe()
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardInput = inPipe
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+
+        // Log stderr for diagnostics (Xcode mcpbridge may print useful errors)
+        errPipe.fileHandleForReading.readabilityHandler = { handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            if let s = String(data: data, encoding: .utf8), !s.isEmpty {
+                print("[MCP stdio stderr] \(s.prefix(500))")
+            }
+        }
+
+        outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                return
+            }
+            self?.handleStdioData(data)
+        }
+
+        try process.run()
+        stdioProcess = process
+        stdioStdin = inPipe.fileHandleForWriting
+        stdioStdout = outPipe.fileHandleForReading
+        print("[MCP] Started stdio process: \(command) \((config.arguments ?? []).joined(separator: " "))")
+    }
+
+    private func stopStdioProcess() {
+        stdioStdout?.readabilityHandler = nil
+        stdioProcess?.terminate()
+        stdioProcess = nil
+        stdioStdin = nil
+        stdioStdout = nil
+        stdioLock.lock()
+        let pending = pendingStdio
+        pendingStdio.removeAll()
+        stdioBuffer = Data()
+        stdioLock.unlock()
+        for (_, cont) in pending {
+            cont.resume(throwing: MCPError.stdioDisconnected)
+        }
+    }
+
+    private func sendStdioRequest(id: Int, body: Data) async throws -> Any {
+        try ensureStdioProcess()
+        try writeStdioMessage(body)
+
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Any, Error>) in
+            stdioLock.lock()
+            pendingStdio[id] = cont
+            stdioLock.unlock()
+        }
+    }
+
+    private func sendStdioNotification(body: Data) async throws {
+        try ensureStdioProcess()
+        try writeStdioMessage(body)
+    }
+
+    /// MCP stdio framing: Content-Length header + JSON body
+    private func writeStdioMessage(_ jsonBody: Data) throws {
+        guard let stdin = stdioStdin else { throw MCPError.stdioDisconnected }
+        let header = "Content-Length: \(jsonBody.count)\r\n\r\n"
+        guard let headerData = header.data(using: .utf8) else { throw MCPError.invalidResponse }
+        stdin.write(headerData)
+        stdin.write(jsonBody)
+    }
+
+    private func handleStdioData(_ data: Data) {
+        stdioLock.lock()
+        stdioBuffer.append(data)
+
+        while true {
+            guard let message = Self.extractFramedMessage(from: &stdioBuffer) else { break }
+            stdioLock.unlock()
+            processStdioMessage(message)
+            stdioLock.lock()
+        }
+        stdioLock.unlock()
+    }
+
+    /// Parse one Content-Length framed message from the buffer; returns nil if incomplete.
+    private static func extractFramedMessage(from buffer: inout Data) -> Data? {
+        // Need header terminator
+        guard let headerEndRange = buffer.range(of: Data("\r\n\r\n".utf8)) else {
+            // Fallback: some servers send newline-delimited JSON without framing
+            if let nl = buffer.firstIndex(of: UInt8(ascii: "\n")),
+               let first = buffer.first, first == UInt8(ascii: "{") {
+                let line = buffer.subdata(in: buffer.startIndex..<nl)
+                buffer.removeSubrange(buffer.startIndex...nl)
+                return line
+            }
+            return nil
+        }
+        let headerData = buffer.subdata(in: buffer.startIndex..<headerEndRange.lowerBound)
+        guard let header = String(data: headerData, encoding: .utf8) else {
+            buffer.removeSubrange(buffer.startIndex..<headerEndRange.upperBound)
+            return nil
+        }
+        var contentLength: Int?
+        for line in header.split(whereSeparator: { $0 == "\r" || $0 == "\n" }) {
+            let parts = line.split(separator: ":", maxSplits: 1).map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }
+            if parts.count == 2, parts[0].lowercased() == "content-length" {
+                contentLength = Int(parts[1])
+            }
+        }
+        guard let length = contentLength, length >= 0 else {
+            buffer.removeSubrange(buffer.startIndex..<headerEndRange.upperBound)
+            return nil
+        }
+        let bodyStart = headerEndRange.upperBound
+        let bodyEnd = buffer.index(bodyStart, offsetBy: length, limitedBy: buffer.endIndex)
+        guard let bodyEnd, bodyEnd <= buffer.endIndex else { return nil }
+        let body = buffer.subdata(in: bodyStart..<bodyEnd)
+        buffer.removeSubrange(buffer.startIndex..<bodyEnd)
+        return body
+    }
+
+    private func processStdioMessage(_ data: Data) {
+        let decoder = JSONDecoder()
+        guard let rpc = try? decoder.decode(JSONRPCResponse.self, from: data) else {
+            // Might be a notification from server — ignore for now
+            if let s = String(data: data, encoding: .utf8) {
+                print("[MCP stdio] non-response: \(s.prefix(200))")
+            }
+            return
+        }
+        guard let id = rpc.id else { return }
+
+        stdioLock.lock()
+        let cont = pendingStdio.removeValue(forKey: id)
+        stdioLock.unlock()
+
+        guard let cont else { return }
+        if let error = rpc.error {
+            cont.resume(throwing: MCPError.rpcError(code: error.code, message: error.message))
+        } else {
+            cont.resume(returning: rpc.result?.value ?? [String: Any]())
+        }
+    }
+    #endif
 
     private func applyHeaders(to request: inout URLRequest) {
         request.setValue(protocolVersion, forHTTPHeaderField: "MCP-Protocol-Version")
@@ -598,6 +901,9 @@ enum MCPError: LocalizedError {
     case serverError(Int)
     case httpError(Int)
     case rpcError(code: Int, message: String)
+    case stdioUnavailable
+    case stdioMisconfigured
+    case stdioDisconnected
 
     var errorDescription: String? {
         switch self {
@@ -610,6 +916,9 @@ enum MCPError: LocalizedError {
         case .serverError(let code): return "Server error (\(code))"
         case .httpError(let code): return "HTTP error (\(code))"
         case .rpcError(_, let message): return message
+        case .stdioUnavailable: return "stdio MCP is only available on macOS"
+        case .stdioMisconfigured: return "stdio MCP server needs a command path (e.g. /usr/bin/xcrun)"
+        case .stdioDisconnected: return "stdio MCP process disconnected"
         }
     }
 }

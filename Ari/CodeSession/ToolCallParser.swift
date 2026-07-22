@@ -15,6 +15,8 @@ struct ToolCall: Identifiable, Codable {
     var parameters: [String: String]
     var status: ToolCallStatus = .pending
     var rawJSON: String?
+    /// Human-readable reason from the safety verifier (why auto-approved or why held for approval).
+    var safetyNote: String? = nil
 
     enum ToolCallStatus: String, Codable {
         case pending
@@ -110,6 +112,20 @@ struct ToolCall: Identifiable, Codable {
             return "Browser screenshot"
         case "browser_get_page_text":
             return "Browser get-page-text"
+        case "browser_info":
+            return "Browser page info"
+        case "browser_scroll":
+            return "Browser scroll: \(parameters["direction"] ?? parameters["selector"] ?? "?")"
+        case "browser_wait":
+            if let s = parameters["selector"] { return "Browser wait: \(s)" }
+            if let t = parameters["text"] { return "Browser wait text: \(String(t.prefix(40)))" }
+            return "Browser wait"
+        case "browser_back":
+            return "Browser back"
+        case "browser_forward":
+            return "Browser forward"
+        case "browser_select":
+            return "Browser select: \(parameters["selector"] ?? "?")"
         case "browser_eval":
             let js = parameters["js"] ?? ""
             return "Browser eval: \(String(js.prefix(40)))\(js.count > 40 ? "..." : "")"
@@ -145,6 +161,44 @@ struct ToolCall: Identifiable, Codable {
             return "Read todo list"
         case "todowrite":
             return "Update todo list"
+        case "memory_list":
+            return "List cross-session memory"
+        case "memory_search":
+            return "Search memory: \(parameters["query"] ?? "query")"
+        case "memory_add":
+            return "Remember: \(String((parameters["content"] ?? "").prefix(50)))"
+        case "memory_delete":
+            return "Forget memory \(parameters["id"] ?? "")"
+        case "memory_update":
+            return "Update memory \(parameters["id"] ?? "")"
+        case "document_read":
+            return "Read document \(parameters["path"] ?? "file")"
+        case "document_create":
+            return "Create document \(parameters["path"] ?? "file")"
+        case "image_info":
+            return "Image info \(parameters["path"] ?? "file")"
+        case "image_resize":
+            return "Resize image \(parameters["path"] ?? "file")"
+        case "image_convert":
+            return "Convert image \(parameters["path"] ?? "file")"
+        case "image_adjust":
+            return "Adjust image \(parameters["path"] ?? "file")"
+        case "app_open":
+            return "Open \(parameters["path"] ?? parameters["url"] ?? "item")"
+        case "reveal_in_finder":
+            return "Reveal \(parameters["path"] ?? "file")"
+        case "task":
+            let mode = SubAgentMode.parse(parameters["mode"]).rawValue
+            let label = parameters["description"] ?? "subagent"
+            return "Task (\(mode)): \(label)"
+        case "worktree_list":
+            return "List agent worktrees"
+        case "worktree_diff":
+            return "Diff worktree \(parameters["name"] ?? parameters["branch"] ?? "")"
+        case "worktree_merge":
+            return "Merge \(parameters["branch"] ?? parameters["name"] ?? "agent branch")"
+        case "worktree_prune":
+            return "Prune worktree \(parameters["name"] ?? parameters["id"] ?? "")"
         default:
             if tool.hasPrefix("mcp:") {
                 let mcpName = String(tool.dropFirst(4))
@@ -156,11 +210,19 @@ struct ToolCall: Identifiable, Codable {
 
     /// Whether this tool call is read-only (safe to auto-approve)
     var isReadOnly: Bool {
-        ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files",
+        // Implement subagents write in an isolated worktree — treat as mutating.
+        if tool == "task" {
+            return SubAgentMode.parse(parameters["mode"]) == .research
+        }
+        if tool == "worktree_list" || tool == "worktree_diff" { return true }
+        if tool == "worktree_prune" || tool == "worktree_merge" { return false }
+        return ["read_file", "list_files", "web_search", "web_fetch", "search_files", "diff_files",
          "git_diff", "git_status", "git_log", "git_show",
          "browser_screenshot", "browser_get_page_text", "browser_console_logs",
-         "browser_resize", "browser_zoom",
-         "glob", "todoread"].contains(tool)
+         "browser_resize", "browser_zoom", "browser_info", "browser_scroll",
+         "browser_wait", "browser_back", "browser_forward",
+         "glob", "todoread", "batch", "skill", "lsp",
+         "memory_list", "memory_search", "document_read", "image_info"].contains(tool)
     }
 
     /// Whether this tool call is an MCP tool
@@ -193,7 +255,7 @@ struct ToolCallResult: Identifiable, Codable {
 
 // MARK: - Known tool names
 
-private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "question", "batch", "plan_submit", "skill", "task", "lsp"]
+private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
 
 /// Check if a tool name is valid (known built-in or MCP-prefixed)
 private func isValidToolName(_ name: String) -> Bool {
@@ -267,6 +329,15 @@ private let toolNameAliases: [String: String] = [
     "todo_write":         "todowrite",
     "read_todo":          "todoread",
     "write_todo":         "todowrite",
+    "todowrite":          "todowrite",
+    "todoread":           "todoread",
+
+    // Glob / files (Grok Build style names)
+    "find_files":         "glob",
+    "file_search":        "glob",
+    "search_file":        "search_files",
+    "grep_files":         "search_files",
+    "rg":                 "search_files",
 ]
 
 /// Parameter name aliases per canonical tool.
@@ -483,52 +554,225 @@ private func resolveToolName(_ name: String) -> String? {
 
 class ToolCallParser {
     /// Parse tool calls from LLM output text.
-    /// Tries multiple extraction strategies to handle different LLM output formats:
-    ///   0a. <function_calls><invoke name="tool">  (Anthropic/Sonnet XML)
-    ///   0b. <tool_call>{"name":"tool","arguments":{...}}</tool_call>  (Hermes/Functionary JSON-in-XML)
-    ///   0c. <tool_name><param>value</param></tool_name>  (simple element XML)
-    ///   1.  ```tool\n{json}\n```  (fenced code blocks — preferred)
-    ///   2.  `tool {json}`         (inline backtick blocks — some LLMs do this)
-    ///   3.  Bare {"tool": "..."}  (no markers at all — catch-all)
+    ///
+    /// **Flexible + self-healing:** runs *every* extraction strategy and unions
+    /// results (no early-exit that drops tool-last bare JSON because XML/fenced
+    /// partially matched). Malformed JSON is repaired before parse; tool names
+    /// and param keys are fuzzy-resolved.
+    ///
+    /// Formats accepted:
+    ///   0a. `<function_calls><invoke name="tool">`  (Anthropic/Sonnet XML)
+    ///   0b. `<tool_call>{"name":"tool","arguments":{…}}</tool_call>`  (Hermes)
+    ///   0c. `<tool_name><param>value</param></tool_name>`  (simple element XML)
+    ///   1.  ```tool\n{json}\n```  / ```json\n{…tool…}\n```  fenced blocks
+    ///   2.  `` `tool {json}` `` inline
+    ///   3.  Bare `{"tool":"…"}` **or** `{"path":"…","tool":"…"}` (tool last)
+    ///   4.  OpenAI-style `{"name":"…","arguments":{…}}` / `function` / `tool_name`
     static func parse(from text: String) -> [ToolCall] {
+        guard !text.isEmpty else { return [] }
+
         var calls: [ToolCall] = []
+        var seenSignatures = Set<String>()
 
-        // Strategy 0: XML <function_calls><invoke> blocks (Sonnet/Claude format)
-        let xmlCalls = extractXMLToolCalls(from: text)
-        if !xmlCalls.isEmpty {
-            print("🛠️ [Parser] XML tool calls: \(xmlCalls.count)")
-            return xmlCalls
-        }
-
-        // Strategy 1: Fenced ```tool...``` blocks
-        var blocks = extractFencedToolBlocks(from: text)
-        print("🛠️ [Parser] Fenced blocks: \(blocks.count)")
-
-        // Strategy 2: Inline `tool {...}` blocks
-        if blocks.isEmpty {
-            blocks = extractInlineToolBlocks(from: text)
-            print("🛠️ [Parser] Inline blocks: \(blocks.count)")
-        }
-
-        // Strategy 3: Bare {"tool": "..."} JSON anywhere in the text
-        if blocks.isEmpty {
-            blocks = extractBareToolJSON(from: text)
-            print("🛠️ [Parser] Bare JSON blocks: \(blocks.count)")
-        }
-
-        print("🛠️ [Parser] Total blocks to parse: \(blocks.count)")
-
-        for (index, block) in blocks.enumerated() {
-            print("🛠️ [Parser] Block \(index): \(block.prefix(120))...")
-            if let call = parseToolBlock(block) {
-                print("🛠️ [Parser]   ✅ Parsed: \(call.tool) → \(call.description)")
+        func absorb(_ incoming: [ToolCall], source: String) {
+            guard !incoming.isEmpty else { return }
+            print("🛠️ [Parser] \(source): \(incoming.count) call(s)")
+            for call in incoming {
+                let sig = callSignature(call)
+                if seenSignatures.contains(sig) { continue }
+                seenSignatures.insert(sig)
+                print("🛠️ [Parser]   ✅ \(call.tool) → \(call.description)")
                 calls.append(call)
-            } else {
-                print("🛠️ [Parser]   ❌ Failed to parse block")
             }
         }
 
+        // Strategy 0: XML formats (already return ToolCall)
+        absorb(extractXMLToolCalls(from: text), source: "XML")
+
+        // Strategies 1–3: collect raw blocks, heal, parse
+        var blocks: [String] = []
+        blocks.append(contentsOf: extractFencedToolBlocks(from: text))
+        blocks.append(contentsOf: extractInlineToolBlocks(from: text))
+        blocks.append(contentsOf: extractBareToolJSON(from: text))
+        // Also mine fenced ```json``` / ``` blocks that look like tools
+        blocks.append(contentsOf: extractGenericFencedJSON(from: text))
+
+        // Dedup blocks by content
+        var seenBlocks = Set<String>()
+        let uniqueBlocks = blocks.filter { seenBlocks.insert($0).inserted }
+
+        print("🛠️ [Parser] Total raw blocks: \(uniqueBlocks.count)")
+
+        for (index, block) in uniqueBlocks.enumerated() {
+            let healed = healJSONCandidate(block)
+            print("🛠️ [Parser] Block \(index): \(healed.prefix(120))...")
+            if let call = parseToolBlock(healed) ?? parseToolBlock(block) {
+                let sig = callSignature(call)
+                if seenSignatures.insert(sig).inserted {
+                    print("🛠️ [Parser]   ✅ Parsed: \(call.tool) → \(call.description)")
+                    calls.append(call)
+                } else {
+                    print("🛠️ [Parser]   ↷ duplicate skipped")
+                }
+            } else {
+                print("🛠️ [Parser]   ❌ Failed to parse block (even after heal)")
+            }
+        }
+
+        // Self-heal pass: if still empty but text clearly has tool-ish JSON, scan every `{`
+        if calls.isEmpty && (text.contains("\"tool\"") || text.contains("\"arguments\"") || text.contains("tool_call")) {
+            print("🛠️ [Parser] Self-heal: deep scan for JSON objects")
+            for block in deepScanJSONObjects(in: text) {
+                let healed = healJSONCandidate(block)
+                if let call = parseToolBlock(healed) ?? parseToolBlock(block) {
+                    let sig = callSignature(call)
+                    if seenSignatures.insert(sig).inserted {
+                        print("🛠️ [Parser]   ✅ Deep-scan: \(call.tool) → \(call.description)")
+                        calls.append(call)
+                    }
+                }
+            }
+        }
+
+        print("🛠️ [Parser] Final call count: \(calls.count)")
         return calls
+    }
+
+    /// Stable signature for de-duping the same tool+params emitted twice.
+    private static func callSignature(_ call: ToolCall) -> String {
+        let keys = call.parameters.keys.sorted()
+        let body = keys.map { "\($0)=\(call.parameters[$0] ?? "")" }.joined(separator: "&")
+        return "\(call.tool)|\(body)"
+    }
+
+    /// Repair common LLM JSON damage so JSONSerialization / regex can succeed.
+    static func healJSONCandidate(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Strip markdown fences if a whole block was passed through
+        if s.hasPrefix("```") {
+            if let firstNL = s.firstIndex(of: "\n") {
+                s = String(s[s.index(after: firstNL)...])
+            }
+            if let fence = s.range(of: "```", options: .backwards) {
+                s = String(s[..<fence.lowerBound])
+            }
+            s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        // Smart quotes → straight
+        s = s
+            .replacingOccurrences(of: "\u{201C}", with: "\"")
+            .replacingOccurrences(of: "\u{201D}", with: "\"")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+
+        // Trailing commas before } or ]
+        if let re = try? NSRegularExpression(pattern: #",\s*([}\]])"#) {
+            s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1")
+        }
+
+        // Single-quoted keys/strings → double (only when no double quotes present in simple cases)
+        if !s.contains("\"") && s.contains("'") {
+            s = s.replacingOccurrences(of: "'", with: "\"")
+        }
+
+        // Python-ish booleans/null
+        s = s
+            .replacingOccurrences(of: ": True", with: ": true")
+            .replacingOccurrences(of: ": False", with: ": false")
+            .replacingOccurrences(of: ": None", with: ": null")
+            .replacingOccurrences(of: ":True", with: ":true")
+            .replacingOccurrences(of: ":False", with: ":false")
+            .replacingOccurrences(of: ":None", with: ":null")
+
+        // If arguments is a stringified JSON object, leave it — tryStandardJSON handles both.
+
+        // Ensure outer braces
+        if !s.hasPrefix("{"), let brace = s.firstIndex(of: "{") {
+            s = String(s[brace...])
+        }
+        if !s.hasSuffix("}"), let brace = s.lastIndex(of: "}") {
+            s = String(s[...brace])
+        }
+
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// ```json ... ``` or unlabeled fences that contain tool-shaped JSON.
+    private static func extractGenericFencedJSON(from text: String) -> [String] {
+        var blocks: [String] = []
+        let pattern = #"```(?:json|JSON|javascript|js)?\s*\n([\s\S]*?)```"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+        for match in matches {
+            guard match.numberOfRanges >= 2,
+                  let r = Range(match.range(at: 1), in: text) else { continue }
+            let body = String(text[r]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if body.contains("\"tool\"") || (body.contains("\"name\"") && body.contains("\"arguments\""))
+                || body.contains("\"tool_name\"") || body.contains("\"function\"") {
+                // May contain multiple objects — deep scan
+                if body.hasPrefix("{") {
+                    blocks.append(contentsOf: deepScanJSONObjects(in: body))
+                    if blocks.isEmpty { blocks.append(body) }
+                } else {
+                    blocks.append(contentsOf: deepScanJSONObjects(in: body))
+                }
+            }
+        }
+        return blocks
+    }
+
+    /// Scan every `{` and extract balanced JSON objects that look like tool calls.
+    private static func deepScanJSONObjects(in text: String) -> [String] {
+        var results: [String] = []
+        var i = text.startIndex
+        while i < text.endIndex {
+            if text[i] == "{" {
+                if let end = balancedObjectEnd(in: text, from: i) {
+                    let chunk = String(text[i..<end])
+                    if looksLikeToolJSON(chunk) {
+                        results.append(chunk)
+                    }
+                    i = end
+                    continue
+                }
+            }
+            i = text.index(after: i)
+        }
+        return results
+    }
+
+    private static func looksLikeToolJSON(_ s: String) -> Bool {
+        // Must mention a tool identity key
+        let hasTool = s.range(of: #""tool"\s*:\s*""#, options: .regularExpression) != nil
+            || s.range(of: #""tool_name"\s*:\s*""#, options: .regularExpression) != nil
+            || s.range(of: #""function"\s*:\s*""#, options: .regularExpression) != nil
+            || (s.range(of: #""name"\s*:\s*""#, options: .regularExpression) != nil
+                && (s.contains("\"arguments\"") || s.contains("\"parameters\"") || s.contains("\"input\"")))
+        return hasTool
+    }
+
+    private static func balancedObjectEnd(in text: String, from start: String.Index) -> String.Index? {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for i in text[start...].indices {
+            let c = text[i]
+            if inString {
+                if escaped { escaped = false; continue }
+                if c == "\\" { escaped = true; continue }
+                if c == "\"" { inString = false }
+                continue
+            }
+            if c == "\"" { inString = true; continue }
+            if c == "{" { depth += 1 }
+            else if c == "}" {
+                depth -= 1
+                if depth == 0 { return text.index(after: i) }
+            }
+        }
+        return nil
     }
 
     // MARK: - Block Extraction Strategy 0: XML formats
@@ -828,44 +1072,100 @@ class ToolCallParser {
     /// Find JSON objects containing a "tool" field anywhere in the text, without any markers.
     /// Uses brace-counting to find the extent of the JSON object. For content with
     /// balanced braces (most programming languages), this works correctly.
+    /// Extract bare JSON objects that contain a `"tool"` (or OpenAI-style `"name"`+`"arguments"`) key.
+    ///
+    /// Grok and other models often put `"tool"` **last** (e.g. `{"path":"x","tool":"read_file"}`),
+    /// and native tool-call merge uses sorted keys so `"tool"` is rarely first. Matching only
+    /// `{"tool":…` as the object start missed those and left Activity at 0 calls.
     private static func extractBareToolJSON(from text: String) -> [String] {
-        var blocks: [String] = []
+        var ordered: [(range: Range<String.Index>, content: String)] = []
 
-        // Find all occurrences of {"tool" pattern
-        let pattern = #"\{\s*"tool"\s*:\s*""#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        /// Walk back from a key match to the `{` that opens this object (brace-aware, string-aware).
+        func objectStart(before keyStart: String.Index) -> String.Index? {
+            var depth = 0
+            var i = keyStart
+            var inString = false
+            var escaped = false
+            while i > text.startIndex {
+                i = text.index(before: i)
+                let c = text[i]
+                if inString {
+                    if escaped { escaped = false; continue }
+                    if c == "\\" { escaped = true; continue }
+                    if c == "\"" { inString = false }
+                    continue
+                }
+                if c == "\"" { inString = true; continue }
+                if c == "}" { depth += 1; continue }
+                if c == "{" {
+                    if depth == 0 { return i }
+                    depth -= 1
+                }
+            }
+            return nil
+        }
 
-        let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
-
-        for match in matches {
-            guard let range = Range(match.range, in: text) else { continue }
-            let jsonStart = range.lowerBound
-
-            // Use brace counting to find the matching closing brace
+        /// Brace-count forward from `{` to matching `}` (string-aware).
+        func objectEnd(from jsonStart: String.Index) -> String.Index? {
             var braceDepth = 0
-            var endIndex: String.Index? = nil
-
+            var inString = false
+            var escaped = false
             for i in text[jsonStart...].indices {
-                let char = text[i]
-                if char == "{" { braceDepth += 1 }
-                else if char == "}" {
+                let c = text[i]
+                if inString {
+                    if escaped { escaped = false; continue }
+                    if c == "\\" { escaped = true; continue }
+                    if c == "\"" { inString = false }
+                    continue
+                }
+                if c == "\"" { inString = true; continue }
+                if c == "{" { braceDepth += 1 }
+                else if c == "}" {
                     braceDepth -= 1
                     if braceDepth == 0 {
-                        endIndex = text.index(after: i)
-                        break
+                        return text.index(after: i)
                     }
                 }
             }
+            return nil
+        }
 
-            // If brace counting didn't balance (unescaped content), take to end of text
-            let end = endIndex ?? text.endIndex
-            let content = String(text[jsonStart..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !content.isEmpty && content.contains("\"tool\"") {
-                blocks.append(content)
+        func appendObject(containing keyStart: String.Index) {
+            guard let jsonStart = objectStart(before: keyStart) else { return }
+            guard let jsonEnd = objectEnd(from: jsonStart) else { return }
+            let range = jsonStart..<jsonEnd
+            if ordered.contains(where: { $0.range.overlaps(range) || $0.range == range }) { return }
+            let content = String(text[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !content.isEmpty else { return }
+            let hasToolKey = content.contains("\"tool\"")
+            let hasNameArgs = content.contains("\"name\"") && content.contains("\"arguments\"")
+            guard hasToolKey || hasNameArgs else { return }
+            // Prefer objects that actually look like tool calls (have a string tool/name value)
+            guard content.contains("\"tool\"") || content.range(of: #""name"\s*:\s*"[^"]+""#, options: .regularExpression) != nil else {
+                return
+            }
+            ordered.append((range, content))
+        }
+
+        // 1) "tool": "name"  anywhere in an object (tool-first OR tool-last)
+        if let toolKeyRegex = try? NSRegularExpression(pattern: #""tool"\s*:\s*""#) {
+            let matches = toolKeyRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            for match in matches {
+                guard let r = Range(match.range, in: text) else { continue }
+                appendObject(containing: r.lowerBound)
             }
         }
 
-        return blocks
+        // 2) OpenAI-style {"name":"…","arguments":{…}}
+        if let nameRegex = try? NSRegularExpression(pattern: #""name"\s*:\s*""#) {
+            let matches = nameRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
+            for match in matches {
+                guard let r = Range(match.range, in: text) else { continue }
+                appendObject(containing: r.lowerBound)
+            }
+        }
+
+        return ordered.sorted { $0.range.lowerBound < $1.range.lowerBound }.map(\.content)
     }
 
     // MARK: - Block Parsing
@@ -885,44 +1185,78 @@ class ToolCallParser {
         return nil
     }
 
-    /// Strategy 1: Standard JSONSerialization
+    /// Strategy 1: Standard JSONSerialization (with flexible key names)
     private static func tryStandardJSON(_ block: String) -> ToolCall? {
         guard let data = block.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
         }
 
-        // Support two formats:
-        //   A. {"tool": "name", ...params...}            (Ari native / str_replace-style)
-        //   B. {"name": "name", "arguments": {...}}      (OpenAI function-calling style)
+        // Formats:
+        //   A. {"tool": "name", ...params...}                         (Ari / tool-last OK)
+        //   B. {"name": "name", "arguments"|"parameters"|"input": {…}} (OpenAI-style)
+        //   C. {"tool_name"|"function": "name", ...params...}
+        //   D. {"function": {"name": "…", "arguments": {…}}}          (nested OpenAI)
         let rawTool: String
         var params: [String: String] = [:]
+        let identityKeys: Set<String> = ["tool", "tool_name", "function", "name", "type"]
+
+        func flattenValue(_ value: Any) -> String? {
+            if let s = value as? String { return s }
+            if let b = value as? Bool { return b ? "true" : "false" }
+            if let i = value as? Int { return String(i) }
+            if let d = value as? Double { return String(d) }
+            if let n = value as? NSNumber { return n.stringValue }
+            if JSONSerialization.isValidJSONObject(value),
+               let d2 = try? JSONSerialization.data(withJSONObject: value),
+               let str = String(data: d2, encoding: .utf8) {
+                return str
+            }
+            return String(describing: value)
+        }
+
+        func absorbParams(from dict: [String: Any], excluding: Set<String>) {
+            for (key, value) in dict where !excluding.contains(key) {
+                if let s = flattenValue(value) { params[key] = s }
+            }
+        }
 
         if let t = json["tool"] as? String {
             rawTool = t
-            for (key, value) in json where key != "tool" {
-                if let s = value as? String { params[key] = s }
-                else if let b = value as? Bool { params[key] = b ? "true" : "false" }
-                else if let i = value as? Int { params[key] = String(i) }
-                else if let d = value as? Double { params[key] = String(d) }
-                else if let arr = value as? [[String: Any]], ["changes", "edits", "todos"].contains(key) {
-                    if let d2 = try? JSONSerialization.data(withJSONObject: arr),
-                       let str = String(data: d2, encoding: .utf8) { params[key] = str }
-                } else if let arr = value as? [Any], key == "todos" {
-                    if let d2 = try? JSONSerialization.data(withJSONObject: arr),
-                       let str = String(data: d2, encoding: .utf8) { params[key] = str }
-                }
+            absorbParams(from: json, excluding: identityKeys)
+        } else if let t = json["tool_name"] as? String {
+            rawTool = t
+            absorbParams(from: json, excluding: identityKeys)
+        } else if let t = json["function"] as? String {
+            rawTool = t
+            absorbParams(from: json, excluding: identityKeys)
+        } else if let fn = json["function"] as? [String: Any],
+                  let t = fn["name"] as? String {
+            rawTool = t
+            if let args = fn["arguments"] as? [String: Any] {
+                absorbParams(from: args, excluding: [])
+            } else if let argsStr = fn["arguments"] as? String,
+                      let data = argsStr.data(using: .utf8),
+                      let args = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                absorbParams(from: args, excluding: [])
+            } else {
+                absorbParams(from: fn, excluding: ["name", "arguments"])
             }
-        } else if let n = json["name"] as? String, let args = json["arguments"] as? [String: Any] {
+        } else if let n = json["name"] as? String {
             rawTool = n
-            for (k, v) in args {
-                if let s = v as? String { params[k] = s }
-                else if let b = v as? Bool { params[k] = b ? "true" : "false" }
-                else if let i = v as? Int { params[k] = String(i) }
-                else if let d = v as? Double { params[k] = String(d) }
-                else if let arr = v as? [Any],
-                        let d2 = try? JSONSerialization.data(withJSONObject: arr),
-                        let str = String(data: d2, encoding: .utf8) { params[k] = str }
+            if let args = json["arguments"] as? [String: Any] {
+                absorbParams(from: args, excluding: [])
+            } else if let args = json["parameters"] as? [String: Any] {
+                absorbParams(from: args, excluding: [])
+            } else if let args = json["input"] as? [String: Any] {
+                absorbParams(from: args, excluding: [])
+            } else if let argsStr = json["arguments"] as? String,
+                      let data = argsStr.data(using: .utf8),
+                      let args = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                absorbParams(from: args, excluding: [])
+            } else {
+                // Flat {"name":"read_file","path":"…"} without nested arguments
+                absorbParams(from: json, excluding: identityKeys)
             }
         } else {
             return nil
@@ -943,9 +1277,17 @@ class ToolCallParser {
     /// LLMs frequently emit unescaped quotes, triple-quotes, newlines etc. inside JSON string values.
     /// This extracts fields by pattern matching rather than JSON parsing.
     private static func tryRegexExtraction(_ block: String) -> ToolCall? {
-        // Extract "tool" field
-        guard let rawTool = extractStringField(named: "tool", from: block),
-              let tool = resolveToolName(rawTool) else {
+        // Flexible identity: tool | tool_name | function | name (when arguments present)
+        let rawTool: String? = {
+            if let t = extractStringField(named: "tool", from: block) { return t }
+            if let t = extractStringField(named: "tool_name", from: block) { return t }
+            if let t = extractStringField(named: "function", from: block) { return t }
+            if block.contains("\"arguments\"") || block.contains("\"parameters\"") || block.contains("\"input\"") {
+                return extractStringField(named: "name", from: block)
+            }
+            return extractStringField(named: "name", from: block)
+        }()
+        guard let rawTool, let tool = resolveToolName(rawTool) else {
             return nil
         }
 
@@ -1288,7 +1630,7 @@ class ToolCallParser {
     }
 
     /// Remove tool call blocks from text (for display purposes).
-    /// Strips all supported XML and non-XML tool call formats.
+    /// Strips all supported XML and non-XML tool call formats, including tool-last bare JSON.
     static func stripToolCalls(from text: String) -> String {
         var result = text
 
@@ -1318,11 +1660,36 @@ class ToolCallParser {
             strip("<(\(toolNames))>[\\s\\S]*?</\\1>")
         }
 
-        // 1: ```tool...``` fenced blocks
+        // 1: ```tool...``` / ```json...``` fenced blocks that look like tools
         strip("```tool[\\s\\S]*?```")
+        strip("```(?:json|JSON)?\\s*\\n\\{[\\s\\S]*?\"tool\"[\\s\\S]*?```")
 
         // 2: `tool {...}` inline blocks
         strip("`tool\\s*\\{[^`]*\\}`")
+
+        // 3: Bare tool JSON (tool-first OR tool-last) — remove by re-extracting and substituting
+        let bare = extractBareToolJSON(from: result) + deepScanJSONObjects(in: result)
+        for block in bare {
+            if let range = result.range(of: block) {
+                result.replaceSubrange(range, with: "")
+            }
+        }
+
+        // Collapse leftover whitespace from removals
+        if let re = try? NSRegularExpression(pattern: #"[ \t]+\n"#) {
+            result = re.stringByReplacingMatches(
+                in: result,
+                range: NSRange(result.startIndex..., in: result),
+                withTemplate: "\n"
+            )
+        }
+        if let re = try? NSRegularExpression(pattern: #"\n{3,}"#) {
+            result = re.stringByReplacingMatches(
+                in: result,
+                range: NSRange(result.startIndex..., in: result),
+                withTemplate: "\n\n"
+            )
+        }
 
         return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -1500,5 +1867,1137 @@ class ToolCallParser {
         }
 
         return parts.isEmpty ? content : parts.joined(separator: "\n\n---\n\n")
+    }
+}
+
+// MARK: - Native OpenAI-compatible tool definitions (Grok / OpenAI code sessions)
+
+/// Builds API `tools` arrays and converts provider-native tool_calls into Ari's
+/// prompted JSON form so the existing agent loop can execute them unchanged.
+enum CodeSessionNativeTools {
+
+    /// How many recent history turns to send when a code session is active.
+    /// The old hard-coded 20 was far too short for multi-step agent loops.
+    static let codeSessionHistoryTurns = 100
+    /// Default history turns for ordinary chat.
+    static let defaultHistoryTurns = 20
+    /// Cap on parallel tool calls accepted from a single model response.
+    static let maxParallelToolCalls = 8
+
+    /// History window for a request: expand when code-session tools are active.
+    static func historyTurnLimit(systemPrompt: String = "", tools: [[String: Any]] = []) -> Int {
+        if !tools.isEmpty || systemPrompt.contains(LLM.codeSessionToolsBeginMarker) {
+            return codeSessionHistoryTurns
+        }
+        return defaultHistoryTurns
+    }
+
+    /// Providers that accept OpenAI-style `tools` + `tool_calls` on chat/completions.
+    static func supportsNativeTools(provider: ModelProvider) -> Bool {
+        switch provider {
+        case .grok, .openai:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// OpenAI/xAI chat-completions tool definitions for the full Ari code-session surface.
+    /// Must be called from the main actor (reads MCPManager's published tool list).
+    @MainActor
+    static func openAICompatibleToolDefinitions(includeMCP: Bool = true) -> [[String: Any]] {
+        var tools: [[String: Any]] = [
+            tool("read_file", "Read a file relative to a workspace root. Prefer start_line/end_line for large files.",
+                 props: [
+                    "path": prop("string", "Path relative to workspace root", required: true),
+                    "start_line": prop("integer", "First 1-based line to read"),
+                    "end_line": prop("integer", "Last 1-based line to read (inclusive)")
+                 ],
+                 required: ["path"]),
+            tool("write_file", "Create or overwrite a file. Prefer edit_file/multiedit for existing files.",
+                 props: [
+                    "path": prop("string", "Path relative to workspace root", required: true),
+                    "content": prop("string", "Full file contents", required: true)
+                 ],
+                 required: ["path", "content"]),
+            tool("edit_file", "Exact search-and-replace edit. Search must match exactly once. File must have been read first.",
+                 props: [
+                    "path": prop("string", "Path relative to workspace root", required: true),
+                    "search": prop("string", "Exact text to find", required: true),
+                    "replace": prop("string", "Replacement text", required: true)
+                 ],
+                 required: ["path", "search", "replace"]),
+            tool("list_files", "List files in a directory under the workspace.",
+                 props: [
+                    "path": prop("string", "Directory relative to workspace root"),
+                    "recursive": prop("string", "\"true\" for recursive listing")
+                 ],
+                 required: []),
+            // run_command is macOS-only — appended below after the shared catalog.
+            tool("web_search", "Search the web. Returns titles, URLs, and snippets.",
+                 props: ["query": prop("string", "Search query", required: true)],
+                 required: ["query"]),
+            tool("web_fetch", "Fetch a web page and return text content.",
+                 props: [
+                    "url": prop("string", "HTTPS URL to fetch", required: true),
+                    "format": prop("string", "Optional format hint (markdown)")
+                 ],
+                 required: ["url"]),
+            tool("search_files", "Regex search across workspace files.",
+                 props: [
+                    "pattern": prop("string", "Regex pattern", required: true),
+                    "path": prop("string", "Subdirectory to search"),
+                    "file_pattern": prop("string", "Glob filter e.g. *.swift"),
+                    "max_results": prop("string", "Max matches (default 50)")
+                 ],
+                 required: ["pattern"]),
+            tool("diff_files", "Unified diff between two files or a file and content.",
+                 props: [
+                    "path1": prop("string", "First file path", required: true),
+                    "path2": prop("string", "Second file path"),
+                    "content": prop("string", "String content to diff against path1")
+                 ],
+                 required: ["path1"]),
+            tool("git_diff", "Show git diff for the workspace.",
+                 props: [
+                    "ref": prop("string", "Ref or range"),
+                    "staged": prop("string", "\"true\" for staged changes"),
+                    "path": prop("string", "Limit to path")
+                 ],
+                 required: []),
+            tool("git_status", "Short-format git status with branch info.", props: [:], required: []),
+            tool("git_log", "One-line commit log.",
+                 props: [
+                    "limit": prop("string", "Max commits (default 20)"),
+                    "ref": prop("string", "Branch/commit"),
+                    "path": prop("string", "Limit to path")
+                 ],
+                 required: []),
+            tool("git_show", "Show a commit with stat + patch.",
+                 props: [
+                    "ref": prop("string", "Commit ref", required: true),
+                    "path": prop("string", "Limit to path")
+                 ],
+                 required: ["ref"]),
+            tool("git_add", "Stage a file or directory. Requires approval.",
+                 props: ["path": prop("string", "Path to stage", required: true)],
+                 required: ["path"]),
+            tool("git_commit", "Create a commit. Requires approval.",
+                 props: [
+                    "message": prop("string", "Commit message", required: true),
+                    "add_all": prop("string", "\"true\" to stage tracked changes"),
+                    "amend": prop("string", "\"true\" to amend previous commit")
+                 ],
+                 required: ["message"]),
+            tool("git_checkout", "Switch or create a branch. Requires approval.",
+                 props: [
+                    "ref": prop("string", "Branch or commit", required: true),
+                    "create_branch": prop("string", "\"true\" to create branch")
+                 ],
+                 required: ["ref"]),
+            tool("git_stash", "Stash push/pop/list/apply/drop. Requires approval except list.",
+                 props: [
+                    "action": prop("string", "push|pop|list|apply|drop"),
+                    "message": prop("string", "Message for push")
+                 ],
+                 required: []),
+            tool("git_push", "Push to remote. Requires approval.",
+                 props: [
+                    "remote": prop("string", "Remote name"),
+                    "branch": prop("string", "Branch"),
+                    "set_upstream": prop("string", "\"true\" for -u"),
+                    "force": prop("string", "\"true\" for force-push")
+                 ],
+                 required: []),
+            tool("git_pull", "Pull from remote. Requires approval.",
+                 props: [
+                    "remote": prop("string", "Remote name"),
+                    "branch": prop("string", "Branch"),
+                    "rebase": prop("string", "\"true\" for --rebase")
+                 ],
+                 required: []),
+            tool("browser_open", "Open a workspace path, loopback/CDN URL, or (when Open Web is enabled) a public HTTPS site in the in-app browser. Works with every model in a Code Session.",
+                 props: ["url": prop("string", "Workspace path, loopback URL, trusted CDN, or public HTTPS when Open Web is on", required: true)],
+                 required: ["url"]),
+            tool("browser_screenshot", "Screenshot the in-app browser page (auto-attached for vision models).",
+                 props: [:], required: []),
+            tool("browser_get_page_text", "Extract visible text from the current browser page.",
+                 props: [:], required: []),
+            tool("browser_info", "Get current URL, title, readyState, scroll position, and back/forward availability.",
+                 props: [:], required: []),
+            tool("browser_scroll", "Scroll the page: direction up|down|top|bottom, or a CSS selector to scroll into view.",
+                 props: [
+                    "direction": prop("string", "up|down|top|bottom or CSS selector", required: true),
+                    "amount": prop("string", "Pixel delta for up/down (default 600)")
+                 ],
+                 required: ["direction"]),
+            tool("browser_wait", "Wait until a CSS selector exists, optional text appears, or the page finishes loading.",
+                 props: [
+                    "selector": prop("string", "CSS selector to wait for"),
+                    "text": prop("string", "Visible text to wait for"),
+                    "timeout": prop("string", "Seconds (default 8, max 30)")
+                 ],
+                 required: []),
+            tool("browser_back", "Navigate back in the browser history.", props: [:], required: []),
+            tool("browser_forward", "Navigate forward in the browser history.", props: [:], required: []),
+            tool("browser_select", "Choose an option in a <select> by value or visible label. Requires approval.",
+                 props: [
+                    "selector": prop("string", "CSS selector for the <select>", required: true),
+                    "value": prop("string", "option value"),
+                    "label": prop("string", "visible option text")
+                 ],
+                 required: ["selector"]),
+            tool("browser_eval", "Run JavaScript on the current page. Requires approval.",
+                 props: ["js": prop("string", "JavaScript expression or block", required: true)],
+                 required: ["js"]),
+            tool("browser_console_logs", "Return captured console messages.",
+                 props: [
+                    "level": prop("string", "log|warn|error|info"),
+                    "clear": prop("string", "\"true\" to clear after read")
+                 ],
+                 required: []),
+            tool("browser_resize", "Resize sandboxed browser viewport.",
+                 props: [
+                    "width": prop("string", "Width px"),
+                    "height": prop("string", "Height px"),
+                    "reset": prop("string", "\"true\" to reset")
+                 ],
+                 required: []),
+            tool("browser_zoom", "Set page zoom via CSS zoom.",
+                 props: ["scale": prop("string", "Zoom scale 0.25–5.0", required: true)],
+                 required: ["scale"]),
+            tool("browser_click", "Click an element by CSS selector. Requires approval.",
+                 props: ["selector": prop("string", "CSS selector", required: true)],
+                 required: ["selector"]),
+            tool("browser_type", "Type into an input/textarea by CSS selector. Requires approval.",
+                 props: [
+                    "selector": prop("string", "CSS selector", required: true),
+                    "text": prop("string", "Text to type", required: true),
+                    "submit": prop("string", "\"true\" to submit form after typing")
+                 ],
+                 required: ["selector", "text"]),
+            tool("undo_edit", "Revert the last edit/write for a file (session stack).",
+                 props: ["path": prop("string", "File to undo; omit for most recent")],
+                 required: []),
+            tool("patch", "Atomic multi-file search/replace. All-or-nothing. Files must be read first.",
+                 props: [
+                    "changes": prop("string", "JSON array of {path, search, replace}", required: true)
+                 ],
+                 required: ["changes"]),
+            tool("multiedit", "Atomic multi-edit on a single file. File must be read first.",
+                 props: [
+                    "path": prop("string", "File path", required: true),
+                    "edits": prop("string", "JSON array of {search, replace}", required: true)
+                 ],
+                 required: ["path", "edits"]),
+            tool("glob", "Find files by glob pattern, newest first.",
+                 props: [
+                    "pattern": prop("string", "Glob pattern", required: true),
+                    "path": prop("string", "Base directory")
+                 ],
+                 required: ["pattern"]),
+            tool("todoread", "Read the agent todo list for this session.", props: [:], required: []),
+            tool("todowrite", "Replace the agent todo list.",
+                 props: [
+                    "todos": prop("string", "JSON array of {text, done}", required: true)
+                 ],
+                 required: ["todos"]),
+            tool("memory_list", "List durable cross-session memory (global + current workspace).",
+                 props: [
+                    "scope": prop("string", "global|workspace|all (default all)")
+                 ],
+                 required: []),
+            tool("memory_search", "Search cross-session memory by keyword.",
+                 props: [
+                    "query": prop("string", "Search text", required: true)
+                 ],
+                 required: ["query"]),
+            tool("memory_add", "Save a durable fact/preference that survives conversation switches. Do not store secrets.",
+                 props: [
+                    "content": prop("string", "What to remember", required: true),
+                    "scope": prop("string", "global (default) or workspace"),
+                    "tags": prop("string", "Optional comma-separated tags")
+                 ],
+                 required: ["content"]),
+            tool("memory_delete", "Delete a memory entry by short id (first 8 hex chars from memory_list).",
+                 props: [
+                    "id": prop("string", "Memory id", required: true)
+                 ],
+                 required: ["id"]),
+            tool("memory_update", "Update an existing memory entry.",
+                 props: [
+                    "id": prop("string", "Memory id", required: true),
+                    "content": prop("string", "New content"),
+                    "tags": prop("string", "Optional comma-separated tags")
+                 ],
+                 required: ["id"]),
+            tool("document_read", "Extract text from PDF, DOCX, XLSX, PPTX, RTF, or plain text in the workspace.",
+                 props: ["path": prop("string", "Workspace-relative path", required: true)],
+                 required: ["path"]),
+            tool("document_create", "Create a simple document (txt, md, csv, html, or minimal docx) in the workspace.",
+                 props: [
+                    "path": prop("string", "Output path", required: true),
+                    "format": prop("string", "txt|md|csv|html|docx", required: true),
+                    "content": prop("string", "Document text content", required: true)
+                 ],
+                 required: ["path", "format", "content"]),
+            tool("image_info", "Image dimensions and format for a workspace image.",
+                 props: ["path": prop("string", "Image path", required: true)],
+                 required: ["path"]),
+            tool("image_resize", "Resize a workspace image (aspect preserved if only one dimension given).",
+                 props: [
+                    "path": prop("string", "Source image", required: true),
+                    "output": prop("string", "Output path (default: overwrites with _resized suffix)"),
+                    "width": prop("integer", "Target width"),
+                    "height": prop("integer", "Target height")
+                 ],
+                 required: ["path"]),
+            tool("image_convert", "Convert image format (png/jpeg/heic/gif/webp by extension).",
+                 props: [
+                    "path": prop("string", "Source", required: true),
+                    "output": prop("string", "Output path with new extension", required: true)
+                 ],
+                 required: ["path", "output"]),
+            tool("image_adjust", "Adjust brightness/contrast of a workspace image (values roughly -1...1).",
+                 props: [
+                    "path": prop("string", "Source", required: true),
+                    "output": prop("string", "Output path"),
+                    "brightness": prop("string", "Default 0"),
+                    "contrast": prop("string", "Default 0")
+                 ],
+                 required: ["path"]),
+            tool("app_open", "Open a workspace file or https URL with the default app or a named app (macOS). Sandbox-safe launch, not full GUI control.",
+                 props: [
+                    "path": prop("string", "Workspace path or omit if url set"),
+                    "url": prop("string", "https URL"),
+                    "app": prop("string", "App name (Preview) or bundle id (com.apple.Preview)")
+                 ],
+                 required: []),
+            tool("reveal_in_finder", "Reveal a workspace file in Finder (macOS).",
+                 props: ["path": prop("string", "Workspace path", required: true)],
+                 required: ["path"]),
+            tool("question", "Ask the user one or more questions and wait for answers.",
+                 props: [
+                    "questions": prop("string", "JSON array of {text, options?}", required: true)
+                 ],
+                 required: ["questions"]),
+            tool("batch", "Run multiple read-only tools in parallel (read_file, list_files, search_files, glob, web_search, web_fetch).",
+                 props: [
+                    "calls": prop("string", "JSON array of tool call objects", required: true)
+                 ],
+                 required: ["calls"]),
+            tool("skill", "List or load agent skills.",
+                 props: [
+                    "action": prop("string", "list or load", required: true),
+                    "id": prop("string", "Skill id when action=load")
+                 ],
+                 required: ["action"]),
+            tool("task", "Spawn a sub-agent. mode=research (default, read-only) or mode=implement (isolated git worktree on a private branch; no push).",
+                 props: [
+                    "description": prop("string", "Short UI label", required: true),
+                    "prompt": prop("string", "Full sub-agent instructions", required: true),
+                    "mode": prop("string", "research (default) or implement"),
+                    "branch": prop("string", "Optional branch name for implement (default ari/agent/<id>)"),
+                    "base_ref": prop("string", "Optional base ref for implement worktree (default HEAD)"),
+                    "max_iterations": prop("string", "Cap iterations (research default 10, implement 25)")
+                 ],
+                 required: ["description", "prompt"]),
+            tool("worktree_list", "List Ari agent git worktrees under .ari/worktrees/.",
+                 props: [:], required: []),
+            tool("worktree_diff", "Tree-to-tree patch of an implement subagent branch vs base (name or branch).",
+                 props: [
+                    "name": prop("string", "Worktree short id from task result"),
+                    "branch": prop("string", "Branch name e.g. ari/agent/a1b2c3d4"),
+                    "base_ref": prop("string", "Base ref (default HEAD)")
+                 ],
+                 required: []),
+            tool("worktree_merge", "Merge an agent branch into the main workspace HEAD (fast-forward or merge commit). Requires approval. Do not run inside an implement worktree.",
+                 props: [
+                    "branch": prop("string", "Branch e.g. ari/agent/a1b2c3d4"),
+                    "name": prop("string", "Worktree short id (resolved to branch)"),
+                    "message": prop("string", "Optional merge commit message")
+                 ],
+                 required: []),
+            tool("worktree_prune", "Remove an Ari agent worktree by name (from worktree_list or task result). Also deletes ari/agent/* branch when safe.",
+                 props: [
+                    "name": prop("string", "Worktree name (short id)", required: true),
+                    "force": prop("string", "\"true\" to force prune (default true)")
+                 ],
+                 required: ["name"]),
+            tool("plan_submit", "Submit the plan for user review when Plan Mode is active.",
+                 props: [:], required: [])
+        ]
+
+        #if os(macOS)
+        // Shell + LSP + desktop handoff — not available in the iOS sandbox.
+        tools.insert(
+            tool("run_command", "Run a shell command in a workspace directory (macOS). Prefer specialized tools when available.",
+                 props: [
+                    "command": prop("string", "Shell command to run", required: true),
+                    "timeout": prop("string", "Timeout in seconds (default 30)")
+                 ],
+                 required: ["command"]),
+            at: tools.firstIndex(where: { ($0["function"] as? [String: Any])?["name"] as? String == "web_search" })
+                ?? tools.count
+        )
+        tools.append(contentsOf: [
+            tool("lsp", "Language Server Protocol queries (hover, diagnostics, definition, references, etc.).",
+                 props: [
+                    "operation": prop("string", "hover|diagnostics|definition|references|implementations|symbols|workspace_symbols", required: true),
+                    "path": prop("string", "File path"),
+                    "line": prop("integer", "0-based line"),
+                    "character": prop("integer", "0-based character"),
+                    "query": prop("string", "Symbol query for workspace_symbols")
+                 ],
+                 required: ["operation"])
+        ])
+        #else
+        // Strip macOS-only tools that may have been included in the shared catalog
+        // so native function-calling models never see shell/LSP/Finder APIs on iPhone.
+        let iosExcluded: Set<String> = [
+            "run_command", "lsp", "app_open", "reveal_in_finder"
+        ]
+        tools.removeAll { def in
+            let name = (def["function"] as? [String: Any])?["name"] as? String
+                ?? def["name"] as? String
+            return name.map { iosExcluded.contains($0) } ?? false
+        }
+        #endif
+
+        if includeMCP {
+            for discovered in MCPManager.shared.allTools {
+                let name = "mcp:\(discovered.tool.name)"
+                var properties: [String: Any] = [:]
+                var required: [String] = []
+                if let schema = discovered.tool.inputSchema {
+                    if let props = schema.properties {
+                        for (key, propSchema) in props {
+                            properties[key] = [
+                                "type": propSchema.type ?? "string",
+                                "description": propSchema.description ?? ""
+                            ]
+                        }
+                    }
+                    required = schema.required ?? []
+                }
+                let desc = discovered.tool.description
+                    ?? "MCP tool from \(discovered.serverName)"
+                tools.append(tool(name, "\(desc) (MCP: \(discovered.serverName))",
+                                  props: properties, required: required))
+            }
+        }
+
+        return tools
+    }
+
+    /// Subagent / restricted tool surface — same schemas, filtered by name allowlist.
+    @MainActor
+    static func openAICompatibleToolDefinitions(
+        includeMCP: Bool = true,
+        allowed: Set<String>
+    ) -> [[String: Any]] {
+        openAICompatibleToolDefinitions(includeMCP: includeMCP).filter { def in
+            let name = (def["function"] as? [String: Any])?["name"] as? String
+                ?? def["name"] as? String
+            return name.map { allowed.contains($0) } ?? false
+        }
+    }
+
+    /// Convert OpenAI/xAI tool_calls into Ari JSON lines the existing parser understands.
+    /// Emits `{"tool":"name", …params}` with **tool first** (not sortedKeys) so bare-JSON
+    /// extraction and streaming suppress heuristics stay reliable.
+    static func ariJSON(fromNativeToolCalls toolCalls: [[String: Any]]) -> String {
+        var lines: [String] = []
+        for tc in toolCalls {
+            let function = tc["function"] as? [String: Any] ?? tc
+            guard let name = (function["name"] as? String) ?? (tc["name"] as? String),
+                  !name.isEmpty else { continue }
+
+            var args: [(String, Any)] = []
+            let argsValue = function["arguments"] ?? tc["arguments"]
+            if let argsString = argsValue as? String,
+               let data = argsString.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                for (k, v) in obj.sorted(by: { $0.key < $1.key }) {
+                    args.append((k, stringifyArg(v)))
+                }
+            } else if let obj = argsValue as? [String: Any] {
+                for (k, v) in obj.sorted(by: { $0.key < $1.key }) {
+                    args.append((k, stringifyArg(v)))
+                }
+            }
+
+            // Manual JSON so "tool" is always the first key. Values are already strings from stringifyArg.
+            var pieces: [String] = ["\"tool\":\(jsonStringLiteral(name))"]
+            for (k, v) in args where k != "tool" {
+                let s = v as? String ?? String(describing: v)
+                pieces.append("\(jsonStringLiteral(k)):\(jsonStringLiteral(s))")
+            }
+            lines.append("{" + pieces.joined(separator: ",") + "}")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func jsonStringLiteral(_ s: String) -> String {
+        let escaped = s
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\t", with: "\\t")
+        return "\"\(escaped)\""
+    }
+
+    /// Merge streamed native tool-call deltas (OpenAI/xAI chat.completions stream shape).
+    static func mergeStreamingToolCallDeltas(
+        into accumulator: inout [Int: [String: Any]],
+        deltas: [[String: Any]]
+    ) {
+        for delta in deltas {
+            let index = delta["index"] as? Int ?? accumulator.keys.max().map { $0 + 1 } ?? 0
+            var entry = accumulator[index] ?? [:]
+            if let id = delta["id"] as? String, !id.isEmpty {
+                entry["id"] = id
+            }
+            if let type = delta["type"] as? String {
+                entry["type"] = type
+            }
+            var function = entry["function"] as? [String: Any] ?? [:]
+            if let fn = delta["function"] as? [String: Any] {
+                if let name = fn["name"] as? String, !name.isEmpty {
+                    function["name"] = (function["name"] as? String ?? "") + name
+                }
+                if let args = fn["arguments"] as? String {
+                    function["arguments"] = (function["arguments"] as? String ?? "") + args
+                }
+            }
+            entry["function"] = function
+            accumulator[index] = entry
+        }
+    }
+
+    static func finalizedToolCalls(from accumulator: [Int: [String: Any]]) -> [[String: Any]] {
+        accumulator.keys.sorted().compactMap { accumulator[$0] }
+    }
+
+    // MARK: - Schema helpers
+
+    private static func tool(_ name: String, _ description: String, props: [String: Any], required: [String]) -> [String: Any] {
+        [
+            "type": "function",
+            "function": [
+                "name": name,
+                "description": description,
+                "parameters": [
+                    "type": "object",
+                    "properties": props,
+                    "required": required
+                ] as [String: Any]
+            ] as [String: Any]
+        ]
+    }
+
+    private static func prop(_ type: String, _ description: String, required: Bool = false) -> [String: Any] {
+        // `required` is tracked on the parent schema; keep param for call-site clarity.
+        _ = required
+        return ["type": type, "description": description]
+    }
+
+    private static func stringifyArg(_ value: Any) -> String {
+        switch value {
+        case let s as String:
+            return s
+        case let b as Bool:
+            return b ? "true" : "false"
+        case let i as Int:
+            return String(i)
+        case let d as Double:
+            return String(d)
+        case let n as NSNumber:
+            return n.stringValue
+        default:
+            if JSONSerialization.isValidJSONObject(value),
+               let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
+               let s = String(data: data, encoding: .utf8) {
+                return s
+            }
+            return String(describing: value)
+        }
+    }
+}
+
+// MARK: - Claude-style Auto Mode + safety verifier
+
+/// How aggressively Ari auto-approves tool calls during a Code Session.
+/// Smart mode mirrors Claude Code auto: only ops the safety verifier classifies as safe.
+enum CodeSessionAutoMode: String, CaseIterable, Identifiable {
+    /// Only the granular toggles (reads / workspace edits / read-only shell) apply.
+    case off = "off"
+    /// Safety-verified auto-approve (Claude-style). Dangerous / remote / force ops still ask.
+    case smart = "smart"
+    /// Smart plus whitelisted shell binaries and non-force remote git when still not hard-blocked.
+    case full = "full"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "Off"
+        case .smart: return "Smart Auto"
+        case .full: return "Full Auto"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .off:
+            return "Use the toggles below. Nothing else is auto-approved."
+        case .smart:
+            return "Auto-approve when a safety check says the action is safe — workspace edits, reads, safe shell/git. Force push, sudo, rm, network installs, browser eval, and MCP still need you."
+        case .full:
+            return "Smart Auto plus whitelisted shell binaries and non-force git push/pull. Hard-blocked and force/destructive ops still always ask."
+        }
+    }
+}
+
+/// Verdict from the safety verifier.
+enum ToolSafetyVerdict: Equatable {
+    /// Safe to run without asking (under the current Auto Mode).
+    case safe(reason: String)
+    /// Hold for explicit user approval.
+    case needsApproval(reason: String)
+    /// Never auto-approve; always surface to the user (and prefer rejection messaging).
+    case blocked(reason: String)
+
+    var reason: String {
+        switch self {
+        case .safe(let r), .needsApproval(let r), .blocked(let r): return r
+        }
+    }
+
+    var isAutoApprovable: Bool {
+        if case .safe = self { return true }
+        return false
+    }
+}
+
+/// Context the verifier needs from the active session (paths, shell lists).
+struct ToolSafetyContext {
+    /// Returns true when a relative path resolves strictly inside a workspace root.
+    var isPathConfined: (String) -> Bool
+    /// Optional shell executor for whitelist / dangerous / read-only checks.
+    var isSafeReadOnlyCommand: (String) -> Bool
+    var isWhitelistedBinary: (String) -> Bool
+    var isDangerousBinary: (String) -> Bool
+    var envProtection: Bool
+    /// Whether the in-app browser may load public HTTPS (Open Web toggle).
+    var openWebBrowsingEnabled: Bool
+}
+
+/// Claude-style safety checks for tool calls. Pure logic — no UI, no execution.
+enum ToolSafetyVerifier {
+
+    // MARK: Public
+
+    static func evaluate(
+        _ call: ToolCall,
+        mode: CodeSessionAutoMode,
+        context: ToolSafetyContext
+    ) -> ToolSafetyVerdict {
+        // Absolute blocks first — never auto, even in Full.
+        if let blocked = hardBlock(call, context: context) {
+            return .blocked(reason: blocked)
+        }
+
+        // Off mode: caller uses granular toggles; still report a baseline classification.
+        if mode == .off {
+            return baselineOffMode(call, context: context)
+        }
+
+        let smart = classifySmart(call, context: context)
+        if mode == .smart {
+            return smart
+        }
+
+        // Full: promote some needsApproval cases that are still not blocked.
+        if case .needsApproval(let reason) = smart {
+            if let promoted = classifyFullPromotion(call, context: context, priorReason: reason) {
+                return promoted
+            }
+        }
+        return smart
+    }
+
+    // MARK: Hard blocks
+
+    private static func hardBlock(_ call: ToolCall, context: ToolSafetyContext) -> String? {
+        switch call.tool {
+        case "run_command":
+            guard let cmd = call.parameters["command"] else { return "Shell command missing" }
+            #if os(macOS)
+            if let reason = ShellExecutor.isHardBlocked(cmd) { return reason }
+            #endif
+            if matchesAny(cmd, patterns: hardBlockedCommandPatterns) {
+                return "Command matches a hard-blocked destructive or exfiltration pattern"
+            }
+            return nil
+
+        case "git_push":
+            if call.parameters["force"] == "true" {
+                return "Force-push overwrites remote history"
+            }
+            return nil
+
+        case "git_commit":
+            // Amending published history is risky enough to always ask when force-ish isn't tracked;
+            // amend alone is allowed under smart if not combined with push.
+            return nil
+
+        case "write_file", "edit_file", "multiedit", "read_file":
+            if context.envProtection, let path = call.parameters["path"], isSensitiveCredentialPath(path) {
+                return "Credential/secrets path is protected (\(path))"
+            }
+            return nil
+
+        case "patch":
+            if context.envProtection,
+               let changesJSON = call.parameters["changes"],
+               let data = changesJSON.data(using: .utf8),
+               let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                let paths = changes.compactMap { $0["path"] as? String }
+                if let hit = paths.first(where: isSensitiveCredentialPath) {
+                    return "Patch touches protected credential path (\(hit))"
+                }
+            }
+            return nil
+
+        default:
+            return nil
+        }
+    }
+
+    // MARK: Off-mode baseline (informational / for notes)
+
+    private static func baselineOffMode(_ call: ToolCall, context: ToolSafetyContext) -> ToolSafetyVerdict {
+        if call.isReadOnly || call.tool == "todowrite" {
+            return .safe(reason: "Read-only / in-memory tool")
+        }
+        if ["write_file", "edit_file", "multiedit", "undo_edit"].contains(call.tool),
+           let path = call.parameters["path"], context.isPathConfined(path) {
+            return .safe(reason: "Workspace-confined edit")
+        }
+        if call.tool == "run_command",
+           let cmd = call.parameters["command"],
+           context.isSafeReadOnlyCommand(cmd) {
+            return .safe(reason: "Read-only shell command")
+        }
+        return .needsApproval(reason: "Auto Mode is Off — waiting for manual approval or a matching toggle")
+    }
+
+    // MARK: Smart classification
+
+    private static func classifySmart(_ call: ToolCall, context: ToolSafetyContext) -> ToolSafetyVerdict {
+        let tool = call.tool
+
+        // Always-safe / in-memory
+        if call.isReadOnly {
+            return .safe(reason: "Read-only tool")
+        }
+        if tool == "todowrite" {
+            return .safe(reason: "In-memory todo list only")
+        }
+        if tool == "memory_list" || tool == "memory_search" {
+            return .safe(reason: "Read cross-session memory")
+        }
+        if tool == "memory_add" || tool == "memory_update" || tool == "memory_delete" {
+            // Local app storage only — safe under Smart Auto (no secrets should be stored)
+            return .safe(reason: "Update local cross-session memory")
+        }
+        if tool == "document_read" || tool == "image_info" {
+            return .safe(reason: "Read-only document/image inspection")
+        }
+        if ["document_create", "image_resize", "image_convert", "image_adjust"].contains(tool) {
+            let path = call.parameters["path"] ?? call.parameters["output"] ?? ""
+            let out = call.parameters["output"] ?? path
+            if !path.isEmpty && context.isPathConfined(path) && (out.isEmpty || context.isPathConfined(out)) {
+                return .safe(reason: "Document/image write confined to workspace")
+            }
+            return .needsApproval(reason: "Document/image path not confined to workspace")
+        }
+        if tool == "app_open" {
+            // Opening apps is visible to the user; auto if workspace path confined or https
+            if let path = call.parameters["path"], context.isPathConfined(path) {
+                return .safe(reason: "Open workspace file with app")
+            }
+            if let u = call.parameters["url"], u.lowercased().hasPrefix("https://") {
+                return .safe(reason: "Open public HTTPS URL")
+            }
+            return .needsApproval(reason: "App open needs a workspace path or https URL")
+        }
+        if tool == "reveal_in_finder" {
+            if let path = call.parameters["path"], context.isPathConfined(path) {
+                return .safe(reason: "Reveal workspace file in Finder")
+            }
+            return .needsApproval(reason: "Path not confined")
+        }
+        if tool == "question" || tool == "plan_submit" {
+            return .needsApproval(reason: "Requires your decision")
+        }
+        if tool == "task" {
+            if SubAgentMode.parse(call.parameters["mode"]) == .implement {
+                return .needsApproval(reason: "Implement subagent writes in an isolated git worktree")
+            }
+            return .safe(reason: "Research subagent (read-only)")
+        }
+        if tool == "worktree_list" || tool == "worktree_diff" {
+            return .safe(reason: "Read-only agent worktree inspection")
+        }
+        if tool == "worktree_merge" {
+            return .needsApproval(reason: "Merges an agent branch into your main working tree")
+        }
+        if tool == "worktree_prune" {
+            return .needsApproval(reason: "Deletes an agent worktree directory")
+        }
+
+        // File mutations — only when strictly inside a workspace
+        if ["write_file", "edit_file", "multiedit"].contains(tool) {
+            guard let path = call.parameters["path"] else {
+                return .needsApproval(reason: "Missing path")
+            }
+            if context.isPathConfined(path) {
+                return .safe(reason: "Edit confined to workspace (\(path))")
+            }
+            return .needsApproval(reason: "Path not confined to workspace: \(path)")
+        }
+        if tool == "undo_edit" {
+            if call.parameters["path"] == nil {
+                return .safe(reason: "Undo most recent session edit")
+            }
+            if let path = call.parameters["path"], context.isPathConfined(path) {
+                return .safe(reason: "Undo confined to workspace")
+            }
+            return .needsApproval(reason: "Undo path not confined to workspace")
+        }
+        if tool == "patch" {
+            if let changesJSON = call.parameters["changes"],
+               let data = changesJSON.data(using: .utf8),
+               let changes = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+                let paths = changes.compactMap { $0["path"] as? String }
+                if !paths.isEmpty && paths.allSatisfy({ context.isPathConfined($0) }) {
+                    return .safe(reason: "Patch confined to workspace (\(paths.count) files)")
+                }
+            }
+            return .needsApproval(reason: "Patch includes paths outside workspace")
+        }
+
+        // Shell
+        if tool == "run_command" {
+            return classifyShell(call.parameters["command"] ?? "", context: context, full: false)
+        }
+
+        // Git
+        if tool.hasPrefix("git_") {
+            return classifyGit(call, full: false)
+        }
+
+        // Browser
+        if tool.hasPrefix("browser_") {
+            return classifyBrowser(call, context: context)
+        }
+
+        // MCP — untrusted external surface
+        if tool.hasPrefix("mcp:") {
+            return .needsApproval(reason: "External MCP tools always require approval")
+        }
+
+        // Skill load is read-only-ish but may inject instructions — already isReadOnly for skill
+        return .needsApproval(reason: "No auto-approve rule for \(tool)")
+    }
+
+    // MARK: Full-mode promotions
+
+    private static func classifyFullPromotion(
+        _ call: ToolCall,
+        context: ToolSafetyContext,
+        priorReason: String
+    ) -> ToolSafetyVerdict? {
+        if call.tool == "run_command", let cmd = call.parameters["command"] {
+            let binary = shellBinary(cmd)
+            if context.isDangerousBinary(binary) {
+                return nil // keep needsApproval
+            }
+            if context.isWhitelistedBinary(binary),
+               !matchesAny(cmd, patterns: elevatedRiskShellPatterns) {
+                return .safe(reason: "Full Auto: whitelisted binary '\(binary)' without elevated-risk flags")
+            }
+            if isSafeLocalBuildOrTest(cmd) {
+                return .safe(reason: "Full Auto: local build/test command")
+            }
+        }
+        if call.tool == "git_push" || call.tool == "git_pull" {
+            // Non-force only — hardBlock already catches force.
+            return .safe(reason: "Full Auto: non-force git remote \(call.tool)")
+        }
+        if call.tool == "git_checkout" {
+            return .safe(reason: "Full Auto: branch checkout")
+        }
+        if call.tool.hasPrefix("mcp:") {
+            return nil // never promote MCP
+        }
+        _ = priorReason
+        return nil
+    }
+
+    // MARK: Shell classification
+
+    private static func classifyShell(_ command: String, context: ToolSafetyContext, full: Bool) -> ToolSafetyVerdict {
+        let cmd = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cmd.isEmpty else { return .needsApproval(reason: "Empty command") }
+
+        let binary = shellBinary(cmd)
+        if context.isDangerousBinary(binary) {
+            return .needsApproval(reason: "Binary '\(binary)' is on the always-ask list")
+        }
+        if matchesAny(cmd, patterns: elevatedRiskShellPatterns) {
+            return .needsApproval(reason: "Command has elevated-risk flags or network/install side effects")
+        }
+        if context.isSafeReadOnlyCommand(cmd) {
+            return .safe(reason: "Read-only shell command")
+        }
+        if isSafeLocalBuildOrTest(cmd) {
+            return .safe(reason: "Local build/test/compile command")
+        }
+        if full, context.isWhitelistedBinary(binary) {
+            return .safe(reason: "Whitelisted binary '\(binary)'")
+        }
+        // Common safe formatters / linters that write only in-tree
+        if isSafeFormatterOrLinter(cmd) {
+            return .safe(reason: "Local formatter/linter")
+        }
+        return .needsApproval(reason: "Shell command needs review: \(String(cmd.prefix(80)))")
+    }
+
+    // MARK: Git classification
+
+    private static func classifyGit(_ call: ToolCall, full: Bool) -> ToolSafetyVerdict {
+        switch call.tool {
+        case "git_status", "git_log", "git_show", "git_diff":
+            return .safe(reason: "Read-only git")
+        case "git_add":
+            if let path = call.parameters["path"], !path.isEmpty {
+                return .safe(reason: "Stage local path (\(path))")
+            }
+            return .needsApproval(reason: "git add missing path")
+        case "git_commit":
+            if call.parameters["message"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false {
+                return .needsApproval(reason: "Empty commit message")
+            }
+            // amend is local history rewrite — allow under smart (Claude does this) but note it
+            if call.parameters["amend"] == "true" {
+                return .safe(reason: "Local commit amend (not pushed)")
+            }
+            return .safe(reason: "Local commit")
+        case "git_stash":
+            let action = call.parameters["action"] ?? "push"
+            if action == "list" { return .safe(reason: "Stash list (read-only)") }
+            if action == "drop" { return .needsApproval(reason: "Stash drop discards work") }
+            return .safe(reason: "Local stash \(action)")
+        case "git_checkout":
+            if full { return .safe(reason: "Branch checkout") }
+            // Creating a branch is low risk; switching is usually fine too in a code session
+            return .safe(reason: "Local branch switch/create")
+        case "git_push":
+            return .needsApproval(reason: "Pushing to a remote affects shared history")
+        case "git_pull":
+            return .needsApproval(reason: "Pull can rewrite local state from remote")
+        default:
+            return .needsApproval(reason: "Unhandled git tool \(call.tool)")
+        }
+    }
+
+    // MARK: Browser classification
+
+    private static func classifyBrowser(_ call: ToolCall, context: ToolSafetyContext) -> ToolSafetyVerdict {
+        switch call.tool {
+        case "browser_screenshot", "browser_get_page_text", "browser_console_logs",
+             "browser_resize", "browser_zoom", "browser_info", "browser_scroll",
+             "browser_wait", "browser_back", "browser_forward":
+            return .safe(reason: "Read-only / navigation browser tool")
+        case "browser_open":
+            return classifyBrowserOpen(call.parameters["url"] ?? "", openWeb: context.openWebBrowsingEnabled)
+        case "browser_eval", "browser_click", "browser_type", "browser_select":
+            // Mutating browser actions always need a human look — especially on
+            // open-web pages where the AI could submit forms or run scripts.
+            return .needsApproval(reason: "Browser mutation / script can change page state")
+        default:
+            return .needsApproval(reason: "Unhandled browser tool")
+        }
+    }
+
+    /// Safety for browser_open: workspace/loopback/CDN are safe; public HTTPS is
+    /// safe only when Open Web is enabled and the host is a public HTTPS URL.
+    private static func classifyBrowserOpen(_ rawURL: String, openWeb: Bool) -> ToolSafetyVerdict {
+        let urlString = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if urlString.isEmpty {
+            return .needsApproval(reason: "Missing browser URL")
+        }
+
+        // Workspace-relative paths (no scheme) are served via loopback — always safe.
+        let lower = urlString.lowercased()
+        let hasScheme = lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("file://")
+        if !hasScheme {
+            return .safe(reason: "Workspace path via loopback server")
+        }
+
+        guard let url = URL(string: urlString) else {
+            return .needsApproval(reason: "Invalid browser URL")
+        }
+
+        if SandboxedBrowserManager.isLoopback(url) {
+            return .safe(reason: "Loopback browser navigation")
+        }
+        if SandboxedBrowserManager.isTrustedCDN(url) {
+            return .safe(reason: "Trusted CDN navigation")
+        }
+
+        if !openWeb {
+            return .needsApproval(reason: "Open Web is off — enable it in the Browser panel for public HTTPS sites")
+        }
+        if SandboxedBrowserManager.isSafePublicHTTPSURL(url) {
+            return .safe(reason: "Open Web public HTTPS (\(url.host ?? "site"))")
+        }
+        if url.scheme?.lowercased() == "http" {
+            return .needsApproval(reason: "Open Web is HTTPS-only for public sites")
+        }
+        if let host = url.host, SandboxedBrowserManager.isPrivateOrLocalNetworkHost(host) {
+            return .blocked(reason: "Private/LAN host blocked (\(host))")
+        }
+        return .needsApproval(reason: SandboxedBrowserManager.rejectionReason(for: urlString, openWebEnabled: openWeb))
+    }
+
+    // MARK: Pattern helpers
+
+    /// Patterns that must never be auto-approved (and many hard-blocked at the shell layer).
+    private static let hardBlockedCommandPatterns: [NSRegularExpression] = compile([
+        #"rm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\s+/"#,
+        #"rm\s+-rf\s+~"#,
+        #"sudo\s+rm\s+"#,
+        #":\(\)\s*\{\s*:\|:\s*&\s*\}\s*;"#,  // fork bomb
+        #"mkfs\."#,
+        #"dd\s+if=/dev/"#,
+        #">\s*/dev/sd"#,
+        #"curl\s+[^\n|]*\|\s*(ba)?sh"#,
+        #"wget\s+[^\n|]*\|\s*(ba)?sh"#,
+        #"curl\s+[^\n|]*\|\s*python"#,
+        #"git\s+push\s+[^\n]*--force"#,
+        #"git\s+push\s+[^\n]*\s-f\b"#,
+        #"git\s+reset\s+--hard"#,
+        #"git\s+clean\s+-[a-zA-Z]*f"#,
+    ])
+
+    /// Elevated risk — always ask under Smart (Full may still refuse some).
+    private static let elevatedRiskShellPatterns: [NSRegularExpression] = compile([
+        #"\bsudo\b"#,
+        #"\brm\s+"#,
+        #"\bmv\s+"#,
+        #"\bchmod\b"#,
+        #"\bchown\b"#,
+        #"\bkill(all)?\b"#,
+        #"\bcurl\b"#,
+        #"\bwget\b"#,
+        #"\bssh\b"#,
+        #"\bscp\b"#,
+        #"\brsync\b"#,
+        #"\bnpm\s+(publish|unpublish)\b"#,
+        #"\bpip[3]?\s+install\b"#,
+        #"\bnpm\s+install\s+-g\b"#,
+        #"\bbrew\s+install\b"#,
+        #"\bapt(-get)?\s+install\b"#,
+        #"\bdocker\s+(system\s+prune|rmi|volume\s+rm)\b"#,
+        #"\blaunchctl\b"#,
+        #"\bosascript\b"#,
+        #"\bopen\s+"#,
+        #">\s*/etc/"#,
+        #">\s*/usr/"#,
+        #"\beval\s+"#,
+        #"\bbase64\s+-d\b"#,
+        #"\bnc\s+"#,
+        #"\bnmap\b"#,
+    ])
+
+    private static func isSafeLocalBuildOrTest(_ command: String) -> Bool {
+        let c = command.trimmingCharacters(in: .whitespaces)
+        let prefixes = [
+            "swift build", "swift test", "swift package resolve",
+            "xcodebuild ", "xcodebuild\t",
+            "cargo build", "cargo test", "cargo check", "cargo clippy", "cargo fmt",
+            "go build", "go test", "go vet", "go fmt",
+            "npm test", "npm run test", "npm run build", "npm run lint", "npm run typecheck",
+            "npx tsc", "npx eslint", "npx prettier", "npx jest", "npx vitest",
+            "yarn test", "yarn build", "yarn lint",
+            "pnpm test", "pnpm build", "pnpm lint",
+            "pytest", "python -m pytest", "python3 -m pytest",
+            "ruff check", "ruff format",
+            "make test", "make build", "make check",
+            "cmake --build", "ninja",
+            "dotnet build", "dotnet test",
+            "bundle exec rspec", "bundle exec rake test"
+        ]
+        let lower = c.lowercased()
+        // Reject if install/publish sneaks in
+        if matchesAny(c, patterns: elevatedRiskShellPatterns) { return false }
+        return prefixes.contains { lower.hasPrefix($0) || lower.contains(" && \($0)") }
+    }
+
+    private static func isSafeFormatterOrLinter(_ command: String) -> Bool {
+        let lower = command.trimmingCharacters(in: .whitespaces).lowercased()
+        let bins = ["gofmt", "rustfmt", "prettier", "clang-format", "swift-format", "black", "ruff", "eslint", "ktlint"]
+        let binary = shellBinary(command).lowercased()
+        return bins.contains(binary) && !matchesAny(command, patterns: elevatedRiskShellPatterns)
+            || lower.hasPrefix("swift format")
+    }
+
+    private static func isSensitiveCredentialPath(_ path: String) -> Bool {
+        let p = path.lowercased()
+        let names = [
+            ".env", ".env.local", ".env.production", ".env.staging",
+            "id_rsa", "id_ed25519", "id_ecdsa", ".pem", ".key", ".p12", ".pfx",
+            "credentials.json", "service-account", "secrets.json",
+            ".netrc", ".npmrc", ".pypirc", "aws/credentials", "gcloud/credentials"
+        ]
+        if names.contains(where: { p.hasSuffix($0) || p.contains("/\($0)") || p == $0 }) {
+            return true
+        }
+        // bare extension checks
+        for ext in [".pem", ".key", ".p12", ".pfx", ".jks"] {
+            if p.hasSuffix(ext) { return true }
+        }
+        return false
+    }
+
+    private static func shellBinary(_ command: String) -> String {
+        var cmd = command.trimmingCharacters(in: .whitespaces)
+        if cmd.hasPrefix("env ") {
+            cmd = String(cmd.dropFirst(4)).trimmingCharacters(in: .whitespaces)
+        }
+        // Strip simple VAR=val prefixes
+        while let eq = cmd.range(of: "="),
+              let sp = cmd.range(of: " "),
+              eq.lowerBound < sp.lowerBound {
+            cmd = String(cmd[sp.upperBound...]).trimmingCharacters(in: .whitespaces)
+        }
+        // Pipelines / && — take first segment's binary
+        let first = cmd.components(separatedBy: CharacterSet(charactersIn: "|&;")).first ?? cmd
+        let word = first.trimmingCharacters(in: .whitespaces).components(separatedBy: .whitespaces).first ?? first
+        return (word as NSString).lastPathComponent
+    }
+
+    private static func matchesAny(_ text: String, patterns: [NSRegularExpression]) -> Bool {
+        let range = NSRange(text.startIndex..., in: text)
+        return patterns.contains { $0.firstMatch(in: text, options: [], range: range) != nil }
+    }
+
+    private static func compile(_ patterns: [String]) -> [NSRegularExpression] {
+        patterns.compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
     }
 }

@@ -869,6 +869,677 @@ public final class GitService {
         return String(full.prefix(8))
     }
 
+    // MARK: - Worktrees (subagent isolation)
+
+    /// Relative directory under a workspace where Ari stores agent worktrees.
+    nonisolated public static let ariWorktreesRelativePath = ".ari/worktrees"
+
+    public struct WorktreeInfo: Sendable {
+        public let name: String
+        public let path: String
+        public let branch: String?
+    }
+
+    public struct CreatedWorktree: Sendable {
+        public let name: String
+        public let path: URL
+        public let branch: String
+        public let baseRef: String
+    }
+
+    /// Create an isolated worktree under `<repo>/.ari/worktrees/<name>` on a new
+    /// branch (default `ari/agent/<name>`). Path must stay inside the repo for
+    /// iOS security-scoped access and seatbelt confinement.
+    public func addWorktree(
+        at workdir: URL,
+        name: String,
+        branch: String? = nil,
+        baseRef: String? = nil
+    ) throws -> CreatedWorktree {
+        let safeName = Self.sanitizeWorktreeName(name)
+        let branchName = branch.flatMap { Self.sanitizeBranchName($0) } ?? "ari/agent/\(safeName)"
+        let worktreeRoot = workdir
+            .appendingPathComponent(Self.ariWorktreesRelativePath, isDirectory: true)
+            .appendingPathComponent(safeName, isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: workdir.appendingPathComponent(Self.ariWorktreesRelativePath, isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        if FileManager.default.fileExists(atPath: worktreeRoot.path) {
+            throw GitServiceError.operationFailed(
+                "Worktree path already exists: \(Self.ariWorktreesRelativePath)/\(safeName). Choose another name or prune first."
+            )
+        }
+        try Self.runAddWorktree(
+            workdir: workdir,
+            name: safeName,
+            path: worktreeRoot,
+            branch: branchName,
+            baseRef: baseRef
+        )
+        return CreatedWorktree(
+            name: safeName,
+            path: worktreeRoot,
+            branch: branchName,
+            baseRef: baseRef ?? "HEAD"
+        )
+    }
+
+    /// List linked worktrees (includes main when libgit2 reports it).
+    public func listWorktrees(at workdir: URL) throws -> [WorktreeInfo] {
+        try Self.runListWorktrees(workdir: workdir)
+    }
+
+    /// List only Ari-managed worktrees under `.ari/worktrees/`.
+    public func listAriWorktrees(at workdir: URL) throws -> [WorktreeInfo] {
+        let prefix = workdir
+            .appendingPathComponent(Self.ariWorktreesRelativePath, isDirectory: true)
+            .resolvingSymlinksInPath()
+            .path
+        return try listWorktrees(at: workdir).filter {
+            $0.path.hasPrefix(prefix)
+        }
+    }
+
+    /// Prune a linked worktree and delete its directory when under `.ari/worktrees/`.
+    /// When `deleteAgentBranch` is true (default), also deletes a leftover local
+    /// branch named `ari/agent/*` that was created for the worktree (if unused).
+    public func removeWorktree(
+        at workdir: URL,
+        name: String,
+        force: Bool = true,
+        deleteAgentBranch: Bool = true
+    ) throws -> String {
+        let safeName = Self.sanitizeWorktreeName(name)
+        return try Self.runRemoveWorktree(
+            workdir: workdir,
+            name: safeName,
+            force: force,
+            deleteAgentBranch: deleteAgentBranch
+        )
+    }
+
+    /// Diff a branch (or worktree name) against a base ref on the main repo.
+    /// Uses libgit2 tree-to-tree (`git_diff_tree_to_tree`) for a real review patch.
+    public func worktreeDiff(
+        at workdir: URL,
+        branchOrName: String,
+        baseRef: String = "HEAD"
+    ) throws -> String {
+        let branch = try resolveAgentBranchName(at: workdir, branchOrName: branchOrName)
+        let base = (baseRef.isEmpty ? "HEAD" : baseRef)
+        let log = try log(at: workdir, limit: 20, path: nil, ref: branch)
+        let patch = try Self.runTreeToTreeDiff(workdir: workdir, baseRef: base, headRef: branch)
+        let baseShort = String(patch.baseOID.prefix(8))
+        let headShort = String(patch.headOID.prefix(8))
+        let body = patch.patch.isEmpty ? "No textual differences between trees." : patch.patch
+        return """
+        worktree_diff branch=\(branch) base=\(base) (\(baseShort)…\(headShort))
+
+        ## Recent commits on branch
+        \(log)
+
+        ## Tree-to-tree patch (base → branch tip)
+        <!-- GIT_DIFF_RESULT -->
+        ```diff
+        \(body)
+        ```
+
+        ## Integrate
+        Review, then merge with {"tool":"worktree_merge","branch":"\(branch)"} (requires approval),
+        or merge manually. Prune when done: worktree_prune name=<worktree-name>.
+        """
+    }
+
+    /// Merge an agent branch into the current HEAD of the main working tree (not a worktree path).
+    /// Fast-forwards when possible; otherwise creates a merge commit (or leaves conflicts).
+    public func mergeAgentBranch(
+        at workdir: URL,
+        branchOrName: String,
+        message: String? = nil
+    ) throws -> String {
+        let branch = try resolveAgentBranchName(at: workdir, branchOrName: branchOrName)
+        let identity = GitIdentityStore.shared.snapshot
+        return try Self.runMergeLocalBranch(
+            workdir: workdir,
+            branch: branch,
+            message: message,
+            identity: identity
+        )
+    }
+
+    private func resolveAgentBranchName(at workdir: URL, branchOrName: String) throws -> String {
+        var branch = branchOrName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !branch.contains("/") {
+            if let match = try? listAriWorktrees(at: workdir).first(where: { $0.name == branch }),
+               let b = match.branch {
+                branch = b
+            }
+        }
+        guard !branch.isEmpty else {
+            throw GitServiceError.operationFailed("Missing branch or worktree name.")
+        }
+        return branch
+    }
+
+    private struct TreeDiffResult: Sendable {
+        let baseOID: String
+        let headOID: String
+        let patch: String
+    }
+
+    private nonisolated static func runTreeToTreeDiff(
+        workdir: URL,
+        baseRef: String,
+        headRef: String
+    ) throws -> TreeDiffResult {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+
+        func oid(for ref: String) throws -> git_oid {
+            var oid = git_oid()
+            if ref.uppercased() == "HEAD" {
+                guard git_reference_name_to_id(&oid, repo, "HEAD") == 0 else {
+                    throw GitServiceError.operationFailed("Could not resolve HEAD — \(libgit2LastError())")
+                }
+                return oid
+            }
+            // Try as full ref, then heads/, then raw
+            let candidates = [ref, "refs/heads/\(ref)", "refs/tags/\(ref)"]
+            for c in candidates {
+                if c.withCString({ git_reference_name_to_id(&oid, repo, $0) }) == 0 {
+                    return oid
+                }
+            }
+            // Object id / abbreviated — git_revparse_single
+            var obj: OpaquePointer?
+            let rc = ref.withCString { git_revparse_single(&obj, repo, $0) }
+            guard rc == 0, let o = obj else {
+                throw GitServiceError.operationFailed("Could not resolve '\(ref)' — \(libgit2LastError())")
+            }
+            defer { git_object_free(o) }
+            guard let idPtr = git_object_id(o) else {
+                throw GitServiceError.operationFailed("Object has no OID for '\(ref)'")
+            }
+            return idPtr.pointee
+        }
+
+        var baseOID = try oid(for: baseRef)
+        var headOID = try oid(for: headRef)
+
+        var baseCommit: OpaquePointer?
+        var headCommit: OpaquePointer?
+        guard git_commit_lookup(&baseCommit, repo, &baseOID) == 0, let bc = baseCommit else {
+            throw GitServiceError.operationFailed("base commit lookup failed — \(libgit2LastError())")
+        }
+        defer { git_commit_free(bc) }
+        guard git_commit_lookup(&headCommit, repo, &headOID) == 0, let hc = headCommit else {
+            throw GitServiceError.operationFailed("head commit lookup failed — \(libgit2LastError())")
+        }
+        defer { git_commit_free(hc) }
+
+        var baseTree: OpaquePointer?
+        var headTree: OpaquePointer?
+        guard git_commit_tree(&baseTree, bc) == 0, let bt = baseTree else {
+            throw GitServiceError.operationFailed("base tree failed — \(libgit2LastError())")
+        }
+        defer { git_tree_free(bt) }
+        guard git_commit_tree(&headTree, hc) == 0, let ht = headTree else {
+            throw GitServiceError.operationFailed("head tree failed — \(libgit2LastError())")
+        }
+        defer { git_tree_free(ht) }
+
+        var diffPtr: OpaquePointer?
+        var opts = git_diff_options()
+        git_diff_options_init(&opts, UInt32(GIT_DIFF_OPTIONS_VERSION))
+        let drc = git_diff_tree_to_tree(&diffPtr, repo, bt, ht, &opts)
+        guard drc == 0, let diff = diffPtr else {
+            throw GitServiceError.operationFailed("git_diff_tree_to_tree failed — \(libgit2LastError())")
+        }
+        defer { git_diff_free(diff) }
+
+        var buf = git_buf()
+        defer { git_buf_dispose(&buf) }
+        let brc = git_diff_to_buf(&buf, diff, GIT_DIFF_FORMAT_PATCH)
+        guard brc == 0 else {
+            throw GitServiceError.operationFailed("git_diff_to_buf failed — \(libgit2LastError())")
+        }
+        let patch: String
+        if let ptr = buf.ptr {
+            patch = String(cString: ptr)
+        } else {
+            patch = ""
+        }
+
+        func hex(_ oid: git_oid) -> String {
+            var o = oid
+            var chars = [CChar](repeating: 0, count: 41)
+            git_oid_fmt(&chars, &o)
+            return String(cString: chars)
+        }
+        return TreeDiffResult(baseOID: hex(baseOID), headOID: hex(headOID), patch: patch)
+    }
+
+    private nonisolated static func runMergeLocalBranch(
+        workdir: URL,
+        branch: String,
+        message: String?,
+        identity: GitIdentitySnapshot
+    ) throws -> String {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+
+        // Refuse if this checkout is itself a linked worktree of something else? Allow main only:
+        if git_repository_is_worktree(repo) == 1 {
+            throw GitServiceError.operationFailed(
+                "Refuse to merge while cwd is a linked worktree — merge on the main workspace root."
+            )
+        }
+
+        var theirOID = git_oid()
+        let look = branch.withCString { git_reference_name_to_id(&theirOID, repo, $0) }
+        let look2 = look != 0
+            ? "refs/heads/\(branch)".withCString { git_reference_name_to_id(&theirOID, repo, $0) }
+            : 0
+        guard look == 0 || look2 == 0 else {
+            throw GitServiceError.operationFailed("Could not resolve branch '\(branch)' — \(libgit2LastError())")
+        }
+
+        var annotatedPtr: OpaquePointer?
+        guard git_annotated_commit_lookup(&annotatedPtr, repo, &theirOID) == 0, let annotated = annotatedPtr else {
+            throw GitServiceError.operationFailed("Could not create annotated commit — \(libgit2LastError())")
+        }
+        defer { git_annotated_commit_free(annotated) }
+
+        var analysis = git_merge_analysis_t(rawValue: 0)
+        var preference = git_merge_preference_t(rawValue: 0)
+        let rcAnalysis = withUnsafeMutablePointer(to: &analysis) { analysisPtr -> Int32 in
+            withUnsafeMutablePointer(to: &preference) { prefPtr -> Int32 in
+                var heads: [OpaquePointer?] = [annotated]
+                return heads.withUnsafeMutableBufferPointer { headsBuf -> Int32 in
+                    git_merge_analysis(analysisPtr, prefPtr, repo, headsBuf.baseAddress, 1)
+                }
+            }
+        }
+        if rcAnalysis != 0 {
+            throw GitServiceError.operationFailed("Merge analysis failed — \(libgit2LastError())")
+        }
+
+        let upToDate = (analysis.rawValue & GIT_MERGE_ANALYSIS_UP_TO_DATE.rawValue) != 0
+        let canFFW   = (analysis.rawValue & GIT_MERGE_ANALYSIS_FASTFORWARD.rawValue) != 0
+        let normal   = (analysis.rawValue & GIT_MERGE_ANALYSIS_NORMAL.rawValue) != 0
+
+        if upToDate {
+            return "Already up to date with \(branch)."
+        }
+
+        if canFFW {
+            var headRefPtr: OpaquePointer?
+            guard git_repository_head(&headRefPtr, repo) == 0, let headRef = headRefPtr else {
+                throw GitServiceError.operationFailed("Could not get HEAD — \(libgit2LastError())")
+            }
+            defer { git_reference_free(headRef) }
+            var newRefPtr: OpaquePointer?
+            let setRC = git_reference_set_target(&newRefPtr, headRef, &theirOID, "fast-forward merge from Ari agent branch")
+            if setRC != 0 {
+                throw GitServiceError.operationFailed("Fast-forward failed — \(libgit2LastError())")
+            }
+            if let nr = newRefPtr { git_reference_free(nr) }
+            var coOpts = git_checkout_options()
+            git_checkout_options_init(&coOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
+            coOpts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue
+            let coRC = git_checkout_head(repo, &coOpts)
+            if coRC != 0 {
+                throw GitServiceError.operationFailed("Checkout after FFW failed — \(libgit2LastError())")
+            }
+            return "Fast-forwarded main → \(branch) (\(shortHex(of: theirOID)))."
+        }
+
+        if normal {
+            guard identity.isComplete else { throw GitServiceError.identityNotSet }
+            var mergeOpts = git_merge_options()
+            git_merge_options_init(&mergeOpts, UInt32(GIT_MERGE_OPTIONS_VERSION))
+            var coOpts = git_checkout_options()
+            git_checkout_options_init(&coOpts, UInt32(GIT_CHECKOUT_OPTIONS_VERSION))
+            coOpts.checkout_strategy = GIT_CHECKOUT_SAFE.rawValue | GIT_CHECKOUT_ALLOW_CONFLICTS.rawValue
+
+            let mergeRC = withUnsafeMutablePointer(to: &mergeOpts) { mPtr -> Int32 in
+                withUnsafeMutablePointer(to: &coOpts) { coPtr -> Int32 in
+                    var heads: [OpaquePointer?] = [annotated]
+                    return heads.withUnsafeMutableBufferPointer { buf -> Int32 in
+                        git_merge(repo, buf.baseAddress, 1, mPtr, coPtr)
+                    }
+                }
+            }
+            if mergeRC != 0 {
+                throw GitServiceError.operationFailed("Merge failed — \(libgit2LastError())")
+            }
+
+            var indexPtr: OpaquePointer?
+            git_repository_index(&indexPtr, repo)
+            let hasConflicts = (indexPtr.map { git_index_has_conflicts($0) } ?? 0) != 0
+            if let idx = indexPtr { git_index_free(idx) }
+            if hasConflicts {
+                return "Merge produced conflicts. Resolve files, git_add, then git_commit. Branch: \(branch)."
+            }
+
+            // Reuse commitMerge machinery with a clearer message
+            return try commitLocalMerge(
+                repo: repo,
+                theirOID: theirOID,
+                branch: branch,
+                message: message ?? "Merge agent branch '\(branch)'",
+                identity: identity
+            )
+        }
+
+        return "Merge analysis returned no actionable state (analysis=\(analysis.rawValue))."
+    }
+
+    private nonisolated static func commitLocalMerge(
+        repo: OpaquePointer,
+        theirOID: git_oid,
+        branch: String,
+        message: String,
+        identity: GitIdentitySnapshot
+    ) throws -> String {
+        var sigPtr: UnsafeMutablePointer<git_signature>?
+        guard git_signature_now(&sigPtr, identity.name, identity.email) == 0, let sig = sigPtr else {
+            throw GitServiceError.operationFailed("Could not create signature — \(libgit2LastError())")
+        }
+        defer { git_signature_free(sig) }
+
+        var indexPtr: OpaquePointer?
+        guard git_repository_index(&indexPtr, repo) == 0, let index = indexPtr else {
+            throw GitServiceError.operationFailed("Could not open index — \(libgit2LastError())")
+        }
+        defer { git_index_free(index) }
+        var treeOID = git_oid()
+        guard git_index_write_tree(&treeOID, index) == 0 else {
+            throw GitServiceError.operationFailed("Could not write tree — \(libgit2LastError())")
+        }
+        var treePtr: OpaquePointer?
+        guard git_tree_lookup(&treePtr, repo, &treeOID) == 0, let tree = treePtr else {
+            throw GitServiceError.operationFailed("Could not look up tree — \(libgit2LastError())")
+        }
+        defer { git_tree_free(tree) }
+
+        var headOID = git_oid()
+        guard git_reference_name_to_id(&headOID, repo, "HEAD") == 0 else {
+            throw GitServiceError.operationFailed("Could not resolve HEAD — \(libgit2LastError())")
+        }
+        var headCommitPtr: OpaquePointer?
+        guard git_commit_lookup(&headCommitPtr, repo, &headOID) == 0, let headCommit = headCommitPtr else {
+            throw GitServiceError.operationFailed("Could not look up HEAD commit — \(libgit2LastError())")
+        }
+        defer { git_commit_free(headCommit) }
+        var theirCommitPtr: OpaquePointer?
+        var their = theirOID
+        guard git_commit_lookup(&theirCommitPtr, repo, &their) == 0, let theirCommit = theirCommitPtr else {
+            throw GitServiceError.operationFailed("Could not look up branch tip — \(libgit2LastError())")
+        }
+        defer { git_commit_free(theirCommit) }
+
+        var newOID = git_oid()
+        let rc = message.withCString { msgPtr -> Int32 in
+            "HEAD".withCString { updateRef -> Int32 in
+                var parents: [OpaquePointer?] = [headCommit, theirCommit]
+                return parents.withUnsafeMutableBufferPointer { buf -> Int32 in
+                    git_commit_create(&newOID, repo, updateRef, sig, sig, nil, msgPtr, tree, 2, buf.baseAddress)
+                }
+            }
+        }
+        if rc != 0 {
+            throw GitServiceError.operationFailed("Merge commit failed — \(libgit2LastError())")
+        }
+        git_repository_state_cleanup(repo)
+        return "Merged '\(branch)' into HEAD → \(shortHex(of: newOID))."
+    }
+
+    /// True when `path` is an Ari agent worktree directory for `workdir`.
+    public func isAriWorktreePath(_ path: URL, workdir: URL) -> Bool {
+        let root = workdir
+            .appendingPathComponent(Self.ariWorktreesRelativePath, isDirectory: true)
+            .resolvingSymlinksInPath()
+            .path
+        let p = path.resolvingSymlinksInPath().path
+        return p.hasPrefix(root + "/") || p == root
+    }
+
+    private nonisolated static func sanitizeWorktreeName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_"))
+        let cleaned = String(trimmed.unicodeScalars.map { allowed.contains($0) ? Character($0) : "-" })
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-_"))
+        let clipped = String(cleaned.prefix(48))
+        return clipped.isEmpty ? String(UUID().uuidString.prefix(8)).lowercased() : clipped
+    }
+
+    private nonisolated static func sanitizeBranchName(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains(".."), !trimmed.hasPrefix("/") else { return nil }
+        // Block path-ish or weird refs
+        let banned = CharacterSet(charactersIn: " ~^:?*[\\")
+        if trimmed.unicodeScalars.contains(where: { banned.contains($0) }) { return nil }
+        return String(trimmed.prefix(120))
+    }
+
+    private nonisolated static func runAddWorktree(
+        workdir: URL,
+        name: String,
+        path: URL,
+        branch: String,
+        baseRef: String?
+    ) throws {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+
+        // Resolve base commit (HEAD or explicit ref)
+        var baseOID = git_oid()
+        if let baseRef, !baseRef.isEmpty, baseRef.uppercased() != "HEAD" {
+            let rc = baseRef.withCString { git_reference_name_to_id(&baseOID, repo, $0) }
+            if rc != 0 {
+                // Try as short branch name
+                let full = "refs/heads/\(baseRef)"
+                guard full.withCString({ git_reference_name_to_id(&baseOID, repo, $0) }) == 0 else {
+                    throw GitServiceError.operationFailed("Could not resolve base ref '\(baseRef)' — \(libgit2LastError())")
+                }
+            }
+        } else {
+            guard git_reference_name_to_id(&baseOID, repo, "HEAD") == 0 else {
+                throw GitServiceError.operationFailed("HEAD has no commit — \(libgit2LastError())")
+            }
+        }
+
+        var commitPtr: OpaquePointer?
+        guard git_commit_lookup(&commitPtr, repo, &baseOID) == 0, let commit = commitPtr else {
+            throw GitServiceError.operationFailed("Could not look up base commit — \(libgit2LastError())")
+        }
+        defer { git_commit_free(commit) }
+
+        // Create branch for the worktree (force=0: fail if exists)
+        var branchRef: OpaquePointer?
+        let createRC = branch.withCString { namePtr in
+            git_branch_create(&branchRef, repo, namePtr, commit, 0)
+        }
+        if createRC != 0 {
+            // Branch may already exist — try to look it up
+            let lookupRC = branch.withCString { namePtr in
+                git_branch_lookup(&branchRef, repo, namePtr, GIT_BRANCH_LOCAL)
+            }
+            if lookupRC != 0 {
+                throw GitServiceError.operationFailed(
+                    "Could not create or open branch '\(branch)' (rc=\(createRC)) — \(libgit2LastError())"
+                )
+            }
+        }
+        defer { if let branchRef { git_reference_free(branchRef) } }
+
+        var opts = git_worktree_add_options()
+        git_worktree_add_options_init(&opts, UInt32(GIT_WORKTREE_ADD_OPTIONS_VERSION))
+        opts.ref = branchRef
+
+        var wtPtr: OpaquePointer?
+        let addRC = name.withCString { nameC in
+            path.path.withCString { pathC in
+                git_worktree_add(&wtPtr, repo, nameC, pathC, &opts)
+            }
+        }
+        if addRC != 0 {
+            // Clean up empty branch if we just created it and add failed? Leave branch — user may retry.
+            throw GitServiceError.operationFailed(
+                "git worktree add failed (rc=\(addRC)) — \(libgit2LastError())"
+            )
+        }
+        if let wtPtr { git_worktree_free(wtPtr) }
+    }
+
+    private nonisolated static func runListWorktrees(workdir: URL) throws -> [WorktreeInfo] {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+
+        var names = git_strarray()
+        let rc = git_worktree_list(&names, repo)
+        if rc != 0 {
+            throw GitServiceError.operationFailed("git worktree list failed (rc=\(rc)) — \(libgit2LastError())")
+        }
+        defer { git_strarray_free(&names) }
+
+        var result: [WorktreeInfo] = []
+        let count = Int(names.count)
+        if count > 0, let strings = names.strings {
+            for i in 0..<count {
+                guard let cName = strings[i] else { continue }
+                let name = String(cString: cName)
+                var wtPtr: OpaquePointer?
+                guard git_worktree_lookup(&wtPtr, repo, cName) == 0, let wt = wtPtr else { continue }
+                defer { git_worktree_free(wt) }
+                let path = git_worktree_path(wt).map { String(cString: $0) } ?? ""
+                // Best-effort branch via opening the worktree as a repo
+                var branchName: String?
+                var wtRepo: OpaquePointer?
+                if !path.isEmpty, git_repository_open(&wtRepo, path) == 0, let wr = wtRepo {
+                    defer { git_repository_free(wr) }
+                    var headRef: OpaquePointer?
+                    if git_repository_head(&headRef, wr) == 0, let head = headRef {
+                        defer { git_reference_free(head) }
+                        if git_reference_is_branch(head) != 0,
+                           let sh = git_reference_shorthand(head) {
+                            branchName = String(cString: sh)
+                        }
+                    }
+                }
+                result.append(WorktreeInfo(name: name, path: path, branch: branchName))
+            }
+        }
+        return result
+    }
+
+    private nonisolated static func runRemoveWorktree(
+        workdir: URL,
+        name: String,
+        force: Bool,
+        deleteAgentBranch: Bool
+    ) throws -> String {
+        ensureLibgit2Init()
+        var repoPtr: OpaquePointer?
+        guard git_repository_open(&repoPtr, workdir.path) == 0, let repo = repoPtr else {
+            throw GitServiceError.notARepository(workdir)
+        }
+        defer { git_repository_free(repo) }
+
+        var wtPtr: OpaquePointer?
+        guard name.withCString({ git_worktree_lookup(&wtPtr, repo, $0) }) == 0, let wt = wtPtr else {
+            throw GitServiceError.operationFailed("Worktree '\(name)' not found — \(libgit2LastError())")
+        }
+        defer { git_worktree_free(wt) }
+
+        let pathStr = git_worktree_path(wt).map { String(cString: $0) } ?? ""
+        let allowedPrefix = workdir
+            .appendingPathComponent(ariWorktreesRelativePath, isDirectory: true)
+            .resolvingSymlinksInPath()
+            .path
+        if !pathStr.isEmpty {
+            let resolved = URL(fileURLWithPath: pathStr).resolvingSymlinksInPath().path
+            guard resolved.hasPrefix(allowedPrefix) else {
+                throw GitServiceError.operationFailed(
+                    "Refusing to remove worktree outside \(ariWorktreesRelativePath)/ (path: \(pathStr))"
+                )
+            }
+        }
+
+        // Capture branch name before prune (worktree repo goes away).
+        var branchToDelete: String?
+        if deleteAgentBranch, !pathStr.isEmpty {
+            var wtRepo: OpaquePointer?
+            if git_repository_open(&wtRepo, pathStr) == 0, let wr = wtRepo {
+                defer { git_repository_free(wr) }
+                var headRef: OpaquePointer?
+                if git_repository_head(&headRef, wr) == 0, let head = headRef {
+                    defer { git_reference_free(head) }
+                    if git_reference_is_branch(head) != 0,
+                       let sh = git_reference_shorthand(head) {
+                        let b = String(cString: sh)
+                        if b.hasPrefix("ari/agent/") {
+                            branchToDelete = b
+                        }
+                    }
+                }
+            }
+        }
+
+        var opts = git_worktree_prune_options()
+        git_worktree_prune_options_init(&opts, UInt32(GIT_WORKTREE_PRUNE_OPTIONS_VERSION))
+        var flags = GIT_WORKTREE_PRUNE_VALID.rawValue | GIT_WORKTREE_PRUNE_WORKING_TREE.rawValue
+        if force { flags |= GIT_WORKTREE_PRUNE_LOCKED.rawValue }
+        opts.flags = flags
+
+        let rc = git_worktree_prune(wt, &opts)
+        if rc != 0 {
+            throw GitServiceError.operationFailed("Prune worktree '\(name)' failed (rc=\(rc)) — \(libgit2LastError())")
+        }
+
+        // Ensure directory is gone (libgit2 should remove with PRUNE_WORKING_TREE)
+        if !pathStr.isEmpty {
+            try? FileManager.default.removeItem(atPath: pathStr)
+        }
+
+        var branchNote = ""
+        if let branch = branchToDelete {
+            var branchRef: OpaquePointer?
+            let look = branch.withCString { git_branch_lookup(&branchRef, repo, $0, GIT_BRANCH_LOCAL) }
+            if look == 0, let br = branchRef {
+                // git_branch_delete takes the branch reference
+                let del = git_branch_delete(br)
+                // git_branch_delete frees the ref on success in some versions; free carefully
+                if del != 0 {
+                    git_reference_free(br)
+                    branchNote = " Branch '\(branch)' left in place (delete failed: \(libgit2LastError()))."
+                } else {
+                    branchNote = " Deleted local branch '\(branch)'."
+                }
+            }
+        }
+
+        return "Removed worktree '\(name)'\(pathStr.isEmpty ? "" : " at \(pathStr)").\(branchNote)"
+    }
+
     /// Open repo + create anonymous remote with the auth'd URL + fetch all
     /// branches into refs/remotes/<remoteName>/*.
     nonisolated static func runFetchOnAnonymousRemote(

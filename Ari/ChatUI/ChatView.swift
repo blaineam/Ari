@@ -860,17 +860,21 @@ struct ChatView: View {
     @State private var showingDocumentPicker = false
     @State private var showingDevicePickerSheet = false
     @State private var showingCodeSessionSheet = false
-    /// macOS only: address bar text for the inline browser pane.
+    /// macOS only: address bar text for the inline browser pane (legacy single-tab).
     @State private var inlineBrowserAddress: String = ""
-    /// macOS only: independent visibility for sidebar panels. Both default
-    /// to OFF — the sidebar only appears when the user opts in. Not every
-    /// code session needs a browser, and the activity list can stand alone.
-    @State private var sidebarShowsBrowser: Bool = false
-    @State private var sidebarShowsActivity: Bool = false
+    /// Whether the Code Session tools sidebar is visible (sections are tabbed inside).
+    @State private var sidebarVisible: Bool = false
+    @State private var expandedSidebarToolIDs: Set<UUID> = []
+    @State private var showingSessionDiffs: Bool = false
     // CodeSessionManager is cross-platform — both macOS and iOS need the
     // observed object so the menu label can reflect "Active" / iOS toggles
     // can render correctly. Drag/drop feedback state remains macOS-only.
     @ObservedObject private var codeSessionManager = CodeSessionManager.shared
+    @ObservedObject private var subAgentRegistry = SubAgentRegistry.shared
+    @ObservedObject private var browserManager = SandboxedBrowserManager.shared
+    @ObservedObject private var sidebarModel = CodeSessionSidebarModel.shared
+    @ObservedObject private var browserTabs = BrowserTabStore.shared
+    @ObservedObject private var terminalSessions = TerminalSessionStore.shared
     #if os(macOS)
     @State private var isDropTargeted = false
     @State private var codeSessionFeedbackMessage: String? = nil
@@ -933,7 +937,7 @@ struct ChatView: View {
     // MARK: - AppStorage for Models
     @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-4-e2b-it-4bit"
     @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-5.5"
-    @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4.3"
+    @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4.5"
     @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-5"
     @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = "gemini-3.5-flash"
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
@@ -974,11 +978,9 @@ struct ChatView: View {
     @AppStorage("GrokImage_Resolution") private var grokImageResolution = "1k"
 
     private var codeSessionPlaceholder: String {
-        #if os(macOS)
-        return (codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id) ? "Ask Ari about your code..." : "Ask Ari anything..."
-        #else
-        return "Ask Ari anything..."
-        #endif
+        (codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id)
+            ? "Ask Ari about your code..."
+            : "Ask Ari anything..."
     }
 
     private var shouldShowSuggestedPrompts: Bool {
@@ -998,8 +1000,7 @@ struct ChatView: View {
                 // across launches.
                 let sessionActive = codeSessionManager.isActive
                     && codeSessionManager.activeConversationID == chatModel.current?.id
-                let sidebarVisible = sessionActive && (sidebarShowsBrowser || sidebarShowsActivity)
-                if sidebarVisible {
+                if sessionActive && sidebarVisible {
                     HSplitView {
                         VStack(spacing: 0) {
                             headerView.zIndex(2.0)
@@ -1211,6 +1212,24 @@ struct ChatView: View {
             ) { _ in
                 MainActor.assumeIsolated {
                     handleAgentOpenedBrowser()
+                }
+            }
+            // Shell streaming started → reveal Terminal panel (agent primary session).
+            NotificationCenter.default.addObserver(
+                forName: TerminalConsole.activityNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                MainActor.assumeIsolated {
+                    if codeSessionManager.isActive {
+                        sidebarVisible = true
+                        sidebarModel.focusTerminal()
+                        if let primary = terminalSessions.sessions.first(where: {
+                            $0.console === TerminalConsole.shared
+                        }) {
+                            terminalSessions.select(primary.id)
+                        }
+                    }
                 }
             }
             #endif
@@ -1561,7 +1580,6 @@ struct ChatView: View {
                 }
             }
         }
-        #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: CodeSessionManager.toolCallsApprovedNotification)) { _ in
             // User approved tool calls in CodeSessionView — execute them and continue the agentic loop
             let codeSession = codeSessionManager
@@ -1570,8 +1588,10 @@ struct ChatView: View {
             // which would be the Mac's currently-viewed conversation, not the remote dispatch target
             guard let conversationID = codeSession.activeConversationID else { return }
 
-            // Dismiss the approval notification since the user has acted
+            #if os(macOS)
+            // Dismiss the approval notification since the user has acted (macOS local notifications)
             NotificationManager.shared.dismissApprovalNotification()
+            #endif
 
             Task {
                 let results = await codeSession.executeApprovedToolCalls()
@@ -1588,6 +1608,7 @@ struct ChatView: View {
                 }
             }
         }
+        #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .openCodeSessionViewForApproval)) { _ in
             // User tapped the "Approval needed" notification — open CodeSessionView
             showingCodeSessionSheet = true
@@ -1982,14 +2003,11 @@ struct ChatView: View {
             }
         }
         #endif
-        // Code Session sheet — macOS only. Hidden on iOS until model
-        // tool-use quality + browser hosting are ready (see also the
-        // gated menu Button in handleNewChat).
-        #if os(macOS)
+        // Code Session sheet — available on macOS and iOS. iOS uses native
+        // file/git/browser tools only (no shell); see mobileCodeSessionBanner.
         .sheet(isPresented: $showingCodeSessionSheet) {
             CodeSessionView()
         }
-        #endif
         #if os(macOS)
         .onChange(of: showingExportFolderPicker) { _, newValue in
             if newValue {
@@ -2406,7 +2424,7 @@ struct ChatView: View {
 
             // Video generation settings (for Grok Imagine Video)
             if useSelectedModel && selectedCloudProvider == .grok &&
-               !(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) ?? "").isEmpty {
+               GrokCredentialResolver.hasCredentials() {
                 Menu {
                     Picker("Aspect Ratio", selection: $grokVideoAspectRatio) {
                         Text("16:9 (Landscape)").tag("16:9")
@@ -2568,7 +2586,7 @@ struct ChatView: View {
 
             // Grok image generation settings
             if useSelectedModel && selectedCloudProvider == .grok &&
-               !(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) ?? "").isEmpty {
+               GrokCredentialResolver.hasCredentials() {
                 Menu {
                     Picker("Aspect Ratio", selection: $grokImageAspectRatio) {
                         Text("Auto").tag("auto")
@@ -2595,7 +2613,7 @@ struct ChatView: View {
             // Show image generation for OpenAI and Grok
             if useSelectedModel &&
                ((selectedCloudProvider == .openai && !(KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey) ?? "").isEmpty) ||
-                (selectedCloudProvider == .grok && !(KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) ?? "").isEmpty)) {
+                (selectedCloudProvider == .grok && GrokCredentialResolver.hasCredentials())) {
                 Button(action: {
                     // Pre-fill prompt field with image generation text
                     if !inputText.lowercased().contains("image") && !inputText.lowercased().contains("picture") {
@@ -2781,15 +2799,8 @@ struct ChatView: View {
             }
             #endif
 
-            // Code Session is macOS-only for now. Current LLMs struggle with
-            // Ari's plain-JSON tool format on iOS — they fall back to
-            // run_command (which iOS doesn't support because there's no
-            // shell), the WKWebView host story is fragile, and overall the
-            // UX isn't ready. Bring this back when there's a more stable
-            // path. The underlying CodeSessionManager / tools still build on
-            // iOS for remote-dispatch scenarios; we just hide the entry
-            // point and the activation toggles.
-            #if os(macOS)
+            // Code Session: full agentic loop on macOS (files + shell + git + browser)
+            // and native-tools-only on iOS (files + in-process git + browser; no shell).
             Button(action: {
                 showingCodeSessionSheet = true
             }) {
@@ -2799,16 +2810,19 @@ struct ChatView: View {
                 )
             }
 
-            // Independent show/hide toggles for the sidebar panels. Only
-            // surfaced while a code session is active for THIS conversation —
-            // otherwise there's nothing for them to show.
+            // Independent show/hide toggles for the sidebar panels (macOS layout).
+            // Only surfaced while a code session is active for THIS conversation.
+            #if os(macOS)
             if codeSessionManager.isActive,
                codeSessionManager.activeConversationID == chatModel.current?.id {
-                Toggle(isOn: $sidebarShowsBrowser) {
-                    Label("Sidebar: Browser", systemImage: "safari")
+                Toggle(isOn: $sidebarVisible) {
+                    Label("Code Session Sidebar", systemImage: "sidebar.right")
                 }
-                Toggle(isOn: $sidebarShowsActivity) {
-                    Label("Sidebar: Tool Activity", systemImage: "list.bullet.rectangle")
+                .disabled(!codeSessionManager.isActive)
+                if sidebarVisible {
+                    Button("Section: Browser") { sidebarModel.focusBrowser() }
+                    Button("Section: Terminal") { sidebarModel.focusTerminal() }
+                    Button("Section: Activity") { sidebarModel.focusActivity() }
                 }
             }
             #endif
@@ -2984,7 +2998,7 @@ struct ChatView: View {
             }
 
             // Grok Models - only show if API key is configured and not blocked by Fortress mode
-            if !FortressMode.shared.isEnabled, let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !apiKey.isEmpty {
+            if !FortressMode.shared.isEnabled, let apiKey = GrokCredentialResolver.bearerTokenSync(), !apiKey.isEmpty {
                 Menu {
                     // Auto-select option
                     Button(action: {
@@ -3349,22 +3363,18 @@ struct ChatView: View {
                             }
                     }
 
-                    // MARK: Inline Tool Call Approval (macOS Code Session)
-                    #if os(macOS)
+                    // MARK: Inline Tool Call Approval (local Code Session)
                     inlineToolCallApprovalView
-                    #endif
 
                     // Live code session activity feed — shows last 5 tool actions while running
-                    #if os(macOS)
                     if codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id && codeSessionManager.agenticLoopTask != nil {
                         CodeSessionLiveActivityView(sessionManager: codeSessionManager)
                             .id("live-session-\(codeSessionManager.executedResults.count)-\(codeSessionManager.currentToolName ?? "")")
                             .padding(.horizontal, 16)
                             .padding(.vertical, 4)
                     }
-                    #endif
 
-                    // Remote code session live activity (iOS) — mirrors macOS live activity view
+                    // Remote code session live activity (iOS) — mirrors local live activity for Mac-side work
                     #if os(iOS)
                     if chatModel.current?.remoteDispatchIsSticky == true,
                        let session = remoteCodeSessionMonitor.activeSession,
@@ -3454,10 +3464,10 @@ struct ChatView: View {
                     scrollToBottom(with: proxy)
                 }
                 #endif
-                #if os(macOS)
                 .onChange(of: codeSessionManager.pendingToolCalls.count) { _, _ in
                     scrollToBottom(with: proxy)
                 }
+                #if os(macOS)
                 .onChange(of: codeSessionManager.workspaceFeedback) { _, newFeedback in
                     if let feedback = newFeedback {
                         withAnimation {
@@ -3529,9 +3539,8 @@ struct ChatView: View {
         ) // AnyView
     }
 
-    // MARK: - Inline Tool Call Approval View (macOS Code Session)
+    // MARK: - Inline Tool Call Approval View (local Code Session)
 
-    #if os(macOS)
     @ViewBuilder
     private var inlineToolCallApprovalView: some View {
         let codeSession = codeSessionManager
@@ -3559,6 +3568,13 @@ struct ChatView: View {
                                 .font(.system(.body, design: .monospaced))
                                 .lineLimit(2)
                             Spacer()
+                        }
+
+                        if let note = call.safetyNote, !note.isEmpty {
+                            Label(note, systemImage: "shield.lefthalf.filled")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         // Scrollable parameter details for full command review
@@ -3597,6 +3613,7 @@ struct ChatView: View {
                             .tint(.green)
                             .controlSize(.small)
 
+                            #if os(macOS)
                             if call.tool == "run_command" {
                                 Button(action: {
                                     codeSession.approveToolCall(call, alwaysAllow: true)
@@ -3606,6 +3623,7 @@ struct ChatView: View {
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                             }
+                            #endif
 
                             Button(action: {
                                 codeSession.rejectToolCall(call)
@@ -3617,6 +3635,16 @@ struct ChatView: View {
                             .controlSize(.small)
 
                             Spacer()
+
+                            if codeSession.autoMode == .off {
+                                Button(action: {
+                                    codeSession.enableSmartAutoAndReevaluatePending()
+                                }) {
+                                    Label("Enable Smart Auto", systemImage: "checkmark.shield.fill")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
 
                             // Approve all button when multiple pending
                             if pending.count > 1 {
@@ -3659,7 +3687,6 @@ struct ChatView: View {
         default: return "wrench"
         }
     }
-    #endif
 
     // MARK: - Code Session Sidebar (macOS)
     //
@@ -3738,45 +3765,56 @@ struct ChatView: View {
         VStack(spacing: 0) {
             sidebarHeaderStrip
             Divider()
-            if sidebarShowsBrowser && sidebarShowsActivity {
+            // One main section at a time; optional split below
+            if let split = sidebarModel.splitSection {
                 VSplitView {
-                    sidebarBrowserSection
-                        .frame(minHeight: 180, idealHeight: 320)
-                    sidebarActivityList
-                        .frame(minHeight: 160)
+                    sidebarSectionBody(sidebarModel.section)
+                        .frame(minHeight: 160, idealHeight: 280)
+                    sidebarSectionBody(split)
+                        .frame(minHeight: 120, idealHeight: 200)
                 }
-            } else if sidebarShowsBrowser {
-                sidebarBrowserSection
-            } else if sidebarShowsActivity {
-                sidebarActivityList
+            } else {
+                sidebarSectionBody(sidebarModel.section)
             }
         }
         .background(Color(NSColor.windowBackgroundColor))
     }
 
-    /// Capsule pill toggle — tinted accent when on, gray glass when off.
-    private func sidebarToggleButton(
-        icon: String,
-        label: String,
-        isOn: Binding<Bool>,
-        accent: Color
+    @ViewBuilder
+    private func sidebarSectionBody(_ section: CodeSessionSidebarSection) -> some View {
+        switch section {
+        case .browser:
+            sidebarBrowserSection
+        case .terminal:
+            sidebarTerminalSection
+        case .activity:
+            sidebarActivityList
+        }
+    }
+
+    /// Capsule section tab — selected section is filled.
+    private func sidebarSectionTab(
+        _ section: CodeSessionSidebarSection
     ) -> some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.12)) { isOn.wrappedValue.toggle() }
+        let on = sidebarModel.section == section
+        return Button {
+            withAnimation(.easeInOut(duration: 0.12)) {
+                sidebarModel.show(section)
+            }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: icon)
+                Image(systemName: section.icon)
                     .font(.system(size: 10, weight: .semibold))
-                Text(label)
+                Text(section.title)
                     .font(.system(size: 10, weight: .medium))
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .foregroundColor(isOn.wrappedValue ? .white : .primary)
+            .foregroundColor(on ? .white : .primary)
             .background(
                 Group {
-                    if isOn.wrappedValue {
-                        Capsule().fill(accent)
+                    if on {
+                        Capsule().fill(section.accent)
                     } else {
                         Capsule()
                             .fill(Color.gray.opacity(0.12))
@@ -3786,7 +3824,13 @@ struct ChatView: View {
             )
         }
         .buttonStyle(.plain)
-        .help(isOn.wrappedValue ? "Hide \(label)" : "Show \(label)")
+        .help("Show \(section.title) section")
+        .contextMenu {
+            Button(sidebarModel.splitSection == section ? "Remove split" : "Split below") {
+                sidebarModel.toggleSplit(section)
+            }
+            .disabled(sidebarModel.section == section && sidebarModel.splitSection != section)
+        }
     }
 
     /// Small circular icon button used for gear / inspector / close actions.
@@ -3850,18 +3894,11 @@ struct ChatView: View {
 
             Spacer(minLength: 4)
 
-            sidebarToggleButton(
-                icon: "safari",
-                label: "Browser",
-                isOn: $sidebarShowsBrowser,
-                accent: .accentColor
-            )
-            sidebarToggleButton(
-                icon: "list.bullet.rectangle",
-                label: "Activity",
-                isOn: $sidebarShowsActivity,
-                accent: .accentColor
-            )
+            // Main section tabs — one at a time (right-click → split)
+            ForEach(CodeSessionSidebarSection.allCases) { sec in
+                sidebarSectionTab(sec)
+            }
+
             sidebarCircleButton(
                 icon: "slider.horizontal.3",
                 tint: .secondary,
@@ -3875,8 +3912,7 @@ struct ChatView: View {
                 help: "Hide sidebar"
             ) {
                 withAnimation(.easeInOut(duration: 0.12)) {
-                    sidebarShowsBrowser = false
-                    sidebarShowsActivity = false
+                    sidebarVisible = false
                 }
             }
         }
@@ -3884,41 +3920,443 @@ struct ChatView: View {
         .padding(.vertical, 6)
     }
 
+    // MARK: - Live Terminal sidebar panel (multi-session)
+
+    @ViewBuilder
+    private var sidebarTerminalSection: some View {
+        VStack(spacing: 0) {
+            // Session tabs — multiple shells side by side via tab strip
+            HStack(spacing: 4) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(terminalSessions.sessions) { item in
+                            terminalSessionChip(item)
+                        }
+                    }
+                }
+                Button {
+                    _ = terminalSessions.addSession()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.green)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            Circle()
+                                .fill(Color.green.opacity(0.12))
+                                .overlay(Circle().stroke(Color.green.opacity(0.3), lineWidth: 0.5))
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("New terminal session")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color.black.opacity(0.08))
+
+            if let selected = terminalSessions.selected {
+                TerminalSidebarView(
+                    console: selected.console,
+                    liveShell: selected.shell,
+                    session: codeSessionManager,
+                    isAgentPrimary: selected.console === TerminalConsole.shared
+                )
+                .id(selected.id)
+            } else {
+                Text("No terminal sessions")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func terminalSessionChip(_ item: TerminalSessionItem) -> some View {
+        let on = terminalSessions.selectedID == item.id
+        let isPrimary = item.console === TerminalConsole.shared
+        return HStack(spacing: 4) {
+            Button {
+                terminalSessions.select(item.id)
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: isPrimary ? "terminal.fill" : "terminal")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(item.title)
+                        .font(.system(size: 10, weight: on ? .semibold : .regular))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .foregroundColor(on ? .white : .primary)
+                .background(
+                    Capsule().fill(on ? Color.green.opacity(0.85) : Color.gray.opacity(0.12))
+                )
+            }
+            .buttonStyle(.plain)
+            .help(isPrimary ? "Agent shell (run_command)" : item.title)
+
+            if !isPrimary && terminalSessions.sessions.count > 1 {
+                Button {
+                    terminalSessions.closeSession(item.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Close session")
+            }
+        }
+    }
+
+    /// Live shell panel: stream agent `run_command` output, run user commands, cancel.
+    private struct TerminalSidebarView: View {
+        @ObservedObject var console: TerminalConsole
+        @ObservedObject var liveShell: InteractiveShellSession
+        @ObservedObject var session: CodeSessionManager
+        /// True when this is the shared agent console (run_command streams here).
+        var isAgentPrimary: Bool = true
+        @State private var autoScroll = true
+        @State private var preferInteractive = true
+
+        var body: some View {
+            VStack(spacing: 0) {
+                // Toolbar
+                HStack(spacing: 6) {
+                    Image(systemName: "terminal.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.green)
+                    Text(isAgentPrimary ? "Agent" : "Session")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text(sandboxModeBadge)
+                        .font(.system(size: 8, weight: .semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.green.opacity(0.15)))
+                        .foregroundColor(.green)
+                        .help(sandboxModeHelp)
+                    if liveShell.isAlive {
+                        Text("live")
+                            .font(.system(size: 8, weight: .bold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.cyan.opacity(0.2)))
+                            .foregroundColor(.cyan)
+                            .help("Persistent shell: cd/env survive between commands")
+                    }
+                    if console.isRunning || liveShell.isBusy {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text(console.currentCommand.map { String($0.prefix(40)) } ?? "running…")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    let cwdShow = liveShell.isAlive ? liveShell.cwdDisplay : console.workingDirectoryDisplay
+                    if !cwdShow.isEmpty {
+                        Text(URL(fileURLWithPath: cwdShow).lastPathComponent)
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .help(cwdShow)
+                    }
+                    if liveShell.isAlive {
+                        Button {
+                            liveShell.stop()
+                        } label: {
+                            Image(systemName: "xmark.circle")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Stop interactive shell session")
+                    } else {
+                        Button {
+                            startInteractiveShell()
+                        } label: {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(.green)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Start persistent interactive shell (cd/env persist)")
+                        .disabled(!session.isActive)
+                    }
+                    if console.isRunning && isAgentPrimary {
+                        Button {
+                            session.cancelRunningShellCommand()
+                        } label: {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundColor(.red)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Stop running command")
+                    }
+                    Button {
+                        console.clear()
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clear terminal")
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(console.plainTextTranscript, forType: .string)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Copy transcript")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.15))
+
+                // Scrollable log
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(console.lines) { line in
+                                Text(line.text)
+                                    .font(.system(size: 10, design: .monospaced))
+                                    .foregroundColor(color(for: line.kind))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .textSelection(.enabled)
+                                    .id(line.id)
+                            }
+                        }
+                        .padding(8)
+                    }
+                    .background(Color.black.opacity(0.85))
+                    .onChange(of: console.lines.count) { _, _ in
+                        if autoScroll, let last = console.lines.last {
+                            withAnimation(.easeOut(duration: 0.1)) {
+                                proxy.scrollTo(last.id, anchor: .bottom)
+                            }
+                        }
+                    }
+                }
+
+                // Input bar — one-shot zsh -c (not a full interactive PTY)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(promptPrefix)
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundColor(.green)
+                        TextField(
+                            (console.isRunning || liveShell.isBusy)
+                                ? "Command running… (Stop to cancel)"
+                                : (liveShell.isAlive
+                                   ? "live shell · cd persists · ↑/↓ history"
+                                   : "▶ Start live shell, or one-shot zsh -c · 2>/dev/null OK"),
+                            text: $console.draftInput
+                        )
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11, design: .monospaced))
+                        .disabled(console.isRunning || liveShell.isBusy || !session.isActive)
+                        .onSubmit { submitUserCommand() }
+                        .onExitCommand { /* swallow */ }
+
+                        Button {
+                            console.draftInput = console.historyStep(-1)
+                        } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(console.commandHistory.isEmpty || console.isRunning || liveShell.isBusy)
+                        .help("Previous command")
+
+                        Button {
+                            console.draftInput = console.historyStep(1)
+                        } label: {
+                            Image(systemName: "arrow.down")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(console.commandHistory.isEmpty || console.isRunning || liveShell.isBusy)
+                        .help("Next command")
+
+                        Button {
+                            submitUserCommand()
+                        } label: {
+                            Image(systemName: "return")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(console.isRunning || liveShell.isBusy || console.draftInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .help("Run command")
+                    }
+
+                    if !ShellExecutor.isHelperInstalled {
+                        Text("Shell Helper not installed → Code Session gear → Local Sandbox → “Setup Shell Helper now” (grant Application Scripts once). Without it, App Sandbox breaks most CLIs.")
+                            .font(.system(size: 8))
+                            .foregroundColor(.orange)
+                            .lineLimit(3)
+                    } else {
+                        Text(liveShell.isAlive
+                             ? "Live shell + Helper ready. cd/exports persist; host CLIs via helper."
+                             : "Helper ready. ▶ live shell for multi-command, or type a one-shot (echo hello).")
+                            .font(.system(size: 8))
+                            .foregroundColor(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color(NSColor.controlBackgroundColor))
+            }
+        }
+
+        private var promptPrefix: String {
+            if liveShell.isAlive {
+                return (URL(fileURLWithPath: liveShell.cwdDisplay).lastPathComponent) + " $"
+            }
+            let base = session.workspaceURLs.first?.lastPathComponent ?? "ari"
+            return "\(base) $"
+        }
+
+        private func startInteractiveShell() {
+            guard let root = session.workspaceURLs.first else {
+                console.appendSystem("Activate a Code Session workspace first.")
+                return
+            }
+            // Prefer seatbelt when Local Sandbox; Extended helper mode still uses seatbelt
+            // unless we later route interactive through the helper.
+            let useSeatbelt = CodeSessionSandboxPolicy.prefersSeatbeltShell || !ShellExecutor.isHelperInstalled
+            do {
+                try liveShell.start(workspace: root, useSeatbelt: useSeatbelt)
+            } catch {
+                console.appendSystem("Failed to start interactive shell: \(error.localizedDescription)")
+            }
+        }
+
+        private var sandboxModeBadge: String {
+            if CodeSessionSandboxPolicy.allowsShellHelper && ShellExecutor.isHelperInstalled {
+                return "Extended"
+            }
+            return "Sandbox"
+        }
+
+        private var sandboxModeHelp: String {
+            if CodeSessionSandboxPolicy.allowsShellHelper && ShellExecutor.isHelperInstalled {
+                return "Extended Shell Helper: full host CLIs, workspace-rooted cwd"
+            }
+            return "Local Sandbox: seatbelt confines writes to the workspace. Enable Extended via Code Session → Setup Shell Access."
+        }
+
+        private func color(for kind: TerminalConsole.LineKind) -> Color {
+            switch kind {
+            case .command: return Color.cyan
+            case .stdout: return Color.white.opacity(0.9)
+            case .stderr: return Color.orange
+            case .system: return Color.gray
+            }
+        }
+
+        private func submitUserCommand() {
+            let cmd = console.draftInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cmd.isEmpty, !console.isRunning, !liveShell.isBusy else { return }
+            console.draftInput = ""
+            console.rememberUserCommand(cmd)
+            Task {
+                if preferInteractive {
+                    if !liveShell.isAlive {
+                        startInteractiveShell()
+                    }
+                    if liveShell.isAlive {
+                        _ = await liveShell.run(cmd)
+                        return
+                    }
+                }
+                // One-shot agent path only for the primary shared console
+                // (CodeSessionManager streams there). Extra sessions stay interactive-only.
+                if isAgentPrimary {
+                    await session.runUserTerminalCommand(cmd)
+                } else {
+                    console.appendSystem("Start live shell (▶) to run commands in this session.")
+                }
+            }
+        }
+    }
+
+    // MARK: - Browser multi-tab sidebar
+
     @ViewBuilder
     private var sidebarBrowserSection: some View {
         let session = codeSessionManager
+        let activeTab = browserTabs.selected
+        let mgr = activeTab?.manager ?? SandboxedBrowserManager.shared
+
         VStack(spacing: 0) {
+            // Browser tab strip
+            HStack(spacing: 4) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(browserTabs.tabs) { tab in
+                            browserTabChip(tab)
+                        }
+                    }
+                }
+                Button {
+                    _ = browserTabs.addTab()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.accentColor)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            Circle()
+                                .fill(Color.accentColor.opacity(0.12))
+                                .overlay(Circle().stroke(Color.accentColor.opacity(0.3), lineWidth: 0.5))
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("New browser tab")
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(Color.gray.opacity(0.06))
+
             HStack(spacing: 6) {
-                // Back / forward — circular icon buttons matching the
-                // sidebar header's circle button style.
                 sidebarCircleButton(icon: "chevron.left", help: "Back") {
-                    SandboxedBrowserManager.shared.goBack()
+                    mgr.goBack()
                 }
                 sidebarCircleButton(icon: "chevron.right", help: "Forward") {
-                    SandboxedBrowserManager.shared.goForward()
+                    mgr.goForward()
                 }
                 sidebarCircleButton(icon: "arrow.clockwise", help: "Reload") {
-                    SandboxedBrowserManager.shared.reload()
+                    mgr.reload()
                 }
 
-                // Pill-shaped address bar.
-                TextField("loopback URL or workspace path", text: $inlineBrowserAddress)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 10))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(
-                        Capsule()
-                            .fill(Color.gray.opacity(0.08))
-                            .overlay(Capsule().stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
-                    )
-                    .onSubmit { loadInlineBrowserAddress() }
+                // Per-tab address draft (falls back to shared state for safety)
+                TextField(
+                    mgr.openWebBrowsingEnabled
+                        ? "https://… or loopback / workspace path"
+                        : "loopback URL or workspace path (enable Open Web for https://)",
+                    text: browserAddressBinding(for: activeTab)
+                )
+                .textFieldStyle(.plain)
+                .font(.system(size: 10))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule()
+                        .fill(Color.gray.opacity(0.08))
+                        .overlay(Capsule().stroke(Color.gray.opacity(0.25), lineWidth: 0.5))
+                )
+                .onSubmit { loadInlineBrowserAddress(into: mgr, tab: activeTab) }
 
                 sidebarCircleButton(icon: "arrow.right", help: "Go") {
-                    loadInlineBrowserAddress()
+                    loadInlineBrowserAddress(into: mgr, tab: activeTab)
                 }
 
-                // Server start/stop using the same pill toggle aesthetic.
                 if LocalHTTPServer.shared.isRunning {
                     Button {
                         LocalHTTPServer.shared.stop()
@@ -3954,6 +4392,28 @@ struct ChatView: View {
                     .help("Serve the active workspace over loopback")
                 }
 
+                Toggle(isOn: Binding(
+                    get: { mgr.openWebBrowsingEnabled },
+                    set: { on in
+                        // Global preference shared by all tabs
+                        SandboxedBrowserManager.shared.openWebBrowsingEnabled = on
+                        if on {
+                            let raw = (activeTab?.addressDraft ?? inlineBrowserAddress)
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
+                            if raw.hasPrefix("http://") || raw.hasPrefix("https://") || raw.contains(".") {
+                                _ = mgr.load(raw)
+                            }
+                        }
+                    }
+                )) {
+                    Text(mgr.openWebBrowsingEnabled ? "Open Web ON" : "Open Web OFF")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundColor(mgr.openWebBrowsingEnabled ? .green : .secondary)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .help("Allow public HTTPS sites (LAN/private hosts stay blocked).")
+
                 sidebarCircleButton(
                     icon: "ladybug",
                     tint: .accentColor,
@@ -3964,38 +4424,105 @@ struct ChatView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            SandboxedBrowserView()
+
+            if !mgr.openWebBrowsingEnabled {
+                Text("Open Web is OFF — only loopback / workspace / trusted CDNs. Flip the switch to load https:// sites.")
+                    .font(.system(size: 9))
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
+            } else if let blocked = mgr.lastBlockedURL {
+                Text("Blocked: \(blocked) — \(mgr.rejectionReason(for: blocked))")
+                    .font(.system(size: 9))
+                    .foregroundColor(.orange)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
+            }
+
+            SandboxedBrowserView(manager: mgr)
+                .id(activeTab?.id ?? UUID())
                 .frame(minHeight: 200, idealHeight: 320)
         }
     }
 
-    /// Submit the address-bar value to the sandboxed browser. Mirrors the
+    private func browserTabChip(_ tab: BrowserTabItem) -> some View {
+        let on = browserTabs.selectedID == tab.id
+        let isPrimary = tab.manager.isPrimary
+        return HStack(spacing: 4) {
+            Button {
+                browserTabs.select(tab.id)
+                // Sync legacy draft for any leftover bindings
+                inlineBrowserAddress = tab.addressDraft.isEmpty ? tab.manager.currentURL : tab.addressDraft
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: isPrimary ? "safari.fill" : "safari")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(tab.title)
+                        .font(.system(size: 10, weight: on ? .semibold : .regular))
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .foregroundColor(on ? .white : .primary)
+                .background(
+                    Capsule().fill(on ? Color.accentColor : Color.gray.opacity(0.12))
+                )
+            }
+            .buttonStyle(.plain)
+            .help(isPrimary ? "Agent browser (browser_* tools)" : tab.title)
+
+            if !isPrimary && browserTabs.tabs.count > 1 {
+                Button {
+                    browserTabs.closeTab(tab.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Close tab")
+            }
+        }
+    }
+
+    private func browserAddressBinding(for tab: BrowserTabItem?) -> Binding<String> {
+        if let tab {
+            return Binding(
+                get: {
+                    tab.addressDraft.isEmpty ? tab.manager.currentURL : tab.addressDraft
+                },
+                set: { newValue in
+                    tab.addressDraft = newValue
+                    inlineBrowserAddress = newValue
+                }
+            )
+        }
+        return $inlineBrowserAddress
+    }
+
+    /// Submit the address-bar value to the selected browser tab. Mirrors the
     /// agentic `browser_open` tool's normalization: workspace-relative
-    /// paths and bare-host inputs auto-route through the loopback server
-    /// (starting it if needed), so a user typing `index.html` or
-    /// `localhost:8080` lands on the right page instead of failing
-    /// URL.isAllowed and being dropped silently.
-    private func loadInlineBrowserAddress() {
-        let raw = inlineBrowserAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// paths and bare-host inputs auto-route through the loopback server.
+    private func loadInlineBrowserAddress(
+        into manager: SandboxedBrowserManager? = nil,
+        tab: BrowserTabItem? = nil
+    ) {
+        let mgr = manager ?? browserTabs.selected?.manager ?? SandboxedBrowserManager.shared
+        let rawSource = tab?.addressDraft ?? browserTabs.selected?.addressDraft ?? inlineBrowserAddress
+        let raw = rawSource.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return }
 
-        // Bare loopback shorthand without scheme: `localhost`, `127.0.0.1:8080`, etc.
-        // Prepending http:// satisfies isAllowed's loopback check.
         let lowered = raw.lowercased()
         let hasScheme = lowered.hasPrefix("http://") || lowered.hasPrefix("https://")
         if !hasScheme {
             if lowered.hasPrefix("localhost") || lowered.hasPrefix("127.0.0.1") || lowered.hasPrefix("[::1]") {
-                _ = SandboxedBrowserManager.shared.load("http://" + raw)
+                _ = mgr.load("http://" + raw)
                 return
             }
 
-            // Otherwise treat as a workspace-relative path — auto-start the
-            // loopback server pointing at the first workspace, then load
-            // http://127.0.0.1:port/<path>. Async because NWListener's
-            // .ready state transition is asynchronous.
             Task { @MainActor in
                 guard let first = codeSessionManager.workspaceURLs.first else {
-                    SandboxedBrowserManager.shared.lastBlockedURL = raw
+                    mgr.lastBlockedURL = raw
                     return
                 }
                 let port = await LocalHTTPServer.shared.startAndWaitForReady(
@@ -4003,16 +4530,16 @@ struct ChatView: View {
                     servingRoot: first
                 )
                 guard let port = port else {
-                    SandboxedBrowserManager.shared.lastBlockedURL = raw
+                    mgr.lastBlockedURL = raw
                     return
                 }
                 let path = raw.hasPrefix("/") ? raw : "/" + raw
-                _ = SandboxedBrowserManager.shared.load("http://127.0.0.1:\(port)\(path)")
+                _ = mgr.load("http://127.0.0.1:\(port)\(path)")
             }
             return
         }
 
-        _ = SandboxedBrowserManager.shared.load(raw)
+        _ = mgr.load(raw)
     }
 
     /// Pop Safari open so the user can attach the Web Inspector. WKWebView's
@@ -4033,6 +4560,19 @@ struct ChatView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(.secondary)
                 Spacer()
+                Button {
+                    showingSessionDiffs = true
+                } label: {
+                    Label(
+                        session.fileVersionStore.totalVersionCount > 0
+                            ? "Diffs (\(session.fileVersionStore.totalVersionCount))"
+                            : "Session diffs",
+                        systemImage: "doc.text.magnifyingglass"
+                    )
+                    .font(.system(size: 10, weight: .medium))
+                }
+                .buttonStyle(.plain)
+                .help("Edit timeline + GitHub-style working tree diffs")
                 Text("\(session.executedResults.count) calls")
                     .font(.system(size: 10))
                     .foregroundColor(.secondary)
@@ -4041,53 +4581,52 @@ struct ChatView: View {
             .padding(.vertical, 4)
             .background(Color.gray.opacity(0.05))
 
+            // Live multi-agent strip
+            let runningAgents = subAgentRegistry.active.filter { $0.status == .running }
+            if !runningAgents.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Agents (\(runningAgents.count) running)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 10)
+                    ForEach(runningAgents) { sub in
+                        HStack(spacing: 6) {
+                            ProgressView().scaleEffect(0.5).frame(width: 10, height: 10)
+                            Image(systemName: sub.mode == .implement ? "point.3.connected.trianglepath.dotted" : "magnifyingglass")
+                                .font(.system(size: 9))
+                                .foregroundColor(sub.mode == .implement ? .orange : .cyan)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("\(sub.mode.rawValue): \(sub.description)")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .lineLimit(1)
+                                if let step = sub.steps.last {
+                                    Text(step.summary)
+                                        .font(.system(size: 9))
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 2)
+                    }
+                }
+                .padding(.vertical, 4)
+                .background(Color.orange.opacity(0.06))
+            }
+
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     if session.executedResults.isEmpty {
-                        Text("No tools have run yet. They'll appear here as the AI uses them.")
+                        Text("No tools have run yet. They'll appear here as the AI uses them. Tap a row to expand full output.")
                             .font(.system(size: 11))
                             .foregroundColor(.secondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
                     } else {
                         ForEach(session.executedResults) { r in
-                            HStack(alignment: .top, spacing: 6) {
-                                Image(systemName: r.success ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(r.success ? .green : .red)
-                                    .padding(.top, 2)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack(spacing: 4) {
-                                        Text(r.tool)
-                                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                        if let summary = r.paramSummary, !summary.isEmpty {
-                                            Text(summary)
-                                                .font(.system(size: 11))
-                                                .foregroundColor(.secondary)
-                                                .lineLimit(1)
-                                                .truncationMode(.middle)
-                                        }
-                                    }
-                                    // Screenshots: render the actual image
-                                    // inline. browser_screenshot's output is
-                                    // either a markdown data URL or a
-                                    // "[screenshot saved: NAME ...]" string;
-                                    // both branches resolve to a real image.
-                                    if r.tool == "browser_screenshot", r.success {
-                                        sidebarScreenshotThumbnail(output: r.output)
-                                    }
-                                    if !r.success, let err = r.error, !err.isEmpty {
-                                        Text(err.replacingOccurrences(of: "\n", with: " "))
-                                            .font(.system(size: 10))
-                                            .foregroundColor(.red.opacity(0.8))
-                                            .lineLimit(2)
-                                            .truncationMode(.tail)
-                                    }
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 2)
+                            sidebarExpandableToolRow(r)
                         }
                         if let current = session.currentToolName {
                             HStack(alignment: .top, spacing: 6) {
@@ -4109,6 +4648,93 @@ struct ChatView: View {
                 .padding(.vertical, 4)
             }
             .frame(minHeight: 100)
+        }
+        .sheet(isPresented: $showingSessionDiffs) {
+            SessionChangesDiffSheet(session: codeSessionManager)
+        }
+    }
+
+    @ViewBuilder
+    private func sidebarExpandableToolRow(_ r: ToolCallResult) -> some View {
+        let expanded = expandedSidebarToolIDs.contains(r.id)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: r.success ? "checkmark.circle.fill" : "xmark.circle.fill")
+                    .font(.system(size: 10))
+                    .foregroundColor(r.success ? .green : .red)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(r.tool)
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        if let summary = r.paramSummary, !summary.isEmpty {
+                            Text(summary)
+                                .font(.system(size: 11))
+                                .foregroundColor(.secondary)
+                                .lineLimit(expanded ? 4 : 1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer(minLength: 0)
+                        if let d = r.duration, d > 0.001 {
+                            Text(String(format: "%.1fs", d))
+                                .font(.system(size: 9))
+                                .foregroundColor(.secondary)
+                        }
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9))
+                            .foregroundColor(.secondary)
+                    }
+                    if r.tool == "browser_screenshot", r.success {
+                        sidebarScreenshotThumbnail(output: r.output)
+                    }
+                    if !r.success, let err = r.error, !err.isEmpty, !expanded {
+                        Text(err.replacingOccurrences(of: "\n", with: " "))
+                            .font(.system(size: 10))
+                            .foregroundColor(.red.opacity(0.8))
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                    }
+                }
+            }
+            if expanded {
+                if let err = r.error, !err.isEmpty {
+                    Text(err)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(.red)
+                        .textSelection(.enabled)
+                        .padding(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.08))
+                        .cornerRadius(4)
+                }
+                if !r.output.isEmpty {
+                    ScrollView {
+                        Text(r.output)
+                            .font(.system(size: 10, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(6)
+                    }
+                    .frame(maxHeight: 220)
+                    .background(Color.black.opacity(0.06))
+                    .cornerRadius(4)
+                } else if r.error == nil || r.error?.isEmpty == true {
+                    Text("(no output)")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                        .italic()
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if expandedSidebarToolIDs.contains(r.id) {
+                expandedSidebarToolIDs.remove(r.id)
+            } else {
+                expandedSidebarToolIDs.insert(r.id)
+            }
         }
     }
 
@@ -5451,13 +6077,22 @@ struct ChatView: View {
                     }) {
                         Label("Add Workspace Folder...", systemImage: "folder.badge.plus")
                     }
-                    if !codeSessionManager.isShellHelperInstalled {
+                    if !codeSessionManager.isShellHelperInstalled || ShellExecutor.helperNeedsUpgrade {
                         Button(action: {
+                            // Open Code Session sheet first so user sees the full how-to,
+                            // then kick setup (panel has steps too).
+                            showingCodeSessionSheet = true
                             Task {
+                                try? await Task.sleep(nanoseconds: 300_000_000)
                                 await codeSessionManager.setupShellHelper()
                             }
                         }) {
-                            Label("Setup Shell Access...", systemImage: "terminal")
+                            Label(
+                                ShellExecutor.helperNeedsUpgrade
+                                    ? "Update Shell Helper (see setup steps)…"
+                                    : "Setup Shell Helper (instructions in settings)…",
+                                systemImage: "terminal"
+                            )
                         }
                     }
                     #endif
@@ -6289,7 +6924,8 @@ struct ChatView: View {
                         // live — otherwise the sidebar defaults are both off
                         // and the drop feels like a no-op.
                         withAnimation(.easeInOut(duration: 0.15)) {
-                            self.sidebarShowsActivity = true
+                            self.sidebarVisible = true
+                            self.sidebarModel.focusActivity()
                         }
                         print("✅ Added dropped folder as workspace: \(url.lastPathComponent)")
                     }
@@ -6681,8 +7317,8 @@ struct ChatView: View {
             // Every current OpenAI catalog model accepts image input
             return ModelSelectionHelper.openAIModels.contains(selectedOpenAIModel)
         case .grok:
-            // Every current Grok catalog model accepts image input
-            return ModelSelectionHelper.grokModels.contains(selectedGrokModel)
+            // Chat/vision Grok models only — exclude Imagine image/video generators
+            return ModelSelectionHelper.grokVisionChatModels.contains(selectedGrokModel)
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
         case .gemini:
@@ -6897,7 +7533,7 @@ struct ChatView: View {
         }
 
         // Extract bot response content (needed before any conv.messages mutation)
-        let botResponseContent: String = await MainActor.run {
+        var botResponseContent: String = await MainActor.run {
             let cloudOutput = conversationBot.selectedModelClient.output
             return !cloudOutput.isEmpty ? cloudOutput : conversationBot.response
         }
@@ -6905,12 +7541,54 @@ struct ChatView: View {
         // MARK: Code Session Ephemeral Loop — intercept BEFORE updating conv.messages
         // When code session is active and the response has tool calls, we suppress adding
         // the intermediate response to chat history and instead run the agentic loop task.
-        // macOS-only: iOS code sessions are hidden (see toolbar gate + tool-prompt
-        // injection gate). Letting the loop fire on iOS would just spin on
-        // tools that don't really work yet (run_command especially).
-        #if os(macOS)
+        // Cross-platform: iOS runs the same loop with native tools only (no shell).
         if codeSessionManager.isActive {
-            let parsedCalls = ToolCallParser.parse(from: botResponseContent)
+            var parsedCalls = ToolCallParser.parse(from: botResponseContent)
+
+            // Self-heal: model only announced a plan ("I'll dig into…") with zero tools.
+            // One automatic nudge per user turn forces tool use instead of dead prose.
+            if parsedCalls.isEmpty {
+                let shouldNudge = await MainActor.run {
+                    !codeSessionManager.didToolNudgeThisUserTurn
+                        && Self.responseNeedsToolNudge(botResponseContent)
+                }
+                if shouldNudge {
+                    print("🛠️ [CodeSession] No tools in response — auto-nudging once to force tool use")
+                    await MainActor.run {
+                        codeSessionManager.didToolNudgeThisUserTurn = true
+                        // Show working state while the forced tool turn runs
+                        if let lastBotIdx = conversation.messages.indices.reversed().first(where: {
+                            !conversation.messages[$0].isCurrentUser &&
+                            conversation.messages[$0].content != defaultMessage.content
+                        }) {
+                            conversation.messages[lastBotIdx].content = "🔧 Calling tools…"
+                            chatModel.update(conversation)
+                            if isCurrentConversation {
+                                chatModel.current = conversation
+                                chatModel.objectWillChange.send()
+                            }
+                        }
+                    }
+                    let nudge = """
+                    [Ari system — tool use required]
+                    You replied without calling any tools. For this Code Session you MUST use tools now \
+                    (search_files, glob, list_files, read_file, etc.) to inspect the workspace and answer the user. \
+                    Do not only describe what you would do — emit tool calls immediately.
+                    """
+                    #if os(macOS)
+                    await conversationBot.respond(to: nudge, with: [NSImage](), conversationID: conversationID)
+                    #else
+                    await conversationBot.respond(to: nudge, with: [UIImage](), conversationID: conversationID)
+                    #endif
+                    botResponseContent = await MainActor.run {
+                        let cloudOutput = conversationBot.selectedModelClient.output
+                        return !cloudOutput.isEmpty ? cloudOutput : conversationBot.response
+                    }
+                    parsedCalls = ToolCallParser.parse(from: botResponseContent)
+                    print("🛠️ [CodeSession] After tool nudge: \(parsedCalls.count) call(s), content=\(botResponseContent.prefix(160))")
+                }
+            }
+
             if !parsedCalls.isEmpty {
                 // Remove the streaming placeholder that was added during streaming
                 await MainActor.run {
@@ -6933,22 +7611,17 @@ struct ChatView: View {
                 if didHandleToolCalls { return }
             }
         }
-        #endif
 
         // Normal path: update conv.messages with bot response
         // When code session is active, never write raw tool-call JSON to conv.messages.
         // If the response contains tool calls, use a placeholder so the chat history stays clean.
         // handleToolCallsIfNeeded (called below) will launch the agentic loop to process them.
         let normalPathContent: String
-        #if os(macOS)
         if codeSessionManager.isActive && !ToolCallParser.parse(from: botResponseContent).isEmpty {
             normalPathContent = "🔧 Running code session..."
         } else {
             normalPathContent = botResponseContent
         }
-        #else
-        normalPathContent = botResponseContent
-        #endif
 
         await MainActor.run {
             // Find the last AI message to update (for streaming responses)
@@ -6994,11 +7667,8 @@ struct ChatView: View {
         }
 
         // MARK: Agentic Tool Call Detection (fallback for approval-required tools)
-        // macOS-only — Code Session entry point is hidden on iOS, so this
-        // fallback shouldn't fire either. Without the gate, syncs from a
-        // dispatcher Mac could put an iOS device into a tool-execution loop
-        // that ends in run_command "shell not available" thrashing.
-        #if os(macOS)
+        // Cross-platform. On iOS, shell/LSP calls auto-redirect to native tools
+        // instead of thrashing on "shell not available".
         let didHandleToolCalls = await handleToolCallsIfNeeded(conversationID: conversationID, bot: conversationBot)
         if didHandleToolCalls {
             // Tool calls were found by the fallback parser. Ensure the bot message in conv.messages
@@ -7025,7 +7695,6 @@ struct ChatView: View {
             }
             return
         }
-        #endif
 
         // Auto-generate AI title after first exchange (if still default "New Chat")
         await generateAutoTitleIfNeeded(conversationID: conversationID, bot: conversationBot)
@@ -7104,10 +7773,10 @@ struct ChatView: View {
                     history: []
                 )
             case .grok:
-                guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty else { return }
+                guard let key = GrokCredentialResolver.bearerTokenSync(), !key.isEmpty else { return }
                 titleResponse = try await conversationBot.selectedModelClient.makeGrokRequest(
                     prompt: titlePrompt,
-                    model: "grok-4.3",
+                    model: ModelSelectionHelper.grokDefaultChatModel,
                     apiKey: key,
                     history: []
                 )
@@ -7169,6 +7838,34 @@ struct ChatView: View {
         return results
     }
 
+    /// True when the assistant only promised to investigate without calling tools.
+    /// Used to auto-nudge Code Sessions instead of leaving Activity at 0.
+    private static func responseNeedsToolNudge(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        // Already has tool markers — no nudge
+        if trimmed.contains("\"tool\"") || trimmed.contains("<function_calls>") || trimmed.contains("<tool_call>") {
+            return false
+        }
+        if ToolCallParser.parse(from: trimmed).isEmpty == false { return false }
+
+        let lower = trimmed.lowercased()
+        // Short plan-only / intent-only replies that should have used tools
+        let intentPhrases = [
+            "i'll dig", "i will dig", "i'll inspect", "i will inspect",
+            "i'll look", "i will look", "i'll search", "i will search",
+            "i'll check", "i will check", "i'll explore", "i will explore",
+            "i'll review", "i will review", "i'll find", "i will find",
+            "let me dig", "let me inspect", "let me look", "let me search",
+            "let me check", "let me explore", "from the actual", "in the codebase",
+            "in the project", "in the workspace"
+        ]
+        if intentPhrases.contains(where: { lower.contains($0) }) { return true }
+        // Very short non-answer while code session is active — nudge once
+        if trimmed.count < 280 && !lower.contains("```") { return true }
+        return false
+    }
+
     /// Detect and process tool calls from the bot response (agentic loop)
     /// Returns `true` if tool calls were found (auto-executed or queued for approval),
     /// meaning the caller should NOT destroy the bot instance.
@@ -7179,6 +7876,15 @@ struct ChatView: View {
     private func handleToolCallsIfNeeded(conversationID: UUID, bot conversationBot: Bot) async -> Bool {
         let codeSession = codeSessionManager
         guard codeSession.isActive else { return false }
+        // So research/implement subagents inherit this conversation's cloud model
+        await MainActor.run {
+            codeSession.rememberParentModel(
+                provider: conversationBot.lastUsedProvider != .local
+                    ? conversationBot.lastUsedProvider
+                    : conversationBot.selectedCloudProvider,
+                model: conversationBot.lastUsedModel
+            )
+        }
 
         // Get the latest bot response
         let responseText: String = await MainActor.run {
@@ -7362,6 +8068,14 @@ struct ChatView: View {
     /// Tool results are fed directly into bot.history — they NEVER appear in conv.messages.
     /// Only the final LLM response (the one with no tool calls) is written to conv.messages.
     private func runAgenticLoop(conversationID: UUID, bot conversationBot: Bot, initialResult: String) async {
+        await MainActor.run {
+            codeSessionManager.rememberParentModel(
+                provider: conversationBot.lastUsedProvider != .local
+                    ? conversationBot.lastUsedProvider
+                    : conversationBot.selectedCloudProvider,
+                model: conversationBot.lastUsedModel
+            )
+        }
         let codeSession = codeSessionManager
         var result = initialResult
         var finishedCleanly = false
@@ -8576,14 +9290,13 @@ struct ChatView: View {
         // after bot.respond() completes) will set the "🔧 Running code session..." placeholder
         // and launch the agentic loop. This prevents raw tool-call JSON from being written to
         // and persisted in the conversation history during the streaming phase.
-        #if os(macOS)
         if codeSessionManager.isActive && codeSessionManager.agenticLoopTask == nil {
             let r = conversationBot.response
-            if r.contains("{\"tool\":") || r.contains("<function_calls>") {
+            // Match tool-first {"tool":…} and tool-last {"path":…,"tool":"…"} (Grok native merge)
+            if r.contains("\"tool\"") || r.contains("<function_calls>") || r.contains("<tool_call>") {
                 return
             }
         }
-        #endif
 
         // Find the last AI message to update (for streaming responses)
         // Exclude the default "How can I help?" message
@@ -9482,7 +10195,12 @@ struct ChatView: View {
               codeSessionManager.activeConversationID == chatModel.current?.id
         else { return }
         withAnimation(.easeInOut(duration: 0.15)) {
-            sidebarShowsBrowser = true
+            sidebarVisible = true
+            sidebarModel.focusBrowser()
+            // Agent tools always use the primary browser tab
+            if let primary = browserTabs.tabs.first(where: { $0.manager.isPrimary }) {
+                browserTabs.select(primary.id)
+            }
         }
     }
     #endif
@@ -10951,14 +11669,14 @@ struct ChatView: View {
                 if let geminiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !geminiKey.isEmpty {
                     pendingCloudProvider = .gemini
                     pendingCloudModel = "veo-3.1-generate-preview"
-                } else if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !grokKey.isEmpty {
+                } else if let grokKey = GrokCredentialResolver.bearerTokenSync(), !grokKey.isEmpty {
                     pendingCloudProvider = .grok
                     pendingCloudModel = "grok-imagine-video"
                 } else {
                     pendingCloudProvider = .openai
                     pendingCloudModel = "sora-2"
                 }
-            } else if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !grokKey.isEmpty {
+            } else if let grokKey = GrokCredentialResolver.bearerTokenSync(), !grokKey.isEmpty {
                 pendingCloudProvider = .grok
                 pendingCloudModel = selectedGrokModel
             } else {
@@ -11614,7 +12332,7 @@ struct ChatView: View {
             print("🖼️ Using Draw Things (explicitly selected): \(imageModel)")
         } else if conversationProvider == .grok {
             // Use Grok if selected and API key exists
-            if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !grokKey.isEmpty {
+            if let grokKey = GrokCredentialResolver.bearerTokenSync(), !grokKey.isEmpty {
                 imageProvider = .grok
                 imageModel = conversationModel // Use the conversation's selected model
                 apiKey = grokKey
@@ -11671,7 +12389,7 @@ struct ChatView: View {
                 targetConversation.selectedModel = drawThingsModelName
             }
             // Try Grok next
-            else if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !grokKey.isEmpty {
+            else if let grokKey = GrokCredentialResolver.bearerTokenSync(), !grokKey.isEmpty {
                 imageProvider = .grok
                 imageModel = selectedGrokModel
                 apiKey = grokKey
@@ -12151,7 +12869,7 @@ struct ChatView: View {
         var targetConversation = targetConversation
 
         // Get Grok API key
-        guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !apiKey.isEmpty else {
+        guard let apiKey = GrokCredentialResolver.bearerTokenSync(), !apiKey.isEmpty else {
             if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
                 let lastIndex = targetConversation.messages.count - 1
                 targetConversation.messages[lastIndex].content = "⚠️ Please configure Grok API key for video generation"
@@ -12474,18 +13192,17 @@ struct ChatView: View {
         var finalPrompt = prompt
 
         // Inject Code Session tool definitions when Code Mode is active.
-        // macOS-only for now — current LLMs misbehave with Ari's tool format on
-        // iOS (fall back to run_command, hang on browser screenshots, etc.).
-        // The Code Session entry point is hidden on iOS too. Re-enable once
-        // tool-use quality and WKWebView hosting are more reliable.
-        #if os(macOS)
+        // Cross-platform: iOS catalog omits shell/LSP and leads with a native-tools banner.
         if codeSessionManager.isActive {
             let codeSession = codeSessionManager
             let toolPrompt = codeSession.getSystemPromptAddition()
             if !toolPrompt.isEmpty {
                 // Check if tool instructions are already in the conversation history
                 let conversationBot = await MainActor.run(body: { conversationBots[conversationID] })
-                let historyAlreadyHasTools = conversationBot?.history.contains(where: { $0.content.contains("read_file") && $0.content.contains("write_file") && $0.content.contains("Tool Usage Format") }) ?? false
+                let historyAlreadyHasTools = conversationBot?.history.contains(where: {
+                    $0.content.contains("read_file") && $0.content.contains("write_file")
+                        && ($0.content.contains("Tool Usage Format") || $0.content.contains("Tool calling (native)"))
+                }) ?? false
 
                 if !historyAlreadyHasTools {
                     // First message with code mode — prepend full tool definitions
@@ -12494,7 +13211,6 @@ struct ChatView: View {
                 }
             }
         }
-        #endif
 
         // Add document contents to the prompt if any are attached
         if !attachedDocumentContents.isEmpty {
@@ -12627,11 +13343,9 @@ struct ChatView: View {
         // Skip keyword-based image detection when Code Mode is active —
         // code prompts routinely contain words like "create", "generate", "image"
         // without intending to produce an actual image.
-        #if os(macOS)
         if codeSessionManager.isActive {
             return .none
         }
-        #endif
 
         // Check for keyword-based detection
         let imageKeywords = ["generate", "create", "draw", "make", "produce", "design"]
@@ -13159,7 +13873,7 @@ struct ChatView: View {
         if let anthropicKey = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey) {
             apiKeys["Anthropic_API_Key"] = anthropicKey
         }
-        if let grokKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey) {
+        if let grokKey = GrokCredentialResolver.bearerTokenSync() {
             apiKeys["Grok_API_Key"] = grokKey
         }
         if let googleKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey) {
@@ -15890,22 +16604,28 @@ struct PrivacyBlurWrapper<Content: View>: View {
     }
 }
 
-// MARK: - Code Session Live Activity View (macOS)
-#if os(macOS)
+// MARK: - Code Session Live Activity View
 /// Shows the last 5 tool actions inline at the bottom of the conversation while the agentic loop is running.
 struct CodeSessionLiveActivityView: View {
     @ObservedObject var sessionManager: CodeSessionManager
+    @ObservedObject private var subagents = SubAgentRegistry.shared
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            // Terminal avatar
+            // Avatar — terminal on macOS, phone on iOS (no shell)
             ZStack {
                 Circle()
                     .fill(sessionManager.sessionMode == .plan ? Color.orange : Color.green)
                     .frame(width: 26, height: 26)
+                #if os(macOS)
                 Image(systemName: "terminal.fill")
                     .font(.system(size: 11))
                     .foregroundColor(.white)
+                #else
+                Image(systemName: "chevron.left.forwardslash.chevron.right")
+                    .font(.system(size: 11))
+                    .foregroundColor(.white)
+                #endif
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -15967,21 +16687,63 @@ struct CodeSessionLiveActivityView: View {
                                 .foregroundColor(.secondary)
                         }
                     }
+
+                    // Nested subagents (research / implement worktrees)
+                    let runningSubs = subagents.active.filter { $0.status == .running }
+                    if !runningSubs.isEmpty {
+                        Divider().padding(.vertical, 2)
+                        ForEach(runningSubs) { sub in
+                            VStack(alignment: .leading, spacing: 1) {
+                                HStack(spacing: 5) {
+                                    ProgressView()
+                                        .scaleEffect(0.5)
+                                        .frame(width: 9, height: 9)
+                                    Image(systemName: sub.mode == .implement ? "point.3.connected.trianglepath.dotted" : "person.crop.circle.badge.clock")
+                                        .font(.system(size: 9))
+                                        .foregroundColor(sub.mode == .implement ? .orange : .secondary)
+                                    Text("\(sub.mode.rawValue): \(sub.description)")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                    if let tool = sub.currentTool {
+                                        Text("· \(tool) · \(sub.iteration)")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                ForEach(sub.steps.suffix(3)) { step in
+                                    Text("  \(step.success ? "✓" : "✗") \(step.tool) \(step.summary)")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(step.success ? .secondary : .red)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .padding(10)
+            #if os(macOS)
             .background(Color(NSColor.controlBackgroundColor))
             .cornerRadius(10)
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
                     .stroke(Color(NSColor.separatorColor), lineWidth: 0.5)
             )
+            #else
+            .background(Color(.secondarySystemBackground))
+            .cornerRadius(10)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color(.separator), lineWidth: 0.5)
+            )
+            #endif
 
             Spacer()
         }
     }
 }
-#endif
 
 /// iOS remote code session live activity — mirrors the macOS CodeSessionLiveActivityView
 /// using data synced via CodeSessionSyncPayload from the executor device.

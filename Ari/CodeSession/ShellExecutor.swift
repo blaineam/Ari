@@ -143,6 +143,10 @@ class ShellExecutor {
     /// Tracked working directory — persists across sequential commands (starts at workspace root)
     private(set) var currentWorkingDirectory: URL
 
+    /// Active sandboxed Process (if any) — used to support Cancel from the Terminal panel.
+    private var activeProcess: Process?
+    private var cancelRequested: Bool = false
+
     init(workingDirectory: URL) {
         self.workingDirectory = workingDirectory
         self.currentWorkingDirectory = workingDirectory
@@ -162,6 +166,12 @@ class ShellExecutor {
         }
 
         self.approvedPatterns = UserDefaults.standard.stringArray(forKey: "CodeSession_ApprovedPatterns") ?? []
+    }
+
+    /// Best-effort cancel of the in-flight command (Process only; NSUserUnixTask cannot be killed).
+    func cancelCurrentCommand() {
+        cancelRequested = true
+        activeProcess?.terminate()
     }
 
     /// Reset working directory to workspace root (call on conversation switch)
@@ -252,22 +262,37 @@ class ShellExecutor {
 
     // MARK: - Helper Script (Unsandboxed Execution via NSUserUnixTask)
 
+    /// Bump when the helper script body changes so existing installs re-prompt.
+    /// v1 used `exec "$@"` after receiving a single command string → multi-word
+    /// commands (e.g. `ls -la`) failed as a missing binary named "ls -la".
+    static let helperVersionMarker = "Ari Shell Helper v2"
+
     /// The content of the helper script that runs outside the App Sandbox.
     /// Uses login shell (-l) to inherit the user's PATH, DEVELOPER_DIR, etc.
+    ///
+    /// Call site always passes two arguments: working directory + full command
+    /// string. The command must be run via `zsh -c` so spaces, pipes, and
+    /// redirections work. Agent commands already passed Ari hard-blocks + approval.
     private static let helperScriptContent = """
     #!/bin/zsh -l
-    # Ari Shell Helper — runs outside the App Sandbox via NSUserUnixTask
-    # Arguments: <working_directory> <command>
+    # \(helperVersionMarker)
+    # Runs outside the App Sandbox via NSUserUnixTask
+    # Arguments: <working_directory> <command_string>
 
-    # Sanitize sensitive environment variables
-    unset ANTHROPIC_API_KEY OPENAI_API_KEY GROK_API_KEY GOOGLE_API_KEY 2>/dev/null
+    unset ANTHROPIC_API_KEY OPENAI_API_KEY GROK_API_KEY GOOGLE_API_KEY GEMINI_API_KEY 2>/dev/null
 
-    # Change to the requested working directory
-    cd "$1" 2>/dev/null || { echo "Failed to cd to: $1" >&2; exit 1; }
-    shift
+    WORKDIR="$1"
+    CMD="$2"
 
-    # Execute the command (exec instead of eval to prevent shell metacharacter injection)
-    exec "$@"
+    if [[ -z "$WORKDIR" || -z "$CMD" ]]; then
+      echo "Ari Shell Helper: usage: exec.sh <working_directory> <command>" >&2
+      exit 2
+    fi
+
+    cd "$WORKDIR" 2>/dev/null || { echo "Ari Shell Helper: failed to cd to: $WORKDIR" >&2; exit 1; }
+
+    # Single-string command from Ari — need a shell for multi-word / pipelines.
+    exec /bin/zsh -c "$CMD"
     """
 
     /// URL of the Application Scripts directory for this app
@@ -285,10 +310,25 @@ class ShellExecutor {
         applicationScriptsDirectory?.appendingPathComponent("exec.sh")
     }
 
-    /// Check if the unsandboxed helper script is installed
+    /// Check if the unsandboxed helper script is installed **and** current.
     static var isHelperInstalled: Bool {
-        guard let url = helperScriptURL else { return false }
-        return FileManager.default.fileExists(atPath: url.path)
+        guard let url = helperScriptURL,
+              FileManager.default.fileExists(atPath: url.path),
+              let content = try? String(contentsOf: url, encoding: .utf8),
+              content.contains(helperVersionMarker) else {
+            return false
+        }
+        return true
+    }
+
+    /// True when an older broken helper exists and should be reinstalled.
+    static var helperNeedsUpgrade: Bool {
+        guard let url = helperScriptURL,
+              FileManager.default.fileExists(atPath: url.path) else {
+            return false
+        }
+        let content = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        return !content.contains(helperVersionMarker)
     }
 
     /// Install the helper script. Presents an NSOpenPanel for the user to grant
@@ -314,9 +354,20 @@ class ShellExecutor {
         }
 
         let panel = NSOpenPanel()
-        panel.title = "Setup Shell Access"
-        panel.message = "Ari needs to install a helper script to run shell commands like git, swift, and npm.\n\nSelect the folder below and click \"Open\" to complete setup."
-        panel.prompt = "Open"
+        panel.title = helperNeedsUpgrade ? "Update Shell Helper" : "Setup Shell Helper"
+        // Numbered instructions — this is the only dialog many users ever see.
+        panel.message = """
+        Ari needs a one-time Shell Helper so Terminal and agent shell commands work (macOS App Sandbox blocks normal shells).
+
+        Steps:
+        1. Leave this folder selected (Application Scripts → this app). Do not pick Documents or Desktop.
+        2. Click “\(helperNeedsUpgrade ? "Update" : "Open")” / Grant Access.
+        3. Ari installs exec.sh here. You only do this once (or when updating).
+
+        Folder:
+        \(scriptsDir.path)
+        """
+        panel.prompt = helperNeedsUpgrade ? "Update" : "Open"
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
@@ -333,8 +384,21 @@ class ShellExecutor {
             throw CancellationError()
         }
 
-        // Write the helper script
-        let scriptURL = selectedURL.appendingPathComponent("exec.sh")
+        // Prefer writing into the real Application Scripts directory. If the
+        // user selected a parent folder, append the bundle id.
+        let bundleId = Bundle.main.bundleIdentifier ?? "com.blaineam.Ari"
+        let targetDir: URL
+        if selectedURL.lastPathComponent == bundleId
+            || selectedURL.path == scriptsDir.path {
+            targetDir = selectedURL
+        } else if selectedURL.lastPathComponent == "Application Scripts" {
+            targetDir = selectedURL.appendingPathComponent(bundleId, isDirectory: true)
+            try? FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+        } else {
+            targetDir = selectedURL
+        }
+
+        let scriptURL = targetDir.appendingPathComponent("exec.sh")
         try helperScriptContent.write(to: scriptURL, atomically: true, encoding: .utf8)
 
         // Make it executable (rwxr-xr-x)
@@ -343,18 +407,39 @@ class ShellExecutor {
             ofItemAtPath: scriptURL.path
         )
 
-        print("✅ [ShellExecutor] Helper script installed at: \(scriptURL.path)")
+        print("✅ [ShellExecutor] Helper script installed at: \(scriptURL.path) (\(helperVersionMarker))")
     }
 
     // MARK: - Execution
 
-    /// Execute a shell command with timeout.
-    /// Tries unsandboxed execution (NSUserUnixTask) first if the helper is installed,
-    /// then falls back to sandboxed execution (Process) which works for basic commands.
-    func execute(command: String, timeout: TimeInterval = 30, skipApproval: Bool = false) async throws -> CommandResult {
+    /// Stream callback: chunk text + whether it came from stderr.
+    typealias OutputHandler = @Sendable (String, _ isStderr: Bool) -> Void
+
+    /// Execute a shell command with timeout under the current sandbox policy.
+    ///
+    /// Under macOS **App Sandbox**, nested `sandbox-exec` often breaks even
+    /// `echo hello`. Prefer the Application Scripts helper (runs *outside*
+    /// the App Sandbox) whenever it is installed — including Local Strict for
+    /// reliability — then fall back to plain Process (no nested seatbelt).
+    /// When `onOutput` is provided, stdout/stderr chunks stream live.
+    func execute(
+        command: String,
+        timeout: TimeInterval = 30,
+        skipApproval: Bool = false,
+        onOutput: OutputHandler? = nil
+    ) async throws -> CommandResult {
+        cancelRequested = false
+
         // Hard-block check — never execute these regardless of approval
         if let reason = Self.isHardBlocked(command) {
+            onOutput?("[BLOCKED] \(reason)\n", true)
             return CommandResult(command: command, exitCode: -1, stdout: "", stderr: "[BLOCKED] \(reason)", duration: 0)
+        }
+
+        // Escape attempts via absolute paths outside workspace (best-effort static check)
+        if let escape = Self.detectWorkspaceEscape(command: command, workspace: workingDirectory.path) {
+            onOutput?("[BLOCKED] \(escape)\n", true)
+            return CommandResult(command: command, exitCode: -1, stdout: "", stderr: "[BLOCKED] \(escape)", duration: 0)
         }
 
         // Security check (can be skipped for internal diagnostics calls)
@@ -362,20 +447,23 @@ class ShellExecutor {
             throw NeedsApprovalError(command: command, binaryName: extractBinaryName(command))
         }
 
-        let result: CommandResult
+        // Best-effort helper upgrade (old v1 eval "$@" installs)
+        await Self.tryUpgradeHelperInPlace()
 
-        // Try unsandboxed execution first (runs outside the App Sandbox)
+        let result: CommandResult
+        // Prefer helper whenever present — App Sandbox makes Process shells fragile.
         if Self.isHelperInstalled {
             do {
-                result = try await executeUnsandboxed(command: command, timeout: timeout)
+                onOutput?("[shell: helper — outside App Sandbox]\n", false)
+                result = try await executeUnsandboxed(command: command, timeout: timeout, onOutput: onOutput)
             } catch {
-                // If NSUserUnixTask fails for a non-command reason, fall through to sandboxed
-                print("⚠️ [ShellExecutor] Unsandboxed execution failed: \(error.localizedDescription), trying sandboxed...")
-                result = try await executeSandboxed(command: command, timeout: timeout)
+                print("⚠️ [ShellExecutor] Helper failed: \(error.localizedDescription), falling back to Process…")
+                onOutput?("[shell: process fallback after helper error]\n", true)
+                result = try await executeLocalSandbox(command: command, timeout: timeout, onOutput: onOutput)
             }
         } else {
-            // Fall back to sandboxed execution (works for basic commands like ls, cat, grep)
-            result = try await executeSandboxed(command: command, timeout: timeout)
+            onOutput?("[shell: process (install Shell Helper for reliable CLI)]\n", false)
+            result = try await executeLocalSandbox(command: command, timeout: timeout, onOutput: onOutput)
         }
 
         // Track working directory changes after successful cd/pushd/popd commands
@@ -387,15 +475,87 @@ class ShellExecutor {
         return result
     }
 
+    /// Process under App Sandbox only — **no nested seatbelt**.
+    /// Nested `sandbox-exec` under App Sandbox frequently fails even for builtins.
+    private func executeLocalSandbox(
+        command: String,
+        timeout: TimeInterval,
+        onOutput: OutputHandler?
+    ) async throws -> CommandResult {
+        // Hold security-scoped access for the workspace while the child runs
+        let scoped = currentWorkingDirectory.startAccessingSecurityScopedResource()
+        defer {
+            if scoped { currentWorkingDirectory.stopAccessingSecurityScopedResource() }
+        }
+        onOutput?("[local sandbox: app-sandbox process — no nested seatbelt]\n", false)
+        return try await executeSandboxed(command: command, timeout: timeout, onOutput: onOutput)
+    }
+
+    /// Rewrite Application Scripts helper if an old/broken version is present.
+    @MainActor
+    static func tryUpgradeHelperInPlace() async {
+        guard let url = helperScriptURL else { return }
+        let exists = FileManager.default.fileExists(atPath: url.path)
+        guard exists else { return }
+        if isHelperInstalled { return } // already v2+
+        do {
+            try helperScriptContent.write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755],
+                ofItemAtPath: url.path
+            )
+            print("✅ [ShellExecutor] Upgraded helper in place to \(helperVersionMarker)")
+        } catch {
+            print("⚠️ [ShellExecutor] Could not auto-upgrade helper: \(error.localizedDescription)")
+        }
+    }
+
+    /// Absolute paths that are safe to target outside the workspace (redirects, temps, devices).
+    static func isAllowedOutsideWorkspaceTarget(_ path: String) -> Bool {
+        let p = path
+        if p == "/dev/null" || p.hasPrefix("/dev/null/") { return true }
+        if p == "/dev/stdout" || p == "/dev/stderr" || p == "/dev/stdin" { return true }
+        if p.hasPrefix("/dev/fd/") { return true }
+        if p.hasPrefix("/tmp") || p.hasPrefix("/private/tmp") { return true }
+        if p.hasPrefix("/var/folders") || p.hasPrefix("/private/var/folders") { return true }
+        if p.hasPrefix("/var/tmp") || p.hasPrefix("/private/var/tmp") { return true }
+        return false
+    }
+
+    /// Best-effort static rejection of obvious write escapes (>, tee, cp) to absolute paths outside workspace.
+    static func detectWorkspaceEscape(command: String, workspace: String) -> String? {
+        let ws = URL(fileURLWithPath: workspace).resolvingSymlinksInPath().path
+        // Match redirects or common write tools targeting absolute paths
+        let patterns = [
+            #">\s*(/[^|&;]+)"#,
+            #">>\s*(/[^|&;]+)"#,
+            #"tee\s+(/[^|&;\s]+)"#,
+            #"cp\s+[^\s]+\s+(/[^|&;\s]+)"#,
+            #"mv\s+[^\s]+\s+(/[^|&;\s]+)"#
+        ]
+        for p in patterns {
+            guard let re = try? NSRegularExpression(pattern: p, options: [.caseInsensitive]) else { continue }
+            let range = NSRange(command.startIndex..., in: command)
+            let matches = re.matches(in: command, options: [], range: range)
+            for m in matches where m.numberOfRanges >= 2 {
+                guard let r = Range(m.range(at: 1), in: command) else { continue }
+                let target = String(command[r]).trimmingCharacters(in: .whitespaces)
+                let resolved = URL(fileURLWithPath: target).resolvingSymlinksInPath().path
+                // Allow harmless device nodes and system temp — blocking these
+                // breaks idiomatic shell (`cmd 2>/dev/null`, `>/dev/stdout`, etc.).
+                if Self.isAllowedOutsideWorkspaceTarget(resolved) { continue }
+                if resolved != ws && !resolved.hasPrefix(ws + "/") {
+                    return "Command targets path outside workspace: \(target)"
+                }
+            }
+        }
+        return nil
+    }
+
     /// Run `pwd` to capture the current working directory after a `cd` command
     private func updateWorkingDirectory() async {
         do {
-            let pwdResult: CommandResult
-            if Self.isHelperInstalled {
-                pwdResult = try await executeUnsandboxed(command: "pwd", timeout: 5)
-            } else {
-                pwdResult = try await executeSandboxed(command: "pwd", timeout: 5)
-            }
+            let pwdResult = try await executeLocalSandbox(command: "pwd", timeout: 5, onOutput: nil)
             if pwdResult.exitCode == 0 {
                 let newDir = pwdResult.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
                 let resolvedNew = URL(fileURLWithPath: newDir).standardized.path
@@ -415,8 +575,12 @@ class ShellExecutor {
         }
     }
 
-    /// Execute a command outside the sandbox using NSUserUnixTask
-    private func executeUnsandboxed(command: String, timeout: TimeInterval) async throws -> CommandResult {
+    /// Execute a command outside the sandbox using NSUserUnixTask (streams when onOutput is set).
+    private func executeUnsandboxed(
+        command: String,
+        timeout: TimeInterval,
+        onOutput: OutputHandler? = nil
+    ) async throws -> CommandResult {
         guard let scriptURL = Self.helperScriptURL,
               FileManager.default.fileExists(atPath: scriptURL.path) else {
             throw HelperNotInstalledError()
@@ -432,6 +596,11 @@ class ShellExecutor {
         let startTime = Date()
         let workDir = currentWorkingDirectory.path
 
+        let stdoutBox = StreamBox()
+        let stderrBox = StreamBox()
+        Self.attachStreamingReader(outPipe.fileHandleForReading, isStderr: false, box: stdoutBox, onOutput: onOutput)
+        Self.attachStreamingReader(errPipe.fileHandleForReading, isStderr: true, box: stderrBox, onOutput: onOutput)
+
         // Execute with timeout using TaskGroup
         let result: CommandResult = try await withThrowingTaskGroup(of: CommandResult.self) { group in
             // Main execution task
@@ -441,30 +610,36 @@ class ShellExecutor {
                         // Close write ends so reads complete
                         outPipe.fileHandleForWriting.closeFile()
                         errPipe.fileHandleForWriting.closeFile()
+                        // Drain any remaining buffered data
+                        outPipe.fileHandleForReading.readabilityHandler = nil
+                        errPipe.fileHandleForReading.readabilityHandler = nil
+                        if let tail = try? outPipe.fileHandleForReading.readToEnd(), !tail.isEmpty,
+                           let s = String(data: tail, encoding: .utf8) {
+                            stdoutBox.append(s)
+                            onOutput?(s, false)
+                        }
+                        if let tail = try? errPipe.fileHandleForReading.readToEnd(), !tail.isEmpty,
+                           let s = String(data: tail, encoding: .utf8) {
+                            stderrBox.append(s)
+                            onOutput?(s, true)
+                        }
 
-                        let stdoutData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                        let stderrData = errPipe.fileHandleForReading.readDataToEndOfFile()
-
-                        let stdout = String(data: stdoutData, encoding: .utf8) ?? ""
-                        let stderr = String(data: stderrData, encoding: .utf8) ?? ""
+                        let stdout = stdoutBox.text
+                        let stderr = stderrBox.text
                         let duration = Date().timeIntervalSince(startTime)
 
                         // Extract exit code from error if present
                         var exitCode: Int32 = 0
                         if let nsError = error as? NSError {
                             if nsError.domain == NSPOSIXErrorDomain {
-                                // Non-zero exit code from the script
                                 exitCode = Int32(nsError.code)
                             } else {
-                                // Some other error (script not found, permission denied, etc.)
                                 continuation.resume(throwing: nsError)
                                 return
                             }
                         }
 
-                        // Truncate very long output (head+tail strategy)
                         let truncatedStdout = Self.truncateOutput(stdout)
-
                         continuation.resume(returning: CommandResult(
                             command: command,
                             exitCode: exitCode,
@@ -486,7 +661,6 @@ class ShellExecutor {
                 )
             }
 
-            // Return whichever finishes first
             let firstResult = try await group.next()!
             group.cancelAll()
             return firstResult
@@ -495,76 +669,335 @@ class ShellExecutor {
         return result
     }
 
-    /// Execute a command inside the sandbox using Process (limited — some tools like xcrun won't work)
-    private func executeSandboxed(command: String, timeout: TimeInterval) async throws -> CommandResult {
-        return try await withCheckedThrowingContinuation { continuation in
-            let startTime = Date()
+    /// Execute a command inside the App Sandbox using Process (streams + cancelable).
+    private func executeSandboxed(
+        command: String,
+        timeout: TimeInterval,
+        onOutput: OutputHandler? = nil
+    ) async throws -> CommandResult {
+        try await executeProcess(
+            executable: URL(fileURLWithPath: "/bin/zsh"),
+            arguments: ["-c", command],
+            currentDirectory: currentWorkingDirectory,
+            commandLabel: command,
+            timeout: timeout,
+            onOutput: onOutput
+        )
+    }
 
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            process.arguments = ["-c", command]
-            process.currentDirectoryURL = currentWorkingDirectory
+    /// Shared Process runner (plain zsh or sandbox-exec + zsh).
+    private func executeProcess(
+        executable: URL,
+        arguments: [String],
+        currentDirectory: URL,
+        commandLabel: String,
+        timeout: TimeInterval,
+        onOutput: OutputHandler? = nil
+    ) async throws -> CommandResult {
+        let startTime = Date()
 
-            // Sanitize environment
-            var env = ProcessInfo.processInfo.environment
-            let sensitiveKeys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROK_API_KEY",
-                                "GOOGLE_API_KEY", "API_KEY", "SECRET", "TOKEN", "PASSWORD"]
-            for key in env.keys {
-                for sensitive in sensitiveKeys {
-                    if key.uppercased().contains(sensitive) {
-                        env.removeValue(forKey: key)
-                    }
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.currentDirectoryURL = currentDirectory
+
+        // Sanitize environment — strip secrets from child
+        var env = ProcessInfo.processInfo.environment
+        let sensitiveKeys = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROK_API_KEY",
+                            "GOOGLE_API_KEY", "API_KEY", "SECRET", "TOKEN", "PASSWORD"]
+        for key in env.keys {
+            for sensitive in sensitiveKeys {
+                if key.uppercased().contains(sensitive) {
+                    env.removeValue(forKey: key)
                 }
-            }
-            process.environment = env
-
-            let stdoutPipe = Pipe()
-            let stderrPipe = Pipe()
-            process.standardOutput = stdoutPipe
-            process.standardError = stderrPipe
-
-            // Timeout handling
-            let timeoutTask = DispatchWorkItem {
-                if process.isRunning {
-                    process.terminate()
-                }
-            }
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timeoutTask)
-
-            do {
-                try process.run()
-                process.waitUntilExit()
-                timeoutTask.cancel()
-
-                let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-
-                let stdout = String(data: stdoutData, encoding: .utf8) ?? ""
-                var stderr = String(data: stderrData, encoding: .utf8) ?? ""
-                let duration = Date().timeIntervalSince(startTime)
-
-                // Detect sandbox-related errors and append helpful guidance
-                if stderr.contains("App Sandbox") || stderr.contains("sandbox") {
-                    if !Self.isHelperInstalled {
-                        stderr += "\n\n[Hint: This command failed due to App Sandbox restrictions. Use 'Setup Shell Access' in the code session menu to enable full shell command support.]"
-                    }
-                }
-
-                // Truncate very long output (head+tail strategy)
-                let truncatedStdout = Self.truncateOutput(stdout)
-
-                continuation.resume(returning: CommandResult(
-                    command: command,
-                    exitCode: process.terminationStatus,
-                    stdout: truncatedStdout,
-                    stderr: stderr,
-                    duration: duration
-                ))
-            } catch {
-                timeoutTask.cancel()
-                continuation.resume(throwing: error)
             }
         }
+        // Hint for tools that honor workspace root
+        env["ARI_WORKSPACE"] = workingDirectory.path
+        env["ARI_SANDBOX"] = "1"
+        process.environment = env
+
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+
+        let stdoutBox = StreamBox()
+        let stderrBox = StreamBox()
+        Self.attachStreamingReader(stdoutPipe.fileHandleForReading, isStderr: false, box: stdoutBox, onOutput: onOutput)
+        Self.attachStreamingReader(stderrPipe.fileHandleForReading, isStderr: true, box: stderrBox, onOutput: onOutput)
+
+        activeProcess = process
+        defer { activeProcess = nil }
+
+        try process.run()
+
+        // Wait for exit on a background thread; race timeout + cancel.
+        var timedOut = false
+        try await withThrowingTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        process.waitUntilExit()
+                        cont.resume()
+                    }
+                }
+                return false
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                if process.isRunning {
+                    process.terminate()
+                    return true
+                }
+                return false
+            }
+            group.addTask {
+                while process.isRunning {
+                    if self.cancelRequested {
+                        process.terminate()
+                        return false
+                    }
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                }
+                return false
+            }
+            if let first = try await group.next(), first {
+                timedOut = true
+            }
+            if process.isRunning {
+                process.waitUntilExit()
+            }
+            group.cancelAll()
+        }
+
+        stdoutPipe.fileHandleForReading.readabilityHandler = nil
+        stderrPipe.fileHandleForReading.readabilityHandler = nil
+
+        let stdout = stdoutBox.text
+        var stderr = stderrBox.text
+        let duration = Date().timeIntervalSince(startTime)
+
+        if cancelRequested {
+            stderr += (stderr.isEmpty ? "" : "\n") + "[cancelled by user]"
+        }
+        if timedOut {
+            stderr += (stderr.isEmpty ? "" : "\n") + "[timed out after \(Int(timeout))s]"
+            onOutput?("\n[timed out after \(Int(timeout))s]\n", true)
+        }
+
+        if stderr.contains("App Sandbox") || stderr.contains("sandbox") {
+            let allowHelper = await MainActor.run { CodeSessionSandboxPolicy.allowsShellHelper }
+            if allowHelper && !Self.isHelperInstalled {
+                stderr += "\n\n[Hint: Enable Extended sandbox mode and Setup Shell Access for full host CLI tools — or use built-in git_* / file tools / Xcode MCP.]"
+            } else if !allowHelper {
+                stderr += "\n\n[Hint: Local Sandbox is active. Prefer built-in tools (read_file, git_*, LSP) or Xcode MCP. Switch to Extended only if you need unrestricted host shell.]"
+            }
+        }
+
+        return CommandResult(
+            command: commandLabel,
+            exitCode: timedOut ? 124 : process.terminationStatus,
+            stdout: Self.truncateOutput(stdout),
+            stderr: stderr,
+            duration: duration
+        )
+    }
+
+    /// Thread-safe accumulator for streamed pipe data.
+    private final class StreamBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var buffer = ""
+        var text: String {
+            lock.lock(); defer { lock.unlock() }
+            return buffer
+        }
+        func append(_ s: String) {
+            lock.lock(); buffer += s; lock.unlock()
+        }
+    }
+
+    private static func attachStreamingReader(
+        _ handle: FileHandle,
+        isStderr: Bool,
+        box: StreamBox,
+        onOutput: OutputHandler?
+    ) {
+        handle.readabilityHandler = { h in
+            let data = h.availableData
+            if data.isEmpty {
+                h.readabilityHandler = nil
+                return
+            }
+            guard let chunk = String(data: data, encoding: .utf8), !chunk.isEmpty else { return }
+            box.append(chunk)
+            onOutput?(chunk, isStderr)
+        }
+    }
+}
+
+// MARK: - Live Terminal console (macOS)
+
+/// Live terminal log for agent `run_command` and user-typed shell input.
+/// Use `shared` for agent tools; create additional instances for multi-session UI.
+@MainActor
+final class TerminalConsole: ObservableObject {
+    static let shared = TerminalConsole(isShared: true)
+
+    enum LineKind {
+        case command
+        case stdout
+        case stderr
+        case system
+    }
+
+    struct Line: Identifiable, Equatable {
+        let id: UUID
+        let text: String
+        let kind: LineKind
+        let timestamp: Date
+
+        init(text: String, kind: LineKind) {
+            self.id = UUID()
+            self.text = text
+            self.kind = kind
+            self.timestamp = Date()
+        }
+    }
+
+    @Published private(set) var lines: [Line] = []
+    @Published private(set) var isRunning: Bool = false
+    @Published private(set) var currentCommand: String?
+    @Published var workingDirectoryDisplay: String = ""
+    /// Bound to the input field in the Terminal sidebar.
+    @Published var draftInput: String = ""
+    /// User command history (newest last); arrow-up/down in the sidebar walks this.
+    @Published private(set) var commandHistory: [String] = []
+    /// Index into commandHistory while browsing; nil when not browsing.
+    var historyBrowseIndex: Int?
+
+    private let maxLines = 4_000
+    private let maxHistory = 200
+    private let historyKey: String
+    private var activeExecutor: ShellExecutor?
+    let sessionID: UUID
+
+    static let activityNotification = Notification.Name("ariTerminalActivity")
+
+    convenience init() {
+        self.init(isShared: false)
+    }
+
+    init(isShared: Bool) {
+        self.sessionID = isShared ? UUID(uuidString: "00000000-0000-0000-0000-000000000001")! : UUID()
+        self.historyKey = isShared
+            ? "Ari.TerminalConsole.CommandHistory"
+            : "Ari.TerminalConsole.CommandHistory.\(sessionID.uuidString)"
+        commandHistory = UserDefaults.standard.stringArray(forKey: historyKey) ?? []
+    }
+
+    func clear() {
+        lines.removeAll()
+    }
+
+    /// Persist a successfully submitted user command.
+    func rememberUserCommand(_ command: String) {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if commandHistory.last == trimmed { return }
+        commandHistory.append(trimmed)
+        if commandHistory.count > maxHistory {
+            commandHistory.removeFirst(commandHistory.count - maxHistory)
+        }
+        UserDefaults.standard.set(commandHistory, forKey: historyKey)
+        historyBrowseIndex = nil
+    }
+
+    /// Walk history: direction -1 = older (↑), +1 = newer (↓). Returns draft string.
+    func historyStep(_ direction: Int) -> String {
+        guard !commandHistory.isEmpty else { return draftInput }
+        if historyBrowseIndex == nil {
+            if direction < 0 {
+                historyBrowseIndex = commandHistory.count - 1
+            } else {
+                return draftInput
+            }
+        } else {
+            let next = (historyBrowseIndex ?? 0) + direction
+            if next < 0 {
+                historyBrowseIndex = 0
+            } else if next >= commandHistory.count {
+                historyBrowseIndex = nil
+                return ""
+            } else {
+                historyBrowseIndex = next
+            }
+        }
+        if let i = historyBrowseIndex, commandHistory.indices.contains(i) {
+            return commandHistory[i]
+        }
+        return ""
+    }
+
+    func appendSystem(_ text: String) {
+        append(text, kind: .system)
+    }
+
+    func beginCommand(_ command: String, cwd: String, executor: ShellExecutor?) {
+        isRunning = true
+        currentCommand = command
+        workingDirectoryDisplay = cwd
+        activeExecutor = executor
+        append("$ \(command)", kind: .command)
+        NotificationCenter.default.post(name: Self.activityNotification, object: nil)
+    }
+
+    func appendStream(_ chunk: String, isStderr: Bool) {
+        guard !chunk.isEmpty else { return }
+        // Coalesce into the last line of the same kind when possible for performance
+        if let last = lines.last,
+           last.kind == (isStderr ? .stderr : .stdout),
+           !chunk.contains("\n") || !last.text.contains("\n") {
+            // Just append a new line chunk — simpler than mutating (struct)
+            append(chunk, kind: isStderr ? .stderr : .stdout)
+        } else {
+            append(chunk, kind: isStderr ? .stderr : .stdout)
+        }
+    }
+
+    func finishCommand(exitCode: Int32, duration: TimeInterval) {
+        let status = exitCode == 0
+            ? "exit 0 · \(String(format: "%.2fs", duration))"
+            : "exit \(exitCode) · \(String(format: "%.2fs", duration))"
+        append(status, kind: .system)
+        isRunning = false
+        currentCommand = nil
+        activeExecutor = nil
+        NotificationCenter.default.post(name: Self.activityNotification, object: nil)
+    }
+
+    func cancelRunning() {
+        activeExecutor?.cancelCurrentCommand()
+        append("[stop requested]", kind: .system)
+    }
+
+    private func append(_ text: String, kind: LineKind) {
+        lines.append(Line(text: text, kind: kind))
+        if lines.count > maxLines {
+            lines.removeFirst(lines.count - maxLines)
+        }
+    }
+
+    /// Render full buffer as a single string (for copy).
+    var plainTextTranscript: String {
+        lines.map { line in
+            switch line.kind {
+            case .command: return line.text
+            case .stderr: return line.text
+            case .stdout: return line.text
+            case .system: return "# \(line.text)"
+            }
+        }.joined()
     }
 }
 
@@ -619,7 +1052,9 @@ class ShellExecutor {
     var workingDirectory: URL
     var currentWorkingDirectory: URL
 
+    static let helperVersionMarker = "Ari Shell Helper v2"
     static var isHelperInstalled: Bool { false }
+    static var helperNeedsUpgrade: Bool { false }
     static func installHelper() async throws {
         throw ShellNotAvailableError(toolName: "install_helper")
     }
@@ -644,7 +1079,16 @@ class ShellExecutor {
         whitelistedCommands.insert(binary)
     }
 
-    func execute(command: String, timeout: TimeInterval = 30, skipApproval: Bool = false) async throws -> CommandResult {
+    func cancelCurrentCommand() {}
+
+    typealias OutputHandler = @Sendable (String, _ isStderr: Bool) -> Void
+
+    func execute(
+        command: String,
+        timeout: TimeInterval = 30,
+        skipApproval: Bool = false,
+        onOutput: OutputHandler? = nil
+    ) async throws -> CommandResult {
         throw ShellNotAvailableError(toolName: command)
     }
 }

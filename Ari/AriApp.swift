@@ -283,6 +283,19 @@ struct AriApp: App {
         // This only runs once - subsequent launches skip if migration already completed
         KeychainManager.shared.migrateFromLegacyStorage()
 
+        // SuperGrok OAuth: reuse Grok Build session when present; refresh tokens in background
+        Task { @MainActor in
+            let auth = GrokAuthService.shared
+            #if os(macOS)
+            if !auth.isSignedInWithSuperGrok {
+                _ = auth.importFromGrokCLIAuthFile(quiet: true)
+            }
+            #endif
+            if auth.isSignedInWithSuperGrok {
+                _ = await auth.refreshSessionIfNeeded(force: false)
+            }
+        }
+
         // Configure MediaStream to encrypt cached thumbnails and metadata
         // Uses the private conversation passphrase for encryption
         AriEncryptionProvider.configureMediaStream()

@@ -177,8 +177,16 @@ struct APISettingsViewiOS: View {
                     }
                 ) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Access Grok models with real-time information")
+                        Text("Access Grok models with SuperGrok (subscription) or a console API key")
                             .font(.caption)
+                            .foregroundColor(.secondary)
+
+                        GrokSuperGrokAuthSection()
+
+                        Divider()
+
+                        Text("Console API key (optional fallback)")
+                            .font(.caption.weight(.semibold))
                             .foregroundColor(.secondary)
                         
                         HStack {
@@ -1474,8 +1482,16 @@ struct APISettingsViewMacOS: View {
                 Spacer()
             }
             
-            Text("Access Grok models with real-time information")
+            Text("Access Grok models with SuperGrok (subscription) or a console API key")
                 .font(.caption)
+                .foregroundColor(.secondary)
+
+            GrokSuperGrokAuthSection()
+
+            Divider()
+
+            Text("Console API key (optional fallback)")
+                .font(.caption.weight(.semibold))
                 .foregroundColor(.secondary)
             
             HStack {

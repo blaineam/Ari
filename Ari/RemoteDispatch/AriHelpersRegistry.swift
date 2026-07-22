@@ -156,7 +156,7 @@ class AriHelpersRegistry: ObservableObject {
         // Detect which cloud providers have API keys configured (broadcast availability, not keys)
         var cloudProviders: [String] = []
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !key.isEmpty { cloudProviders.append(ModelProvider.openai.rawValue) }
-        if let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !key.isEmpty { cloudProviders.append(ModelProvider.grok.rawValue) }
+        if GrokCredentialResolver.hasCredentials() { cloudProviders.append(ModelProvider.grok.rawValue) }
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.anthropicAPIKey), !key.isEmpty { cloudProviders.append(ModelProvider.anthropic.rawValue) }
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !key.isEmpty { cloudProviders.append(ModelProvider.gemini.rawValue) }
 

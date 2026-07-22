@@ -267,7 +267,7 @@ extension CloudModelClient {
             ["role": "system", "content": openAINonStreamSystem]
         ]
 
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -349,7 +349,8 @@ extension CloudModelClient {
         history: [Chat] = [],
         imageData: Data? = nil,
         imageDataArray: [Data] = [],
-        systemPrompt: String = ""
+        systemPrompt: String = "",
+        tools: [[String: Any]] = []
     ) async throws -> String {
         // Pro reasoning models require the Responses API endpoint (streaming version)
         if ["gpt-5.4-pro", "gpt-5.2-pro"].contains(model) {
@@ -382,7 +383,8 @@ extension CloudModelClient {
         ]
 
         let visionCapableForHistory = model.hasPrefix("gpt-5") || model.hasPrefix("gpt-image-")
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        let historyTurns = CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt, tools: tools)
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(historyTurns) {
             let role = chat.role == .user ? "user" : "assistant"
             // Re-emit historical user-turn images as image_url content blocks
             // when the chosen model supports vision. Without this the model
@@ -434,6 +436,12 @@ extension CloudModelClient {
             requestBody["temperature"] = 0.7
         }
 
+        if !tools.isEmpty {
+            requestBody["tools"] = tools
+            requestBody["tool_choice"] = "auto"
+            requestBody["parallel_tool_calls"] = true
+        }
+
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
 
         // Clear output before starting
@@ -459,6 +467,7 @@ extension CloudModelClient {
 
         var fullContent = ""
         var byteBuffer = Data()
+        var toolCallAccumulator: [Int: [String: Any]] = [:]
 
         // Parse SSE stream with proper UTF-8 handling
         for try await byte in bytes {
@@ -500,13 +509,28 @@ extension CloudModelClient {
                     if let outputToks = usage["completion_tokens"] as? Int { self.lastOutputTokens = outputToks }
                 }
 
-                // Extract streamed text (absent in the usage-only chunk — that's fine).
+                // Extract streamed text and native tool_calls.
                 if let choices = json["choices"] as? [[String: Any]],
                    let firstChoice = choices.first,
-                   let delta = firstChoice["delta"] as? [String: Any],
-                   let content = delta["content"] as? String {
-                    fullContent += content
-                    await setOutput(to: fullContent)
+                   let delta = firstChoice["delta"] as? [String: Any] {
+                    if let content = delta["content"] as? String {
+                        fullContent += content
+                        await setOutput(to: fullContent)
+                    }
+                    if let toolDeltas = delta["tool_calls"] as? [[String: Any]] {
+                        CodeSessionNativeTools.mergeStreamingToolCallDeltas(
+                            into: &toolCallAccumulator,
+                            deltas: toolDeltas
+                        )
+                        if fullContent.isEmpty {
+                            let names = toolCallAccumulator.values.compactMap {
+                                ($0["function"] as? [String: Any])?["name"] as? String
+                            }
+                            if !names.isEmpty {
+                                await setOutput(to: "Calling \(names.joined(separator: ", "))…")
+                            }
+                        }
+                    }
                 }
             }
 
@@ -514,7 +538,9 @@ extension CloudModelClient {
             byteBuffer = remaining.data(using: .utf8) ?? Data()
         }
 
-        let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nativeToolCalls = CodeSessionNativeTools.finalizedToolCalls(from: toolCallAccumulator)
+        let merged = Self.mergeContentWithNativeToolCalls(content: fullContent, toolCalls: nativeToolCalls)
+        let trimmedContent = merged.trimmingCharacters(in: .whitespacesAndNewlines)
         await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
 
         return trimmedContent.isEmpty ? "..." : trimmedContent
@@ -552,7 +578,7 @@ extension CloudModelClient {
         ])
 
         // Add conversation history
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "user" : "assistant"
             input.append(["role": role, "content": chat.content])
         }
@@ -651,7 +677,7 @@ extension CloudModelClient {
         ])
 
         // Add conversation history
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "user" : "assistant"
             input.append(["role": role, "content": chat.content])
         }
@@ -831,7 +857,7 @@ extension CloudModelClient {
         
         var messages: [[String: Any]] = []
         
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -917,7 +943,7 @@ extension CloudModelClient {
 
         var messages: [[String: Any]] = []
 
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "user" : "assistant"
             // If this historical user turn carried image bytes, emit them as
             // image content blocks alongside the text so Claude continues to
@@ -1087,7 +1113,8 @@ extension CloudModelClient {
         history: [Chat] = [],
         imageData: Data? = nil,
         imageDataArray: [Data] = [],
-        systemPrompt: String = ""
+        systemPrompt: String = "",
+        tools: [[String: Any]] = []
     ) async throws -> String {
         guard let url = URL(string: "https://api.x.ai/v1/chat/completions") else {
             throw ModelError.invalidURL
@@ -1102,8 +1129,9 @@ extension CloudModelClient {
         var messages: [[String: Any]] = [
             ["role": "system", "content": systemPrompt.isEmpty ? "You are Grok, a helpful AI assistant." : "You are Grok, a helpful AI assistant.\n\n\(systemPrompt)"]
         ]
-        
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+
+        let historyTurns = CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt, tools: tools)
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(historyTurns) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -1111,8 +1139,7 @@ extension CloudModelClient {
         // Add current prompt with optional images for vision models
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
-        if !imagesToProcess.isEmpty &&
-           ["grok-4.3", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
+        if !imagesToProcess.isEmpty && ModelSelectionHelper.grokVisionChatModels.contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -1125,24 +1152,34 @@ extension CloudModelClient {
             messages.append(["role": "user", "content": prompt])
         }
 
-        let requestBody: [String: Any] = [
+        var requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
             "temperature": 0.7
         ]
+        if !tools.isEmpty {
+            requestBody["tools"] = tools
+            requestBody["tool_choice"] = "auto"
+            // Parallel tool calling is the default on xAI; keep it enabled for agentic sessions.
+            requestBody["parallel_tool_calls"] = true
+        }
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
         let (data, response) = try await PinnedSession.shared.data(for: request)
         
         if let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode != 200 {
+            if let errorJson = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let error = errorJson["error"] as? [String: Any],
+               let errorMessage = error["message"] as? String {
+                throw ModelError.apiError("Grok API Error: \(errorMessage) (Model: \(model))")
+            }
             throw ModelError.httpError(httpResponse.statusCode)
         }
         
         guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let choices = json["choices"] as? [[String: Any]],
               let firstChoice = choices.first,
-              let message = firstChoice["message"] as? [String: Any],
-              let content = message["content"] as? String else {
+              let message = firstChoice["message"] as? [String: Any] else {
             throw ModelError.invalidResponse
         }
 
@@ -1152,7 +1189,9 @@ extension CloudModelClient {
             if let outputToks = usage["completion_tokens"] as? Int { self.lastOutputTokens = outputToks }
         }
 
-        return content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let content = (message["content"] as? String) ?? ""
+        let nativeToolCalls = message["tool_calls"] as? [[String: Any]] ?? []
+        return Self.mergeContentWithNativeToolCalls(content: content, toolCalls: nativeToolCalls)
     }
 
     /// Streaming version of Grok request - updates output progressively as tokens arrive
@@ -1163,7 +1202,8 @@ extension CloudModelClient {
         history: [Chat] = [],
         imageData: Data? = nil,
         imageDataArray: [Data] = [],
-        systemPrompt: String = ""
+        systemPrompt: String = "",
+        tools: [[String: Any]] = []
     ) async throws -> String {
         guard let url = URL(string: "https://api.x.ai/v1/chat/completions") else {
             throw ModelError.invalidURL
@@ -1179,7 +1219,8 @@ extension CloudModelClient {
             ["role": "system", "content": systemPrompt.isEmpty ? "You are Grok, a helpful AI assistant." : "You are Grok, a helpful AI assistant.\n\n\(systemPrompt)"]
         ]
 
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        let historyTurns = CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt, tools: tools)
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(historyTurns) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -1187,8 +1228,7 @@ extension CloudModelClient {
         // Add current prompt with optional images for vision models
         let imagesToProcess = imageDataArray.isEmpty ? (imageData != nil ? [imageData!] : []) : imageDataArray
 
-        if !imagesToProcess.isEmpty &&
-           ["grok-4.3", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning", "grok-4.20-multi-agent-0309"].contains(model) {
+        if !imagesToProcess.isEmpty && ModelSelectionHelper.grokVisionChatModels.contains(model) {
             var contentArray: [[String: Any]] = [["type": "text", "text": prompt]]
 
             for imageData in imagesToProcess {
@@ -1202,13 +1242,21 @@ extension CloudModelClient {
         }
 
         // Grok uses the OpenAI-compatible format; stream_options.include_usage gives real token counts.
-        let requestBody: [String: Any] = [
+        var requestBody: [String: Any] = [
             "model": model,
             "messages": messages,
             "temperature": 0.7,
             "stream": true,
             "stream_options": ["include_usage": true]
         ]
+        if !tools.isEmpty {
+            requestBody["tools"] = tools
+            requestBody["tool_choice"] = "auto"
+            requestBody["parallel_tool_calls"] = true
+            print("🛠️ [Grok] Sending \(tools.count) native tools for model \(model)")
+        } else {
+            print("🛠️ [Grok] No native tools attached for model \(model)")
+        }
 
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
 
@@ -1235,63 +1283,134 @@ extension CloudModelClient {
 
         var fullContent = ""
         var byteBuffer = Data()
+        var toolCallAccumulator: [Int: [String: Any]] = [:]
+        var sawDone = false
+
+        /// Process one SSE `data:` line (already stripped of the `data: ` prefix and trailing CR).
+        func handleSSEDataPayload(_ jsonString: String) {
+            if jsonString == "[DONE]" {
+                sawDone = true
+                return
+            }
+            guard let jsonData = jsonString.data(using: .utf8),
+                  let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
+                return
+            }
+            if let usage = json["usage"] as? [String: Any] {
+                if let inputToks = usage["prompt_tokens"] as? Int { self.lastInputTokens = inputToks }
+                if let outputToks = usage["completion_tokens"] as? Int { self.lastOutputTokens = outputToks }
+            }
+            if let choices = json["choices"] as? [[String: Any]],
+               let firstChoice = choices.first {
+                // Prefer delta (streaming); some gateways also send a final full `message`.
+                if let delta = firstChoice["delta"] as? [String: Any] {
+                    if let content = delta["content"] as? String, !content.isEmpty {
+                        fullContent += content
+                    }
+                    // Grok often sends reasoning_content separately — ignore for tool merge
+                    if let toolDeltas = delta["tool_calls"] as? [[String: Any]], !toolDeltas.isEmpty {
+                        CodeSessionNativeTools.mergeStreamingToolCallDeltas(
+                            into: &toolCallAccumulator,
+                            deltas: toolDeltas
+                        )
+                    }
+                } else if let message = firstChoice["message"] as? [String: Any] {
+                    if fullContent.isEmpty, let content = message["content"] as? String, !content.isEmpty {
+                        fullContent = content
+                    }
+                    if toolCallAccumulator.isEmpty,
+                       let toolCalls = message["tool_calls"] as? [[String: Any]], !toolCalls.isEmpty {
+                        for (i, tc) in toolCalls.enumerated() {
+                            toolCallAccumulator[i] = tc
+                        }
+                    }
+                }
+            }
+        }
+
+        func processSSETextBuffer(_ bufferString: String, flush: Bool) -> String {
+            var remaining = bufferString
+            while let newlineIndex = remaining.firstIndex(of: "\n") {
+                var line = String(remaining[..<newlineIndex])
+                remaining = String(remaining[remaining.index(after: newlineIndex)...])
+                if line.hasSuffix("\r") { line.removeLast() }
+                guard !line.isEmpty else { continue }
+                // Accept "data: {...}" and "data:{...}"
+                let payload: String
+                if line.hasPrefix("data: ") {
+                    payload = String(line.dropFirst(6))
+                } else if line.hasPrefix("data:") {
+                    payload = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                } else {
+                    continue
+                }
+                handleSSEDataPayload(payload)
+                if sawDone { break }
+            }
+            if flush {
+                var line = remaining.trimmingCharacters(in: .whitespacesAndNewlines)
+                if line.hasSuffix("\r") { line.removeLast() }
+                if line.hasPrefix("data:") {
+                    let payload = line.hasPrefix("data: ")
+                        ? String(line.dropFirst(6))
+                        : String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                    handleSSEDataPayload(payload)
+                    remaining = ""
+                }
+            }
+            return remaining
+        }
 
         // Parse SSE stream with proper UTF-8 handling
         for try await byte in bytes {
+            if sawDone { break }
             byteBuffer.append(byte)
-
-            // Try to convert accumulated bytes to string and process complete lines
             guard let bufferString = String(data: byteBuffer, encoding: .utf8) else {
-                // Incomplete UTF-8 sequence, wait for more bytes
-                continue
+                continue // incomplete UTF-8
             }
-
-            // Process complete lines (lines ending with \n)
-            var remaining = bufferString
-            while let newlineIndex = remaining.firstIndex(of: "\n") {
-                let line = String(remaining[..<newlineIndex])
-                remaining = String(remaining[remaining.index(after: newlineIndex)...])
-
-                // Skip empty lines and comments
-                guard !line.isEmpty, line.hasPrefix("data: ") else { continue }
-
-                let jsonString = String(line.dropFirst(6)) // Remove "data: " prefix
-
-                // Check for stream end
-                if jsonString == "[DONE]" {
-                    break
-                }
-
-                // Parse JSON chunk — handles both content chunks and the final usage-only chunk.
-                guard let jsonData = jsonString.data(using: .utf8),
-                      let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] else {
-                    continue
-                }
-
-                // Capture real token counts from the final usage chunk.
-                if let usage = json["usage"] as? [String: Any] {
-                    if let inputToks  = usage["prompt_tokens"]     as? Int { self.lastInputTokens  = inputToks }
-                    if let outputToks = usage["completion_tokens"] as? Int { self.lastOutputTokens = outputToks }
-                }
-
-                // Extract streamed text (absent in the usage-only chunk).
-                if let choices = json["choices"] as? [[String: Any]],
-                   let firstChoice = choices.first,
-                   let delta = firstChoice["delta"] as? [String: Any],
-                   let content = delta["content"] as? String {
-                    fullContent += content
-                    await setOutput(to: fullContent)
-                }
-            }
-
-            // Keep only the unprocessed portion in the buffer
+            let remaining = processSSETextBuffer(bufferString, flush: false)
             byteBuffer = remaining.data(using: .utf8) ?? Data()
+            if !fullContent.isEmpty {
+                await setOutput(to: fullContent)
+            } else if !toolCallAccumulator.isEmpty {
+                let names = toolCallAccumulator.values.compactMap {
+                    ($0["function"] as? [String: Any])?["name"] as? String
+                }
+                if !names.isEmpty {
+                    await setOutput(to: "Calling \(names.joined(separator: ", "))…")
+                }
+            }
         }
 
-        let trimmedContent = fullContent.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Flush trailing line without final newline (common on some gateways)
+        if !sawDone, !byteBuffer.isEmpty, let tail = String(data: byteBuffer, encoding: .utf8) {
+            _ = processSSETextBuffer(tail, flush: true)
+        }
+
+        let nativeToolCalls = CodeSessionNativeTools.finalizedToolCalls(from: toolCallAccumulator)
+        if !nativeToolCalls.isEmpty {
+            print("🛠️ [Grok stream] native tool_calls: \(nativeToolCalls.count) toolsSent=\(tools.count)")
+        } else if !tools.isEmpty {
+            print("🛠️ [Grok stream] WARNING: \(tools.count) tools sent but 0 tool_calls; content=\(fullContent.prefix(160))")
+        }
+        let merged = Self.mergeContentWithNativeToolCalls(content: fullContent, toolCalls: nativeToolCalls)
+        let trimmedContent = merged.trimmingCharacters(in: .whitespacesAndNewlines)
         await setOutput(to: trimmedContent.isEmpty ? "..." : trimmedContent)
 
         return trimmedContent.isEmpty ? "..." : trimmedContent
+    }
+
+    /// Combine assistant text with native tool_calls rendered as Ari JSON tool lines.
+    fileprivate static func mergeContentWithNativeToolCalls(content: String, toolCalls: [[String: Any]]) -> String {
+        let toolJSON = CodeSessionNativeTools.ariJSON(fromNativeToolCalls: toolCalls)
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        if toolJSON.isEmpty {
+            return trimmed
+        }
+        if trimmed.isEmpty {
+            return toolJSON
+        }
+        return trimmed + "\n" + toolJSON
     }
 }
 
@@ -1322,7 +1441,7 @@ extension CloudModelClient {
         var contents: [[String: Any]] = []
 
         // Add conversation history
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "user" : "model"
             contents.append([
                 "role": role,
@@ -1434,7 +1553,7 @@ extension CloudModelClient {
         var contents: [[String: Any]] = []
 
         // Add conversation history
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "user" : "model"
             contents.append([
                 "role": role,
@@ -1647,7 +1766,7 @@ extension CloudModelClient {
         var messages: [[String: Any]] = []
 
         // Add conversation history
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.defaultHistoryTurns) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -1725,7 +1844,7 @@ extension CloudModelClient {
 
         // Add conversation history (excluding any history that already contains tool definitions
         // to avoid duplicating them when a system message is provided)
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -1845,7 +1964,7 @@ extension CloudModelClient {
 
         // Build conversation context
         var contextPrompt = ""
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "User" : "Assistant"
             contextPrompt += "\(role): \(chat.content)\n"
         }
@@ -1954,7 +2073,7 @@ extension CloudModelClient {
 
         // Build conversation context
         var contextPrompt = ""
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.defaultHistoryTurns) {
             let role = chat.role == .user ? "User" : "Assistant"
             contextPrompt += "\(role): \(chat.content)\n"
         }
@@ -2346,7 +2465,7 @@ extension CloudModelClient {
 
     private func buildAnthropicBedrockBody(prompt: String, model: String, history: [Chat], systemPrompt: String) -> [String: Any] {
         var messages: [[String: Any]] = []
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "user" : "assistant"
             messages.append(["role": role, "content": chat.content])
         }
@@ -2374,7 +2493,7 @@ extension CloudModelClient {
         let system = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
         var contextPrompt = "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\(system)<|eot_id|>"
 
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "user" : "assistant"
             contextPrompt += "<|start_header_id|>\(role)<|end_header_id|>\n\(chat.content)<|eot_id|>"
         }
@@ -2389,7 +2508,7 @@ extension CloudModelClient {
 
     private func buildTitanBedrockBody(prompt: String, history: [Chat], systemPrompt: String) -> [String: Any] {
         var contextPrompt = ""
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             let role = chat.role == .user ? "User" : "Bot"
             contextPrompt += "\(role): \(chat.content)\n"
         }
@@ -2409,7 +2528,7 @@ extension CloudModelClient {
         let system = systemPrompt.isEmpty ? "You are a helpful assistant named Ari." : "You are a helpful assistant named Ari.\n\n\(systemPrompt)"
         var contextPrompt = "<s>"
 
-        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(20) {
+        for chat in ToolCallParser.pruneToolOutputs(from: history).suffix(CodeSessionNativeTools.historyTurnLimit(systemPrompt: systemPrompt)) {
             if chat.role == .user {
                 contextPrompt += "[INST] \(chat.content) [/INST]"
             } else {

@@ -112,6 +112,7 @@ enum ModelDisplayName {
 
     static func grok(_ modelId: String) -> String {
         switch modelId {
+        case "grok-4.5": return "Grok 4.5"
         case "grok-4.3": return "Grok 4.3"
         case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
         case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
@@ -193,6 +194,9 @@ protocol ModelCatalogDataSource {
 /// Production data source backed by the app's real state.
 struct LiveModelCatalogDataSource: ModelCatalogDataSource {
     func hasAPIKey(_ provider: ModelProvider) -> Bool {
+        if provider == .grok {
+            return GrokCredentialResolver.hasCredentials()
+        }
         let keychainKey: String?
         switch provider {
         case .openai: keychainKey = KeychainManager.openAIAPIKey
@@ -257,7 +261,7 @@ struct LiveModelCatalogDataSource: ModelCatalogDataSource {
         case .anthropic:
             return defaults.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-5"
         case .grok:
-            return defaults.string(forKey: "SelectedGrokModel") ?? "grok-4.3"
+            return defaults.string(forKey: "SelectedGrokModel") ?? "grok-4.5"
         case .gemini:
             return defaults.string(forKey: "SelectedGeminiModel") ?? "gemini-3.5-flash"
         case .ollama:
@@ -721,10 +725,10 @@ enum IntentModelRouter {
             )
 
         case .grok:
-            guard let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey), !apiKey.isEmpty else {
-                throw AriIntentError.message("Please set your Grok API key in Ari's settings.")
+            guard let apiKey = GrokCredentialResolver.bearerTokenSync(), !apiKey.isEmpty else {
+                throw AriIntentError.message("Please sign in with SuperGrok or set your Grok API key in Ari's settings.")
             }
-            let chatModel = model.modelID.hasPrefix("grok-imagine-") ? "grok-4.3" : model.modelID
+            let chatModel = model.modelID.hasPrefix("grok-imagine-") ? ModelSelectionHelper.grokDefaultChatModel : model.modelID
             return try await client.makeGrokRequestStreaming(
                 prompt: prompt,
                 model: chatModel,
@@ -999,6 +1003,7 @@ enum AnthropicModelEnum: String, AppEnum {
 }
 
 enum GrokModelEnum: String, AppEnum {
+    case grok4_5 = "grok-4.5"
     case grok4_3 = "grok-4.3"
     case grok4_20_reasoning = "grok-4.20-0309-reasoning"
     case grok4_20_non_reasoning = "grok-4.20-0309-non-reasoning"
@@ -1007,6 +1012,7 @@ enum GrokModelEnum: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Grok Model")
     static var caseDisplayRepresentations: [GrokModelEnum: DisplayRepresentation] = [
+        .grok4_5: "Grok 4.5",
         .grok4_3: "Grok 4.3",
         .grok4_20_reasoning: "Grok 4.20 (Reasoning)",
         .grok4_20_non_reasoning: "Grok 4.20 (Non-Reasoning)",
@@ -1234,7 +1240,7 @@ struct AskAri: AppIntent {
             case .anthropic:
                 return make(.anthropic, anthropicModel?.rawValue ?? UserDefaults.standard.string(forKey: "SelectedAnthropicModel") ?? "claude-sonnet-4-6")
             case .grok:
-                return make(.grok, grokModel?.rawValue ?? UserDefaults.standard.string(forKey: "SelectedGrokModel") ?? "grok-4.3")
+                return make(.grok, grokModel?.rawValue ?? UserDefaults.standard.string(forKey: "SelectedGrokModel") ?? ModelSelectionHelper.grokDefaultChatModel)
             case .ollama:
                 let name = (ollamaModel?.isEmpty == false ? ollamaModel : nil)
                     ?? UserDefaults.standard.string(forKey: "SelectedOllamaModel") ?? "llama3.2"
@@ -1494,8 +1500,8 @@ enum IntentImagePipeline {
                 }
                 return ImageProviderResolution(provider: .openai, apiKey: apiKey, displayName: entity.displayName)
             case .grok:
-                guard let apiKey = key(KeychainManager.grokAPIKey) else {
-                    throw AriIntentError.message("Please set your Grok API key in Ari's settings.")
+                guard let apiKey = GrokCredentialResolver.bearerTokenSync(), !apiKey.isEmpty else {
+                    throw AriIntentError.message("Please sign in with SuperGrok or set your Grok API key in Ari's settings.")
                 }
                 return ImageProviderResolution(provider: .grok, apiKey: apiKey, displayName: entity.displayName)
             case .gemini:
@@ -1524,7 +1530,7 @@ enum IntentImagePipeline {
         if !editing, fortress.isProviderAllowed(.drawThings), drawThingsConfigured {
             return ImageProviderResolution(provider: .drawThings, apiKey: "local", displayName: "Draw Things")
         }
-        if fortress.isProviderAllowed(.grok), let apiKey = key(KeychainManager.grokAPIKey) {
+        if fortress.isProviderAllowed(.grok), let apiKey = GrokCredentialResolver.bearerTokenSync(), !apiKey.isEmpty {
             return ImageProviderResolution(provider: .grok, apiKey: apiKey, displayName: "Grok Imagine")
         }
         if fortress.isProviderAllowed(.openai), let apiKey = key(KeychainManager.openAIAPIKey) {
@@ -2136,7 +2142,7 @@ enum AriSettingsCatalog {
             id: "SelectedGrokModel",
             displayName: "Grok Model",
             kind: .choice(ModelSelectionHelper.grokModels),
-            defaultValue: "grok-4.3"
+            defaultValue: "grok-4.5"
         ),
         AriSettingDefinition(
             id: "SelectedGeminiModel",

@@ -41,10 +41,20 @@ struct MCPSettingsView: View {
                     Text("No MCP Servers")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
-                    Text("Add an MCP server to extend AI capabilities with external tools.")
+                    Text("Add an MCP server so the agent can control external apps (Xcode, browsers, issue trackers, …).")
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
+                    #if os(macOS)
+                    Button {
+                        addXcodePreset()
+                    } label: {
+                        Label("Connect Xcode MCP", systemImage: "hammer.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .padding(.top, 4)
+                    #endif
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 20)
@@ -103,6 +113,21 @@ struct MCPSettingsView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 6)
             }
+
+            #if os(macOS)
+            if !manager.servers.contains(where: { $0.name == "Xcode" && $0.transport == .stdio }) {
+                Divider()
+                Button {
+                    addXcodePreset()
+                } label: {
+                    Label("Add Xcode MCP", systemImage: "hammer")
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .padding(.horizontal)
+                .padding(.vertical, 6)
+            }
+            #endif
         }
         .sheet(isPresented: $showingAddServer) {
             MCPAddServerSheet { config in
@@ -116,6 +141,14 @@ struct MCPSettingsView: View {
             }
         }
     }
+
+    #if os(macOS)
+    private func addXcodePreset() {
+        let config = MCPServerConfig.xcodePreset()
+        manager.addServer(config)
+        Task { await manager.connect(to: config.id) }
+    }
+    #endif
 }
 
 // MARK: - Server Row
@@ -137,9 +170,16 @@ struct MCPServerRow: View {
                     .fontWeight(.medium)
 
                 HStack(spacing: 4) {
-                    Text(server.endpoint.host ?? server.endpoint.absoluteString)
+                    Text(server.transport.displayName)
+                        .font(.caption2)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Color.secondary.opacity(0.12))
+                        .cornerRadius(3)
+                    Text(server.connectionSummary)
                         .font(.caption2)
                         .foregroundColor(.secondary)
+                        .lineLimit(1)
 
                     if let client = manager.clients[server.id], client.state == .connected {
                         Text("(\(client.tools.count) tools)")
@@ -202,7 +242,20 @@ struct MCPAddServerSheet: View {
     @State private var name = ""
     @State private var endpoint = ""
     @State private var authToken = ""
+    @State private var transport: MCPTransport = .streamableHTTP
+    @State private var command = "/usr/bin/xcrun"
+    @State private var arguments = "mcpbridge"
     let onAdd: (MCPServerConfig) -> Void
+
+    private var canAdd: Bool {
+        guard !name.isEmpty else { return false }
+        switch transport {
+        case .streamableHTTP:
+            return !endpoint.isEmpty && URL(string: endpoint) != nil
+        case .stdio:
+            return !command.isEmpty
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -212,22 +265,53 @@ struct MCPAddServerSheet: View {
                         #if os(iOS)
                         .textInputAutocapitalization(.words)
                         #endif
-                    TextField("Endpoint URL", text: $endpoint)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
-                        #endif
+                    #if os(macOS)
+                    Picker("Transport", selection: $transport) {
+                        ForEach(MCPTransport.allCases) { t in
+                            Text(t.displayName).tag(t)
+                        }
+                    }
+                    #endif
+                    if transport == .streamableHTTP {
+                        TextField("Endpoint URL", text: $endpoint)
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            .keyboardType(.URL)
+                            #endif
+                    } else {
+                        TextField("Command", text: $command)
+                            .font(.system(.body, design: .monospaced))
+                        TextField("Arguments (space-separated)", text: $arguments)
+                            .font(.system(.body, design: .monospaced))
+                    }
                 }
 
-                Section("Authentication (Optional)") {
-                    SecureField("Bearer Token", text: $authToken)
+                if transport == .streamableHTTP {
+                    Section("Authentication (Optional)") {
+                        SecureField("Bearer Token", text: $authToken)
+                    }
                 }
 
                 Section {
-                    Text("MCP servers extend AI capabilities with external tools. The server must support Streamable HTTP transport.")
+                    Text(transport == .stdio
+                         ? "stdio launches a local MCP process (macOS). For Xcode: enable Intelligence → MCP in Xcode Settings, then use command `/usr/bin/xcrun` with args `mcpbridge`. The agent can then call Xcode tools (build, test, project structure) via mcp:… in a Code Session."
+                         : "HTTP MCP servers must support Streamable HTTP transport. Works on iOS and macOS.")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
+
+                #if os(macOS)
+                Section {
+                    Button {
+                        name = "Xcode"
+                        transport = .stdio
+                        command = "/usr/bin/xcrun"
+                        arguments = "mcpbridge"
+                    } label: {
+                        Label("Fill Xcode preset", systemImage: "hammer")
+                    }
+                }
+                #endif
             }
             .navigationTitle("Add MCP Server")
             #if os(iOS)
@@ -239,21 +323,37 @@ struct MCPAddServerSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
-                        guard let url = URL(string: endpoint), !name.isEmpty else { return }
-                        let config = MCPServerConfig(
-                            name: name,
-                            endpoint: url,
-                            authToken: authToken.isEmpty ? nil : authToken
-                        )
+                        let config: MCPServerConfig
+                        switch transport {
+                        case .streamableHTTP:
+                            guard let url = URL(string: endpoint) else { return }
+                            config = MCPServerConfig(
+                                name: name,
+                                endpoint: url,
+                                authToken: authToken.isEmpty ? nil : authToken,
+                                transport: .streamableHTTP
+                            )
+                        case .stdio:
+                            let args = arguments
+                                .split(whereSeparator: { $0.isWhitespace })
+                                .map(String.init)
+                            config = MCPServerConfig(
+                                name: name,
+                                endpoint: URL(string: "mcp://stdio/\(name.lowercased())")!,
+                                transport: .stdio,
+                                command: command,
+                                arguments: args
+                            )
+                        }
                         onAdd(config)
                         dismiss()
                     }
-                    .disabled(name.isEmpty || endpoint.isEmpty || URL(string: endpoint) == nil)
+                    .disabled(!canAdd)
                 }
             }
         }
         #if os(macOS)
-        .frame(width: 400, height: 300)
+        .frame(width: 440, height: 380)
         #endif
     }
 }
@@ -266,6 +366,9 @@ struct MCPEditServerSheet: View {
     @State private var endpoint: String
     @State private var authToken: String
     @State private var isEnabled: Bool
+    @State private var transport: MCPTransport
+    @State private var command: String
+    @State private var arguments: String
     let serverID: UUID
     let onSave: (MCPServerConfig) -> Void
 
@@ -276,6 +379,9 @@ struct MCPEditServerSheet: View {
         _endpoint = State(initialValue: server.endpoint.absoluteString)
         _authToken = State(initialValue: server.authToken ?? "")
         _isEnabled = State(initialValue: server.isEnabled)
+        _transport = State(initialValue: server.transport)
+        _command = State(initialValue: server.command ?? "")
+        _arguments = State(initialValue: (server.arguments ?? []).joined(separator: " "))
     }
 
     var body: some View {
@@ -283,15 +389,27 @@ struct MCPEditServerSheet: View {
             Form {
                 Section("Server Details") {
                     TextField("Name", text: $name)
-                    TextField("Endpoint URL", text: $endpoint)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        .keyboardType(.URL)
-                        #endif
+                    Text("Transport: \(transport.displayName)")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    if transport == .streamableHTTP {
+                        TextField("Endpoint URL", text: $endpoint)
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            .keyboardType(.URL)
+                            #endif
+                    } else {
+                        TextField("Command", text: $command)
+                            .font(.system(.body, design: .monospaced))
+                        TextField("Arguments", text: $arguments)
+                            .font(.system(.body, design: .monospaced))
+                    }
                 }
 
-                Section("Authentication") {
-                    SecureField("Bearer Token", text: $authToken)
+                if transport == .streamableHTTP {
+                    Section("Authentication") {
+                        SecureField("Bearer Token", text: $authToken)
+                    }
                 }
 
                 Section {
@@ -308,23 +426,41 @@ struct MCPEditServerSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard let url = URL(string: endpoint) else { return }
-                        let config = MCPServerConfig(
-                            id: serverID,
-                            name: name,
-                            endpoint: url,
-                            authToken: authToken.isEmpty ? nil : authToken,
-                            isEnabled: isEnabled
-                        )
+                        let config: MCPServerConfig
+                        switch transport {
+                        case .streamableHTTP:
+                            guard let url = URL(string: endpoint) else { return }
+                            config = MCPServerConfig(
+                                id: serverID,
+                                name: name,
+                                endpoint: url,
+                                authToken: authToken.isEmpty ? nil : authToken,
+                                isEnabled: isEnabled,
+                                transport: .streamableHTTP
+                            )
+                        case .stdio:
+                            let args = arguments
+                                .split(whereSeparator: { $0.isWhitespace })
+                                .map(String.init)
+                            config = MCPServerConfig(
+                                id: serverID,
+                                name: name,
+                                endpoint: URL(string: endpoint) ?? URL(string: "mcp://stdio/\(name.lowercased())")!,
+                                isEnabled: isEnabled,
+                                transport: .stdio,
+                                command: command,
+                                arguments: args
+                            )
+                        }
                         onSave(config)
                         dismiss()
                     }
-                    .disabled(name.isEmpty || endpoint.isEmpty)
+                    .disabled(name.isEmpty || (transport == .streamableHTTP && endpoint.isEmpty) || (transport == .stdio && command.isEmpty))
                 }
             }
         }
         #if os(macOS)
-        .frame(width: 400, height: 300)
+        .frame(width: 440, height: 340)
         #endif
     }
 }

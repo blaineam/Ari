@@ -1334,14 +1334,34 @@ struct CodeSessionContent: View {
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 12) {
-                BulletPoint(text: "read_file — Read contents of a file in the workspace")
-                BulletPoint(text: "write_file — Create or overwrite a file with new content")
-                BulletPoint(text: "edit_file — Make targeted search-and-replace edits in a file")
-                BulletPoint(text: "list_files — List files and directories in the workspace")
-                BulletPoint(text: "run_command — Execute shell commands in the workspace directory")
-                BulletPoint(text: "search_files — Regex search across workspace files with glob filtering")
-                BulletPoint(text: "diff_files — Compare two files or a file against new content")
+                BulletPoint(text: "read_file / write_file / edit_file / multiedit / patch — File ops in the workspace")
+                BulletPoint(text: "list_files / glob / search_files — Discover and search project files")
+                BulletPoint(text: "git_* — Status, diff, log, commit, push/pull via in-process libgit2 (iOS + macOS)")
+                BulletPoint(text: "run_command — Shell in the workspace (macOS; not available on iOS)")
+                BulletPoint(text: "browser_* / web_search / web_fetch — In-app browser and web tools")
+                BulletPoint(text: "task — Spawn a sub-agent (research or implement mode)")
+                BulletPoint(text: "worktree_list / worktree_diff / worktree_merge / worktree_prune — Agent worktree lifecycle")
             }
+
+            Divider()
+
+            Text("Subagents & Worktree Isolation")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Text("The parent agent can spawn focused sub-agents so large research or risky multi-file work stays isolated.")
+                .font(.body)
+
+            VStack(alignment: .leading, spacing: 12) {
+                BulletPoint(text: "task mode=research — Read-only helper on the shared workspace (auto-approved under Smart Auto)")
+                BulletPoint(text: "task mode=implement — Creates .ari/worktrees/<id> on branch ari/agent/<id>; edits never touch your main tree")
+                BulletPoint(text: "worktree_diff — Tree-to-tree patch of the agent branch vs HEAD (or another base)")
+                BulletPoint(text: "worktree_merge — Fast-forward or merge-commit the agent branch into main HEAD (always asks for approval)")
+                BulletPoint(text: "worktree_prune — Remove the worktree and delete ari/agent/* branches when safe")
+                BulletPoint(text: "Settings: prune worktrees on session deactivate; max concurrent implement agents (1–4)")
+            }
+
+            InfoBox(text: "Implement subagents never push or pull. Review with worktree_diff, merge with worktree_merge if you like the result, then prune.")
 
             Divider()
 
@@ -1353,13 +1373,12 @@ struct CodeSessionContent: View {
                 .font(.body)
 
             VStack(alignment: .leading, spacing: 12) {
-                BulletPoint(text: "Read operations (read_file, list_files, search_files, diff_files) can be auto-approved")
-                BulletPoint(text: "Write operations (write_file, edit_file) show a diff preview before execution")
-                BulletPoint(text: "Shell commands show the command for review before running")
-                BulletPoint(text: "You can approve or reject each tool call individually")
+                BulletPoint(text: "Read operations and research subagents can be auto-approved (Smart Auto)")
+                BulletPoint(text: "Writes, implement subagents, worktree_merge, and shell commands need approval")
+                BulletPoint(text: "You can approve or reject each tool call individually or enable Smart Auto mid-session")
             }
 
-            InfoBox(text: "Auto-approve settings are configurable. By default, read operations are auto-approved and workspace edits require manual approval. You can change these in the Code Session settings.")
+            InfoBox(text: "Auto-approve settings are configurable in Code Session. Smart Auto mirrors Claude-style safe auto-approval with hard blocks for destructive patterns.")
 
             Divider()
 
@@ -1372,6 +1391,7 @@ struct CodeSessionContent: View {
                 BulletPoint(text: "Add workspaces via the Code Session sheet or by dragging folders")
                 BulletPoint(text: "File paths are resolved relative to the appropriate workspace")
                 BulletPoint(text: "Workspaces persist with the conversation and restore on reopen")
+                BulletPoint(text: "Git and implement worktrees use the first (primary) workspace")
             }
 
             Divider()
@@ -1384,8 +1404,9 @@ struct CodeSessionContent: View {
                 BulletPoint(text: "All file access is sandboxed to the selected workspace folder(s)")
                 BulletPoint(text: "Path traversal attacks (../) are blocked — files outside the workspace are inaccessible")
                 BulletPoint(text: "Security-scoped bookmarks maintain folder access across app launches")
-                BulletPoint(text: "Dangerous shell commands always require manual approval")
-                BulletPoint(text: "Fully Mac App Store compliant — no special entitlements needed")
+                BulletPoint(text: "Implement agents only write under .ari/worktrees/ on a private branch")
+                BulletPoint(text: "Dangerous shell commands always require manual approval (macOS)")
+                BulletPoint(text: "iOS Code Session is native-tools-only — no shell or LSP")
             }
         }
     }
@@ -1653,8 +1674,8 @@ struct ModelsContent: View {
 
             ProviderSection(
                 name: "Grok (xAI)",
-                models: ["Grok 4", "Grok 4 Heavy", "Grok 4 Fast", "Grok Code Fast", "Grok 3", "Grok 3 Mini"],
-                description: "Fast, capable models from xAI with image generation"
+                models: ["Grok 4.5", "Grok 4.3", "Grok 4", "Grok Code Fast", "Grok Imagine"],
+                description: "SuperGrok sign-in or console API key"
             )
 
             ProviderSection(
@@ -1677,16 +1698,19 @@ struct ModelsContent: View {
 
             Divider()
 
-            Text("Configuring API Keys")
+            Text("Configuring API Keys & SuperGrok")
                 .font(.title2)
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 8) {
                 NumberedStep(number: 1, text: "Tap the gear icon and select 'API Settings'")
-                NumberedStep(number: 2, text: "Enter API keys for your preferred cloud providers")
-                NumberedStep(number: 3, text: "Configure Ollama base URL if running a local Ollama server")
-                NumberedStep(number: 4, text: "For local models, use 'Model Management' to download GGUF files")
+                NumberedStep(number: 2, text: "For Grok: Sign in with SuperGrok (device code) or Import Grok Build on Mac — or paste a console.x.ai API key")
+                NumberedStep(number: 3, text: "Enter API keys for other cloud providers as needed")
+                NumberedStep(number: 4, text: "Configure Ollama base URL if running a local Ollama server")
+                NumberedStep(number: 5, text: "For local models, use 'Model Management' to download GGUF files")
             }
+
+            InfoBox(text: "SuperGrok sign-in stores a session in iCloud Keychain and refreshes automatically. Console API keys remain as an optional fallback.")
 
             InfoBox(text: "Each conversation remembers its last used model. You can have different conversations using different models and providers simultaneously.")
 

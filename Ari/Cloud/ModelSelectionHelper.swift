@@ -30,12 +30,26 @@ struct ModelSelectionHelper {
         "grok-imagine-image-quality",
         "grok-imagine-video",
         "grok-imagine-video-1.5",
+        "grok-4.5",
         "grok-4.3",
         "grok-4.20-0309-reasoning",
         "grok-4.20-0309-non-reasoning",
         "grok-4.20-multi-agent-0309",
         "grok-build-0.1"
     ]
+
+    /// Chat/vision Grok models that accept image_url content (excludes Imagine media models).
+    static let grokVisionChatModels: Set<String> = [
+        "grok-4.5",
+        "grok-4.3",
+        "grok-4.20-0309-reasoning",
+        "grok-4.20-0309-non-reasoning",
+        "grok-4.20-multi-agent-0309",
+        "grok-build-0.1"
+    ]
+
+    /// Default chat model when a Grok image/video model is selected for a text turn.
+    static let grokDefaultChatModel = "grok-4.5"
 
     static let anthropicModels = [
         "claude-fable-5",
@@ -165,37 +179,23 @@ struct ModelSelectionHelper {
             }
             
         case .grok:
-            // Grok 4.20 Reasoning for complex reasoning and math tasks
-            if (analysis.isReasoning || analysis.isMath) && isComplex {
-                return "grok-4.20-0309-reasoning"
+            // Grok 4.5 is the flagship for coding, agentic tool use, and knowledge work.
+            // Keep 4.20 reasoning / multi-agent available for manual selection; auto-select
+            // prefers 4.5 for the workflows it was trained for.
+            if analysis.isCoding || analysis.isReasoning || analysis.isMath {
+                return "grok-4.5"
             }
-            // Grok 4.3 with reasoning for simpler reasoning
-            else if analysis.isReasoning || analysis.isMath {
-                return "grok-4.3"
+            // Grok 4.5 for research and analysis as well (agentic search + tool loops)
+            else if analysis.isResearch || analysis.isAnalysis {
+                return "grok-4.5"
             }
-            // Grok 4.20 Multi-Agent for agentic coding tasks
-            else if analysis.isCoding && isComplex {
-                return "grok-4.20-multi-agent-0309"
-            }
-            // Grok 4.3 for simpler coding
-            else if analysis.isCoding {
-                return "grok-4.3"
-            }
-            // Grok 4.3 for quick, straightforward tasks
+            // Quick chat still benefits from 4.5's lower hallucination rate
             else if analysis.isQuick {
-                return "grok-4.3"
+                return "grok-4.5"
             }
-            // Grok 4.20 for research and complex analysis
-            else if analysis.isResearch && isComplex {
-                return "grok-4.20-0309-reasoning"
-            }
-            // Grok 4.20 Non-Reasoning for general and creative tasks
-            else if analysis.isCreative || analysis.isAnalysis {
-                return "grok-4.20-0309-non-reasoning"
-            }
-            // Default to Grok 4.3
+            // Creative / general default
             else {
-                return "grok-4.3"
+                return "grok-4.5"
             }
             
         case .anthropic:
@@ -276,6 +276,7 @@ struct ModelSelectionHelper {
             case "grok-imagine-image-quality": return "Grok Imagine Image (Quality)"
             case "grok-imagine-video": return "Grok Imagine Video"
             case "grok-imagine-video-1.5": return "Grok Imagine Video 1.5"
+            case "grok-4.5": return "Grok 4.5"
             case "grok-4.3": return "Grok 4.3"
             case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
             case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"

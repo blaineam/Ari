@@ -3,6 +3,153 @@ Ari Changelog
 
 Unreleased
 --------------------
+Shell + Open Web reliability under App Sandbox.
+* SHELL: prefer Shell Helper (outside App Sandbox) for all commands; skip nested
+  seatbelt that broke even `echo hello`; auto-upgrade helper to v2 in place.
+* OPEN WEB: proper switch + ObservedObject so toggle state sticks; no page wipe on enable.
+* TERMINAL: live shell without nested seatbelt; clearer helper install tips.
+
+Interactive live shell + multi-agent + timeline restore.
+* TERMINAL: persistent interactive shell (▶ Start) keeps cd/env across commands;
+  seatbelt allows /dev/null redirects; history + Sandbox/Extended badges.
+* AGENTS: concurrent research (1–12) + implement (1–8) sliders; live Agents
+  strip in Activity while tasks run; setup walkthrough expanded.
+* DIFFS: Edit timeline Restore before-state; per-edit unified diffs.
+
+Session edit timeline + terminal upgrades.
+* DIFFS: Session Changes sheet has Edit timeline (per write/edit/patch with
+  GitHub-style before/after hunks) and Git working tree tabs.
+* VERSIONS: FileVersionStore records after-content for real unified diffs.
+* TERMINAL: command history (↑/↓), Sandbox/Extended mode badge, clearer
+  one-shot shell help; /dev/null already allowed.
+
+Code Session polish — SuperGrok-only, terminal, activity, multi-agent, diffs.
+* GROK: SuperGrok-only mode (never fall back to console API key).
+* TERMINAL: allow /dev/null and other safe device/tmp redirects; input field
+  labeled as one-shot zsh -c (not interactive TTY).
+* ACTIVITY: expandable tool rows with full output; Session diffs button opens
+  GitHub-style git working-tree view + session undo stack paths.
+* BROWSER: Open Web toggle on the chat sidebar (not only Code Session sheet).
+* SUBAGENTS: max implement agents 1–8 (was capped at 4/default stuck UX);
+  settings include a setup walkthrough for task research/implement.
+
+Code Session tool use — force tools, not just parse them.
+* TOOLS: if Code Session is active and Grok only says “I'll dig in…” with 0 tools,
+  Ari auto-nudges once so the model must call search_files/read_file/etc.
+* TOOLS: Grok SSE stream hardened (CRLF, flush trailing line, full message
+  tool_calls fallback); logs when tools were sent but none returned.
+* TOOLS: native system prompt forbids plan-only replies; plain JSON tools OK too.
+* TOOLS: parse unions all strategies; tool-last bare JSON; heal broken JSON.
+
+SuperGrok OAuth for Grok (not API-key-only).
+* GROK AUTH: sign in with SuperGrok / X Premium+ (device-code on Mac + iOS).
+* GROK AUTH: prefer SuperGrok session tokens over console API keys; auto-refresh;
+  optional console API key fallback still supported.
+* GROK AUTH: macOS can Import Grok Build or run `grok login`. Session in iCloud Keychain.
+* SETTINGS: Grok section shows SuperGrok status, sign-in, and API key fallback.
+
+iOS Code Session + subagents + git worktree isolation.
+* iOS: full agentic Code Session without a shell — models use native file/git/
+  browser tools only (mobile banner + filtered tool schemas; shell/LSP redirects).
+* CODE SESSION: task subagents — mode=research (read-only) or mode=implement
+  (isolated git worktree under .ari/worktrees/ on ari/agent/*). worktree_list /
+  worktree_diff (tree-to-tree) / worktree_merge (approval) / worktree_prune.
+* CODE SESSION: parallel read-only tool batches; Smart Auto for research;
+  implement + merge need approval. Subagents get restricted native tools
+  (Grok/OpenAI) and inherit the parent conversation model when set.
+* SHELL HELPER: fixed Extended-mode helper so multi-word commands actually run
+  (v2 script uses zsh -c). Old installs prompt “Update Shell Helper”.
+
+Office docs, image editing & light computer handoff (sandbox-safe).
+* DOCS: document_read / document_create for PDF, DOCX, XLSX, PPTX, RTF, text
+  entirely on-device in the workspace.
+* IMAGES: image_info / resize / convert / adjust via Core Image (workspace files).
+* COMPUTER: app_open + reveal_in_finder (macOS) open files in Preview/Pages/etc.
+  Full GUI remote-control of arbitrary apps remains blocked by App Sandbox;
+  use MCP (Xcode, etc.) for real app automation.
+
+Local Sandbox for Code Sessions — on-device isolation, no extra infrastructure.
+* SANDBOX: default mode is Local Sandbox. Agent file/git work stays inside the
+  user-selected workspace; shell runs under macOS seatbelt (sandbox-exec) when
+  available so writes outside the workspace are denied by the OS. No cloud
+  sandbox, no remote runner, no required helper install.
+* SANDBOX: Extended mode optionally enables the Shell Helper for full host CLIs.
+  Static checks block obvious redirects/copies to absolute paths outside the
+  workspace. Built-in tools (files, git_*, LSP, browser, Xcode MCP) preferred.
+
+MCP apps (Xcode and friends) — agent can drive external tools automatically.
+* MCP: stdio transport on macOS (in addition to Streamable HTTP). Connect
+  Xcode via one-click “Connect Xcode MCP” (`xcrun mcpbridge`) after enabling
+  MCP in Xcode → Settings → Intelligence. Discovered tools show up as mcp:*
+  in Code Sessions so the model can build, test, and inspect the project.
+* MCP: add sheet supports HTTP and stdio; presets and connection summary in
+  the server list.
+
+Cross-session memory — durable facts across conversations and restarts.
+* MEMORY: global + per-workspace notes the agent (or you) can save with
+  memory_add / memory_list / memory_search / memory_update / memory_delete.
+  Injected into Code Session prompts and optionally into normal chat.
+  Stored locally in Application Support (not secrets). Manage or clear in
+  Code Session settings.
+
+Live Terminal sidebar — watch and run shell commands in real time.
+* TERMINAL: new Code Session sidebar panel streams stdout/stderr as agent
+  `run_command` runs (and for commands you type yourself). Auto-opens when
+  shell activity starts. Stop cancels sandboxed processes; Clear / Copy
+  transcript supported.
+* TERMINAL: user input bar runs workspace shell commands with the same
+  hard-block safety (no catastrophic rm -rf /), while agent commands still
+  go through Smart Auto / approvals.
+
+Full in-app browser control for every Code Session model (not just Grok).
+* BROWSER: every model in an active Code Session gets the full browser tool
+  surface — open, wait, scroll, info, back/forward, screenshot, page text,
+  click, type, select, eval — plus Open Web for public HTTPS when enabled.
+* BROWSER: new tools browser_info, browser_scroll, browser_wait, browser_back,
+  browser_forward, browser_select. System prompt tells all models the live
+  Open Web status and a recommended drive-the-browser flow.
+* BROWSER: batch may include browser_get_page_text, browser_info,
+  browser_console_logs, and browser_screenshot with other reads.
+
+Open Web for the in-app browser — control public HTTPS sites safely with Smart Auto.
+* BROWSER: optional Open Web toggle (off by default). When on, the in-app
+  browser can load public HTTPS websites — not just localhost and package
+  CDNs. Private/LAN hosts stay blocked (SSRF protection); non-HTTPS public
+  URLs stay blocked; attachment downloads are refused; session data is
+  non-persistent and cleared when Open Web is turned off.
+* BROWSER + SMART AUTO: browser_open to public HTTPS auto-approves when Open
+  Web is on; browser_click / browser_type / browser_eval still always ask so
+  the agent cannot silently submit forms or run page scripts.
+
+Smart Auto Mode for Code Session — Claude-style safety-checked auto-approve.
+* CODE SESSION: new Auto Mode control (Off / Smart Auto / Full Auto). Smart
+  Auto runs a safety verifier on every tool call and only auto-approves when
+  the action is classified as safe (workspace-confined edits, reads, local
+  git, safe builds/tests, sandboxed browser reads). Force-push, sudo, rm,
+  network installs, browser scripts, credential paths, and MCP always ask.
+* CODE SESSION: Full Auto also allows whitelisted shell binaries and non-force
+  git push/pull; hard-blocked destructive patterns still never auto-run.
+* CODE SESSION: pending approval cards show the verifier's reason so you know
+  why something was held back.
+
+Grok 4.5 support with full native agentic tool use in Code Session —
+use Ari's GUI as effectively as Grok Build CLI when Grok 4.5 is selected.
+* GROK: added Grok 4.5 (model id grok-4.5) as the default Grok chat model
+  and auto-select target for coding, reasoning, research, and general chat.
+* GROK: when a Code Session is active, Ari now sends OpenAI-compatible
+  native tool schemas to Grok (and OpenAI) so function calling drives the
+  agent loop instead of prompt-scraped JSON alone. Prompted tool JSON still
+  works for every other model.
+* CODE SESSION: parallel read-only tool calls are accepted (up to 8), so
+  agents can gather context efficiently; mutating tools stay one-per-step
+  for safe approval. History window for native tool sessions expanded from
+  20 to 100 turns.
+* CODE SESSION: native-mode system prompt is compact (workspace + rules)
+  because tools ship via the API; other models keep the full prompted
+  catalog. OpenCode-style single-call enforcement no longer blocks
+  legitimate multi-read agentic workflows for any model.
+* GROK: vision allow-list includes Grok 4.5; cost estimates updated.
+
 Image attachments now work with Apple Intelligence, handled entirely
 on-device.
 * APPLE INTELLIGENCE: you can now attach images when the Apple Intelligence

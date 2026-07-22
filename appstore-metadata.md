@@ -11,33 +11,33 @@ Private & Offline AI Assistant
 ## description
 Introducing Ari - Your Easy-to-Use AI Assistant!
 
-Meet Ari, your personal AI assistant, right on your device! Similar to ChatGPT-5 and other popular AI assistants, Ari operates entirely offline, meaning no need for an internet connection. 
+Meet Ari, your personal AI assistant, right on your device! Similar to ChatGPT-5 and other popular AI assistants, Ari operates entirely offline, meaning no need for an internet connection.
 
 Your privacy is our priority – Ari doesn't collect any of your personal data.
 
 Start Ari anywhere with Siri and App Intents — just say "Ask Ari," speak your question, and hear the answer back.
 
-Power users get a full Shortcuts action catalog: Ask Ari with any available model (Apple Intelligence, downloaded local models, or your configured cloud providers), start conversations, generate and edit images, analyze PDFs and documents, speak responses aloud, read and change Ari's settings, queue code-session tasks on your Mac, and dispatch prompts to other devices — all chainable in the Shortcuts app.
+Power users get a full Shortcuts catalog: Ask Ari with any model (Apple Intelligence, local, or cloud), start chats, generate and edit images, analyze PDFs, speak replies, change settings, queue Code Session tasks on Mac, and dispatch prompts to other devices — all chainable in Shortcuts.
 
-Ari is on your wrist too: the included Apple Watch app remote-controls Ari on your iPhone. Dictate a question from the "Ask Ari" complication or Smart Stack widget, watch the answer stream in, have it spoken aloud, and hand long answers off to your iPhone. Questions queue automatically when your iPhone is out of reach, and private conversations are never accessible from the watch.
+Ari is on your wrist too: the Apple Watch app remote-controls Ari on iPhone. Dictate from the "Ask Ari" complication or Smart Stack, watch answers stream in, hear them spoken, and hand long replies to iPhone. Questions queue when the phone is away; private chats stay off the watch.
 
-Your conversations show up in system Spotlight too — including by what's IN their images. Ari can read the text and recognize the objects in chat pictures entirely on-device so you can search for "that screenshot with the receipt". Private conversations and their media are never indexed. And with Sensitive Content Warning enabled in iOS Settings, Ari blurs flagged images behind a "Show Anyway" interstitial before they're ever displayed (verified adults can opt out).
+Conversations show up in Spotlight — including by what's in their images. Ari reads text and objects in chat pictures on-device so you can search for "that screenshot with the receipt". Private media is never indexed. With Sensitive Content Warning on, flagged images blur behind "Show Anyway" (verified adults can opt out).
 
-More to love: built-in Text-to-Speech (your device voice or the premium Ava voice); long-press any message to copy it or to retry a prompt — even across models; code syntax highlighting with one-tap code-block copy; and a Previous Chats menu that syncs your history across your Apple devices via iCloud.
+More to love: Text-to-Speech (device voice or Ava); long-press to copy or retry across models; syntax highlighting with one-tap code copy; Previous Chats synced via iCloud.
 
-On devices with Apple Intelligence (iOS 26 / macOS 26), Ari chats using Apple's on-device foundation model by default — fully private, no API key, and no internet connection required. You can attach images too: Apple's on-device model can't see pictures directly, so Ari reads each one on-device with the Vision framework — text, tables, lists, barcodes and subject matter — and describes it to the model, without anything leaving your device. Prefer full image understanding? Pick any vision model from the menu.
+On Apple Intelligence (iOS 26 / macOS 26), Ari uses the on-device foundation model by default — private, no API key, no network. Attach images: the model can't see pixels directly, so Ari describes them on-device with the Vision framework (text, tables, barcodes, subjects). Prefer full vision models? Pick one from the menu.
 
-You can download and run on-device models with a tap. On first launch Ari offers to download Google's Gemma 4 vision model — and automatically picks the version that best fits your device — so you can send photos and images to a fully offline assistant. There are more tested models with simple download buttons, or you can paste a URL to a specific model you want to use.
+Download on-device models with a tap. First launch can install Google's Gemma 4 vision model sized to your device. Or paste a model URL. Self-host with Ollama, or generate images with DrawThings over gRPC.
 
-Ari can even interact with self hosted models from Ollama running on your Mac or Generate Images with DrawThings over gRPC.
+Cloud providers with your own keys: OpenAI (GPT-5 family and GPT Image), xAI Grok (4.5 plus Grok Imagine), Anthropic Claude, Google Gemini (plus Imagen and Veo), and AWS Bedrock. Image-capable models accept photos; import text and source files. Cloud use reminds you each provider's privacy policy applies.
 
-Beyond on-device and self-hosted models, Ari also connects to leading cloud models using your own API keys: OpenAI (GPT-5 family and GPT Image), xAI Grok (4.x plus Grok Imagine image and video), Anthropic Claude (Opus, Sonnet and Haiku 4.x), Google Gemini (3.x plus Imagen and Veo), and AWS Bedrock. Image-capable cloud models accept photos for multimodal prompts, and you can import text and source-code files for analysis. Whenever you use a cloud model, Ari reminds you that data sent to a provider is subject to that provider's privacy policy and terms.
+On Mac, open a Code Session on a project folder with Grok for agentic tools — read, edit, search, git, shell, browser, web, and MCP — so Ari's GUI agent matches a terminal coding agent.
 
-Note: Because Ari now syncs via iCloud, to ensure your conversations remain privately yours and fully encrypted, Please ensure you enable Advanced Data Protection in your Device's iCloud settings. Failure to enable this feature simply means your conversations with Ari are not fully encrypted but still are only accessible to those who have access to your iCloud account.
+Note: For strongest privacy with iCloud sync, enable Advanced Data Protection. Without it, conversations stay limited to your iCloud account but are not fully end-to-end encrypted.
 
-Optionally powered by Google's open-source Gemma 4 models (via HuggingFace) for fully on-device chat and image understanding — downloaded on demand and sized to your device.
+Optionally powered by Gemma 4 (HuggingFace) for offline chat and image understanding.
 
-Download Ari now and experience the simplicity and efficiency of having an AI assistant at your fingertips!
+Download Ari and keep your AI assistant at your fingertips!
 
 ## keywords
 GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, api, private llm
@@ -46,9 +46,11 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-OpenAI's new GPT-5.6 models are here. Pick GPT-5.6 Sol (flagship), Terra (balanced), or Luna (fast and cost-efficient) in the model picker and in Shortcuts — and when Ari auto-selects a model for you, complex reasoning, coding, and research now go to Sol while everyday chat uses Terra.
+SuperGrok sign-in for Grok models — use your SuperGrok / X Premium+ subscription instead of (or alongside) a console API key. Prefer SuperGrok-only billing when you want, with automatic session refresh via iCloud Keychain.
 
-Fixed: animated images (GIF, APNG, WebP) streamed from a personal media server with a self-signed certificate no longer show a black screen in the full-screen viewer.
+Code Session tooling is much more reliable: Grok tool calls are parsed and forced when needed, shell commands work better under App Sandbox (Shell Helper setup), and the Mac sidebar now tabs Browser, Terminal, and Activity so they don’t all fight for space. Open multiple browser tabs and terminal sessions side by side. Session diffs, expandable activity rows, and multi-agent task settings round out the agent workflow.
+
+Also in this release: image attachments with Apple Intelligence via on-device Vision; Grok 4.5 agentic coding; Local Inference API; OpenAI GPT-5.6; and animated-image fixes.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
