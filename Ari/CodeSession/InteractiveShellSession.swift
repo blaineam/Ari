@@ -230,6 +230,7 @@ final class InteractiveShellSession: ObservableObject {
 
 #else
 
+// iOS: no process spawning. Surface matches macOS so multi-session sidebar models compile.
 @MainActor
 final class InteractiveShellSession: ObservableObject {
     static let shared = InteractiveShellSession()
@@ -237,7 +238,9 @@ final class InteractiveShellSession: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var lastExitCode: Int32 = 0
     @Published private(set) var cwdDisplay: String = ""
-    func start(workspace: URL, useSeatbelt: Bool) throws {}
+    /// Present for API parity with macOS multi-session terminals (unused on iOS).
+    weak var boundConsole: TerminalConsole?
+    func start(workspace: URL, useSeatbelt: Bool = false) throws {}
     func stop() {}
     @discardableResult func run(_ command: String) async -> Int32 { -1 }
 }

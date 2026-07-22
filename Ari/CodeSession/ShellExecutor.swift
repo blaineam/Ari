@@ -1055,6 +1055,9 @@ class ShellExecutor {
     static let helperVersionMarker = "Ari Shell Helper v2"
     static var isHelperInstalled: Bool { false }
     static var helperNeedsUpgrade: Bool { false }
+    /// Present on macOS for Application Scripts / NSUserUnixTask; always nil on iOS.
+    static var applicationScriptsDirectory: URL? { nil }
+    static var helperScriptURL: URL? { nil }
     static func installHelper() async throws {
         throw ShellNotAvailableError(toolName: "install_helper")
     }
@@ -1090,6 +1093,70 @@ class ShellExecutor {
         onOutput: OutputHandler? = nil
     ) async throws -> CommandResult {
         throw ShellNotAvailableError(toolName: command)
+    }
+}
+
+// MARK: - TerminalConsole iOS stub
+//
+// Shared CodeSession sidebar models reference TerminalConsole. On iOS there is
+// no live shell UI; this stub keeps the type graph compiling.
+
+@MainActor
+final class TerminalConsole: ObservableObject {
+    static let shared = TerminalConsole(isShared: true)
+
+    enum LineKind {
+        case command, stdout, stderr, system
+    }
+
+    struct Line: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+        let kind: LineKind
+        let timestamp = Date()
+        init(text: String, kind: LineKind) {
+            self.text = text
+            self.kind = kind
+        }
+    }
+
+    @Published private(set) var lines: [Line] = []
+    @Published private(set) var isRunning: Bool = false
+    @Published private(set) var currentCommand: String?
+    @Published var workingDirectoryDisplay: String = ""
+    @Published var draftInput: String = ""
+    @Published private(set) var commandHistory: [String] = []
+    var historyBrowseIndex: Int?
+    let sessionID: UUID
+    static let activityNotification = Notification.Name("ariTerminalActivity")
+
+    convenience init() { self.init(isShared: false) }
+
+    init(isShared: Bool) {
+        self.sessionID = isShared
+            ? UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+            : UUID()
+    }
+
+    func clear() { lines.removeAll() }
+    func rememberUserCommand(_ command: String) {}
+    func historyStep(_ direction: Int) -> String { draftInput }
+    var plainTextTranscript: String { "" }
+    func beginCommand(_ command: String, cwd: String, executor: ShellExecutor?) {
+        isRunning = true
+        currentCommand = command
+    }
+    func appendStream(_ chunk: String, isStderr: Bool) {}
+    func appendSystem(_ text: String) {
+        lines.append(Line(text: text, kind: .system))
+    }
+    func finishCommand(exitCode: Int32, duration: TimeInterval) {
+        isRunning = false
+        currentCommand = nil
+    }
+    func cancelRunning() {
+        isRunning = false
+        currentCommand = nil
     }
 }
 
