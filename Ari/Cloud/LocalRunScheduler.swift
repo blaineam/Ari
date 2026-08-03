@@ -279,7 +279,11 @@ final class LocalRunScheduler: ObservableObject {
         // Conversations with nothing queued drop out of the cycle so they don't
         // hold a place they aren't using.
         let waiting = Set(state.waiters.map(\.conversationID))
-        state.rotation.removeAll { !waiting.contains($0) && state.remaining[$0] == nil }
+        // Keep conversations that have declared pending work, even if nothing is
+        // parked right now — the dispatch queue submits its next item a moment
+        // after the previous one finishes, and dropping it from the cycle in
+        // that gap is what let local batches monopolise the backend.
+        state.rotation.removeAll { !waiting.contains($0) && (state.remaining[$0] ?? 0) == 0 }
 
         guard !state.waiters.isEmpty else {
             states[provider] = state

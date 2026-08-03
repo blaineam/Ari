@@ -9020,6 +9020,24 @@ struct ChatView: View {
         // rotation alongside local batches.
         // Note: executeQuery(message:) appends the user message to the conversation internally
         // Pass image data from QueuedPrompt if present (for vision-capable model dispatch)
+        // Tell the scheduler this conversation has queued work waiting.
+        //
+        // Local template/repeat loops call declareRemaining; the dispatch queue
+        // never did. The rotation's yield rule only defers to conversations
+        // that have *declared* pending work, so a local batch saw no reason to
+        // yield and re-took the slot the instant it freed — before the dispatch
+        // processor had submitted its next item. The dispatched conversation
+        // therefore never got a turn until every local batch had drained.
+        let pendingForConversation = dispatchProcessor.queueItems.filter {
+            $0.conversationID == conversationID
+                && ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
+        }.count
+        LocalRunScheduler.shared.declareRemaining(
+            provider: overrideProvider ?? chatModel.current?.selectedProvider ?? .local,
+            conversationID: conversationID,
+            count: max(1, pendingForConversation)
+        )
+
         executeQuery(
             message: queuedPrompt.prompt,
             overrideProvider: overrideProvider,
@@ -11144,6 +11162,7 @@ struct ChatView: View {
 
                 // Execute this permutation and wait for it to actually finish,
                 // however long it spends queued behind other conversations.
+                        convoStoreLog.notice("BATCH-SUBMIT conv=\(targetConversation.id.uuidString.prefix(8), privacy: .public) item=\(index + 1, privacy: .public)")
                 print("📤 Submitting permutation \(index + 1) with conversation's model settings")
                 let ranPermutation = await runBatchPrompt(
                     permutation,
@@ -13689,7 +13708,12 @@ struct ChatView: View {
         // exactly that — granted the slot, then refusing its own next prompt
         // every 0.7s. Waiting here is the difference between a queue and a spin.
         var waited: TimeInterval = 0
+        var loggedWait = false
         while await MainActor.run(body: { conversationsLoading.contains(conversationID) }) {
+            if !loggedWait {
+                loggedWait = true
+                convoStoreLog.notice("BATCH-WAIT conv=\(conversationID.uuidString.prefix(8), privacy: .public) — busy, holding submit")
+            }
             if Task.isCancelled { return false }
             try? await Task.sleep(nanoseconds: 250_000_000)
             waited += 0.25
@@ -13719,6 +13743,7 @@ struct ChatView: View {
                 }
             }
             if started { return true }
+            convoStoreLog.notice("BATCH-REFUSED conv=\(conversationID.uuidString.prefix(8), privacy: .public) attempt=\(attempt, privacy: .public)/4")
             print("⏳ Prompt was refused (attempt \(attempt)/4) — retrying shortly")
             try? await Task.sleep(nanoseconds: 700_000_000)
         }
