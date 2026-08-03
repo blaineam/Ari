@@ -974,6 +974,35 @@ struct APISettingsViewiOS: View {
 
                 Section(header:
                     HStack {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .foregroundColor(.blue)
+                        Text("Direct Device Link")
+                            .font(.headline)
+                    }
+                ) {
+                    Toggle(isOn: Binding(
+                        get: {
+                            UserDefaults.standard.object(forKey: LANPeerTransport.enabledDefaultsKey) == nil
+                                || UserDefaults.standard.bool(forKey: LANPeerTransport.enabledDefaultsKey)
+                        },
+                        set: { enabled in
+                            UserDefaults.standard.set(enabled, forKey: LANPeerTransport.enabledDefaultsKey)
+                            if enabled {
+                                LANPeerTransport.shared.start()
+                            } else {
+                                LANPeerTransport.shared.stop()
+                            }
+                        }
+                    )) {
+                        Text("Connect directly over the local network")
+                    }
+                    Text("On the same Wi-Fi, remote dispatch reaches your other devices directly instead of routing through iCloud — responses stream in milliseconds rather than seconds. Encrypted with a key only your own devices hold.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Section(header:
+                    HStack {
                         Image(systemName: "lock.shield.fill")
                             .foregroundColor(.gray)
                         Text("Privacy & Security")
@@ -1287,6 +1316,7 @@ struct APISettingsViewMacOS: View {
                     drawThingsSection
                     passphraseManagementSection
                     localInferenceAPISection
+                    directDeviceLinkSection
                     privacyNotice
                 }
                 .padding(20)
@@ -1939,6 +1969,44 @@ struct APISettingsViewMacOS: View {
                 .foregroundColor(.secondary)
 
             LocalInferenceAPISettingsSection()
+        }
+        .padding()
+        .background(Color.gray.opacity(0.1))
+        .cornerRadius(10)
+    }
+
+    // MARK: - Direct Device Link Section
+    private var directDeviceLinkSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .foregroundColor(.blue)
+                    .font(.title3)
+                Text("Direct Device Link")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Text("When your devices are on the same Wi-Fi, remote dispatch talks to them directly instead of routing through iCloud — responses stream in milliseconds rather than seconds. Connections are encrypted with a key only your own devices hold. Turn this off to use iCloud exclusively.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            Toggle(isOn: Binding(
+                get: {
+                    UserDefaults.standard.object(forKey: LANPeerTransport.enabledDefaultsKey) == nil
+                        || UserDefaults.standard.bool(forKey: LANPeerTransport.enabledDefaultsKey)
+                },
+                set: { enabled in
+                    UserDefaults.standard.set(enabled, forKey: LANPeerTransport.enabledDefaultsKey)
+                    if enabled {
+                        LANPeerTransport.shared.start()
+                    } else {
+                        LANPeerTransport.shared.stop()
+                    }
+                }
+            )) {
+                Text("Connect directly over the local network")
+            }
         }
         .padding()
         .background(Color.gray.opacity(0.1))

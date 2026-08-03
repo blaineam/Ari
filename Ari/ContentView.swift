@@ -395,6 +395,14 @@ struct ContentView: View {
                     // We'll recreate it when app becomes active again
                 }
             case .active:
+                // Re-check the LAN transport's shared key and (re)start it.
+                //
+                // Two devices launching for the first time can both mint a key
+                // before iCloud Keychain converges; the loser adopts the winner's
+                // on the next foreground rather than staying mutually unreachable.
+                // Also covers the case where the keychain was locked at launch.
+                LANPeerTransport.shared.refreshKey()
+
                 // Skip everything while a biometric/password dialog is on screen.
                 // macOS cycles .inactive → .active when system dialogs appear;
                 // acting on that cycle would clear the blur or start duplicate auth.

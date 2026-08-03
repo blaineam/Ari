@@ -46,6 +46,9 @@
 		0D79B6B02F57A4A80025051D /* DeviceInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A52F57A4A80025051D /* DeviceInfo.swift */; };
 		0D79B6B12F57A4A80025051D /* WorkspaceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A12F57A4A80025051D /* WorkspaceManager.swift */; };
 		0D79B6B22F57A4A80025051D /* AriHelpersRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A32F57A4A80025051D /* AriHelpersRegistry.swift */; };
+		0DAB20002FE0000000000002 /* AssistantStreamSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10002FE0000000000001 /* AssistantStreamSync.swift */; };
+		0DAB20012FE0000000000002 /* LANPeerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10012FE0000000000001 /* LANPeerTransport.swift */; };
+		0DAB20022FE0000000000002 /* UbiquitousDirectoryWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */; };
 		0D79B6B32F57A4A80025051D /* DevicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A72F57A4A80025051D /* DevicePickerView.swift */; };
 		0D79B6B42F57A4A80025051D /* DevicePickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A62F57A4A80025051D /* DevicePickerSheet.swift */; };
 		0D79B6B52F57A4A80025051D /* CodeSessionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B69D2F57A4A80025051D /* CodeSessionManager.swift */; };
@@ -135,6 +138,9 @@
 		0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA042F5CB00100000004 /* NotificationManager.swift */; };
 		0DFFAA032FD006BE00286A0D /* WorkspaceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A12F57A4A80025051D /* WorkspaceManager.swift */; };
 		0DFFAA042FD006BE00286A0D /* AriHelpersRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A32F57A4A80025051D /* AriHelpersRegistry.swift */; };
+		0DAB30002FE0000000000003 /* AssistantStreamSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10002FE0000000000001 /* AssistantStreamSync.swift */; };
+		0DAB30012FE0000000000003 /* LANPeerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10012FE0000000000001 /* LANPeerTransport.swift */; };
+		0DAB30022FE0000000000003 /* UbiquitousDirectoryWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */; };
 		0DFFAA052F5CB00100000005 /* LSPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA062F5CB00100000006 /* LSPManager.swift */; };
 		0DFFAA052FD006BE00286A0D /* CloudKitSignalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */; };
 		0DFFAA062FD006BE00286A0D /* iCloudRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60001AAAA0002 /* iCloudRetry.swift */; };
@@ -396,6 +402,9 @@
 		0D79B6A02F57A4A80025051D /* ToolCallParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolCallParser.swift; sourceTree = "<group>"; };
 		0D79B6A12F57A4A80025051D /* WorkspaceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceManager.swift; sourceTree = "<group>"; };
 		0D79B6A32F57A4A80025051D /* AriHelpersRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriHelpersRegistry.swift; sourceTree = "<group>"; };
+		0DAB10002FE0000000000001 /* AssistantStreamSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantStreamSync.swift; sourceTree = "<group>"; };
+		0DAB10012FE0000000000001 /* LANPeerTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANPeerTransport.swift; sourceTree = "<group>"; };
+		0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbiquitousDirectoryWatcher.swift; sourceTree = "<group>"; };
 		0D79B6A42F57A4A80025051D /* DeviceIdentification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceIdentification.swift; sourceTree = "<group>"; };
 		0D79B6A52F57A4A80025051D /* DeviceInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceInfo.swift; sourceTree = "<group>"; };
 		0D79B6A62F57A4A80025051D /* DevicePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicePickerSheet.swift; sourceTree = "<group>"; };
@@ -791,6 +800,9 @@
 			isa = PBXGroup;
 			children = (
 				0D79B6A32F57A4A80025051D /* AriHelpersRegistry.swift */,
+				0DAB10002FE0000000000001 /* AssistantStreamSync.swift */,
+				0DAB10012FE0000000000001 /* LANPeerTransport.swift */,
+				0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */,
 				6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */,
 				0D79B6A42F57A4A80025051D /* DeviceIdentification.swift */,
 				0D79B6A52F57A4A80025051D /* DeviceInfo.swift */,
@@ -1188,6 +1200,9 @@
 				0D79B6B02F57A4A80025051D /* DeviceInfo.swift in Sources */,
 				0D79B6B12F57A4A80025051D /* WorkspaceManager.swift in Sources */,
 				0D79B6B22F57A4A80025051D /* AriHelpersRegistry.swift in Sources */,
+				0DAB20002FE0000000000002 /* AssistantStreamSync.swift in Sources */,
+				0DAB20012FE0000000000002 /* LANPeerTransport.swift in Sources */,
+				0DAB20022FE0000000000002 /* UbiquitousDirectoryWatcher.swift in Sources */,
 				B9CB4D44816B9BB342103251 /* CloudKitSignalService.swift in Sources */,
 				A1B2C3D4E5F60001AAAA0001 /* iCloudRetry.swift in Sources */,
 				0D79B6B32F57A4A80025051D /* DevicePickerView.swift in Sources */,
@@ -1309,6 +1324,9 @@
 				0DFFAA022FD006BE00286A0D /* DeviceInfo.swift in Sources */,
 				0DFFAA032FD006BE00286A0D /* WorkspaceManager.swift in Sources */,
 				0DFFAA042FD006BE00286A0D /* AriHelpersRegistry.swift in Sources */,
+				0DAB30002FE0000000000003 /* AssistantStreamSync.swift in Sources */,
+				0DAB30012FE0000000000003 /* LANPeerTransport.swift in Sources */,
+				0DAB30022FE0000000000003 /* UbiquitousDirectoryWatcher.swift in Sources */,
 				0DFFAA052FD006BE00286A0D /* CloudKitSignalService.swift in Sources */,
 				0DFFAA062FD006BE00286A0D /* iCloudRetry.swift in Sources */,
 				0DFFAA072FD006BE00286A0D /* DevicePickerView.swift in Sources */,
@@ -1558,7 +1576,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1607,7 +1625,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1639,7 +1657,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1688,7 +1706,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -1778,7 +1796,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -1827,7 +1845,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -2003,7 +2021,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2052,7 +2070,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -2085,7 +2103,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2134,7 +2152,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -2167,7 +2185,7 @@
 				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = "Ari/Ari-macOS.entitlements";
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Ari/Preview Content\"";
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
@@ -2216,7 +2234,7 @@
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -2244,7 +2262,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -2255,7 +2273,7 @@
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -2273,7 +2291,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -2284,7 +2302,7 @@
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -2302,7 +2320,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = Ari;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -2313,7 +2331,7 @@
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.blaineam.Ari;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = watchos;
@@ -2330,14 +2348,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriWatchWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Ask Ari";
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -2354,14 +2372,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriWatchWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Ask Ari";
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;
@@ -2378,14 +2396,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 600;
+				CURRENT_PROJECT_VERSION = 601;
 				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = AriWatchWidget/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Ask Ari";
 				LM_SKIP_METADATA_EXTRACTION = YES;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks @executable_path/../../Frameworks";
-				MARKETING_VERSION = 5.8.3;
+				MARKETING_VERSION = 5.9.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.watchkitapp.AriWatchWidget;
 				PRODUCT_NAME = AriWatchWidgetExtension;
 				SDKROOT = watchos;

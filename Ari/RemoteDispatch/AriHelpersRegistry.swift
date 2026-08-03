@@ -24,6 +24,7 @@ class AriHelpersRegistry: ObservableObject {
     private let heartbeatExtension = ".json"
     private var heartbeatTimer: Timer?
     private var refreshTimer: Timer?
+    private var directoryWatcher: UbiquitousDirectoryWatcher?
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
@@ -58,6 +59,17 @@ class AriHelpersRegistry: ObservableObject {
             }
         }
 
+        // Be told about a new device rather than waiting for the next 10s tick
+        // to enumerate a directory the sync daemon may not have refreshed.
+        if let directory = heartbeatDirectory() {
+            let watcher = UbiquitousDirectoryWatcher(directory: directory, filePattern: "\(heartbeatPrefix)*")
+            watcher.onChange = { [weak self] in
+                Task { @MainActor in await self?.refreshRegistry() }
+            }
+            watcher.start()
+            directoryWatcher = watcher
+        }
+
         print("📡 AriHelpersRegistry started (per-device heartbeat files)")
     }
 
@@ -66,6 +78,8 @@ class AriHelpersRegistry: ObservableObject {
         heartbeatTimer = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
+        directoryWatcher?.stop()
+        directoryWatcher = nil
         isRunning = false
         print("📡 AriHelpersRegistry stopped")
     }
@@ -205,6 +219,7 @@ class AriHelpersRegistry: ObservableObject {
             // Signal other devices via CloudKit push with embedded payload for instant discovery
             // (receivers get device info directly from the signal without waiting for iCloud Drive file sync)
             CloudKitSignalService.shared.sendSignal(type: "heartbeat", payloadJSON: data)
+            LANPeerTransport.shared.broadcast(type: "heartbeat", payload: data)
         } catch {
             print("❌ Failed to save heartbeat: \(error)")
         }

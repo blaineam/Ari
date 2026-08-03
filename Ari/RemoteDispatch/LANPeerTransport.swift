@@ -1,0 +1,424 @@
+//
+//  LANPeerTransport.swift
+//  Ari
+//
+//  Direct device-to-device transport for remote dispatch, over the local
+//  network, bypassing Apple's servers entirely when both devices are on the
+//  same Wi-Fi.
+//
+//  WHY THIS EXISTS
+//  iCloud Drive is not a streaming transport — it propagates a rewritten file
+//  on its own schedule, which is anywhere from seconds to minutes. CloudKit
+//  push is far better (a few hundred ms) but it is still a round trip to a
+//  datacenter and back, and it is rate-limited and quota-bearing. On the same
+//  Wi-Fi, a direct TCP connection delivers in single-digit milliseconds, which
+//  is the difference between "remote dispatch shows progress" and "remote
+//  dispatch feels local".
+//
+//  RELATIONSHIP TO THE CLOUD PATHS
+//  This is a pure accelerator and never the system of record. Every payload it
+//  carries is also published over CloudKit, and receivers are idempotent
+//  (sequence numbers on stream deltas, id-keyed merges on conversations), so a
+//  message arriving twice — once over LAN, once over CloudKit — is harmless,
+//  and a LAN message never arriving costs nothing but latency.
+//
+//  SECURITY
+//  Connections are TLS with a pre-shared key held in the iCloud Keychain
+//  (`kSecAttrSynchronizable`), so the key is present on exactly the devices
+//  signed into the user's iCloud account and nowhere else. A device that can't
+//  produce the key fails the TLS handshake and never reaches the message layer.
+//  This is the same trust boundary the iCloud-container transport already
+//  assumes, enforced cryptographically rather than by reachability.
+//
+
+import Foundation
+import Network
+import CryptoKit
+import os
+
+// MARK: - Wire format
+
+/// One framed message. Mirrors the CloudKit signal shape so both transports
+/// feed the same receivers.
+private struct LANMessage: Codable {
+    var type: String
+    var sourceDeviceID: String
+    /// Base64 so arbitrary payload bytes survive JSON.
+    var payloadBase64: String?
+
+    var payload: Data? {
+        guard let payloadBase64 else { return nil }
+        return Data(base64Encoded: payloadBase64)
+    }
+}
+
+// MARK: - Transport
+
+final class LANPeerTransport {
+
+    static let shared = LANPeerTransport()
+
+    /// Users who don't want the app touching the local network at all can turn
+    /// this off; everything then runs on CloudKit + iCloud Drive exactly as
+    /// before. Defaults on — the app already declares local-network use for
+    /// Ollama/LM Studio, so this adds no new permission surface in practice.
+    static let enabledDefaultsKey = "LANPeerTransportEnabled"
+
+    private static let serviceType = "_ari-dispatch._tcp"
+    private static let pskKeychainKey = "ari-lan-psk"
+
+    private let log = Logger(subsystem: "com.blaineam.Ari", category: "lan-transport")
+    private let queue = DispatchQueue(label: "com.ari.lan-transport")
+
+    private var listener: NWListener?
+    private var browser: NWBrowser?
+    /// Established outbound + inbound connections, keyed by an opaque local id.
+    private var connections: [UUID: NWConnection] = [:]
+    /// Peers we already have a connection to, so browse updates don't stack up
+    /// duplicate dials to the same device.
+    private var dialedEndpoints: Set<String> = []
+    private var isStarted = false
+    private var psk: Data?
+
+    /// Delivered on the main actor. Set by `start()` to the same callbacks the
+    /// CloudKit signals use.
+    var onMessage: ((String, Data?) -> Void)?
+
+    private init() {}
+
+    // MARK: Lifecycle
+
+    func start() {
+        queue.async { [self] in
+            guard !isStarted else { return }
+            guard UserDefaults.standard.object(forKey: Self.enabledDefaultsKey) == nil
+                    || UserDefaults.standard.bool(forKey: Self.enabledDefaultsKey) else {
+                log.notice("DISABLED by user preference")
+                return
+            }
+            guard let key = Self.loadOrCreatePSK() else {
+                // No iCloud Keychain access (locked device, no account). The
+                // cloud paths still work; try again on the next launch.
+                log.notice("NO-PSK — LAN transport not started, using CloudKit only")
+                return
+            }
+            psk = key
+            isStarted = true
+
+            // Route into the same handlers the CloudKit signals feed.
+            onMessage = { type, payload in
+                Task { @MainActor in
+                    switch type {
+                    case "assistantDelta":
+                        AssistantStreamSync.shared.applyRemote(payload)
+                    case "queue":
+                        await DispatchQueueProcessor.shared.handleSignalWithPayload(payload)
+                    case "heartbeat":
+                        await AriHelpersRegistry.shared.handleHeartbeatSignal(payload)
+                    case "imageProgress":
+                        ImageProgressSync.shared.applyRemote(payload)
+                    case "conversationSync":
+                        guard let payload,
+                              let contextID = String(data: payload, encoding: .utf8) else { return }
+                        NotificationCenter.default.post(
+                            name: .cloudKitConversationSyncSignal,
+                            object: nil,
+                            userInfo: ["contextID": contextID]
+                        )
+                    case "codeSession":
+                        var userInfo: [String: Any] = [:]
+                        if let payload { userInfo["payloadData"] = payload }
+                        NotificationCenter.default.post(
+                            name: .cloudKitCodeSessionSignal,
+                            object: nil,
+                            userInfo: userInfo.isEmpty ? nil : userInfo
+                        )
+                    default:
+                        break
+                    }
+                }
+            }
+
+            startListener()
+            startBrowser()
+            log.notice("STARTED device=\(DeviceIdentification.deviceID, privacy: .public)")
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            listener?.cancel()
+            listener = nil
+            browser?.cancel()
+            browser = nil
+            for connection in connections.values { connection.cancel() }
+            connections.removeAll()
+            dialedEndpoints.removeAll()
+            isStarted = false
+            log.notice("STOPPED")
+        }
+    }
+
+    // MARK: Sending
+
+    /// Fire-and-forget send to every connected peer.
+    ///
+    /// Safe to call from any thread and safe to call when the transport never
+    /// started — it simply does nothing, and the CloudKit publish that always
+    /// accompanies it carries the message instead.
+    func broadcast(type: String, payload: Data?) {
+        queue.async { [self] in
+            guard isStarted, !connections.isEmpty else { return }
+
+            let message = LANMessage(
+                type: type,
+                sourceDeviceID: DeviceIdentification.deviceID,
+                payloadBase64: payload?.base64EncodedString()
+            )
+            guard let body = try? JSONEncoder().encode(message) else { return }
+
+            // 4-byte big-endian length prefix, then the body.
+            var frame = Data()
+            var length = UInt32(body.count).bigEndian
+            withUnsafeBytes(of: &length) { frame.append(contentsOf: $0) }
+            frame.append(body)
+
+            for (id, connection) in connections {
+                connection.send(content: frame, completion: .contentProcessed { [weak self] error in
+                    guard let error else { return }
+                    self?.log.error("SEND-FAILED: \(error.localizedDescription, privacy: .public)")
+                    self?.drop(id)
+                })
+            }
+            log.debug("BROADCAST type=\(type, privacy: .public) peers=\(self.connections.count, privacy: .public) bytes=\(frame.count, privacy: .public)")
+        }
+    }
+
+    // MARK: Listener
+
+    private func startListener() {
+        do {
+            let parameters = makeParameters()
+            let listener = try NWListener(using: parameters)
+            listener.service = NWListener.Service(
+                name: DeviceIdentification.deviceID,
+                type: Self.serviceType
+            )
+            listener.newConnectionHandler = { [weak self] connection in
+                self?.adopt(connection, outbound: false)
+            }
+            listener.stateUpdateHandler = { [weak self] state in
+                switch state {
+                case .failed(let error):
+                    self?.log.error("LISTENER-FAILED: \(error.localizedDescription, privacy: .public)")
+                case .ready:
+                    self?.log.notice("LISTENER-READY")
+                default:
+                    break
+                }
+            }
+            listener.start(queue: queue)
+            self.listener = listener
+        } catch {
+            log.error("LISTENER-INIT-FAILED: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    // MARK: Browser
+
+    private func startBrowser() {
+        let parameters = NWParameters()
+        parameters.includePeerToPeer = true
+        let browser = NWBrowser(
+            for: .bonjour(type: Self.serviceType, domain: nil),
+            using: parameters
+        )
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            self?.handleBrowse(results)
+        }
+        browser.stateUpdateHandler = { [weak self] state in
+            if case .failed(let error) = state {
+                self?.log.error("BROWSER-FAILED: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        browser.start(queue: queue)
+        self.browser = browser
+    }
+
+    private func handleBrowse(_ results: Set<NWBrowser.Result>) {
+        for result in results {
+            guard case .service(let name, _, _, _) = result.endpoint else { continue }
+
+            // Never dial ourselves. The listener advertises under this device's
+            // own id, so without this the app connects to itself and every
+            // broadcast echoes straight back into its own receivers.
+            guard name != DeviceIdentification.deviceID else { continue }
+
+            // One connection per peer. Browse results are re-delivered in full
+            // on every change, so an unguarded dial here opens a new socket
+            // every time any device on the network appears or disappears.
+            guard !dialedEndpoints.contains(name) else { continue }
+
+            // Deterministic tie-break: both devices see each other and would
+            // otherwise dial simultaneously, leaving two half-used connections.
+            // The lexicographically smaller id dials; the other one listens.
+            guard DeviceIdentification.deviceID < name else { continue }
+
+            dialedEndpoints.insert(name)
+            let connection = NWConnection(to: result.endpoint, using: makeParameters())
+            adopt(connection, outbound: true, peerName: name)
+        }
+    }
+
+    // MARK: Connections
+
+    private func adopt(_ connection: NWConnection, outbound: Bool, peerName: String? = nil) {
+        let id = UUID()
+        connection.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                self.log.notice("PEER-READY outbound=\(outbound, privacy: .public) name=\(peerName ?? "inbound", privacy: .public)")
+                self.connections[id] = connection
+                self.receiveFrame(on: connection, id: id)
+            case .failed(let error):
+                self.log.error("PEER-FAILED: \(error.localizedDescription, privacy: .public)")
+                self.drop(id, peerName: peerName)
+            case .cancelled:
+                self.drop(id, peerName: peerName)
+            default:
+                break
+            }
+        }
+        connection.start(queue: queue)
+    }
+
+    private func drop(_ id: UUID, peerName: String? = nil) {
+        queue.async { [self] in
+            connections[id]?.cancel()
+            connections.removeValue(forKey: id)
+            if let peerName { dialedEndpoints.remove(peerName) }
+        }
+    }
+
+    /// Length-prefixed framing: read exactly 4 bytes, then exactly that many.
+    private func receiveFrame(on connection: NWConnection, id: UUID) {
+        connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self] header, _, isComplete, error in
+            guard let self else { return }
+            if error != nil || isComplete {
+                self.drop(id)
+                return
+            }
+            guard let header, header.count == 4 else {
+                self.drop(id)
+                return
+            }
+            let length = header.withUnsafeBytes { $0.load(as: UInt32.self).bigEndian }
+            // Sanity bound — a peer that can complete the TLS handshake is
+            // trusted, but a corrupt length would still try to allocate wildly.
+            guard length > 0, length <= 4_000_000 else {
+                self.drop(id)
+                return
+            }
+
+            connection.receive(minimumIncompleteLength: Int(length), maximumLength: Int(length)) { body, _, isComplete, error in
+                if error != nil || isComplete {
+                    self.drop(id)
+                    return
+                }
+                if let body, let message = try? JSONDecoder().decode(LANMessage.self, from: body) {
+                    if message.sourceDeviceID != DeviceIdentification.deviceID {
+                        self.log.debug("RECV type=\(message.type, privacy: .public) from=\(message.sourceDeviceID.prefix(8), privacy: .public)")
+                        self.onMessage?(message.type, message.payload)
+                    }
+                }
+                self.receiveFrame(on: connection, id: id)
+            }
+        }
+    }
+
+    // MARK: TLS-PSK parameters
+
+    private func makeParameters() -> NWParameters {
+        let tlsOptions = NWProtocolTLS.Options()
+
+        if let psk {
+            let keyData = psk.withUnsafeBytes { DispatchData(bytes: $0) }
+            let identity = Data("ari-dispatch".utf8).withUnsafeBytes { DispatchData(bytes: $0) }
+            sec_protocol_options_add_pre_shared_key(
+                tlsOptions.securityProtocolOptions,
+                keyData as __DispatchData,
+                identity as __DispatchData
+            )
+            // PSK requires an explicitly selected ciphersuite.
+            sec_protocol_options_append_tls_ciphersuite(
+                tlsOptions.securityProtocolOptions,
+                tls_ciphersuite_t(rawValue: TLS_PSK_WITH_AES_128_GCM_SHA256)!
+            )
+        }
+
+        let parameters = NWParameters(tls: tlsOptions, tcp: .init())
+        parameters.includePeerToPeer = true
+        return parameters
+    }
+
+    // MARK: Pre-shared key
+
+    /// Fetch the shared key from the iCloud Keychain, generating it on first
+    /// use. Because `KeychainManager` writes synchronizable items, the value
+    /// propagates to the user's other devices on its own.
+    ///
+    /// Two devices can race to create it before iCloud Keychain has converged.
+    /// That resolves itself: the loser's key is overwritten by sync, the
+    /// mismatched pair simply fails its TLS handshake in the meantime, and both
+    /// keep running on the CloudKit path until they agree. `refreshKey()` picks
+    /// up the settled value.
+    private static func loadOrCreatePSK() -> Data? {
+        if let existing = KeychainManager.shared.getString(forKey: pskKeychainKey),
+           let data = Data(base64Encoded: existing), data.count == 32 {
+            return data
+        }
+        var bytes = [UInt8](repeating: 0, count: 32)
+        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+            return nil
+        }
+        let generated = Data(bytes)
+        guard KeychainManager.shared.setString(generated.base64EncodedString(), forKey: pskKeychainKey) else {
+            return nil
+        }
+        // Re-read: if another device's key arrived via iCloud Keychain between
+        // our miss and our write, that one wins and we adopt it.
+        if let settled = KeychainManager.shared.getString(forKey: pskKeychainKey),
+           let data = Data(base64Encoded: settled), data.count == 32 {
+            return data
+        }
+        return generated
+    }
+
+    /// Re-read the shared key and restart if it changed under us (iCloud
+    /// Keychain converging after a first-launch race). Cheap; call on foreground.
+    func refreshKey() {
+        queue.async { [self] in
+            guard isStarted else {
+                start()
+                return
+            }
+            guard let current = Self.loadOrCreatePSK(), current != psk else { return }
+            log.notice("PSK-CHANGED — restarting transport")
+            let restart = { [weak self] in self?.start() }
+            stopInternal()
+            queue.asyncAfter(deadline: .now() + 0.5) { restart() }
+        }
+    }
+
+    private func stopInternal() {
+        listener?.cancel()
+        listener = nil
+        browser?.cancel()
+        browser = nil
+        for connection in connections.values { connection.cancel() }
+        connections.removeAll()
+        dialedEndpoints.removeAll()
+        isStarted = false
+    }
+}

@@ -1239,6 +1239,25 @@ struct ChatView: View {
                 }
             }
 
+            // A remote device rewrote a conversation's sync file. Merge it now
+            // rather than waiting up to 3s for the dispatch poll — and, more to
+            // the point, so it happens at all when the poll timer is suspended.
+            NotificationCenter.default.addObserver(
+                forName: .cloudKitConversationSyncSignal,
+                object: nil,
+                queue: .main
+            ) { [weak chatModel] notification in
+                guard let contextID = notification.userInfo?["contextID"] as? String,
+                      let conversationID = UUID(uuidString: contextID) else { return }
+                MainActor.assumeIsolated {
+                    _ = self.mergeConversationSyncFile(
+                        conversationID: conversationID,
+                        assumePrivate: false,
+                        chatModel: chatModel
+                    )
+                }
+            }
+
             #if os(macOS)
             // Agentic loop just called browser_open → reveal the Browser
             // panel in the sidebar so the user can follow what the bot is
@@ -1447,29 +1466,19 @@ struct ChatView: View {
                 Task { @MainActor in
                     let maxAttempts = 20  // 20 × 2s = 40 seconds
                     for attempt in 1...maxAttempts {
-                        // Check for per-conversation sync file
-                        if let syncedConversation = self.readConversationSyncFile(conversationID: conversationID) {
-                            if syncedConversation.messages.count > currentMessageCount {
-                                print("📥 Conversation \(conversationID) synced via sync file after \(attempt) attempts (messages: \(currentMessageCount) → \(syncedConversation.messages.count))")
-
-                                if let existingIndex = chatModel?.conversations.firstIndex(where: { $0.id == conversationID }) {
-                                    chatModel?.conversations[existingIndex] = syncedConversation
-                                } else if let existingIndex = chatModel?.privateConversations.firstIndex(where: { $0.id == conversationID }) {
-                                    chatModel?.privateConversations[existingIndex] = syncedConversation
-                                } else if completedPrompt.isPrivateConversation || syncedConversation.isPrivate {
-                                    chatModel?.privateConversations.insert(syncedConversation, at: 0)
-                                } else {
-                                    chatModel?.conversations.insert(syncedConversation, at: 0)
-                                }
-
-                                if chatModel?.current?.id == conversationID {
-                                    chatModel?.current = syncedConversation
-                                }
-
-                                chatModel?.save()
-                                self.cleanupConversationSyncFile(conversationID: conversationID)
-                                return
-                            }
+                        // Check for per-conversation sync file. Merges by message
+                        // id, so an in-place rewrite of the last assistant message
+                        // counts as progress — the old count comparison here would
+                        // sit through all 20 attempts and time out.
+                        if self.mergeConversationSyncFile(
+                            conversationID: conversationID,
+                            assumePrivate: completedPrompt.isPrivateConversation,
+                            chatModel: chatModel
+                        ) {
+                            print("📥 Conversation \(conversationID) synced via sync file after \(attempt) attempts")
+                            chatModel?.save()
+                            self.cleanupConversationSyncFile(conversationID: conversationID)
+                            return
                         }
 
                         // Also try conversations.json every few attempts
@@ -1533,37 +1542,11 @@ struct ChatView: View {
 
                 for prompt in activePrompts {
                     guard let conversationID = prompt.conversationID else { continue }
-                    if let syncedConversation = self.readConversationSyncFile(conversationID: conversationID) {
-                        let localConversation = chatModel?.conversations.first(where: { $0.id == conversationID })
-                            ?? chatModel?.privateConversations.first(where: { $0.id == conversationID })
-                        let localCount = localConversation?.messages.count ?? 0
-
-                        if syncedConversation.messages.count > localCount {
-                            print("📥 Real-time sync: \(conversationID) updated via sync file (\(localCount) → \(syncedConversation.messages.count) messages)")
-                            // Preserve iOS-only sticky dispatch fields from local version
-                            var mergedSynced = syncedConversation
-                            if let local = localConversation, local.remoteDispatchIsSticky {
-                                mergedSynced.remoteDispatchIsSticky = local.remoteDispatchIsSticky
-                                mergedSynced.remoteDispatchTargetDeviceID = local.remoteDispatchTargetDeviceID
-                                mergedSynced.remoteDispatchWorkspacePath = local.remoteDispatchWorkspacePath
-                            }
-                            if let existingIndex = chatModel?.conversations.firstIndex(where: { $0.id == conversationID }) {
-                                chatModel?.conversations[existingIndex] = mergedSynced
-                            } else if let existingIndex = chatModel?.privateConversations.firstIndex(where: { $0.id == conversationID }) {
-                                chatModel?.privateConversations[existingIndex] = mergedSynced
-                            } else if prompt.isPrivateConversation || mergedSynced.isPrivate {
-                                chatModel?.privateConversations.insert(mergedSynced, at: 0)
-                            } else {
-                                chatModel?.conversations.insert(mergedSynced, at: 0)
-                            }
-                            // Only reassign current if this is the viewed conversation AND messages changed
-                            // to avoid unnecessary full SwiftUI redraws
-                            if chatModel?.current?.id == conversationID,
-                               chatModel?.current?.messages.count != mergedSynced.messages.count {
-                                chatModel?.current = mergedSynced
-                            }
-                        }
-                    }
+                    self.mergeConversationSyncFile(
+                        conversationID: conversationID,
+                        assumePrivate: prompt.isPrivateConversation,
+                        chatModel: chatModel
+                    )
                 }
 
                 // Also trigger iCloud download of conversations.json as fallback
@@ -7841,6 +7824,16 @@ struct ChatView: View {
                     chatModel.current = conversation
                     chatModel.objectWillChange.send()
                 }
+                // This closure runs on every `bot.response` change, i.e. once per
+                // streaming chunk — which makes it the one place that sees the
+                // assistant text grow. When this run belongs to another device's
+                // dispatch, that growth is what it needs to see. No-ops entirely
+                // for local chat (publish is gated on beginStreaming).
+                AssistantStreamSync.shared.publish(
+                    conversationID: conversationID,
+                    message: conversation.messages[index],
+                    isFinal: false
+                )
             } else {
                 var newAIMessage = Message(content: normalPathContent, isCurrentUser: false)
                 newAIMessage.generatedByProvider = provider
@@ -7852,6 +7845,11 @@ struct ChatView: View {
                     chatModel.objectWillChange.send()
                     scrollID = UUID()
                 }
+                AssistantStreamSync.shared.publish(
+                    conversationID: conversationID,
+                    message: newAIMessage,
+                    isFinal: false
+                )
             }
         }
 
@@ -9011,6 +9009,14 @@ struct ChatView: View {
         // This follows the same pattern as template/repeat background execution
         await MainActor.run {
             remoteDispatchTargetConversationID = conversationID
+            // Arm the live text channel. Until endStreaming below, every growth
+            // of this conversation's assistant message is pushed to the
+            // dispatching device instead of only landing in an iCloud Drive file
+            // it may not read for a minute.
+            AssistantStreamSync.shared.beginStreaming(
+                conversationID: conversationID,
+                isPrivate: queuedPrompt.isPrivateConversation
+            )
         }
 
         // Route explicitly. Relying on `remoteDispatchTargetConversationID` meant a
@@ -9212,8 +9218,18 @@ struct ChatView: View {
         await MainActor.run {
             if let conv = chatModel.conversations.first(where: { $0.id == conversationID })
                 ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
+                // Final delta first: it bypasses the throttle, so the last words
+                // land immediately rather than waiting on the file.
+                if let lastAI = conv.messages.last(where: { !$0.isCurrentUser }) {
+                    AssistantStreamSync.shared.publish(
+                        conversationID: conversationID,
+                        message: lastAI,
+                        isFinal: true
+                    )
+                }
                 writeConversationSyncFile(conv)
             }
+            AssistantStreamSync.shared.endStreaming(conversationID: conversationID)
         }
 
         print("📤 Remote dispatch completed in background for conversation \(conversationID): \(response?.prefix(50) ?? "nil")")
@@ -9249,6 +9265,28 @@ struct ChatView: View {
                 try data.write(to: syncURL, options: .atomic)
                 print("📤 Wrote conversation sync file: \(filename) (\(conversation.messages.count) messages)")
             }
+
+            // Poke the dispatching device.
+            //
+            // This write is the ONLY carrier of actual message content, and it
+            // used to signal nothing at all — while `writeCodeSessionSyncFile`
+            // right below pushed its metrics on every tick. That asymmetry is
+            // why a dispatch showed live token counts next to a message that
+            // stayed empty until iCloud Drive got round to it.
+            //
+            // Deliberately payload-free: a whole conversation blows the CloudKit
+            // record budget as soon as it has any history. The signal says "your
+            // copy is stale, read the file now"; `AssistantStreamSync` carries
+            // the text itself.
+            CloudKitSignalService.shared.sendSignal(
+                type: "conversationSync",
+                contextID: conversation.id.uuidString,
+                payloadJSON: nil
+            )
+            LANPeerTransport.shared.broadcast(
+                type: "conversationSync",
+                payload: conversation.id.uuidString.data(using: .utf8)
+            )
         } catch {
             print("❌ Failed to write conversation sync file: \(error)")
         }
@@ -9367,6 +9405,50 @@ struct ChatView: View {
         }
 
         return nil
+    }
+
+    /// Read a conversation's sync file and merge it into the local copy.
+    ///
+    /// Returns true when something actually changed.
+    ///
+    /// The merge is by message ID (`ConversationMerge`), NOT by message count.
+    /// Every caller here used to compare `synced.messages.count > local.count`,
+    /// which cannot see a streaming assistant reply — that's one message being
+    /// rewritten in place, so the count never moves and the update was thrown
+    /// away. It also meant an edited or repaired message never propagated.
+    @discardableResult
+    private func mergeConversationSyncFile(
+        conversationID: UUID,
+        assumePrivate: Bool,
+        chatModel: ChatModel?
+    ) -> Bool {
+        guard let chatModel else { return false }
+        guard let synced = readConversationSyncFile(conversationID: conversationID) else { return false }
+
+        let local = chatModel.conversations.first(where: { $0.id == conversationID })
+            ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
+
+        guard let merged = ConversationMerge.merged(incoming: synced, into: local) else {
+            return false // nothing new — don't churn SwiftUI
+        }
+
+        print("📥 Sync file merged for \(conversationID) (\(local?.messages.count ?? 0) → \(merged.messages.count) messages)")
+
+        if let index = chatModel.conversations.firstIndex(where: { $0.id == conversationID }) {
+            chatModel.conversations[index] = merged
+        } else if let index = chatModel.privateConversations.firstIndex(where: { $0.id == conversationID }) {
+            chatModel.privateConversations[index] = merged
+        } else if assumePrivate || merged.isPrivate {
+            chatModel.privateConversations.insert(merged, at: 0)
+        } else {
+            chatModel.conversations.insert(merged, at: 0)
+        }
+
+        if chatModel.current?.id == conversationID {
+            chatModel.current = merged
+            chatModel.objectWillChange.send()
+        }
+        return true
     }
 
     /// Clean up a conversation sync file after it's been consumed

@@ -21,6 +21,9 @@ import AppKit
 // ChatView observes this to trigger an immediate poll of the sync file
 extension Notification.Name {
     static let cloudKitCodeSessionSignal = Notification.Name("cloudKitCodeSessionSignal")
+    /// A remote device rewrote a conversation's sync file. ChatView observes
+    /// this to read and merge it immediately instead of waiting for its poll.
+    static let cloudKitConversationSyncSignal = Notification.Name("cloudKitConversationSyncSignal")
 }
 
 
@@ -57,6 +60,14 @@ class CloudKitSignalService: ObservableObject {
     /// dispatching device show a frozen step count.
     var onImageProgressSignal: ((Data?) -> Void)?
     var onHeartbeatSignal: ((Data?) -> Void)?
+    /// Live assistant text from the executing device — the actual words, which
+    /// previously only ever travelled over iCloud Drive while the metrics beside
+    /// them arrived by push. See `AssistantStreamSync`.
+    var onAssistantDeltaSignal: ((Data?) -> Void)?
+    /// "Your copy of this conversation is stale, read the sync file now."
+    /// Payload-free by design — a whole conversation exceeds the record budget
+    /// as soon as it has any history.
+    var onConversationSyncSignal: ((String?) -> Void)?
 
     // MARK: - Change Token Persistence
 
@@ -289,8 +300,13 @@ class CloudKitSignalService: ObservableObject {
 
     // MARK: - Send Signal (fire-and-forget after file write)
 
-    /// Maximum payload size to embed in CloudKit records (90KB, leaving headroom under CKRecord limits)
-    private static let maxPayloadSize = 90_000
+    /// Maximum payload size to embed in CloudKit records (90KB, leaving headroom under CKRecord limits).
+    /// Publishers check this before encoding so they can choose a smaller
+    /// representation rather than having the payload silently dropped here and
+    /// falling back to the (much slower) iCloud Drive file.
+    /// `nonisolated` so publishers that aren't on the main actor (and tests) can
+    /// size their payloads without hopping actors for a constant.
+    nonisolated static let maxPayloadSize = 90_000
 
     func sendSignal(type: String, contextID: String? = nil, payloadJSON: Data? = nil) {
         // isAvailable can only be true when the container was acquired, but guard
@@ -387,51 +403,74 @@ class CloudKitSignalService: ObservableObject {
         do {
             let changes = try await privateDB.recordZoneChanges(inZoneWith: zoneID, since: zoneChangeToken)
 
-            var signalTypes = Set<String>()
-            var contextIDs: [String: String] = [:] // signalType -> contextID
-            var payloads: [String: Data] = [:]     // signalType -> embedded payload data
+            // Collect EVERY record, not one per signal type.
+            //
+            // This used to fold the batch into `Set<String>` of types plus
+            // `[signalType: Data]` of payloads, so a push carrying five records
+            // of the same type delivered only whichever one happened to be last
+            // out of the dictionary. For `codeSession` that silently starved one
+            // conversation whenever two were dispatched at once, and it makes any
+            // sequenced stream (assistantDelta) lossy by construction.
+            //
+            // Ordering by timestamp matters for the same reason: CloudKit gives
+            // no ordering guarantee within a batch, and the stream consumers
+            // resolve races by sequence number, so out-of-order delivery would
+            // make them discard good updates as stale.
+            struct IncomingSignal {
+                let type: String
+                let contextID: String?
+                let payload: Data?
+                let timestamp: Date
+            }
+            var incoming: [IncomingSignal] = []
 
             for (_, result) in changes.modificationResultsByID {
                 guard case .success(let modification) = result else { continue }
                 let record = modification.record
-                if let signalType = record["signalType"] as? String {
-                    // Don't process signals from this device
-                    let sourceDevice = record["sourceDeviceID"] as? String
-                    if sourceDevice != DeviceIdentification.deviceID {
-                        signalTypes.insert(signalType)
-                        if let ctx = record["contextID"] as? String {
-                            contextIDs[signalType] = ctx
-                        }
-                        // Extract embedded payload data (fast path — avoids iCloud Drive file wait)
-                        if let jsonString = record["payloadJSON"] as? String,
-                           let data = jsonString.data(using: .utf8) {
-                            payloads[signalType] = data
-                        }
-                    }
+                guard let signalType = record["signalType"] as? String else { continue }
+                // Don't process signals from this device
+                guard record["sourceDeviceID"] as? String != DeviceIdentification.deviceID else { continue }
+
+                var payload: Data?
+                if let jsonString = record["payloadJSON"] as? String {
+                    payload = jsonString.data(using: .utf8)
                 }
+                incoming.append(IncomingSignal(
+                    type: signalType,
+                    contextID: record["contextID"] as? String,
+                    payload: payload,
+                    timestamp: record["timestamp"] as? Date ?? .distantPast
+                ))
             }
 
             // Persist the new zone token
             zoneChangeToken = changes.changeToken
 
-            // Route signals to callbacks with embedded payload data
-            for signalType in signalTypes {
-                let payload = payloads[signalType]
-                let payloadNote = payload.map { " payload=\($0.count)B" } ?? ""
-                print("☁️ [CloudKitSignal] Processing signal: \(signalType)\(payloadNote)")
-                switch signalType {
+            incoming.sort { $0.timestamp < $1.timestamp }
+
+            // Route every signal to its callback with its own embedded payload.
+            for signal in incoming {
+                let payloadNote = signal.payload.map { " payload=\($0.count)B" } ?? ""
+                print("☁️ [CloudKitSignal] Processing signal: \(signal.type)\(payloadNote)")
+                switch signal.type {
                 case "queue":
-                    onQueueSignal?(payload)
+                    onQueueSignal?(signal.payload)
                 case "approval":
-                    onApprovalSignal?(payload)
+                    onApprovalSignal?(signal.payload)
                 case "codeSession":
-                    onCodeSessionSignal?(contextIDs[signalType], payload)
+                    onCodeSessionSignal?(signal.contextID, signal.payload)
                 case "imageProgress":
-                    onImageProgressSignal?(payload)
+                    onImageProgressSignal?(signal.payload)
                 case "heartbeat":
-                    onHeartbeatSignal?(payload)
+                    onHeartbeatSignal?(signal.payload)
+                case "assistantDelta":
+                    onAssistantDeltaSignal?(signal.payload)
+                case "conversationSync":
+                    onConversationSyncSignal?(signal.contextID)
+                case "setup-test":
+                    break // liveness probe from setup(); nothing to route
                 default:
-                    print("☁️ [CloudKitSignal] Unknown signal type: \(signalType)")
+                    print("☁️ [CloudKitSignal] Unknown signal type: \(signal.type)")
                 }
             }
 

@@ -1,6 +1,57 @@
 Ari Changelog
 =============
 
+5.9.0
+--------------------
+Remote dispatch streams. The words now travel as fast as the numbers beside them.
+* LIVE ASSISTANT TEXT: the executing device publishes the reply as it is
+  generated (AssistantStreamSync — cumulative snapshot, sequence-numbered,
+  throttled to ~450ms) instead of only writing it to an iCloud Drive file. Before
+  this, token counts, tool names and iteration progress were pushed and arrived in
+  a few hundred ms while the message content rode iCloud Drive, so a dispatch
+  showed metrics ticking beside a reply that stayed frozen until the run ended.
+  Encrypted for private conversations; a locked receiver drops the delta rather
+  than showing partial content.
+* FIX (the big one): every cross-device merge gated on
+  "incoming.messages.count > local.count". A streaming reply is ONE message
+  rewritten in place, so the count never moved and every partial update was
+  discarded. Merging is now by message id (ConversationMerge), which also picks up
+  edited or repaired messages, keeps messages typed locally mid-dispatch, and no
+  longer relies on Conversation's id-only == (which calls two conversations with
+  completely different content equal).
+* BACKGROUND DELIVERY: added the remote-notification background mode. CloudKit
+  silent pushes were only ever delivered while the app was foregrounded, and every
+  fallback is a main-runloop Timer that iOS suspends anyway — so dispatch
+  effectively stopped the moment the phone went in a pocket, then replayed in a
+  burst on reopen.
+* DIRECT DEVICE LINK: on the same Wi-Fi, devices now talk directly over Bonjour +
+  TLS with a pre-shared key held in your iCloud Keychain, so only your own devices
+  can connect. Single-digit milliseconds instead of a round trip to a datacentre.
+  Pure accelerator — everything still goes over iCloud too, and every receiver is
+  idempotent. Toggle in Settings if you'd rather it stayed off.
+* FIX: the dispatch queue was one shared DispatchQueue.json, read-modify-written
+  by every device. The executor writing status transitions while the dispatcher
+  wrote cancels meant last-writer-wins across the whole file, silently discarding
+  the other side's changes — completions that never registered, cancels that
+  didn't take, prompts that reverted to queued. Now one file per prompt
+  (DispatchQueue/<id>.json), so concurrent writes touch disjoint state. Existing
+  queues migrate automatically.
+* FIX: a batched push delivered only the last record of each signal type, so with
+  two conversations dispatching at once one of them was silently starved.
+* FIX: dropped forceRefreshQueueFile, which evicted and re-downloaded the queue
+  file before every prompt AND between every batch iteration — up to a minute of
+  pure stalls on a 20-item batch, with eviction racing in-flight uploads.
+  Cancel/pause arrive as pushes, so the queue is already current.
+* FIX: a device discovered over the CloudKit heartbeat fast path appeared in the
+  picker but had its prompts rejected as "unregistered", because authorization
+  checked only for a heartbeat file that hadn't synced yet.
+* Device and queue directories are watched with NSMetadataQuery. Enumerating an
+  iCloud folder on a timer only ever reports what the sync daemon already
+  materialised — it never asks for anything.
+* Signal payloads carry only what changed. A full queue with an attached image
+  blew the 90KB record cap and silently degraded to a payload-free poke, forcing
+  every receiver back onto the slow file read.
+
 5.8.3
 --------------------
 Remote dispatch shows live image progress, and Apple Intelligence gets Ari's tools.

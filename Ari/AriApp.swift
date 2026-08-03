@@ -367,6 +367,27 @@ struct AriApp: App {
                     await AriHelpersRegistry.shared.handleHeartbeatSignal(payloadData)
                 }
             }
+            // Live assistant text from the executing device. Applied straight to
+            // ChatModel rather than routed through ChatView, so a dispatch keeps
+            // streaming into the conversation even when that view isn't on screen.
+            signalService.onAssistantDeltaSignal = { payloadData in
+                Task { @MainActor in
+                    AssistantStreamSync.shared.applyRemote(payloadData)
+                }
+            }
+            signalService.onConversationSyncSignal = { contextID in
+                var userInfo: [String: Any] = [:]
+                if let ctx = contextID { userInfo["contextID"] = ctx }
+                NotificationCenter.default.post(
+                    name: .cloudKitConversationSyncSignal,
+                    object: nil,
+                    userInfo: userInfo.isEmpty ? nil : userInfo
+                )
+            }
+
+            // Direct LAN transport — same payloads, no round trip through
+            // Apple's servers when both devices are on the same network.
+            LANPeerTransport.shared.start()
 
             // Setup after callbacks are wired so no signals are missed
             await signalService.setup()

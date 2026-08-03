@@ -1,0 +1,345 @@
+//
+//  AssistantStreamSync.swift
+//  Ari
+//
+//  Live assistant text from the executing device to the dispatching device.
+//
+//  Before this existed, remote dispatch pushed everything EXCEPT the words:
+//  `writeCodeSessionSyncFile` sent token counts, tool names and iteration
+//  progress over CloudKit push (arriving in a few hundred ms), while
+//  `writeConversationSyncFile` wrote the message content to iCloud Drive and
+//  signalled nothing. The dispatching device could watch the metrics tick and
+//  still have no idea what the model had actually said.
+//
+//  Same shape as `ImageProgressSync`: push is the real transport, the
+//  `ConversationSync/` file stays as the catch-up path for a device that missed
+//  a signal, and the final text is independently guaranteed by
+//  `QueuedPrompt.result` on the completion path — so a dropped delta costs
+//  liveness, never correctness.
+//
+
+import Foundation
+import os
+
+// MARK: - Payload
+
+/// One streaming update for a single assistant message.
+///
+/// Carries a cumulative snapshot rather than an append-only chunk. CloudKit
+/// gives no delivery or ordering guarantee, so latest-wins on a snapshot is
+/// self-healing where an append log would need gap detection and repair.
+struct AssistantDeltaPayload: Codable, Equatable {
+    var conversationID: UUID
+    var messageID: UUID
+    /// Monotonic per message. Receivers drop anything not newer, which is what
+    /// makes out-of-order push delivery harmless.
+    var seq: Int
+    /// The assistant text. Usually the whole message so far; when the message
+    /// has outgrown the CloudKit payload budget this is a trailing slice and
+    /// `baseOffset` says how many characters precede it.
+    var text: String
+    /// Count of characters omitted from the front of `text`. 0 = full snapshot.
+    var baseOffset: Int
+    /// True once the executor is done with this message.
+    var isFinal: Bool
+    /// Set when the text is ciphertext (private conversations).
+    var isEncrypted: Bool
+    var isPrivate: Bool
+    var generatedByProvider: String?
+    var generatedByModel: String?
+    var executorDeviceID: String
+    var updatedAt: Date
+}
+
+// MARK: - Conversation merge
+
+/// Merges a conversation received from another device into the local copy.
+///
+/// The remote-dispatch read paths used to gate on `incoming.messages.count >
+/// local.messages.count`. A streaming assistant reply is ONE message mutating
+/// in place, so the count never moves and every partial update was discarded —
+/// the reason remote dispatch appeared to jump straight from silence to a
+/// finished answer with nothing in between.
+///
+/// Merging by message id instead picks up in-place edits, tolerates messages
+/// arriving out of order, and still can't lose local messages the executor
+/// hasn't seen yet.
+enum ConversationMerge {
+
+    /// Returns `incoming` reconciled against `local`, or nil when the incoming
+    /// copy carries nothing new (so callers can skip a SwiftUI redraw).
+    static func merged(incoming: Conversation, into local: Conversation?) -> Conversation? {
+        guard let local else { return incoming }
+
+        var result = incoming
+
+        // Keep any local message the executor's snapshot predates. Its snapshot
+        // is authoritative for messages it knows about, never for ones it has
+        // not seen — otherwise a message typed on this device while a dispatch
+        // was in flight would vanish.
+        let incomingIDs = Set(incoming.messages.map(\.id))
+        let localOnly = local.messages.filter { !incomingIDs.contains($0.id) }
+        if !localOnly.isEmpty {
+            result.messages.append(contentsOf: localOnly)
+            result.messages.sort { $0.timestamp < $1.timestamp }
+        }
+
+        // Sticky dispatch preferences are device-local UI state and must survive
+        // a snapshot from a device that doesn't track them.
+        if local.remoteDispatchIsSticky {
+            result.remoteDispatchIsSticky = local.remoteDispatchIsSticky
+            result.remoteDispatchTargetDeviceID = local.remoteDispatchTargetDeviceID
+            result.remoteDispatchWorkspacePath = local.remoteDispatchWorkspacePath
+        }
+
+        return changed(from: local, to: result) ? result : nil
+    }
+
+    /// Content-level comparison. `Conversation`'s own `==` is id-only, so it
+    /// reports every snapshot as equal and would suppress all updates.
+    static func changed(from old: Conversation, to new: Conversation) -> Bool {
+        if old.messages.count != new.messages.count { return true }
+        for (a, b) in zip(old.messages, new.messages) {
+            if a.id != b.id { return true }
+            if a.content != b.content { return true }
+            if a.imageFilename != b.imageFilename { return true }
+            if a.videoFilename != b.videoFilename { return true }
+            if a.remoteImageURL != b.remoteImageURL { return true }
+            if a.generatedByModel != b.generatedByModel { return true }
+        }
+        return old.title != new.title
+    }
+}
+
+// MARK: - Stream sync
+
+@MainActor
+final class AssistantStreamSync: ObservableObject {
+
+    static let shared = AssistantStreamSync()
+
+    private let log = Logger(subsystem: "com.blaineam.Ari", category: "assistant-stream")
+
+    /// Rewriting faster than this buys nothing — CloudKit save round-trips are
+    /// a few hundred ms, so a tighter cadence just queues records behind each
+    /// other and burns quota. Slow enough to be cheap, fast enough to read as
+    /// live text rather than a progress bar.
+    private let publishInterval: TimeInterval = 0.45
+
+    /// Leave room for the JSON envelope, base64 expansion when encrypted, and
+    /// CloudKit's own overhead.
+    private var textBudget: Int { (CloudKitSignalService.maxPayloadSize * 2) / 3 }
+
+    // MARK: Executing side
+
+    /// Conversations currently being executed on behalf of another device.
+    /// Publishing is opt-in per conversation so ordinary local chat never emits
+    /// a single CloudKit record.
+    private var streaming: [UUID: Bool] = [:]   // conversationID -> isPrivate
+    private var lastPublish: [UUID: Date] = [:]
+    private var seqByMessage: [UUID: Int] = [:]
+
+    /// Begin publishing assistant text for a conversation this device is
+    /// running for a remote dispatcher.
+    func beginStreaming(conversationID: UUID, isPrivate: Bool) {
+        streaming[conversationID] = isPrivate
+        lastPublish.removeValue(forKey: conversationID)
+        log.notice("BEGIN conv=\(conversationID.uuidString.prefix(8), privacy: .public) private=\(isPrivate, privacy: .public)")
+    }
+
+    /// Stop publishing for a conversation.
+    func endStreaming(conversationID: UUID) {
+        guard streaming.removeValue(forKey: conversationID) != nil else { return }
+        lastPublish.removeValue(forKey: conversationID)
+        log.notice("END conv=\(conversationID.uuidString.prefix(8), privacy: .public)")
+    }
+
+    var isStreaming: Bool { !streaming.isEmpty }
+
+    /// Publish the current state of an assistant message.
+    ///
+    /// Safe to call on every token — throttled internally. `isFinal` bypasses
+    /// the throttle so the last word always ships.
+    func publish(conversationID: UUID, message: Message, isFinal: Bool) {
+        guard let isPrivate = streaming[conversationID] else { return }
+        guard !message.isCurrentUser else { return }
+
+        let now = Date()
+        if !isFinal, let last = lastPublish[conversationID],
+           now.timeIntervalSince(last) < publishInterval {
+            return
+        }
+        lastPublish[conversationID] = now
+
+        let seq = (seqByMessage[message.id] ?? 0) + 1
+        seqByMessage[message.id] = seq
+
+        // Trim to the payload budget from the FRONT — the tail is the part that
+        // is actually changing, and the receiver can splice it onto text it
+        // already holds via baseOffset.
+        var text = message.content
+        var baseOffset = 0
+        if text.count > textBudget {
+            baseOffset = text.count - textBudget
+            text = String(text.suffix(textBudget))
+        }
+
+        var isEncrypted = false
+        if isPrivate {
+            // A private conversation's words are exactly the thing the private
+            // section exists to protect; they do not go into a CloudKit record
+            // in the clear.
+            guard let cipher = try? EncryptionManager.shared.encrypt(text) else {
+                log.error("ENCRYPT-FAILED conv=\(conversationID.uuidString.prefix(8), privacy: .public) — skipping delta")
+                return
+            }
+            text = cipher.base64EncodedString()
+            isEncrypted = true
+        }
+
+        let payload = AssistantDeltaPayload(
+            conversationID: conversationID,
+            messageID: message.id,
+            seq: seq,
+            text: text,
+            baseOffset: baseOffset,
+            isFinal: isFinal,
+            isEncrypted: isEncrypted,
+            isPrivate: isPrivate,
+            generatedByProvider: message.generatedByProvider?.rawValue,
+            generatedByModel: message.generatedByModel,
+            executorDeviceID: DeviceIdentification.deviceID,
+            updatedAt: now
+        )
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(payload) else { return }
+
+        CloudKitSignalService.shared.sendSignal(
+            type: "assistantDelta",
+            contextID: conversationID.uuidString,
+            payloadJSON: data
+        )
+        LANPeerTransport.shared.broadcast(type: "assistantDelta", payload: data)
+
+        log.notice("DELTA conv=\(conversationID.uuidString.prefix(8), privacy: .public) seq=\(seq, privacy: .public) chars=\(payload.text.count, privacy: .public) base=\(baseOffset, privacy: .public) final=\(isFinal, privacy: .public)")
+    }
+
+    // MARK: Dispatching side
+
+    /// Highest sequence applied per message, so a late or duplicated push can't
+    /// roll live text backwards.
+    private var appliedSeq: [UUID: Int] = [:]
+
+    /// Apply a delta pushed from the executing device.
+    func applyRemote(_ data: Data?) {
+        guard let data else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let payload = try? decoder.decode(AssistantDeltaPayload.self, from: data) else {
+            log.error("DECODE-FAILED (\(data.count, privacy: .public)B)")
+            return
+        }
+        guard payload.executorDeviceID != DeviceIdentification.deviceID else { return }
+
+        if let seen = appliedSeq[payload.messageID], payload.seq <= seen {
+            return // stale or duplicate
+        }
+        appliedSeq[payload.messageID] = payload.seq
+
+        var text = payload.text
+        if payload.isEncrypted {
+            guard let cipher = Data(base64Encoded: text),
+                  let plain = try? EncryptionManager.shared.decryptToString(cipher) else {
+                // Private section locked on this device, or a different
+                // passphrase. Nothing to show — the conversation stays as it is.
+                return
+            }
+            text = plain
+        }
+
+        apply(payload: payload, text: text)
+    }
+
+    private func apply(payload: AssistantDeltaPayload, text: String) {
+        let chatModel = ChatModel.shared
+        let conversationID = payload.conversationID
+
+        let isPrivate: Bool
+        let index: Int
+        if let i = chatModel.conversations.firstIndex(where: { $0.id == conversationID }) {
+            index = i
+            isPrivate = false
+        } else if let i = chatModel.privateConversations.firstIndex(where: { $0.id == conversationID }) {
+            index = i
+            isPrivate = true
+        } else {
+            // Conversation hasn't landed on this device yet. The dispatching
+            // device always has it (it created the prompt), so this is a rare
+            // race; the sync file / completion path covers it.
+            return
+        }
+
+        var conversation = isPrivate
+            ? chatModel.privateConversations[index]
+            : chatModel.conversations[index]
+
+        // Splice, honouring baseOffset for messages too long to ship whole.
+        let resolved: String
+        if payload.baseOffset == 0 {
+            resolved = text
+        } else if let existing = conversation.messages.first(where: { $0.id == payload.messageID })?.content,
+                  existing.count >= payload.baseOffset {
+            resolved = String(existing.prefix(payload.baseOffset)) + text
+        } else {
+            // Can't reconcile the prefix — wait for the file/completion path
+            // rather than showing a message with its head cut off.
+            return
+        }
+
+        if let messageIndex = conversation.messages.firstIndex(where: { $0.id == payload.messageID }) {
+            guard conversation.messages[messageIndex].content != resolved else { return }
+            conversation.messages[messageIndex].content = resolved
+            if let providerRaw = payload.generatedByProvider,
+               let provider = ModelProvider(rawValue: providerRaw) {
+                conversation.messages[messageIndex].generatedByProvider = provider
+            }
+            if let model = payload.generatedByModel {
+                conversation.messages[messageIndex].generatedByModel = model
+            }
+        } else {
+            var message = Message(content: resolved, isCurrentUser: false)
+            message.id = payload.messageID
+            message.timestamp = payload.updatedAt
+            if let providerRaw = payload.generatedByProvider,
+               let provider = ModelProvider(rawValue: providerRaw) {
+                message.generatedByProvider = provider
+            }
+            message.generatedByModel = payload.generatedByModel
+            conversation.messages.append(message)
+        }
+
+        conversation.lastModified = payload.updatedAt
+        if payload.isFinal {
+            conversation.hasUnreadMessages = true
+        }
+
+        if isPrivate {
+            chatModel.privateConversations[index] = conversation
+        } else {
+            chatModel.conversations[index] = conversation
+        }
+        if chatModel.current?.id == conversationID {
+            chatModel.current = conversation
+            chatModel.objectWillChange.send()
+        }
+
+        // Persist only on the final delta. Saving on every token would rewrite
+        // the conversation store several times a second for the whole run.
+        if payload.isFinal {
+            chatModel.save()
+            appliedSeq.removeValue(forKey: payload.messageID)
+        }
+    }
+}

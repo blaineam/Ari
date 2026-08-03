@@ -34,9 +34,15 @@ class DispatchQueueProcessor: ObservableObject {
     private var handledCompletionKeys: Set<String> = []
 
     private var checkTimer: Timer?
-    private let queueFilename = "DispatchQueue.json"
+    /// Legacy single-file store, migrated away from on first run. See
+    /// `migrateFromSharedQueueFile()`.
+    private let legacyQueueFilename = "DispatchQueue.json"
+    private let queueDirectoryName = "DispatchQueue"
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
+    /// Watches the queue directory so a peer's write is noticed immediately
+    /// instead of on the next poll tick.
+    private var directoryWatcher: UbiquitousDirectoryWatcher?
 
     private init() {
         encoder.dateEncodingStrategy = .iso8601
@@ -49,11 +55,26 @@ class DispatchQueueProcessor: ObservableObject {
         guard !isRunning else { return }
         isRunning = true
 
+        Task { await migrateFromSharedQueueFile() }
+
         // Check for work every 3 seconds (CloudKit push accelerates when available)
         checkTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 await self?.checkForWork()
             }
+        }
+
+        // NSMetadataQuery is the only API that actually reports ubiquitous file
+        // changes. Enumerating the directory on a timer — what this used to rely
+        // on exclusively — never asks the sync daemon for anything, so a peer's
+        // write could sit unnoticed for as long as iCloud felt like taking.
+        if let directory = queueDirectory() {
+            let watcher = UbiquitousDirectoryWatcher(directory: directory, filePattern: "*.json")
+            watcher.onChange = { [weak self] in
+                Task { @MainActor in await self?.checkForWork() }
+            }
+            watcher.start()
+            directoryWatcher = watcher
         }
 
         print("🔄 DispatchQueueProcessor started monitoring")
@@ -62,6 +83,8 @@ class DispatchQueueProcessor: ObservableObject {
     func stopMonitoring() {
         checkTimer?.invalidate()
         checkTimer = nil
+        directoryWatcher?.stop()
+        directoryWatcher = nil
         isRunning = false
         isProcessing = false
         currentPrompt = nil
@@ -70,11 +93,37 @@ class DispatchQueueProcessor: ObservableObject {
 
     // MARK: - Queue File I/O
 
-    private func queueURL() -> URL? {
+    // MARK: Per-prompt file store
+    //
+    // One file per prompt (`DispatchQueue/<promptID>.json`) rather than a single
+    // shared `DispatchQueue.json`.
+    //
+    // The shared file was read-modify-write from every device: `updatePrompt`
+    // loaded the whole queue, changed one entry and rewrote the lot. Two devices
+    // touching the queue at once — which is the normal case, since the executor
+    // is writing status transitions while the dispatcher is writing cancels —
+    // meant last-writer-wins across EVERY prompt, silently discarding the other
+    // device's changes. That is the single biggest source of "sometimes it works
+    // and sometimes it doesn't": completions that never registered, cancels that
+    // didn't take, prompts that reverted to `queued`.
+    //
+    // Per-prompt files make concurrent writes touch disjoint objects, so there
+    // is nothing to clobber. `AriHelpersRegistry` already made exactly this move
+    // for heartbeats and for exactly this reason.
+
+    private func queueDirectory() -> URL? {
         guard let containerURL = iCloudManager.shared.getICloudContainerURL() else {
             return nil
         }
-        return containerURL.appendingPathComponent(queueFilename)
+        let directory = containerURL.appendingPathComponent(queueDirectoryName, isDirectory: true)
+        if !FileManager.default.fileExists(atPath: directory.path) {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        return directory
+    }
+
+    private func promptURL(for id: UUID) -> URL? {
+        queueDirectory()?.appendingPathComponent("\(id.uuidString).json")
     }
 
     func loadQueue() -> [QueuedPrompt] {
@@ -82,30 +131,56 @@ class DispatchQueueProcessor: ObservableObject {
         return queue
     }
 
-    /// Returns nil on file read/decode failure (iCloud sync in progress, partial write, etc.)
-    /// Returns [] only when the queue is genuinely empty and successfully decoded
+    /// Returns nil when the directory itself is unreadable, so callers keep
+    /// last-known state. An individual prompt that fails to decode (mid-sync
+    /// partial write) is skipped rather than failing the whole read — with one
+    /// file per prompt, one bad file no longer blinds us to all the others.
     private func loadQueueSafe() -> [QueuedPrompt]? {
-        guard let url = queueURL() else { return nil }
+        guard let directory = queueDirectory() else { return nil }
 
-        // Ensure the file is downloaded from iCloud (iOS doesn't auto-download)
-        ensureDownloaded(url)
+        ensureDownloaded(directory)
 
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return []  // File doesn't exist = genuinely empty queue
-        }
-
+        let files: [URL]
         do {
-            let data = try Data(contentsOf: url)
-            if data.isEmpty { return [] }
-            let raw = try decoder.decode([QueuedPrompt].self, from: data)
-            // Decrypt any encrypted private conversation prompts
-            return raw.map { decryptIfNeeded($0) }
+            files = try FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.ubiquitousItemDownloadingStatusKey],
+                options: .skipsHiddenFiles
+            )
         } catch {
-            // File read or decode failed — likely iCloud sync in progress
-            // Return nil so callers can keep using last-known state
-            print("⚠️ DispatchQueue read failed (iCloud sync?): \(error.localizedDescription)")
             return nil
         }
+
+        var prompts: [QueuedPrompt] = []
+        for file in files where file.pathExtension == "json" {
+            ensureDownloaded(file)
+            guard let data = try? Data(contentsOf: file), !data.isEmpty else { continue }
+            guard let prompt = try? decoder.decode(QueuedPrompt.self, from: data) else { continue }
+            prompts.append(decryptIfNeeded(prompt))
+        }
+        // Stable order so `queueItems` comparisons don't churn SwiftUI purely
+        // because the filesystem handed the directory back differently.
+        prompts.sort { ($0.batchIndex ?? 0, $0.createdAt) < ($1.batchIndex ?? 0, $1.createdAt) }
+        return prompts
+    }
+
+    /// Fold the legacy shared file into per-prompt files, once.
+    private func migrateFromSharedQueueFile() async {
+        guard let containerURL = iCloudManager.shared.getICloudContainerURL() else { return }
+        let legacyURL = containerURL.appendingPathComponent(legacyQueueFilename)
+        guard FileManager.default.fileExists(atPath: legacyURL.path) else { return }
+
+        ensureDownloaded(legacyURL)
+        if let data = try? Data(contentsOf: legacyURL), !data.isEmpty,
+           let prompts = try? decoder.decode([QueuedPrompt].self, from: data) {
+            for prompt in prompts {
+                // Already-encrypted prompts stay as they are — writePrompt
+                // re-encrypts only what isn't.
+                writePrompt(prompt, signal: false)
+            }
+            print("🔄 Migrated \(prompts.count) prompts from DispatchQueue.json to per-prompt files")
+        }
+        try? FileManager.default.removeItem(at: legacyURL)
     }
 
     /// Trigger iCloud download if the file is a cloud-only stub
@@ -123,28 +198,36 @@ class DispatchQueueProcessor: ObservableObject {
         }
     }
 
-    /// Force iCloud to re-download the queue file to get the latest version from the sender
-    /// This is critical for cancel/pause signals to propagate from the sender to the executor
-    private func forceRefreshQueueFile() async {
-        guard let url = queueURL() else { return }
-        do {
-            let resourceValues = try url.resourceValues(forKeys: [.isUbiquitousItemKey])
-            if resourceValues.isUbiquitousItem == true {
-                // Evict the local cached copy so iCloud is forced to re-download
-                try FileManager.default.evictUbiquitousItem(at: url)
-                try FileManager.default.startDownloadingUbiquitousItem(at: url)
-                // Wait for the re-download (up to 3 seconds)
-                for _ in 0..<6 {
-                    try? await Task.sleep(nanoseconds: 500_000_000) // 0.5s
-                    let rv = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-                    if rv?.ubiquitousItemDownloadingStatus == .current {
-                        return // File is fresh
-                    }
-                }
-            }
-        } catch {
-            // Evict failed — file may not be iCloud-backed on this device
+    /// Bring one prompt's file up to date before making a decision about it.
+    ///
+    /// Replaces the old `forceRefreshQueueFile()`, which evicted the shared
+    /// queue file and re-downloaded it, blocking up to 3 seconds — before EVERY
+    /// prompt and between EVERY iteration of a template/repeat/retry batch. A
+    /// 20-item batch spent up to a minute doing nothing but that, and eviction
+    /// could also race an upload of the very file being evicted.
+    ///
+    /// Cancel and pause no longer need it at all: those arrive as CloudKit/LAN
+    /// pushes (`handleSignalWithPayload`), so the in-memory queue is already
+    /// current. This is now just a cheap nudge for the file the sync daemon may
+    /// not have fetched yet.
+    private func refreshPromptFile(_ id: UUID) {
+        guard let url = promptURL(for: id) else { return }
+        ensureDownloaded(url)
+    }
+
+    /// Best available copy of one prompt: its own file if readable, otherwise
+    /// whatever the last push left in memory.
+    ///
+    /// Reads a single small file instead of the whole queue — the control-flow
+    /// checks below run per iteration of a batch, and decrypting every prompt in
+    /// the queue just to read one flag is what made pause/cancel feel sluggish.
+    private func freshestCopy(of id: UUID) -> QueuedPrompt? {
+        if let url = promptURL(for: id),
+           let data = try? Data(contentsOf: url), !data.isEmpty,
+           let prompt = try? decoder.decode(QueuedPrompt.self, from: data) {
+            return decryptIfNeeded(prompt)
         }
+        return queueItems.first(where: { $0.id == id })
     }
 
     /// Check if any prompt in the same batch has been cancelled or paused
@@ -158,43 +241,93 @@ class DispatchQueueProcessor: ObservableObject {
 
     /// Cancel all remaining queued prompts in a batch
     func cancelBatch(_ batchID: UUID) {
-        var queue = loadQueue()
-        var changed = false
-        for i in queue.indices {
-            if queue[i].batchID == batchID &&
-               (queue[i].status == .queued || queue[i].status == .assigned) {
-                queue[i].cancelRequested = true
-                queue[i].status = .cancelled
-                queue[i].completedAt = Date()
-                changed = true
+        let pending = loadQueue()
+            .filter { $0.batchID == batchID && ($0.status == .queued || $0.status == .assigned) }
+            .map(\.id)
+        guard !pending.isEmpty else { return }
+        cancelPrompts(pending)
+        print("🛑 Cancelled all remaining prompts in batch \(batchID)")
+    }
+
+    /// Write a set of prompts, one file each, and push only what changed.
+    ///
+    /// Prompts we were holding that are absent from `queue` are deleted, so
+    /// `cleanup()` still works through this entry point.
+    func saveQueue(_ queue: [QueuedPrompt]) {
+        guard queueDirectory() != nil else { return }
+
+        let previous = Dictionary(uniqueKeysWithValues: queueItems.map { ($0.id, $0) })
+        var changed: [QueuedPrompt] = []
+
+        for prompt in queue {
+            // Only rewrite what actually differs. The old code rewrote the whole
+            // queue on every touch, which on a 20-item batch meant 20x the
+            // iCloud traffic per status transition.
+            if previous[prompt.id] != prompt {
+                writePrompt(prompt, signal: false)
+                changed.append(prompt)
             }
         }
-        if changed {
-            saveQueue(queue)
-            print("🛑 Cancelled all remaining prompts in batch \(batchID)")
+
+        // Delete only prompts we KNOWINGLY dropped — ids we were holding that
+        // aren't in the new queue.
+        //
+        // Deliberately NOT "every file in the directory that isn't in `queue`".
+        // `loadQueueSafe` skips a file it can't decode, which happens routinely
+        // while iCloud is mid-write, so a directory-scan deletion would treat a
+        // momentarily-unreadable prompt as removed and destroy live work.
+        let liveIDs = Set(queue.map(\.id))
+        for id in previous.keys where !liveIDs.contains(id) {
+            if let url = promptURL(for: id) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+
+        queueItems = queue
+        if !changed.isEmpty { publish(changed) }
+    }
+
+    /// Write a single prompt to its own file.
+    func savePrompt(_ prompt: QueuedPrompt) {
+        writePrompt(prompt, signal: true)
+        if let index = queueItems.firstIndex(where: { $0.id == prompt.id }) {
+            queueItems[index] = prompt
+        } else {
+            queueItems.append(prompt)
         }
     }
 
-    func saveQueue(_ queue: [QueuedPrompt]) {
-        guard let url = queueURL() else { return }
-
+    private func writePrompt(_ prompt: QueuedPrompt, signal: Bool) {
+        guard let url = promptURL(for: prompt.id) else { return }
         do {
-            // Re-encrypt any private conversation prompts before writing to iCloud
-            // This ensures ALL write paths are safe, not just enqueue/updatePrompt
-            let encryptedQueue = queue.map { encryptIfPrivate($0) }
-            let data = try encoder.encode(encryptedQueue)
+            let data = try encoder.encode(encryptIfPrivate(prompt))
             try data.write(to: url, options: [.atomic, .completeFileProtection])
-            // Signal other devices via CloudKit push with embedded payload for instant delivery
-            // (skip payload for large queues with image data to stay under CKRecord limits)
-            CloudKitSignalService.shared.sendSignal(type: "queue", payloadJSON: data.count < 90_000 ? data : nil)
+            if signal { publish([prompt]) }
         } catch {
-            print("❌ Failed to save dispatch queue: \(error)")
+            print("❌ Failed to save dispatch prompt \(prompt.id): \(error)")
         }
+    }
+
+    /// Push changed prompts to the other devices.
+    ///
+    /// Payload is now just the prompts that changed rather than the entire
+    /// queue, which is what kept it under the CloudKit record cap: a queue with
+    /// any attached image blew past 90KB and silently degraded to a
+    /// payload-free poke, forcing every receiver back onto the slow file read.
+    private func publish(_ prompts: [QueuedPrompt]) {
+        let encrypted = prompts.map { encryptIfPrivate($0) }
+        guard let data = try? encoder.encode(encrypted) else { return }
+        CloudKitSignalService.shared.sendSignal(
+            type: "queue",
+            payloadJSON: data.count < CloudKitSignalService.maxPayloadSize ? data : nil
+        )
+        LANPeerTransport.shared.broadcast(type: "queue", payload: data)
     }
 
     // MARK: - Private Conversation Encryption
     // Private conversation prompts/results are encrypted before writing to iCloud
-    // so sensitive data never sits in plaintext in DispatchQueue.json
+    // so sensitive data never sits in plaintext in a prompt file — or in a
+    // CloudKit record, or in a LAN frame.
 
     /// Encrypt sensitive fields of a QueuedPrompt if it belongs to a private conversation
     /// Safe to call multiple times — skips if already encrypted
@@ -248,64 +381,59 @@ class DispatchQueueProcessor: ObservableObject {
     // MARK: - Queue Operations
 
     func enqueue(_ prompt: QueuedPrompt) {
-        var queue = loadQueue()
         var newPrompt = prompt
         newPrompt.sourceDeviceID = DeviceIdentification.deviceID
-        queue.append(newPrompt)
-        saveQueue(queue)  // saveQueue handles encryption for private conversations
+        savePrompt(newPrompt)  // savePrompt handles encryption for private conversations
         print("📤 Enqueued prompt: \(prompt.prompt.prefix(50))... (encrypted: \(prompt.isPrivateConversation))")
     }
 
     func updatePrompt(_ prompt: QueuedPrompt) {
-        var queue = loadQueue()
-        if let index = queue.firstIndex(where: { $0.id == prompt.id }) {
-            queue[index] = prompt
-            saveQueue(queue)  // saveQueue handles encryption for private conversations
-        }
+        // Writes only this prompt's own file. No read-modify-write of a shared
+        // document, so a status update from the executor can no longer stomp a
+        // cancel the dispatcher wrote a moment earlier.
+        savePrompt(prompt)
     }
 
     func cancelPrompt(_ promptID: UUID) {
-        var queue = loadQueue()
-        if let index = queue.firstIndex(where: { $0.id == promptID }) {
-            queue[index].cancelRequested = true
-            queue[index].status = .cancelled
-            saveQueue(queue)
-        }
+        cancelPrompts([promptID])
     }
 
     func togglePause(_ promptID: UUID, pause: Bool) {
         togglePause([promptID], pause: pause)
     }
 
-    /// Pauses or resumes several prompts with a single queue load and save.
-    /// Calling the single-ID version in a loop re-reads, re-decrypts and
-    /// re-writes the whole queue per prompt — that's what made the pause button
-    /// beachball on a batch.
+    /// Pauses or resumes several prompts, writing each prompt's own file and
+    /// pushing one combined signal.
     func togglePause(_ promptIDs: [UUID], pause: Bool) {
-        guard !promptIDs.isEmpty else { return }
-        let ids = Set(promptIDs)
-        var queue = loadQueue()
-        var changed = false
-        for index in queue.indices where ids.contains(queue[index].id) {
-            queue[index].pauseRequested = pause
-            changed = true
-        }
-        if changed { saveQueue(queue) }
+        mutate(promptIDs) { $0.pauseRequested = pause }
     }
 
-    /// Cancels several prompts with a single queue load and save.
+    /// Cancels several prompts.
     func cancelPrompts(_ promptIDs: [UUID]) {
+        mutate(promptIDs) {
+            $0.cancelRequested = true
+            $0.status = .cancelled
+            $0.completedAt = Date()
+        }
+    }
+
+    /// Apply an edit to a set of prompts: one file write each, one push total.
+    private func mutate(_ promptIDs: [UUID], _ edit: (inout QueuedPrompt) -> Void) {
         guard !promptIDs.isEmpty else { return }
         let ids = Set(promptIDs)
         var queue = loadQueue()
-        var changed = false
+        var changed: [QueuedPrompt] = []
         for index in queue.indices where ids.contains(queue[index].id) {
-            queue[index].cancelRequested = true
-            queue[index].status = .cancelled
-            queue[index].completedAt = Date()
-            changed = true
+            let before = queue[index]
+            edit(&queue[index])
+            if queue[index] != before {
+                writePrompt(queue[index], signal: false)
+                changed.append(queue[index])
+            }
         }
-        if changed { saveQueue(queue) }
+        guard !changed.isEmpty else { return }
+        queueItems = queue
+        publish(changed)
     }
 
     /// Get prompts for a specific conversation
@@ -350,6 +478,20 @@ class DispatchQueueProcessor: ObservableObject {
         if deviceID == DeviceIdentification.deviceID {
             return true
         }
+
+        // The in-memory registry counts as proof of registration.
+        //
+        // This check used to be a bare `fileExists` on the heartbeat file and
+        // nothing else — no download nudge, no reference to the registry. A
+        // device discovered instantly over the CloudKit heartbeat fast path
+        // therefore showed up in the picker and then had its prompts REJECTED as
+        // "unregistered", because its heartbeat file hadn't materialised on this
+        // device yet. Two paths that disagreed about who exists is precisely the
+        // kind of thing that makes dispatch look random.
+        if AriHelpersRegistry.shared.registeredDevices.contains(where: { $0.id == deviceID }) {
+            return true
+        }
+
         // Check if the device has a heartbeat file in the AriHelpers registry directory
         // (only devices running the app under this iCloud account create heartbeat files)
         guard let containerURL = iCloudManager.shared.getICloudContainerURL() else {
@@ -358,6 +500,9 @@ class DispatchQueueProcessor: ObservableObject {
         let heartbeatFile = containerURL
             .appendingPathComponent("AriHelpers")
             .appendingPathComponent("AriHelper_\(deviceID).json")
+        // Nudge the download — on iOS a file that has never been materialised
+        // reports as absent, which is indistinguishable here from "no such device".
+        ensureDownloaded(heartbeatFile)
         let exists = FileManager.default.fileExists(atPath: heartbeatFile.path)
         if !exists {
             print("⚠️ [Queue] Rejected prompt from unregistered device: \(deviceID)")
@@ -393,17 +538,29 @@ class DispatchQueueProcessor: ObservableObject {
     func handleSignalWithPayload(_ payloadData: Data?) async {
         if let data = payloadData,
            let raw = try? decoder.decode([QueuedPrompt].self, from: data) {
-            // Fast path: use embedded payload directly
-            let queue = raw.map { decryptIfNeeded($0) }
-            if queue != queueItems {
-                queueItems = queue
-                print("📡 [Queue] Fast path: loaded \(queue.count) items from CloudKit payload")
+            // Fast path: merge the pushed prompts into what we already hold.
+            //
+            // This used to REPLACE queueItems with the payload, which was only
+            // correct while the payload was the entire queue. Now that a push
+            // carries just the prompts that changed, replacing would wipe every
+            // prompt not mentioned in this particular signal.
+            let incoming = raw.map { decryptIfNeeded($0) }
+            var merged = queueItems
+            for prompt in incoming {
+                if let index = merged.firstIndex(where: { $0.id == prompt.id }) {
+                    merged[index] = prompt
+                } else {
+                    merged.append(prompt)
+                }
             }
-            // Still need to process work items from this queue
-            await processWorkFromQueue(queue)
+            if merged != queueItems {
+                queueItems = merged
+                print("📡 [Queue] Fast path: merged \(incoming.count) pushed item(s), \(merged.count) total")
+            }
+            await processWorkFromQueue(merged)
             return
         }
-        // Fallback: read from iCloud Drive file
+        // Fallback: read from iCloud Drive files
         await checkForWork()
     }
 
@@ -495,12 +652,13 @@ class DispatchQueueProcessor: ObservableObject {
             return
         }
 
-        // Force iCloud to give us the latest queue file before checking cancel status
-        // This is critical: the sender (iOS) may have cancelled while we were processing the previous prompt
-        await forceRefreshQueueFile()
+        // The sender may have cancelled while we were on the previous prompt.
+        // A cancel arrives as a push, so `queueItems` already reflects it; this
+        // just nudges the backing file for the rare push-missed case.
+        refreshPromptFile(prompt.id)
 
-        // Re-read from disk to check if cancel/pause was requested
-        let freshPrompt = loadQueue().first(where: { $0.id == prompt.id })
+        // Re-read to check if cancel/pause was requested
+        let freshPrompt = freshestCopy(of: prompt.id)
         if freshPrompt?.cancelRequested == true || freshPrompt?.status == .cancelled {
             print("⏭️ Skipping cancelled prompt: \(prompt.prompt.prefix(50))...")
             return
@@ -555,7 +713,7 @@ class DispatchQueueProcessor: ObservableObject {
 
     private func processSingle(_ prompt: inout QueuedPrompt) async {
         // Check for cancel/pause before starting execution (already force-refreshed in processPrompt)
-        let fresh = loadQueue().first(where: { $0.id == prompt.id })
+        let fresh = freshestCopy(of: prompt.id)
         if fresh?.cancelRequested == true || fresh?.pauseRequested == true {
             prompt.status = fresh?.cancelRequested == true ? .cancelled : .queued
             prompt.completedAt = fresh?.cancelRequested == true ? Date() : nil
@@ -581,7 +739,7 @@ class DispatchQueueProcessor: ObservableObject {
 
         // After execution completes, re-check cancel in case it arrived during processing
         // (Don't discard the result — it's already been applied to the conversation)
-        let postFresh = loadQueue().first(where: { $0.id == prompt.id })
+        let postFresh = freshestCopy(of: prompt.id)
         if postFresh?.cancelRequested == true {
             prompt.status = .cancelled
             prompt.completedAt = Date()
@@ -619,9 +777,12 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.repeatCount = total
 
         for (index, valueSet) in values.enumerated() {
-            // Check for cancel/pause — force refresh from iCloud between iterations
-            await forceRefreshQueueFile()
-            let fresh = loadQueue().first(where: { $0.id == prompt.id })
+            // Check for cancel/pause between iterations. Cheap now — this used
+            // to evict and re-download the shared queue file on every single
+            // iteration, so a 20-permutation template paid up to a minute of
+            // pure sync stalls before doing any work.
+            refreshPromptFile(prompt.id)
+            let fresh = freshestCopy(of: prompt.id)
             if fresh?.cancelRequested == true || isBatchCancelledOrPaused(prompt) {
                 prompt.status = .cancelled
                 prompt.completedAt = Date()
@@ -669,8 +830,8 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.status = .processing
 
         for attempt in 1...maxRetries {
-            await forceRefreshQueueFile()
-            let fresh = loadQueue().first(where: { $0.id == prompt.id })
+            refreshPromptFile(prompt.id)
+            let fresh = freshestCopy(of: prompt.id)
             if fresh?.cancelRequested == true || isBatchCancelledOrPaused(prompt) {
                 prompt.status = .cancelled
                 prompt.completedAt = Date()
@@ -713,8 +874,8 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.status = .processing
 
         for iteration in 1...repeatCount {
-            await forceRefreshQueueFile()
-            let fresh = loadQueue().first(where: { $0.id == prompt.id })
+            refreshPromptFile(prompt.id)
+            let fresh = freshestCopy(of: prompt.id)
             if fresh?.cancelRequested == true || isBatchCancelledOrPaused(prompt) {
                 prompt.status = .cancelled
                 prompt.completedAt = Date()
