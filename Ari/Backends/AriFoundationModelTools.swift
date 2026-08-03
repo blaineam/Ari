@@ -238,9 +238,16 @@ enum AriFoundationModelTools {
         CodeSessionManager.shared.isActive && !CodeSessionManager.shared.workspaceURLs.isEmpty
     }
 
-    /// Same check from a synchronous, non-isolated context (session building).
-    static var isAvailableSync: Bool {
-        MainActor.assumeIsolated { isAvailable }
+    /// Tools for a session, resolved safely from any isolation.
+    ///
+    /// This used to be a synchronous `MainActor.assumeIsolated` accessor, which
+    /// **traps** when the caller isn't actually on the main actor — and
+    /// `makeSession` runs on a background cooperative queue, so it crashed the
+    /// app with EXC_BREAKPOINT the first time an Apple Intelligence turn ran.
+    /// `assumeIsolated` is an assertion, not a hop.
+    static func sessionTools() async -> [any Tool] {
+        let available = await MainActor.run { isAvailable }
+        return available ? all() : []
     }
 }
 #endif

@@ -92,7 +92,8 @@ final class FoundationModelBackend: ChatModelBackend {
 
                     let session = Self.makeSession(
                         history: history,
-                        instructions: instructions ?? AriPersona.instructions
+                        instructions: instructions ?? AriPersona.instructions,
+                        tools: await AriFoundationModelTools.sessionTools()
                     )
 
                     // streamResponse yields cumulative snapshots of the
@@ -188,14 +189,11 @@ final class FoundationModelBackend: ChatModelBackend {
     /// conversation turns, so multi-turn context survives across calls.
     private static func makeSession(
         history: [ChatBackendMessage],
-        instructions: String
+        instructions: String,
+        tools: [any Tool]
     ) -> LanguageModelSession {
-        // Hand Ari's own tools to the model when there's a workspace for them to
-        // act on. The framework calls them natively, so this path doesn't rely
-        // on the model emitting parseable JSON — which is what made small
-        // on-device models unreliable as agents.
-        let tools: [any Tool] = AriFoundationModelTools.isAvailableSync ? AriFoundationModelTools.all() : []
-
+        // Tools are resolved by the caller on the main actor — see
+        // AriFoundationModelTools.sessionTools().
         guard !history.isEmpty else {
             return tools.isEmpty
                 ? LanguageModelSession(instructions: instructions)
