@@ -424,9 +424,24 @@ class ChatModel: ObservableObject {
         let convosDir = cloudURL.appendingPathComponent("conversations", isDirectory: true)
         try? FileManager.default.createDirectory(at: convosDir, withIntermediateDirectories: true)
 
-        // Clean any stale state so the test starts from a known set.
-        if let existing = try? FileManager.default.contentsOfDirectory(at: convosDir, includingPropertiesForKeys: nil) {
-            for url in existing { try? FileManager.default.removeItem(at: url) }
+        // HARD GUARD: this seeder used to wipe every file in the conversations
+        // directory. The UI-test host is the real app with the real iCloud
+        // container, so running the suite on a machine signed into the user's
+        // iCloud account destroyed their conversations. It happened — ~220 of
+        // them, 2026-08-02.
+        //
+        // Never delete anything outside a sandboxed test container. If the path
+        // isn't obviously disposable, seed alongside whatever is there.
+        let path = convosDir.path
+        let isDisposable = path.contains("/Simulator/")
+            || path.hasPrefix(NSTemporaryDirectory())
+            || ProcessInfo.processInfo.environment["ARI_TEST_SANDBOX"] == "1"
+        if isDisposable {
+            if let existing = try? FileManager.default.contentsOfDirectory(at: convosDir, includingPropertiesForKeys: nil) {
+                for url in existing { try? FileManager.default.removeItem(at: url) }
+            }
+        } else {
+            convoStoreLog.error("NavJumpTest seeder REFUSED to clear \(path, privacy: .public) — not a disposable test container")
         }
 
         // ari.guards.gallery-bypass-via-menu: under -AriGalleryBypassTest, seed

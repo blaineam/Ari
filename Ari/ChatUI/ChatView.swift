@@ -10860,6 +10860,9 @@ struct ChatView: View {
             await MainActor.run {
                 isRepeating = true
                 shouldStopRepeating = false
+                // Clear any stale stop from a previous run, or this
+                // conversation can never start a batch again.
+                stoppedBatchConversations.remove(targetConversation.id)
                 repeatTargetConversationID = targetConversation.id
                 // Initialize progress tracking (guard check has passed, so we can show progress now)
                 chatModel.repeatExecutionProgress[targetConversation.id] = (0, count)
@@ -11090,6 +11093,9 @@ struct ChatView: View {
             await MainActor.run {
                 isExecutingTemplate = true
                 shouldStopTemplate = false
+                // Clear any stale stop from a previous run, or this
+                // conversation can never start a batch again.
+                stoppedBatchConversations.remove(targetConversation.id)
                 templateTargetConversationID = targetConversation.id
                 // Initialize progress tracking (guard check has passed, so we can show progress now)
                 chatModel.templateExecutionProgress[targetConversation.id] = (0, templatePermutations.count)
@@ -11263,6 +11269,9 @@ struct ChatView: View {
             await MainActor.run {
                 isExecutingTemplate = true
                 shouldStopTemplate = false
+                // Clear any stale stop from a previous run, or this
+                // conversation can never start a batch again.
+                stoppedBatchConversations.remove(targetConversation.id)
                 templateTargetConversationID = targetConversation.id
                 // Initialize with unknown total (0 means unknown/lazy mode)
                 chatModel.templateExecutionProgress[targetConversation.id] = (0, 0)

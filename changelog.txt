@@ -16,6 +16,13 @@ Remote dispatch shows live image progress, and Apple Intelligence gets Ari's too
   Compute, which WWDC26 opened to third-party apps — can call Ari's own tools
   natively instead of via JSON-in-text. Each delegates to executeToolForAgent, so
   there is one implementation and one set of safety checks.
+* FIX: the -AriNavJumpTest UI-test seeder deleted every file in the conversations
+  directory before seeding. The UI-test host is the real app with the real iCloud
+  container, so running the suite on a machine signed into a real account
+  destroyed that account's conversations. It now refuses to clear anything
+  outside a simulator/temp/sandboxed container.
+* FIX: a conversation that was ever stopped could never start another batch —
+  the per-conversation stop was never cleared when a new run began.
 * FIX: batches no longer stop each other. shouldStopTemplate / shouldStopRepeating
   were one Bool each for the whole view, so a conversation finishing or being
   stopped ended every other conversation's batch — runs died after two or three
