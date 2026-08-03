@@ -131,6 +131,101 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
         var seed: Int?                      // Random seed (-1 for random)
         var width: Int?                     // Output width in pixels
         var height: Int?                    // Output height in pixels
+        var sampler: Int?                   // SamplerType raw value
+        var strength: Double?               // Image-to-image strength (0-1)
+        var numFrames: Int?                 // Frame count for video models (1 = still)
+        var framesPerSecond: Int?           // Playback rate for video results
+        var negativePrompt: String?         // Things to steer away from
+    }
+
+    /// Rolls a whole queue up into one ETA: what the running generation says it
+    /// has left, plus the average of finished runs for everything still waiting.
+    ///
+    /// A remote batch can't see the executing device's live progress, so a
+    /// running prompt falls back to `average − elapsed`, which converges on the
+    /// right answer as runs complete.
+    enum QueueETA {
+
+        /// Rolling average of generation durations, kept across launches so the
+        /// first prompt of a fresh batch still has something to estimate from.
+        private static let averageKey = "DispatchQueue_AverageRunSeconds"
+
+        static var storedAverage: TimeInterval? {
+            let value = UserDefaults.standard.double(forKey: averageKey)
+            return value > 0 ? value : nil
+        }
+
+        /// Folds a finished run into the rolling average.
+        static func record(duration: TimeInterval) {
+            guard duration > 0, duration < 24 * 3600 else { return }
+            let blended = storedAverage.map { $0 * 0.7 + duration * 0.3 } ?? duration
+            UserDefaults.standard.set(blended, forKey: averageKey)
+        }
+
+        static func durations(of prompts: [QueuedPrompt]) -> [TimeInterval] {
+            prompts.compactMap { prompt in
+                guard prompt.status == .completed,
+                      let started = prompt.startedAt,
+                      let completed = prompt.completedAt else { return nil }
+                let duration = completed.timeIntervalSince(started)
+                return duration > 0 ? duration : nil
+            }
+        }
+
+        /// - Parameters:
+        ///   - prompts: every prompt for the conversation, any status.
+        ///   - liveRemaining: seconds left reported by a local in-flight
+        ///     generation, when this device is the one running it.
+        ///   - now: clock, injected for testing.
+        static func estimate(
+            prompts: [QueuedPrompt],
+            liveRemaining: TimeInterval? = nil,
+            now: Date = Date(),
+            fallbackAverage: TimeInterval? = storedAverage
+        ) -> TimeInterval? {
+            let finished = durations(of: prompts)
+            let average: TimeInterval? = finished.isEmpty
+                ? fallbackAverage
+                : finished.reduce(0, +) / Double(finished.count)
+
+            let running = prompts.first { $0.status == .processing }
+            let waiting = prompts.filter { $0.status == .queued || $0.status == .assigned }.count
+
+            var remaining: TimeInterval = 0
+            var haveEstimate = false
+
+            if let liveRemaining {
+                remaining += max(0, liveRemaining)
+                haveEstimate = true
+            } else if let running, let average {
+                let elapsed = running.startedAt.map { now.timeIntervalSince($0) } ?? 0
+                // Never claim a run is finished just because it went long; keep a
+                // floor so the bar doesn't sit at "0s left".
+                remaining += max(average * 0.1, average - elapsed)
+                haveEstimate = true
+            }
+
+            if waiting > 0 {
+                guard let average else { return haveEstimate ? remaining : nil }
+                remaining += average * Double(waiting)
+                haveEstimate = true
+            }
+
+            return haveEstimate ? remaining : nil
+        }
+
+        /// "2m 10s" / "45s" — same shape the per-image progress uses.
+        static func format(_ seconds: TimeInterval) -> String {
+            let total = Int(seconds.rounded())
+            if total < 60 { return "\(max(1, total))s" }
+            let minutes = total / 60
+            let remainder = total % 60
+            if minutes >= 60 {
+                let hours = minutes / 60
+                return "\(hours)h \(minutes % 60)m"
+            }
+            return remainder == 0 ? "\(minutes)m" : "\(minutes)m \(remainder)s"
+        }
     }
 
     enum PromptStatus: String, Codable {

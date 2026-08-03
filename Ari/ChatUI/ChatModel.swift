@@ -22,6 +22,31 @@ let chatNavLog = Logger(subsystem: "com.blaineam.Ari", category: "nav")
 /// index.json is rebuilt from the per-file conversation files on disk.
 let convoIndexLog = Logger(subsystem: "com.blaineam.Ari", category: "convo-index")
 
+/// Every conversation-file removal is logged here at `notice` (persisted) with
+/// the reason, so a disappearance can be traced after the fact rather than
+/// guessed at. On 2026-08-02 roughly 220 conversation files were removed and no
+/// code path in this file could account for it.
+let convoStoreLog = Logger(subsystem: "com.blaineam.Ari", category: "convo-store")
+
+/// Refuses to delete an implausible number of conversations in one pass.
+///
+/// A single save cycle deleting dozens of conversations is never something the
+/// user did by hand — it means the in-memory model was empty or wrong (an
+/// undecryptable store, a failed load, a half-synced device). Bailing out and
+/// shouting is always recoverable; deleting is not.
+enum ConversationDeletionGuard {
+    /// Deleting more than this in one save cycle is treated as a bug.
+    static let maxPerCycle = 5
+
+    static func permits(_ count: Int, context: String) -> Bool {
+        guard count > maxPerCycle else { return true }
+        convoStoreLog.error(
+            "BLOCKED bulk deletion of \(count, privacy: .public) conversations (\(context, privacy: .public)) — refusing; this is almost certainly a load failure, not a user action"
+        )
+        return false
+    }
+}
+
 struct Conversation: Identifiable, Hashable, Codable, Sendable {
     static func == (lhs: Conversation, rhs: Conversation) -> Bool {
         lhs.id == rhs.id
@@ -1390,6 +1415,10 @@ class ChatModel: ObservableObject {
     /// Delete a conversation's file
     private func deleteConversationFile(id: UUID, isPrivate: Bool) {
         let url = conversationFileURL(id: id, isPrivate: isPrivate)
+        let existed = FileManager.default.fileExists(atPath: url.path)
+        convoStoreLog.notice(
+            "DELETE-FILE \(id.uuidString.prefix(8), privacy: .public) private=\(isPrivate, privacy: .public) existed=\(existed, privacy: .public) reason=explicit-remove"
+        )
         try? FileManager.default.removeItem(at: url)
     }
 
@@ -1630,9 +1659,17 @@ class ChatModel: ObservableObject {
                 self.saveConversationFileSync(convo)
             }
 
-            for deletion in deletionsToProcess {
-                let url = self.conversationFileURLSync(id: deletion.id, isPrivate: deletion.isPrivate)
-                try? FileManager.default.removeItem(at: url)
+            // Circuit breaker: a save cycle that wants to delete many
+            // conversations at once is reporting a broken in-memory model, not
+            // a user's intent.
+            if ConversationDeletionGuard.permits(deletionsToProcess.count, context: "save cycle") {
+                for deletion in deletionsToProcess {
+                    let url = self.conversationFileURLSync(id: deletion.id, isPrivate: deletion.isPrivate)
+                    convoStoreLog.notice(
+                        "DELETE-FILE \(deletion.id.uuidString.prefix(8), privacy: .public) private=\(deletion.isPrivate, privacy: .public) reason=save-cycle"
+                    )
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
 
             if let entries = indexEntries {

@@ -51,6 +51,11 @@ class CloudKitSignalService: ObservableObject {
     var onQueueSignal: ((Data?) -> Void)?
     var onApprovalSignal: ((Data?) -> Void)?
     var onCodeSessionSignal: ((String?, Data?) -> Void)?
+    /// Live image-generation progress from whichever device is executing.
+    /// Pushed rather than written to iCloud Drive: a file rewritten every few
+    /// seconds doesn't propagate anywhere near that fast, which made the
+    /// dispatching device show a frozen step count.
+    var onImageProgressSignal: ((Data?) -> Void)?
     var onHeartbeatSignal: ((Data?) -> Void)?
 
     // MARK: - Change Token Persistence
@@ -421,6 +426,8 @@ class CloudKitSignalService: ObservableObject {
                     onApprovalSignal?(payload)
                 case "codeSession":
                     onCodeSessionSignal?(contextIDs[signalType], payload)
+                case "imageProgress":
+                    onImageProgressSignal?(payload)
                 case "heartbeat":
                     onHeartbeatSignal?(payload)
                 default:

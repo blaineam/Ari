@@ -499,6 +499,44 @@ struct MessageView: View {
     var onSwitchModel: ((ModelProvider, String) -> Void)? = nil
     var onOpenInGallery: ((String) -> Void)? = nil  // Takes image filename
     var onOpenVideoInGallery: ((String) -> Void)? = nil  // Takes video filename
+    /// Conversation whose in-flight Draw Things preview belongs to this message.
+    /// Set only for the trailing assistant message; this view subscribes to the
+    /// progress store itself so a new preview repaints one bubble rather than
+    /// the whole chat.
+    var livePreviewConversationID: UUID? = nil
+    @ObservedObject private var drawThingsProgress = DrawThingsProgressStore.shared
+
+    @ObservedObject private var remoteProgress = ImageProgressSync.shared
+
+    /// The in-flight preview for this message — from this device when it's the
+    /// one generating, or from the executing device on a remote dispatch. Both
+    /// render in the bubble; a remote run shouldn't look different from a local
+    /// one just because the pixels arrived over the network.
+    private var livePreviewPNG: Data? {
+        guard let livePreviewConversationID else { return nil }
+        if let local = drawThingsProgress.progress(for: livePreviewConversationID)?.previewPNG {
+            return local
+        }
+        return remoteProgress.remote[livePreviewConversationID]?.previewJPEG
+    }
+
+    /// Status line for a remotely-executing generation, shown under the preview
+    /// so the dispatching device sees the same detail the executing one does.
+    private var remoteProgressLine: String? {
+        guard let livePreviewConversationID,
+              drawThingsProgress.progress(for: livePreviewConversationID) == nil,
+              let payload = remoteProgress.remote[livePreviewConversationID] else {
+            return nil
+        }
+        var text = DrawThingsStage(rawValue: payload.stage)?.label ?? payload.stage.capitalized
+        if payload.totalSteps > 0, payload.step > 0 {
+            text += " \(min(payload.step, payload.totalSteps))/\(payload.totalSteps)"
+        }
+        if let eta = payload.estimatedTimeRemaining, eta > 0.5 {
+            text += " · \(DrawThingsProgress.format(eta)) left"
+        }
+        return text
+    }
     #if os(iOS)
     @State private var previewURL: URL?
     @State private var showShareSheet = false
@@ -600,6 +638,45 @@ struct MessageView: View {
                 }
             }
             
+            // Live preview of an in-flight Draw Things generation. The server
+            // sends the latent every sampling step, so this fills in and sharpens
+            // as the image is sampled.
+            if let previewPNG = livePreviewPNG,
+               let preview = PlatformImage(data: previewPNG) {
+                #if os(macOS)
+                Image(nsImage: preview)
+                    .resizable()
+                    .interpolation(.medium)
+                    .scaledToFit()
+                    .frame(maxWidth: 320, maxHeight: 320)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                    )
+                    .transition(.opacity)
+                #else
+                Image(uiImage: preview)
+                    .resizable()
+                    .interpolation(.medium)
+                    .scaledToFit()
+                    .frame(maxWidth: 320, maxHeight: 320)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                    )
+                    .transition(.opacity)
+                #endif
+
+                if let line = remoteProgressLine {
+                    Text(line)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                        .monospacedDigit()
+                }
+            }
+
             // Display user-provided images if present
             if currentMessage.isCurrentUser, let userImageURLs = currentMessage.getUserImageURLs(isPrivate: isPrivate), !userImageURLs.isEmpty {
                 if userImageURLs.count == 1 {

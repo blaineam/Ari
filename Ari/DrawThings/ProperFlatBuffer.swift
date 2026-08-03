@@ -2,16 +2,217 @@
 //  ProperFlatBuffer.swift
 //  Ari
 //
-//  Proper FlatBuffer implementation for Draw Things using official FlatBuffers library and generated code
+//  Builds the FlatBuffer `GenerationConfiguration` that Draw Things expects in
+//  ImageGenerationRequest.configuration, using the generated schema types.
 //
 
 import Foundation
 import FlatBuffers
 
-/// Proper FlatBuffer builder for Draw Things GenerationConfiguration using generated code
-class ProperFlatBufferBuilder {
-    
-    /// Create a properly formatted GenerationConfiguration FlatBuffer using the object API
+/// The FlatBuffers generator doesn't mark its enums `Sendable`; this one is a
+/// plain Int8 enum, so it's safe to carry across concurrency domains.
+extension SamplerType: @unchecked Sendable {}
+
+/// The samplers worth offering in a picker, with names users recognise.
+struct DrawThingsSamplerOption: Sendable {
+    var rawValue: Int8
+    var name: String
+
+    static let all: [DrawThingsSamplerOption] = [
+        .init(rawValue: SamplerType.dpmpp2mkarras.rawValue, name: "DPM++ 2M Karras"),
+        .init(rawValue: SamplerType.eulera.rawValue, name: "Euler A"),
+        .init(rawValue: SamplerType.dpmppsdekarras.rawValue, name: "DPM++ SDE Karras"),
+        .init(rawValue: SamplerType.unipc.rawValue, name: "UniPC"),
+        .init(rawValue: SamplerType.ddim.rawValue, name: "DDIM"),
+        .init(rawValue: SamplerType.lcm.rawValue, name: "LCM"),
+        .init(rawValue: SamplerType.tcd.rawValue, name: "TCD"),
+        .init(rawValue: SamplerType.euleratrailing.rawValue, name: "Euler A Trailing"),
+        .init(rawValue: SamplerType.dpmpp2mtrailing.rawValue, name: "DPM++ 2M Trailing")
+    ]
+}
+
+/// A LoRA to apply to a generation, referenced by the file name the server knows.
+struct DrawThingsLoRASelection: Sendable, Equatable, Codable {
+    var file: String
+    var weight: Float = 0.6
+
+    init(file: String, weight: Float = 0.6) {
+        self.file = file
+        self.weight = weight
+    }
+}
+
+/// Everything Ari can ask Draw Things to do in a single generation.
+///
+/// Sizes are in pixels; the FlatBuffer stores them as 64-pixel units, which is
+/// what the server's `startWidth`/`startHeight` mean.
+struct DrawThingsGenerationRequest: Sendable, Equatable {
+    var prompt: String = ""
+    var negativePrompt: String = ""
+    /// The model **file name** as the server knows it (e.g. `ym_f16.ckpt`),
+    /// never the human-readable display name.
+    var modelFile: String?
+    var refinerModelFile: String?
+
+    var width: Int = 1024
+    var height: Int = 1024
+    var steps: Int = 20
+    var guidanceScale: Float = 7.0
+    /// How much of the input image to discard (1.0 = ignore it entirely). Only
+    /// meaningful when `inputImage` is set.
+    var strength: Float = 1.0
+    var seed: Int?
+    var sampler: SamplerType = .dpmpp2mkarras
+    var clipSkip: Int = 2
+    var batchCount: Int = 1
+    var batchSize: Int = 1
+
+    // Image input / editing
+    /// Encoded source image (PNG/JPEG/HEIC) for image-to-image and editing.
+    var inputImage: Data?
+    /// Encoded mask image for inpainting. White = repaint, black = keep.
+    var maskImage: Data?
+    var maskBlur: Float?
+
+    // Video
+    /// Frame count for video models (Wan, SVD, Hunyuan…). nil = still image.
+    var numFrames: Int?
+    var shift: Float?
+    var causalInference: Int?
+    var framesPerSecond: Int = 16
+
+    // Extras
+    var loras: [DrawThingsLoRASelection] = []
+    var upscaler: String?
+    var hiresFix: Bool = false
+    var hiresFixWidth: Int?
+    var hiresFixHeight: Int?
+    var hiresFixStrength: Float = 0.7
+    var tiledDecoding: Bool = false
+
+    var isVideo: Bool { (numFrames ?? 1) > 1 }
+    var hasImageInput: Bool { inputImage != nil }
+
+    /// Steps the sampler will actually run. Draw Things scales the schedule by
+    /// `strength` for image-to-image, so a 20-step 0.5-strength edit only emits
+    /// ~10 sampling signposts — progress math has to know that.
+    var effectiveSteps: Int {
+        guard hasImageInput, strength < 1.0 else { return steps }
+        return max(1, Int((Float(steps) * strength).rounded()))
+    }
+}
+
+/// Builds `GenerationConfiguration` FlatBuffers from a request.
+enum ProperFlatBufferBuilder {
+
+    /// Draw Things measures generation dimensions in 64-pixel units.
+    static let sizeUnit = 64
+
+    static func units(for pixels: Int) -> UInt16 {
+        UInt16(max(1, min(Int(UInt16.max), pixels / sizeUnit)))
+    }
+
+    static func build(_ request: DrawThingsGenerationRequest) -> Data {
+        var builder = FlatBufferBuilder(initialSize: 1024)
+
+        // Every string / vector has to be laid down before the table is started.
+        let modelOffset = (request.modelFile?.isEmpty == false)
+            ? builder.create(string: request.modelFile!)
+            : Offset()
+        let refinerOffset = (request.refinerModelFile?.isEmpty == false)
+            ? builder.create(string: request.refinerModelFile!)
+            : Offset()
+        let upscalerOffset = (request.upscaler?.isEmpty == false)
+            ? builder.create(string: request.upscaler!)
+            : Offset()
+
+        var loraOffsets: [Offset] = []
+        for lora in request.loras where !lora.file.isEmpty {
+            let fileOffset = builder.create(string: lora.file)
+            let start = LoRA.startLoRA(&builder)
+            LoRA.add(file: fileOffset, &builder)
+            LoRA.add(weight: lora.weight, &builder)
+            loraOffsets.append(LoRA.endLoRA(&builder, start: start))
+        }
+        let lorasVector = loraOffsets.isEmpty
+            ? Offset()
+            : builder.createVector(ofOffsets: loraOffsets)
+
+        let start = GenerationConfiguration.startGenerationConfiguration(&builder)
+
+        GenerationConfiguration.add(startWidth: units(for: request.width), &builder)
+        GenerationConfiguration.add(startHeight: units(for: request.height), &builder)
+        GenerationConfiguration.add(
+            seed: UInt32(truncatingIfNeeded: request.seed ?? Int.random(in: 0...Int(UInt32.max))),
+            &builder
+        )
+        GenerationConfiguration.add(steps: UInt32(max(1, request.steps)), &builder)
+        GenerationConfiguration.add(guidanceScale: request.guidanceScale, &builder)
+        // Strength only applies when there's an image to work from; sending a
+        // partial strength without an image starts the schedule mid-way through
+        // the noise curve and produces mush.
+        GenerationConfiguration.add(
+            strength: request.hasImageInput ? request.strength : 1.0,
+            &builder
+        )
+        if !modelOffset.isEmptyOffset {
+            GenerationConfiguration.add(model: modelOffset, &builder)
+        }
+        GenerationConfiguration.add(sampler: request.sampler, &builder)
+        GenerationConfiguration.add(batchCount: UInt32(max(1, request.batchCount)), &builder)
+        GenerationConfiguration.add(batchSize: UInt32(max(1, request.batchSize)), &builder)
+
+        if request.hiresFix {
+            GenerationConfiguration.add(hiresFix: true, &builder)
+            GenerationConfiguration.add(
+                hiresFixStartWidth: units(for: request.hiresFixWidth ?? request.width / 2),
+                &builder
+            )
+            GenerationConfiguration.add(
+                hiresFixStartHeight: units(for: request.hiresFixHeight ?? request.height / 2),
+                &builder
+            )
+            GenerationConfiguration.add(hiresFixStrength: request.hiresFixStrength, &builder)
+        }
+
+        if !upscalerOffset.isEmptyOffset {
+            GenerationConfiguration.add(upscaler: upscalerOffset, &builder)
+        }
+
+        GenerationConfiguration.add(seedMode: .scalealike, &builder)
+        GenerationConfiguration.add(clipSkip: UInt32(max(1, request.clipSkip)), &builder)
+
+        if !lorasVector.isEmptyOffset {
+            GenerationConfiguration.addVectorOf(loras: lorasVector, &builder)
+        }
+        if let maskBlur = request.maskBlur {
+            GenerationConfiguration.add(maskBlur: maskBlur, &builder)
+        }
+        if !refinerOffset.isEmptyOffset {
+            GenerationConfiguration.add(refinerModel: refinerOffset, &builder)
+        }
+
+        if let numFrames = request.numFrames, numFrames > 1 {
+            GenerationConfiguration.add(numFrames: UInt32(numFrames), &builder)
+            GenerationConfiguration.add(fpsId: UInt32(max(1, request.framesPerSecond)), &builder)
+            if let causal = request.causalInference {
+                GenerationConfiguration.add(causalInferenceEnabled: causal > 0, &builder)
+                GenerationConfiguration.add(causalInference: Int32(causal), &builder)
+            }
+        }
+        if let shift = request.shift {
+            GenerationConfiguration.add(shift: shift, &builder)
+        }
+        if request.tiledDecoding {
+            GenerationConfiguration.add(tiledDecoding: true, &builder)
+        }
+
+        let config = GenerationConfiguration.endGenerationConfiguration(&builder, start: start)
+        builder.finish(offset: config)
+        return Data(builder.sizedByteArray)
+    }
+
+    /// Legacy entry point kept for older call sites.
     static func createGenerationConfig(
         width: Int = 1024,
         height: Int = 1024,
@@ -22,58 +223,19 @@ class ProperFlatBufferBuilder {
         model: String = "",
         clipSkip: Int = 2
     ) -> Data {
-        
-        // Use random seed if not provided
-        let actualSeed = UInt32(seed ?? Int.random(in: 0...Int(UInt32.max)))
-        
-        // Calculate dimensions in 64-pixel units
-        let startWidth = UInt16(width / 64)
-        let startHeight = UInt16(height / 64)
-        
-        // Build directly using builder API for correct field ordering
-        var builder = FlatBufferBuilder(initialSize: 256)
-        
-        // Create model string if provided
-        let modelOffset = model.isEmpty ? Offset() : builder.create(string: model)
-        
-        // Start the table
-        let start = GenerationConfiguration.startGenerationConfiguration(&builder)
-        
-        // Add fields in schema order (important for proper vtable)
-        // id (field 0) - not set, defaults to 0
-        GenerationConfiguration.add(startWidth: startWidth, &builder)  // field 1
-        GenerationConfiguration.add(startHeight: startHeight, &builder)  // field 2
-        GenerationConfiguration.add(seed: actualSeed, &builder)  // field 3
-        GenerationConfiguration.add(steps: UInt32(steps), &builder)  // field 4
-        GenerationConfiguration.add(guidanceScale: guidanceScale, &builder)  // field 5
-        GenerationConfiguration.add(strength: 1.0, &builder)  // field 6
-        
-        if !model.isEmpty {
-            GenerationConfiguration.add(model: modelOffset, &builder)  // field 7
-        }
-        
-        GenerationConfiguration.add(sampler: .dpmpp2mkarras, &builder)  // field 8
-        GenerationConfiguration.add(batchCount: 1, &builder)  // field 9
-        GenerationConfiguration.add(batchSize: 1, &builder)  // field 10
-        
-        // Note: hires_fix fields (11-16) are skipped, not set
-        // Field 17: seedMode
-        GenerationConfiguration.add(seedMode: .scalealike, &builder)
-        // Field 18: clipSkip  
-        GenerationConfiguration.add(clipSkip: UInt32(clipSkip), &builder)
-        
-        // End the table
-        let config = GenerationConfiguration.endGenerationConfiguration(&builder, start: start)
-        
-        // Finish the buffer
-        builder.finish(offset: config)
-        
-        let data = Data(builder.sizedByteArray)
-        
-        print("ProperFlatBuffer: Created config buffer of \(data.count) bytes")
-        print("  Size: \(width)x\(height) (\(startWidth)x\(startHeight) units)")
-        print("  Steps: \(steps), Seed: \(actualSeed)")
-        
-        return data
+        var request = DrawThingsGenerationRequest()
+        request.width = width
+        request.height = height
+        request.seed = seed
+        request.steps = steps
+        request.guidanceScale = guidanceScale
+        request.strength = strength
+        request.modelFile = model.isEmpty ? nil : model
+        request.clipSkip = clipSkip
+        return build(request)
     }
+}
+
+private extension Offset {
+    var isEmptyOffset: Bool { o == 0 }
 }

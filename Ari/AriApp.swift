@@ -343,6 +343,11 @@ struct AriApp: App {
                     await DispatchQueueProcessor.shared.handleSignalWithPayload(payloadData)
                 }
             }
+            signalService.onImageProgressSignal = { payloadData in
+                Task { @MainActor in
+                    ImageProgressSync.shared.applyRemote(payloadData)
+                }
+            }
             signalService.onApprovalSignal = { payloadData in
                 Task { @MainActor in
                     await RemoteApprovalManager.shared.handleApprovalSignal(payloadData)

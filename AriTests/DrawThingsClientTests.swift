@@ -1,0 +1,415 @@
+//
+//  DrawThingsClientTests.swift
+//  AriTests
+//
+//  Covers the parts of the Draw Things bridge that are easy to get subtly
+//  wrong: the wire framing (trailers arrive in-band), the tensor layout
+//  (height precedes width), catalog parsing, and the progress/ETA maths.
+//
+
+import XCTest
+import CoreGraphics
+import FlatBuffers
+@testable import Ari
+
+final class DrawThingsFramingTests: XCTestCase {
+
+    private func frame(flags: UInt8, payload: Data) -> Data {
+        var out = Data([flags])
+        withUnsafeBytes(of: UInt32(payload.count).bigEndian) { out.append(contentsOf: $0) }
+        out.append(payload)
+        return out
+    }
+
+    func testDrainsCompleteMessages() throws {
+        var buffer = frame(flags: 0, payload: Data([1, 2, 3]))
+        buffer.append(frame(flags: 0, payload: Data([4, 5])))
+
+        let frames = try DrawThingsFraming.drain(&buffer)
+        XCTAssertEqual(frames.count, 2)
+        guard case .message(let first) = frames[0], case .message(let second) = frames[1] else {
+            return XCTFail("expected two messages")
+        }
+        XCTAssertEqual(first, Data([1, 2, 3]))
+        XCTAssertEqual(second, Data([4, 5]))
+        XCTAssertTrue(buffer.isEmpty)
+    }
+
+    func testKeepsPartialFrameInBuffer() throws {
+        let complete = frame(flags: 0, payload: Data([9, 9, 9]))
+        var buffer = complete.dropLast(1)
+
+        let frames = try DrawThingsFraming.drain(&buffer)
+        XCTAssertTrue(frames.isEmpty)
+        XCTAssertEqual(buffer.count, complete.count - 1, "partial frame must be kept for the next chunk")
+
+        buffer.append(complete.suffix(1))
+        let completed = try DrawThingsFraming.drain(&buffer)
+        XCTAssertEqual(completed.count, 1)
+    }
+
+    /// URLSession has no trailers API — gRPC trailers arrive as a 0x80-flagged
+    /// frame in the body. Treating one as a message is what made every call
+    /// look like an unreadable compressed response.
+    func testParsesInBandTrailers() throws {
+        var buffer = frame(flags: 0, payload: Data([7]))
+        buffer.append(frame(flags: 0x80, payload: Data("grpc-status: 0\r\n".utf8)))
+
+        let frames = try DrawThingsFraming.drain(&buffer)
+        XCTAssertEqual(frames.count, 2)
+        guard case .trailers(let trailers) = frames[1] else {
+            return XCTFail("expected trailers frame")
+        }
+        XCTAssertEqual(trailers["grpc-status"], "0")
+        XCTAssertNil(DrawThingsFraming.error(from: trailers))
+    }
+
+    func testTrailersWithFailureStatusBecomeAnError() throws {
+        let payload = Data("grpc-status: 3\r\ngrpc-message: bad configuration\r\n".utf8)
+        var buffer = frame(flags: 0x80, payload: payload)
+
+        let frames = try DrawThingsFraming.drain(&buffer)
+        guard case .trailers(let trailers) = frames[0],
+              let error = DrawThingsFraming.error(from: trailers) else {
+            return XCTFail("expected an error from a non-zero status")
+        }
+        guard case .serverError(let code, let message) = error else {
+            return XCTFail("expected serverError")
+        }
+        XCTAssertEqual(code, 3)
+        XCTAssertEqual(message, "bad configuration")
+    }
+}
+
+final class DrawThingsTensorTests: XCTestCase {
+
+    private func makeImage(width: Int, height: Int) -> CGImage {
+        let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )!
+        context.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+        // A marker in one corner catches transposed dimensions.
+        context.fill(CGRect(x: 0, y: 0, width: max(1, width / 4), height: max(1, height / 8)))
+        return context.makeImage()!
+    }
+
+    /// Draw Things writes dimensions as [N, H, W, C]. Reading them as width
+    /// then height only looks right for square images.
+    func testEncodeUsesHeightBeforeWidth() throws {
+        let image = makeImage(width: 64, height: 128)
+        let tensor = try XCTUnwrap(DrawThingsTensor.encode(image, width: 64, height: 128))
+        let shape = try XCTUnwrap(DrawThingsTensor.shape(of: tensor))
+
+        XCTAssertEqual(shape.frames, 1)
+        XCTAssertEqual(shape.height, 128)
+        XCTAssertEqual(shape.width, 64)
+        XCTAssertEqual(shape.channels, 3)
+        XCTAssertEqual(tensor.count, 68 + 64 * 128 * 3 * 2)
+    }
+
+    func testRoundTripPreservesGeometryAndColour() throws {
+        let image = makeImage(width: 64, height: 128)
+        let tensor = try XCTUnwrap(DrawThingsTensor.encode(image, width: 64, height: 128))
+        let decoded = try XCTUnwrap(DrawThingsTensor.decode(tensor))
+
+        XCTAssertEqual(decoded.width, 64)
+        XCTAssertEqual(decoded.height, 128)
+
+        // Sample the middle of the image, which should still be pure red.
+        let context = CGContext(
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        )!
+        context.draw(decoded, in: CGRect(x: -30, y: -100, width: 64, height: 128))
+        let pixel = context.data!.bindMemory(to: UInt8.self, capacity: 4)
+        XCTAssertGreaterThan(pixel[0], 200, "red channel should survive the float16 round trip")
+        XCTAssertLessThan(pixel[2], 60, "blue channel should stay low in the red region")
+    }
+
+    func testDecodeRejectsTruncatedPayload() {
+        var tensor = DrawThingsTensor.encode(makeImage(width: 32, height: 32), width: 32, height: 32)!
+        tensor = tensor.prefix(tensor.count / 2)
+        XCTAssertTrue(DrawThingsTensor.decodeFrames(tensor).isEmpty)
+    }
+
+    func testMultiFrameTensorDecodesEveryFrame() throws {
+        // Build a 3-frame tensor by hand the way a video model would return one.
+        let single = try XCTUnwrap(DrawThingsTensor.encode(makeImage(width: 32, height: 32), width: 32, height: 32))
+        let pixels = single.dropFirst(68)
+        var header = [UInt32](repeating: 0, count: 17)
+        header[1] = 1; header[2] = 2; header[3] = 0x2_0000
+        header[5] = 3; header[6] = 32; header[7] = 32; header[8] = 3
+        var multi = header.withUnsafeBufferPointer { Data(buffer: $0) }
+        for _ in 0..<3 { multi.append(pixels) }
+
+        XCTAssertEqual(DrawThingsTensor.decodeFrames(multi).count, 3)
+    }
+}
+
+final class DrawThingsCatalogTests: XCTestCase {
+
+    private func makeReply(files: [String], modelsJSON: String) -> EchoReply {
+        var override = MetadataOverride()
+        override.models = Data(modelsJSON.utf8)
+        var reply = EchoReply()
+        reply.message = "HELLO Ari"
+        reply.files = files
+        reply.override = override
+        return reply
+    }
+
+    func testUsesOverrideMetadataForNamesAndScale() {
+        let reply = makeReply(
+            files: ["ym_f16.ckpt", "ym_clip_vit_l14_f16.ckpt", "sdxl_vae_v1.0_f16.ckpt"],
+            modelsJSON: """
+            [{"name":"ym","file":"ym_f16.ckpt","version":"sdxl_base_v0.9","default_scale":16,
+              "clip_encoder":"ym_clip_vit_l14_f16.ckpt","autoencoder":"sdxl_vae_v1.0_f16.ckpt"}]
+            """
+        )
+
+        let catalog = DrawThingsCatalogParser.parse(reply)
+        XCTAssertEqual(catalog.models.count, 1, "encoders and VAEs referenced by a model are not models")
+        XCTAssertEqual(catalog.models.first?.name, "ym")
+        XCTAssertEqual(catalog.models.first?.file, "ym_f16.ckpt")
+        XCTAssertEqual(catalog.models.first?.defaultPixelSize, 1024)
+    }
+
+    func testPicksUpCatalogModelsMissingFromMetadata() {
+        let reply = makeReply(files: ["sd_xl_base_1.0_q6p_q8p.ckpt", "clip_vit_l14_f16.ckpt"], modelsJSON: "[]")
+        let catalog = DrawThingsCatalogParser.parse(reply)
+
+        XCTAssertEqual(catalog.models.map(\.file), ["sd_xl_base_1.0_q6p_q8p.ckpt"])
+        XCTAssertEqual(catalog.models.first?.name, "SD XL Base 1.0")
+    }
+
+    func testDetectsVideoModels() {
+        let reply = makeReply(files: ["wan_v2.1_1.3b_f16.ckpt"], modelsJSON: "[]")
+        XCTAssertTrue(DrawThingsCatalogParser.parse(reply).models.first?.isVideo == true)
+    }
+
+    func testEmptyServerResponseIsFlagged() {
+        let catalog = DrawThingsCatalogParser.parse(makeReply(files: [], modelsJSON: "[]"))
+        XCTAssertTrue(catalog.serverReportedNothing, "an empty catalog needs to be distinguishable from a healthy one")
+    }
+
+    /// Older builds stored the display name in SelectedDrawThingsModel; the
+    /// server only understands file names.
+    func testResolveAcceptsDisplayNameOrFileName() {
+        let reply = makeReply(
+            files: [],
+            modelsJSON: #"[{"name":"ym","file":"ym_f16.ckpt","version":"sdxl_base_v0.9","default_scale":16}]"#
+        )
+        let catalog = DrawThingsCatalogParser.parse(reply)
+
+        XCTAssertEqual(catalog.resolve("ym_f16.ckpt")?.file, "ym_f16.ckpt")
+        XCTAssertEqual(catalog.resolve("ym")?.file, "ym_f16.ckpt")
+        XCTAssertEqual(catalog.resolve(nil)?.file, "ym_f16.ckpt")
+    }
+}
+
+final class DrawThingsConfigurationTests: XCTestCase {
+
+    /// The generator doesn't emit a root accessor, so read the root offset by
+    /// hand the way the server does.
+    private func configuration(from data: Data) -> GenerationConfiguration {
+        let buffer = ByteBuffer(data: data)
+        let root = buffer.read(def: UInt32.self, position: 0)
+        return GenerationConfiguration(buffer, o: Int32(root))
+    }
+
+    func testSizesAreConvertedToSixtyFourPixelUnits() {
+        XCTAssertEqual(ProperFlatBufferBuilder.units(for: 1024), 16)
+        XCTAssertEqual(ProperFlatBufferBuilder.units(for: 768), 12)
+        XCTAssertEqual(ProperFlatBufferBuilder.units(for: 0), 1, "never emit a zero-sized generation")
+    }
+
+    func testConfigurationRoundTripsThroughFlatBuffer() {
+        var request = DrawThingsGenerationRequest()
+        request.modelFile = "ym_f16.ckpt"
+        request.width = 512
+        request.height = 768
+        request.steps = 24
+        request.guidanceScale = 6.5
+        request.seed = 99
+        request.clipSkip = 2
+
+        let config = configuration(from: ProperFlatBufferBuilder.build(request))
+
+        XCTAssertEqual(config.startWidth, 8)
+        XCTAssertEqual(config.startHeight, 12)
+        XCTAssertEqual(config.steps, 24)
+        XCTAssertEqual(config.seed, 99)
+        XCTAssertEqual(config.model, "ym_f16.ckpt")
+        XCTAssertEqual(config.clipSkip, 2)
+    }
+
+    /// Sending a partial strength without an image makes the sampler start
+    /// mid-schedule and return mush.
+    func testStrengthIsIgnoredWithoutAnInputImage() {
+        var request = DrawThingsGenerationRequest()
+        request.strength = 0.4
+
+        XCTAssertEqual(configuration(from: ProperFlatBufferBuilder.build(request)).strength, 1.0)
+    }
+
+    func testEffectiveStepsShrinkForImageToImage() {
+        var request = DrawThingsGenerationRequest()
+        request.steps = 20
+        XCTAssertEqual(request.effectiveSteps, 20)
+
+        request.inputImage = Data([0])
+        request.strength = 0.5
+        XCTAssertEqual(request.effectiveSteps, 10, "the sampler only runs the tail of the schedule")
+    }
+}
+
+final class DispatchQueueETATests: XCTestCase {
+
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func prompt(
+        _ status: QueuedPrompt.PromptStatus,
+        startedSecondsAgo: TimeInterval? = nil,
+        ranFor: TimeInterval? = nil
+    ) -> QueuedPrompt {
+        var prompt = QueuedPrompt(prompt: "test")
+        prompt.status = status
+        if let startedSecondsAgo {
+            prompt.startedAt = now.addingTimeInterval(-startedSecondsAgo)
+        }
+        if let ranFor, let started = prompt.startedAt {
+            prompt.completedAt = started.addingTimeInterval(ranFor)
+        }
+        return prompt
+    }
+
+    func testAveragesFinishedRunsForWaitingPrompts() {
+        let prompts = [
+            prompt(.completed, startedSecondsAgo: 300, ranFor: 40),
+            prompt(.completed, startedSecondsAgo: 200, ranFor: 60),
+            prompt(.queued),
+            prompt(.queued)
+        ]
+        // Average of 40 and 60 is 50; two waiting prompts is 100s.
+        let eta = QueuedPrompt.QueueETA.estimate(prompts: prompts, now: now, fallbackAverage: nil)
+        XCTAssertEqual(try XCTUnwrap(eta), 100, accuracy: 0.001)
+    }
+
+    func testLiveEstimateIsAddedToTheWaitingWork() {
+        let prompts = [
+            prompt(.completed, startedSecondsAgo: 300, ranFor: 50),
+            prompt(.processing, startedSecondsAgo: 10),
+            prompt(.queued)
+        ]
+        let eta = QueuedPrompt.QueueETA.estimate(
+            prompts: prompts, liveRemaining: 12, now: now, fallbackAverage: nil
+        )
+        // 12s left on the running one + 50s for the one still waiting.
+        XCTAssertEqual(try XCTUnwrap(eta), 62, accuracy: 0.001)
+    }
+
+    /// A remote batch has no live progress, so the running prompt is estimated
+    /// from the average minus however long it has been going.
+    func testRunningPromptFallsBackToAverageMinusElapsed() {
+        let prompts = [
+            prompt(.completed, startedSecondsAgo: 600, ranFor: 100),
+            prompt(.processing, startedSecondsAgo: 30)
+        ]
+        let eta = QueuedPrompt.QueueETA.estimate(prompts: prompts, now: now, fallbackAverage: nil)
+        XCTAssertEqual(try XCTUnwrap(eta), 70, accuracy: 0.001)
+    }
+
+    func testOverrunningPromptKeepsAFloorInsteadOfHittingZero() {
+        let prompts = [
+            prompt(.completed, startedSecondsAgo: 600, ranFor: 100),
+            prompt(.processing, startedSecondsAgo: 500)
+        ]
+        let eta = try? XCTUnwrap(QueuedPrompt.QueueETA.estimate(prompts: prompts, now: now, fallbackAverage: nil))
+        XCTAssertEqual(eta ?? 0, 10, accuracy: 0.001, "a long-running prompt should not read as finished")
+    }
+
+    func testFallsBackToTheStoredAverageOnAFreshBatch() {
+        let prompts = [prompt(.queued), prompt(.queued), prompt(.queued)]
+        let eta = QueuedPrompt.QueueETA.estimate(prompts: prompts, now: now, fallbackAverage: 25)
+        XCTAssertEqual(try XCTUnwrap(eta), 75, accuracy: 0.001)
+    }
+
+    func testNoEstimateWithoutAnyHistory() {
+        let prompts = [prompt(.queued), prompt(.processing, startedSecondsAgo: 5)]
+        XCTAssertNil(QueuedPrompt.QueueETA.estimate(prompts: prompts, now: now, fallbackAverage: nil))
+    }
+
+    func testCompletedQueueHasNoEstimate() {
+        let prompts = [prompt(.completed, startedSecondsAgo: 300, ranFor: 40)]
+        XCTAssertNil(QueuedPrompt.QueueETA.estimate(prompts: prompts, now: now, fallbackAverage: 40))
+    }
+
+    func testFormatting() {
+        XCTAssertEqual(QueuedPrompt.QueueETA.format(45), "45s")
+        XCTAssertEqual(QueuedPrompt.QueueETA.format(90), "1m 30s")
+        XCTAssertEqual(QueuedPrompt.QueueETA.format(120), "2m")
+        XCTAssertEqual(QueuedPrompt.QueueETA.format(3720), "1h 2m")
+    }
+}
+
+final class DrawThingsProgressTests: XCTestCase {
+
+    private func samplingResponse(step: Int32) -> ImageGenerationResponse {
+        var sampling = ImageGenerationSignpostProto.Sampling()
+        sampling.step = step
+        var signpost = ImageGenerationSignpostProto()
+        signpost.sampling = sampling
+        var response = ImageGenerationResponse()
+        response.currentSignpost = signpost
+        return response
+    }
+
+    func testProgressAdvancesWithSamplingSteps() {
+        var tracker = DrawThingsProgressTracker(estimatedSteps: 10, latentFamily: .stableDiffusionXL)
+        let progress = tracker.update(with: samplingResponse(step: 5))
+
+        XCTAssertEqual(progress?.stage, .sampling)
+        XCTAssertEqual(progress?.step, 5)
+        XCTAssertEqual(progress?.totalSteps, 10)
+        XCTAssertEqual(progress?.fractionCompleted ?? 0, 0.48, accuracy: 0.05)
+    }
+
+    /// Draw Things rounds the image-to-image schedule its own way, so a step
+    /// past the estimate has to raise the total rather than overflow the bar.
+    func testTotalGrowsWhenTheServerRunsMoreStepsThanExpected() {
+        var tracker = DrawThingsProgressTracker(estimatedSteps: 4, latentFamily: .stableDiffusionXL)
+        _ = tracker.update(with: samplingResponse(step: 4))
+        let progress = tracker.update(with: samplingResponse(step: 6))
+
+        XCTAssertEqual(progress?.totalSteps, 6)
+        XCTAssertLessThanOrEqual(progress?.fractionCompleted ?? 0, 1.0)
+    }
+
+    func testDecodeSignpostCompletesSampling() {
+        var tracker = DrawThingsProgressTracker(estimatedSteps: 8, latentFamily: .stableDiffusionXL)
+        _ = tracker.update(with: samplingResponse(step: 8))
+
+        var response = ImageGenerationResponse()
+        var signpost = ImageGenerationSignpostProto()
+        signpost.imageDecoded = ImageGenerationSignpostProto.ImageDecoded()
+        response.currentSignpost = signpost
+
+        let progress = tracker.update(with: response)
+        XCTAssertEqual(progress?.stage, .decoding)
+        XCTAssertNil(progress?.estimatedTimeRemaining)
+    }
+
+    func testStatusTextReadsAsProgress() {
+        var progress = DrawThingsProgress()
+        progress.stage = .sampling
+        progress.step = 3
+        progress.totalSteps = 20
+        progress.estimatedTimeRemaining = 95
+
+        XCTAssertEqual(progress.statusText, "Generating 3/20 · 1m 35s left")
+    }
+}

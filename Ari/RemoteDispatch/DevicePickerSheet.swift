@@ -83,6 +83,8 @@ struct DevicePickerSheet: View {
     @State private var dtSeed: String = "-1"
     @State private var dtWidth: Double = 512
     @State private var dtHeight: Double = 512
+    @State private var dtSampler: Int = 0
+    @State private var dtNumFrames: Double = 1
 
     // Template detection
     private var isTemplate: Bool {
@@ -368,7 +370,9 @@ struct DevicePickerSheet: View {
                                             ForEach(remoteAvailableDrawThingsModels, id: \.self) { model in
                                                 Button(action: { selectOverride(provider: .drawThings, model: model) }) {
                                                     HStack {
-                                                        Text(model)
+                                                        // Remote devices broadcast file names; show
+                                                        // something readable but dispatch the file name.
+                                                        Text(DrawThingsCatalogParser.prettify(model))
                                                         if isSelected(provider: .drawThings, model: model) {
                                                             Image(systemName: "checkmark")
                                                         }
@@ -684,6 +688,37 @@ struct DevicePickerSheet: View {
                                         #endif
                                         .textFieldStyle(.roundedBorder)
                                 }
+
+                                // Sampler
+                                HStack {
+                                    Text("Sampler")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                    Spacer()
+                                    Picker("Sampler", selection: $dtSampler) {
+                                        ForEach(DrawThingsSamplerOption.all, id: \.rawValue) { option in
+                                            Text(option.name).tag(Int(option.rawValue))
+                                        }
+                                    }
+                                    .labelsHidden()
+                                }
+
+                                // Frames — a still image unless the remote model
+                                // is a video model, which the sender can't know,
+                                // so it stays available and is ignored otherwise.
+                                VStack(spacing: 2) {
+                                    HStack {
+                                        Text("Frames (video models)")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                        Spacer()
+                                        Text(dtNumFrames <= 1 ? "Still" : "\(Int(dtNumFrames))")
+                                            .font(.system(.caption, design: .monospaced))
+                                            .fontWeight(.medium)
+                                    }
+                                    Slider(value: $dtNumFrames, in: 1...81, step: 16)
+                                        .tint(.green)
+                                }
                             }
                         }
                     }
@@ -864,6 +899,10 @@ struct DevicePickerSheet: View {
         }
         settings.width = Int(dtWidth)
         settings.height = Int(dtHeight)
+        settings.sampler = dtSampler
+        if dtNumFrames > 1 {
+            settings.numFrames = Int(dtNumFrames)
+        }
         return settings
     }
 }

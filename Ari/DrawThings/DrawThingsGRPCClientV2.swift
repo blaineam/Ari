@@ -2,19 +2,31 @@
 //  DrawThingsGRPCClientV2.swift
 //  Ari
 //
-//  Updated gRPC client using working approach from TestHTTP2Stream
+//  Draw Things gRPC client built on the generated protobuf types.
+//
+//  GenerateImage is a server-streaming RPC: the server pushes a signpost for
+//  every stage (text encode, image encode, each sampling step, decode, upscale)
+//  and a latent preview alongside most sampling steps, then the finished tensor
+//  last. Reading that stream is what gives Ari live progress, previews and an
+//  ETA instead of a spinner that sits there for a minute.
 //
 
 import Foundation
-import SwiftProtobuf
 import CoreGraphics
-import ImageIO
-import UniformTypeIdentifiers
+import SwiftProtobuf
+#if os(iOS)
+import UIKit
+#endif
+
+// MARK: - Errors
 
 enum DrawThingsError: LocalizedError {
     case invalidServerURL
     case networkError(String)
     case invalidResponse
+    case serverError(code: Int, message: String)
+    case compressionUnsupported
+    case noImageReturned
 
     var errorDescription: String? {
         switch self {
@@ -24,586 +36,860 @@ enum DrawThingsError: LocalizedError {
             return "Couldn't reach Draw Things server: \(detail)"
         case .invalidResponse:
             return "Unexpected response from server (not a Draw Things gRPC endpoint?)"
+        case .serverError(let code, let message):
+            return "Draw Things server error \(DrawThingsError.statusName(code)) (\(code)): \(message)"
+        case .compressionUnsupported:
+            return "The server sent a compressed response Ari can't read. Start gRPCServerCLI with --no-response-compression."
+        case .noImageReturned:
+            return "Draw Things finished without returning an image."
+        }
+    }
+
+    static func statusName(_ code: Int) -> String {
+        switch code {
+        case 0: return "OK"
+        case 1: return "CANCELLED"
+        case 2: return "UNKNOWN"
+        case 3: return "INVALID_ARGUMENT"
+        case 4: return "DEADLINE_EXCEEDED"
+        case 5: return "NOT_FOUND"
+        case 6: return "ALREADY_EXISTS"
+        case 7: return "PERMISSION_DENIED"
+        case 8: return "RESOURCE_EXHAUSTED"
+        case 9: return "FAILED_PRECONDITION"
+        case 10: return "ABORTED"
+        case 11: return "OUT_OF_RANGE"
+        case 12: return "UNIMPLEMENTED"
+        case 13: return "INTERNAL"
+        case 14: return "UNAVAILABLE"
+        case 15: return "DATA_LOSS"
+        case 16: return "UNAUTHENTICATED"
+        default: return "UNKNOWN_STATUS"
         }
     }
 }
 
-/// Draw Things gRPC Client V2 - Updated with working implementation
-class DrawThingsGRPCClientV2 {
+// MARK: - Catalog
+
+/// A model the server can actually generate with.
+struct DrawThingsModel: Codable, Sendable, Hashable, Identifiable {
+    /// File name as the server knows it — this is what goes in the config.
+    var file: String
+    /// Human-readable name from the server's metadata, or a prettified file name.
+    var name: String
+    var version: String?
+    /// Native size in 64-pixel units (SDXL is 16 → 1024).
+    var defaultScale: Int?
+    var modifier: String?
+
+    var id: String { file }
+
+    var defaultPixelSize: Int {
+        guard let scale = defaultScale, scale > 0 else { return 1024 }
+        return scale * ProperFlatBufferBuilder.sizeUnit
+    }
+
+    var isVideo: Bool {
+        let haystack = "\(version ?? "") \(file)".lowercased()
+        return ["wan", "svd", "hunyuan", "ltx", "mochi", "cosmos"].contains { haystack.contains($0) }
+    }
+
+    var supportsInpainting: Bool {
+        (modifier ?? "").lowercased().contains("inpainting")
+    }
+
+    var latentFamily: DrawThingsLatentFamily {
+        DrawThingsLatentFamily.detect(fromVersion: version ?? file)
+    }
+}
+
+/// A LoRA / ControlNet / upscaler the server offers.
+struct DrawThingsAsset: Codable, Sendable, Hashable, Identifiable {
+    var file: String
+    var name: String
+    var id: String { file }
+}
+
+struct DrawThingsCatalog: Codable, Sendable {
+    var models: [DrawThingsModel] = []
+    var loras: [DrawThingsAsset] = []
+    var controlNets: [DrawThingsAsset] = []
+    var upscalers: [DrawThingsAsset] = []
+    /// Every file the server reported, including encoders and VAEs.
+    var files: [String] = []
+    /// True when the server answered but listed nothing at all — almost always a
+    /// server-side configuration problem rather than an empty models folder.
+    var serverReportedNothing: Bool { models.isEmpty && files.isEmpty }
+
+    func model(forFile file: String) -> DrawThingsModel? {
+        models.first { $0.file == file }
+    }
+
+    /// Resolves a stored selection that may be either a file name or a display
+    /// name left over from an older build.
+    func resolve(_ identifier: String?) -> DrawThingsModel? {
+        guard let identifier, !identifier.isEmpty else { return models.first }
+        if let match = models.first(where: { $0.file == identifier }) { return match }
+        if let match = models.first(where: { $0.name == identifier }) { return match }
+        let normalized = identifier.lowercased().replacingOccurrences(of: " ", with: "_")
+        return models.first { $0.file.lowercased().hasPrefix(normalized) }
+    }
+}
+
+// MARK: - Progress
+
+enum DrawThingsStage: String, Sendable {
+    case connecting
+    case encodingText
+    case encodingImage
+    case sampling
+    case decoding
+    case secondPass
+    case restoringFaces
+    case upscaling
+    case downloadingModel
+    case receiving
+    case finished
+
+    var label: String {
+        switch self {
+        case .connecting: return "Connecting"
+        case .encodingText: return "Reading prompt"
+        case .encodingImage: return "Encoding image"
+        case .sampling: return "Generating"
+        case .decoding: return "Decoding"
+        case .secondPass: return "Refining"
+        case .restoringFaces: return "Restoring faces"
+        case .upscaling: return "Upscaling"
+        case .downloadingModel: return "Downloading model"
+        case .receiving: return "Receiving image"
+        case .finished: return "Done"
+        }
+    }
+}
+
+struct DrawThingsProgress: Sendable {
+    var stage: DrawThingsStage = .connecting
+    var step: Int = 0
+    var totalSteps: Int = 0
+    var fractionCompleted: Double = 0
+    var estimatedTimeRemaining: TimeInterval?
+    /// PNG rendering of the server's latent preview, when one arrived.
+    var previewPNG: Data?
+    /// Model download progress, when the server is fetching weights.
+    var downloadFraction: Double?
+
+    var statusText: String {
+        var text = stage.label
+        if stage == .sampling, totalSteps > 0 {
+            text += " \(min(step, totalSteps))/\(totalSteps)"
+        }
+        if let downloadFraction, stage == .downloadingModel {
+            text += " \(Int(downloadFraction * 100))%"
+        }
+        if let eta = estimatedTimeRemaining, eta > 0.5 {
+            text += " · \(DrawThingsProgress.format(eta)) left"
+        }
+        return text
+    }
+
+    static func format(_ seconds: TimeInterval) -> String {
+        let total = Int(seconds.rounded())
+        if total < 60 { return "\(max(1, total))s" }
+        let minutes = total / 60
+        let remainder = total % 60
+        return remainder == 0 ? "\(minutes)m" : "\(minutes)m \(remainder)s"
+    }
+}
+
+struct DrawThingsResult: Sendable {
+    /// One PNG per frame. Stills have exactly one.
+    var frames: [Data]
+    var isVideo: Bool
+    var elapsed: TimeInterval
+}
+
+enum DrawThingsEvent: Sendable {
+    case progress(DrawThingsProgress)
+    case completed(DrawThingsResult)
+}
+
+// MARK: - Client
+
+/// Talks to a Draw Things gRPC server over HTTP/2 via URLSession.
+final class DrawThingsGRPCClientV2: @unchecked Sendable {
+
     private let baseURL: String
     private let sharedSecret: String?
 
-    // No hardcoded model - build config dynamically
+    /// The server keeps the connection open between signposts; the request
+    /// timeout is an inactivity timeout, so this only fires if the server truly
+    /// goes quiet. Video generations can legitimately run for many minutes.
+    private let inactivityTimeout: TimeInterval = 180
+    private let resourceTimeout: TimeInterval = 3600
 
     init(baseURL: String = "http://127.0.0.1:7888", sharedSecret: String? = nil) {
-        // URL validation moved to the request path (fetchModelsThrowing) so
-        // we surface a real error instead of silently overriding the URL.
         self.baseURL = baseURL
         self.sharedSecret = sharedSecret
     }
-    
-    /// Fetch available models using the Echo endpoint. Non-throwing convenience
-    /// for background callers — swallows errors and returns an empty dict.
-    /// Use `fetchModelsThrowing` for user-facing validation that needs a real
-    /// reason on failure.
-    func fetchModels() async -> [String:String] {
+
+    // MARK: Catalog
+
+    /// Non-throwing convenience for background callers.
+    func fetchModels() async -> [String: String] {
         (try? await fetchModelsThrowing()) ?? [:]
     }
 
-    /// Throwing variant — surfaces the actual reason a fetch failed so callers
-    /// can show useful UI (invalid URL, server unreachable, etc).
-    func fetchModelsThrowing() async throws -> [String:String] {
-        // Validate URL with the same allow-list other local services use
-        // (localhost + RFC1918 + link-local + .local for HTTP, https anywhere).
+    /// File name → display name, the shape older call sites expect.
+    func fetchModelsThrowing() async throws -> [String: String] {
+        let catalog = try await fetchCatalog()
+        var models: [String: String] = [:]
+        for model in catalog.models {
+            models[model.file] = model.name
+        }
+        UserDefaults.standard.set(models, forKey: "availableDrawThingsModels")
+        return models
+    }
+
+    /// Asks the server what it has. `Echo` carries both a raw file list and,
+    /// when the server runs with `--model-browser`, a metadata override with the
+    /// real model names — that override is the authoritative catalog.
+    func fetchCatalog() async throws -> DrawThingsCatalog {
         guard let validated = EndpointValidator.validateLocalServiceURL(baseURL) else {
             UserDefaults.standard.set([:], forKey: "availableDrawThingsModels")
             throw DrawThingsError.invalidServerURL
         }
 
-        // Create Echo request
-        var request = Data()
-        let name = "TestClient".data(using: .utf8)!
-        request.append(0x0A) // field 1, wire type 2
-        request.append(UInt8(name.count))
-        request.append(name)
+        var request = EchoRequest()
+        request.name = "Ari"
+        if let sharedSecret, !sharedSecret.isEmpty {
+            request.sharedSecret = sharedSecret
+        }
 
-        // Add gRPC framing
-        var grpcMessage = Data()
-        grpcMessage.append(0x00) // Not compressed
-        grpcMessage.append(contentsOf: withUnsafeBytes(of: UInt32(request.count).bigEndian) { Array($0) })
-        grpcMessage.append(request)
+        let stream = try call(
+            path: "\(validated.absoluteString)/ImageGenerationService/Echo",
+            message: try request.serializedData()
+        )
 
-        guard let url = URL(string: "\(validated.absoluteString)/ImageGenerationService/Echo") else {
+        var reply: EchoReply?
+        for try await message in stream {
+            reply = try EchoReply(serializedBytes: message)
+            break
+        }
+        guard let reply else { throw DrawThingsError.invalidResponse }
+
+        let catalog = DrawThingsCatalogParser.parse(reply)
+        var byFile: [String: String] = [:]
+        for model in catalog.models { byFile[model.file] = model.name }
+        UserDefaults.standard.set(byFile, forKey: "availableDrawThingsModels")
+        if let encoded = try? JSONEncoder().encode(catalog) {
+            UserDefaults.standard.set(encoded, forKey: "DrawThings_Catalog")
+        }
+        return catalog
+    }
+
+    /// The catalog persisted by the last successful fetch.
+    static func cachedCatalog() -> DrawThingsCatalog? {
+        guard let data = UserDefaults.standard.data(forKey: "DrawThings_Catalog") else { return nil }
+        return try? JSONDecoder().decode(DrawThingsCatalog.self, from: data)
+    }
+
+    /// Asks the server which of these files it has. Useful when `Echo` can't
+    /// enumerate the models folder but the files are actually there.
+    func filesExist(_ files: [String]) async throws -> [String: Bool] {
+        guard let validated = EndpointValidator.validateLocalServiceURL(baseURL) else {
             throw DrawThingsError.invalidServerURL
         }
+        var request = FileListRequest()
+        request.files = files
+        if let sharedSecret, !sharedSecret.isEmpty {
+            request.sharedSecret = sharedSecret
+        }
+
+        let stream = try call(
+            path: "\(validated.absoluteString)/ImageGenerationService/FilesExist",
+            message: try request.serializedData()
+        )
+        for try await message in stream {
+            let response = try FileExistenceResponse(serializedBytes: message)
+            var result: [String: Bool] = [:]
+            for (index, file) in response.files.enumerated() where index < response.existences.count {
+                result[file] = response.existences[index]
+            }
+            return result
+        }
+        throw DrawThingsError.invalidResponse
+    }
+
+    // MARK: Generation
+
+    /// Streams a generation, emitting progress as the server reports it and a
+    /// final result with one PNG per frame.
+    func generate(_ request: DrawThingsGenerationRequest) -> AsyncThrowingStream<DrawThingsEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    try await self.runGeneration(request, continuation: continuation)
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// Convenience for callers that only want the finished frames.
+    func generateFrames(_ request: DrawThingsGenerationRequest) async throws -> [Data] {
+        for try await event in generate(request) {
+            if case .completed(let result) = event { return result.frames }
+        }
+        throw DrawThingsError.noImageReturned
+    }
+
+    private func runGeneration(
+        _ request: DrawThingsGenerationRequest,
+        continuation: AsyncThrowingStream<DrawThingsEvent, Error>.Continuation
+    ) async throws {
+        guard let validated = EndpointValidator.validateLocalServiceURL(baseURL) else {
+            throw DrawThingsError.invalidServerURL
+        }
+
+        var proto = ImageGenerationRequest()
+        proto.prompt = request.prompt
+        proto.negativePrompt = request.negativePrompt
+        proto.configuration = ProperFlatBufferBuilder.build(request)
+        proto.user = "Ari"
+        proto.device = DrawThingsGRPCClientV2.currentDeviceType
+        if let sharedSecret, !sharedSecret.isEmpty {
+            proto.sharedSecret = sharedSecret
+        }
+
+        if let inputImage = request.inputImage {
+            guard let tensor = DrawThingsTensor.encode(
+                encodedImage: inputImage,
+                width: request.width,
+                height: request.height
+            ) else {
+                throw DrawThingsError.invalidResponse
+            }
+            proto.image = tensor
+            // The server divides the supplied image by this factor; leaving it
+            // at the proto default of 0 makes gRPCServerCLI crash outright.
+            proto.scaleFactor = 1
+
+            if let maskImage = request.maskImage,
+               let mask = DrawThingsTensor.encode(
+                    encodedImage: maskImage,
+                    width: request.width,
+                    height: request.height,
+                    channels: 1
+               ) {
+                proto.mask = mask
+            }
+        }
+
+        let stream = try call(
+            path: "\(validated.absoluteString)/ImageGenerationService/GenerateImage",
+            message: try proto.serializedData()
+        )
+
+        var tracker = DrawThingsProgressTracker(
+            estimatedSteps: request.effectiveSteps,
+            latentFamily: DrawThingsLatentFamily.detect(fromVersion: request.modelFile)
+        )
+        continuation.yield(.progress(tracker.current))
+
+        var frames: [Data] = []
+        let started = Date()
+
+        for try await message in stream {
+            try Task.checkCancellation()
+            let response = try ImageGenerationResponse(serializedBytes: message)
+
+            if response.hasCurrentSignpost || response.hasPreviewImage || response.hasDownloadSize
+                || response.hasRemoteDownload {
+                if let progress = tracker.update(with: response) {
+                    continuation.yield(.progress(progress))
+                }
+            }
+
+            for imageData in response.generatedImages {
+                frames.append(contentsOf: DrawThingsTensor.decodeFrames(imageData)
+                    .compactMap { $0.drawThingsPNGData() })
+            }
+        }
+
+        guard !frames.isEmpty else { throw DrawThingsError.noImageReturned }
+
+        continuation.yield(.progress(tracker.finished()))
+        continuation.yield(.completed(DrawThingsResult(
+            frames: frames,
+            isVideo: request.isVideo || frames.count > 1,
+            elapsed: Date().timeIntervalSince(started)
+        )))
+    }
+
+    private static var currentDeviceType: DeviceType {
+        #if os(macOS)
+        return .laptop
+        #elseif os(iOS)
+        return UIDevice.current.userInterfaceIdiom == .pad ? .tablet : .phone
+        #else
+        return .phone
+        #endif
+    }
+
+    // MARK: Transport
+
+    /// Performs a gRPC call and yields each response message as it arrives.
+    private func call(path: String, message: Data) throws -> AsyncThrowingStream<Data, Error> {
+        guard let url = URL(string: path) else { throw DrawThingsError.invalidServerURL }
 
         var httpRequest = URLRequest(url: url)
         httpRequest.httpMethod = "POST"
         httpRequest.setValue("application/grpc", forHTTPHeaderField: "Content-Type")
         httpRequest.setValue("trailers", forHTTPHeaderField: "TE")
+        httpRequest.setValue("identity", forHTTPHeaderField: "grpc-accept-encoding")
         httpRequest.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        httpRequest.httpBody = grpcMessage
-        httpRequest.timeoutInterval = 30
+        httpRequest.setValue("ari-grpc-swift/2", forHTTPHeaderField: "User-Agent")
+        httpRequest.httpBody = DrawThingsFraming.frame(message)
+        httpRequest.timeoutInterval = inactivityTimeout
 
-        let data: Data
-        do {
-            (data, _) = try await URLSession.shared.data(for: httpRequest)
-        } catch {
-            UserDefaults.standard.set([:], forKey: "availableDrawThingsModels")
-            throw DrawThingsError.networkError(error.localizedDescription)
-        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = inactivityTimeout
+        configuration.timeoutIntervalForResource = resourceTimeout
+        configuration.waitsForConnectivity = false
 
-        let models = parseModelsFromEchoResponse(data)
-        UserDefaults.standard.set(models, forKey: "availableDrawThingsModels")
-        return models
-    }
-    
-    /// Parse models from Echo response
-    private func parseModelsFromEchoResponse(_ data: Data) -> [String:String] {
-        var models: [String:String] = [:]
-        var uniqueModels = Set<String>()
-        var offset = 5 // Skip gRPC frame header
-        
-        while offset + 2 <= data.count {
-            let tag = data[offset]
-            let wireType = tag & 0x07
-            let fieldNumber = tag >> 3
-            
-            if fieldNumber == 2 && wireType == 2 { // Model field
-                offset += 1
-                if offset < data.count {
-                    let length = Int(data[offset])
-                    offset += 1
-                    
-                    if offset + length <= data.count {
-                        let modelData = data[offset..<offset + length]
-                        if let modelName = String(data: modelData, encoding: .utf8) {
-                            // Clean up and format the model name
-                            let cleanedName = formatModelName(modelName)
-                            if !cleanedName.isEmpty && uniqueModels.insert(cleanedName).inserted {
-                                models[modelName] = cleanedName
-                                // print("DrawThingsGRPCClientV2: Found model: \(cleanedName)")
-                            }
-                        }
-                        offset += length
-                    } else {
-                        break
-                    }
-                } else {
-                    break
-                }
-            } else {
-                // Skip unknown fields
-                offset += 1
-                if wireType == 2 && offset < data.count {
-                    let length = Int(data[offset])
-                    offset += 1 + length
-                } else {
-                    break
-                }
-            }
-        }
-
-        // Filter out Clip variants if a non-Clip version exists
-        models = filterClipVariants(models)
-
-        // Sort models alphabetically for better organization
-        return models
-    }
-
-    /// Filter out all Clip models
-    private func filterClipVariants(_ models: [String: String]) -> [String: String] {
-        var filtered: [String: String] = [:]
-
-        // Filter out any model that contains "clip" in its name
-        for (rawName, cleanedName) in models {
-            let lowercaseCleaned = cleanedName.lowercased()
-
-            if !lowercaseCleaned.contains("clip") {
-                // Not a Clip variant, include it
-                filtered[rawName] = cleanedName
-            }
-            // Otherwise skip it (filter it out)
-        }
-
-        return filtered
-    }
-    
-    /// Format model name to be more human-readable and remove duplicates
-    private func formatModelName(_ rawName: String) -> String {
-        // Filter out LoRa models
-        let lowercaseName = rawName.lowercased()
-        if lowercaseName.contains("lora") || lowercaseName.contains("loha") || lowercaseName.contains("lycoris") {
-            return "" // Return empty string to skip LoRa models
-        }
-        
-        // Remove file extensions
-        var name = rawName.replacingOccurrences(of: ".ckpt", with: "")
-                         .replacingOccurrences(of: ".safetensors", with: "")
-                         .replacingOccurrences(of: ".bin", with: "")
-        
-        // Extract base model name (remove version numbers and variants at the end)
-        // This helps deduplicate models like "model-v1.5", "model-v1.5-fp16", etc.
-        if let range = name.range(of: #"-v\d+(\.\d+)?(-[a-z0-9]+)*$"#, options: .regularExpression) {
-            let baseName = String(name[..<range.lowerBound])
-            let variant = String(name[range.lowerBound...])
-            
-            // Only keep the main version, not sub-variants
-            if variant.contains("-fp16") || variant.contains("-pruned") || variant.contains("-ema") {
-                // Skip these variants, just use the base model
-                name = baseName + String(variant.prefix(while: { $0 != "-" || $0.isNumber || $0 == "." || $0 == "v" }))
-            }
-        }
-        
-        // Clean up underscores and hyphens for readability
-        name = name.replacingOccurrences(of: "_", with: " ")
-                  .replacingOccurrences(of: "-", with: " ")
-        
-        // Capitalize first letter of each word
-        name = name.split(separator: " ")
-                  .map { word in
-                      String(word).prefix(1).uppercased() + String(word).dropFirst()
-                  }
-                  .joined(separator: " ")
-        
-        // Clean up extra spaces
-        name = name.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-                  .trimmingCharacters(in: .whitespaces)
-        
-        return name
-    }
-    
-    /// Create dynamic FlatBuffer configuration
-    private func createDynamicFlatBufferConfig(
-        width: Int,
-        height: Int,
-        steps: Int,
-        guidanceScale: Float,
-        clipSkip: Int,
-        seed: Int,
-        model: String?
-    ) -> Data {
-        print("DrawThingsGRPCClientV2: Creating config for \(width)x\(height), \(steps) steps, clip skip \(clipSkip)")
-        
-        let modelName = UserDefaults.standard.dictionary(forKey: "availableDrawThingsModels")?.first(where: { $0.value as? String == model })?.key as? String
-        if modelName != nil {
-            print("  Using model: \(String(describing: modelName))")
-        }
-        
-        // Use ProperFlatBufferBuilder to create the configuration
-        // If no model specified, use empty string (server will use default)
-        let flatBufferData = ProperFlatBufferBuilder.createGenerationConfig(
-            width: width,
-            height: height,
-            seed: seed,
-            steps: steps,
-            guidanceScale: guidanceScale,
-            model: modelName ?? "",
-            clipSkip: clipSkip
-        )
-        
-        //print("DrawThingsGRPCClientV2: FlatBuffer userData hex: \(flatBufferData.map { String(format: "%02x", $0) }.joined())")
-        
-        return flatBufferData
-    }
-    
-    /// Generate image using Draw Things server with proper gRPC streaming
-    func generateImage(
-        prompt: String,
-        negativePrompt: String = "",
-        model: String? = nil,
-        steps: Int = 20,
-        guidanceScale: Float = 7.0,
-        width: Int = 1024,
-        height: Int = 1024,
-        seed: Int? = nil
-    ) async throws -> Data? {
-        print("DrawThingsGRPCClientV2: Starting image generation")
-        print("  Prompt: \(prompt)")
-        print("  Steps: \(steps)")
-        print("  Size: \(width)x\(height)")
-        
-        // Build protobuf request manually (matching Python EXACTLY)
-        var request = Data()
-        
-        // Field 5: prompt (string) - CRITICAL: Use field 5, not field 1!
-        let promptData = Data(prompt.utf8)
-        request.append(0x2A) // (5 << 3) | 2 = field 5, wire type 2 (length-delimited)
-        appendVarint(&request, value: UInt64(promptData.count))
-        request.append(promptData)
-        
-        // Field 6: negativePrompt (string) - CRITICAL: Use field 6, not field 2!
-        let negativeData = Data(negativePrompt.utf8)
-        request.append(0x32) // (6 << 3) | 2 = field 6, wire type 2 (length-delimited)
-        appendVarint(&request, value: UInt64(negativeData.count))
-        if !negativeData.isEmpty {
-            request.append(negativeData)
-        }
-        
-        // Field 7: configuration (bytes) - This is where the FlatBuffer config goes
-        // Create proper FlatBuffer config with requested parameters
-        let config = createDynamicFlatBufferConfig(
-            width: width,
-            height: height,
-            steps: steps,
-            guidanceScale: guidanceScale,
-            clipSkip: 2,  // As requested
-            seed: seed ?? Int.random(in: 0...Int(UInt32.max)),  // Generate random seed if not provided
-            model: model // Use the selected model from the UI
-        )
-        request.append(0x3A) // (7 << 3) | 2 = field 7, wire type 2 (length-delimited)
-        
-        // Properly encode the length as varint for protobuf
-        appendVarint(&request, value: UInt64(config.count))
-        request.append(config)
-        
-        // Field 10: user (string) - Add user field like Python does
-        let userData = Data("AriApp".utf8)
-        request.append(0x52) // (10 << 3) | 2 = field 10, wire type 2
-        appendVarint(&request, value: UInt64(userData.count))
-        request.append(userData)
-        
-        // Add gRPC framing
-        var grpcMessage = Data()
-        grpcMessage.append(0x00) // Not compressed
-        grpcMessage.append(contentsOf: withUnsafeBytes(of: UInt32(request.count).bigEndian) { Array($0) })
-        grpcMessage.append(request)
-        
-        print("DrawThingsGRPCClientV2: FlatBuffer config size: \(config.count) bytes")
-        print("DrawThingsGRPCClientV2: Request size: \(request.count) bytes")
-        //print("DrawThingsGRPCClientV2: Using correct field numbers: 5 (prompt), 6 (negative), 7 (config), 10 (user)")
-        
-        // Create URL request
-        guard let url = URL(string: "\(baseURL)/ImageGenerationService/GenerateImage") else {
-            throw DrawThingsError.invalidServerURL
-        }
-        
-        var httpRequest = URLRequest(url: url)
-        httpRequest.httpMethod = "POST"
-        httpRequest.setValue("application/grpc", forHTTPHeaderField: "Content-Type")
-        httpRequest.setValue("trailers", forHTTPHeaderField: "TE")
-        httpRequest.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        httpRequest.httpBody = grpcMessage
-        httpRequest.timeoutInterval = 120
-        
-        // Use streaming delegate
-        return try await withCheckedThrowingContinuation { continuation in
-            let delegate = StreamingDelegate(continuation: continuation)
-            let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+        return AsyncThrowingStream { continuation in
+            let queue = OperationQueue()
+            queue.maxConcurrentOperationCount = 1
+            let delegate = DrawThingsStreamDelegate(continuation: continuation)
+            let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: queue)
             let task = session.dataTask(with: httpRequest)
+            continuation.onTermination = { _ in
+                task.cancel()
+                session.invalidateAndCancel()
+            }
             task.resume()
-        }
-    }
-    
-    /// Parse gRPC error message from response data
-    private static func parseGRPCError(from data: Data) -> String? {
-        let dataString = String(data: data, encoding: .utf8) ?? ""
-        
-        // Look for grpc-status and grpc-message headers
-        var status: String?
-        var message: String?
-        
-        if dataString.contains("grpc-status:") {
-            let lines = dataString.components(separatedBy: .newlines)
-            for line in lines {
-                if line.hasPrefix("grpc-status:") {
-                    status = line.replacingOccurrences(of: "grpc-status:", with: "").trimmingCharacters(in: .whitespaces)
-                }
-                if line.hasPrefix("grpc-message:") {
-                    message = line.replacingOccurrences(of: "grpc-message:", with: "").trimmingCharacters(in: .whitespaces)
-                }
-            }
-        }
-        
-        if let status = status, let message = message {
-            let statusName = DrawThingsGRPCClientV2.getGRPCStatusName(status)
-            return "\(statusName) (\(status)): \(message)"
-        }
-        
-        return nil
-    }
-    
-    /// Append a varint-encoded value to data (protobuf encoding)
-    private func appendVarint(_ data: inout Data, value: UInt64) {
-        var v = value
-        while v >= 0x80 {
-            data.append(UInt8((v & 0x7F) | 0x80))
-            v >>= 7
-        }
-        data.append(UInt8(v))
-    }
-    
-    /// Get human-readable gRPC status name
-    private static func getGRPCStatusName(_ statusCode: String) -> String {
-        switch statusCode {
-        case "0": return "OK"
-        case "1": return "CANCELLED"
-        case "2": return "UNKNOWN"
-        case "3": return "INVALID_ARGUMENT"
-        case "4": return "DEADLINE_EXCEEDED"
-        case "5": return "NOT_FOUND"
-        case "6": return "ALREADY_EXISTS"
-        case "7": return "PERMISSION_DENIED"
-        case "8": return "RESOURCE_EXHAUSTED"
-        case "9": return "FAILED_PRECONDITION"
-        case "10": return "ABORTED"
-        case "11": return "OUT_OF_RANGE"
-        case "12": return "UNIMPLEMENTED"
-        case "13": return "INTERNAL"
-        case "14": return "UNAVAILABLE"
-        case "15": return "DATA_LOSS"
-        case "16": return "UNAUTHENTICATED"
-        default: return "UNKNOWN_STATUS"
-        }
-    }
-    
-    /// Convert Draw Things raw image data to PNG
-    func convertDrawThingsImageToPNG(_ rawData: Data) -> Data? {
-        // Check for Draw Things header (68 bytes)
-        guard rawData.count >= 68 else {
-            print("DrawThingsGRPCClientV2: Data too small for header")
-            return nil
-        }
-        
-        let header = rawData.prefix(68).withUnsafeBytes { buffer in
-            Array(buffer.bindMemory(to: UInt32.self))
-        }
-        
-        let width = Int(header[6])
-        let height = Int(header[7])
-        let channels = Int(header[8])
-        
-        print("DrawThingsGRPCClientV2: Converting image \(width)x\(height)x\(channels)")
-        
-        let expectedSize = 68 + (width * height * channels * 2)
-        guard rawData.count == expectedSize else {
-            print("DrawThingsGRPCClientV2: Size mismatch. Expected: \(expectedSize), Got: \(rawData.count)")
-            return nil
-        }
-        
-        // Extract and convert pixel data
-        let pixelData = rawData.dropFirst(68)
-        
-        guard let rgbData = decodeFloat16ToRGB(Data(pixelData), width: width, height: height, channels: channels) else {
-            print("DrawThingsGRPCClientV2: Failed to convert float16 to RGB")
-            return nil
-        }
-        
-        // Convert to PNG
-        return convertRGBToPNG(rgbData, width: width, height: height)
-    }
-    
-    private func convertRGBToPNG(_ rgbData: Data, width: Int, height: Int) -> Data? {
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
-        let bitmapInfo = CGImageAlphaInfo.none.rawValue
-        
-        guard let provider = CGDataProvider(data: rgbData as CFData) else {
-            print("DrawThingsGRPCClientV2: Failed to create data provider")
-            return nil
-        }
-        
-        guard let cgImage = CGImage(
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bitsPerPixel: 24,
-            bytesPerRow: width * 3,
-            space: colorSpace,
-            bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: false,
-            intent: .defaultIntent
-        ) else {
-            print("DrawThingsGRPCClientV2: Failed to create CGImage")
-            return nil
-        }
-        
-        // Convert to PNG data
-        guard let mutableData = CFDataCreateMutable(nil, 0),
-              let destination = CGImageDestinationCreateWithData(
-                mutableData,
-                UTType.png.identifier as CFString,
-                1,
-                nil
-              ) else {
-            print("DrawThingsGRPCClientV2: Failed to create destination")
-            return nil
-        }
-        
-        CGImageDestinationAddImage(destination, cgImage, nil)
-        
-        guard CGImageDestinationFinalize(destination) else {
-            print("DrawThingsGRPCClientV2: Failed to finalize PNG")
-            return nil
-        }
-        
-        return mutableData as Data
-    }
-    
-    private func decodeFloat16ToRGB(_ data: Data, width: Int, height: Int, channels: Int) -> Data? {
-        var rgbData = Data()
-        rgbData.reserveCapacity(width * height * channels)
-        
-        for i in stride(from: 0, to: data.count, by: 2) {
-            guard i + 1 < data.count else { break }
-            
-            let b1 = data[data.startIndex + i]
-            let b2 = data[data.startIndex + i + 1]
-            let uint16 = UInt16(b1) | (UInt16(b2) << 8)
-            
-            // Float16 to float32
-            let sign = (uint16 >> 15) & 0x1
-            let exp = (uint16 >> 10) & 0x1F
-            let frac = uint16 & 0x3FF
-            
-            var f32: Float
-            if exp == 0 {
-                f32 = frac == 0 ? 0 : Float(frac) / 1024.0 * pow(2.0, -14.0)
-            } else if exp == 31 {
-                f32 = frac == 0 ? Float.infinity : 0
-            } else {
-                f32 = (1.0 + Float(frac) / 1024.0) * pow(2.0, Float(exp) - 15.0)
-            }
-            if sign == 1 { f32 = -f32 }
-            
-            // Convert [-1, 1] to [0, 255]
-            let rgb = UInt8(min(255, max(0, Int((f32 + 1.0) * 127.5))))
-            rgbData.append(rgb)
-        }
-        
-        return rgbData
-    }
-    
-    // Streaming delegate to handle gRPC response
-    private class StreamingDelegate: NSObject, URLSessionDataDelegate {
-        var accumulator = Data()
-        let continuation: CheckedContinuation<Data?, Error>
-        var hasResponded = false
-        
-        init(continuation: CheckedContinuation<Data?, Error>) {
-            self.continuation = continuation
-        }
-        
-        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-            accumulator.append(data)
-        }
-        
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            guard !hasResponded else { return }
-            hasResponded = true
-            
-            if let error = error {
-                continuation.resume(throwing: error)
-                return
-            }
-            
-            print("DrawThingsGRPCClientV2: Total data received: \(accumulator.count) bytes")
-            
-            // Check for error response
-            if accumulator.count < 100 {
-                print("DrawThingsGRPCClientV2: Response too small, likely an error")
-                
-                // Parse gRPC error message
-                if let errorMessage = DrawThingsGRPCClientV2.parseGRPCError(from: accumulator) {
-                    print("DrawThingsGRPCClientV2: Server error: \(errorMessage)")
-                } else {
-                    print("DrawThingsGRPCClientV2: Unknown error format")
-                }
-                
-                continuation.resume(returning: nil)
-                return
-            }
-            
-            // Process gRPC frames to find image
-            var offset = 0
-            while offset + 5 <= accumulator.count {
-                let msgLen = (UInt32(accumulator[offset + 1]) << 24) |
-                             (UInt32(accumulator[offset + 2]) << 16) |
-                             (UInt32(accumulator[offset + 3]) << 8) |
-                             UInt32(accumulator[offset + 4])
-                
-                guard offset + 5 + Int(msgLen) <= accumulator.count else { break }
-                
-                if msgLen > 1500000 { // Looking for ~1.5MB image message
-                    print("DrawThingsGRPCClientV2: Found large message: \(msgLen) bytes")
-                    
-                    let msgData = accumulator[(offset + 5)..<(offset + 5 + Int(msgLen))]
-                    
-                    // Parse protobuf to extract image
-                    if msgData.count > 0 && msgData[msgData.startIndex] == 0x0A {
-                        // Field 1 with tag 0x0A
-                        var imgOffset = 1
-                        
-                        // Parse varint length
-                        var imgLen = 0
-                        var shift = 0
-                        while imgOffset < msgData.count {
-                            let b = msgData[msgData.startIndex + imgOffset]
-                            imgOffset += 1
-                            imgLen |= Int(b & 0x7F) << shift
-                            if (b & 0x80) == 0 { break }
-                            shift += 7
-                        }
-                        
-                        print("DrawThingsGRPCClientV2: Image data length: \(imgLen)")
-                        
-                        // Extract image data (with Draw Things header)
-                        let imageData = msgData[msgData.startIndex + imgOffset..<msgData.startIndex + imgOffset + imgLen]
-                        
-                        // Return the raw image data (includes 68-byte header and float16 pixels)
-                        continuation.resume(returning: Data(imageData))
-                        return
-                    }
-                }
-                
-                offset += 5 + Int(msgLen)
-            }
-            
-            print("DrawThingsGRPCClientV2: No image found in response")
-            continuation.resume(returning: nil)
         }
     }
 }
 
-// Use the DrawThingsError from DrawThingsGRPCClient.swift
+// MARK: - gRPC framing
+
+enum DrawThingsFraming {
+
+    /// One frame off the wire. URLSession has no trailers API, so the HTTP/2
+    /// trailers arrive in-band as a frame flagged 0x80 — that frame is where the
+    /// real `grpc-status` lives for a streaming call.
+    enum Frame {
+        case message(Data)
+        case trailers([String: String])
+    }
+
+    private static let compressedFlag: UInt8 = 0x01
+    private static let trailersFlag: UInt8 = 0x80
+
+    /// Wraps a protobuf message in a gRPC length-prefixed frame.
+    static func frame(_ message: Data) -> Data {
+        var out = Data(capacity: message.count + 5)
+        out.append(0)
+        withUnsafeBytes(of: UInt32(message.count).bigEndian) { out.append(contentsOf: $0) }
+        out.append(message)
+        return out
+    }
+
+    /// Pulls every complete frame out of `buffer`, leaving any partial tail.
+    static func drain(_ buffer: inout Data) throws -> [Frame] {
+        var frames: [Frame] = []
+        while buffer.count >= 5 {
+            let flags = buffer[buffer.startIndex]
+            let length = buffer.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+                Int(raw.loadUnaligned(fromByteOffset: 1, as: UInt32.self).bigEndian)
+            }
+            guard length >= 0, buffer.count >= 5 + length else { break }
+
+            let start = buffer.index(buffer.startIndex, offsetBy: 5)
+            let end = buffer.index(start, offsetBy: length)
+            let payload = Data(buffer[start..<end])
+            buffer.removeSubrange(buffer.startIndex..<end)
+
+            if flags & trailersFlag != 0 {
+                frames.append(.trailers(parseTrailers(payload)))
+            } else if flags & compressedFlag != 0 {
+                guard let inflated = gunzip(payload) else {
+                    throw DrawThingsError.compressionUnsupported
+                }
+                frames.append(.message(inflated))
+            } else {
+                frames.append(.message(payload))
+            }
+        }
+        return frames
+    }
+
+    static func parseTrailers(_ payload: Data) -> [String: String] {
+        guard let text = String(data: payload, encoding: .utf8) else { return [:] }
+        var trailers: [String: String] = [:]
+        for line in text.components(separatedBy: "\r\n") where !line.isEmpty {
+            guard let separator = line.firstIndex(of: ":") else { continue }
+            let key = line[line.startIndex..<separator].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: separator)...].trimmingCharacters(in: .whitespaces)
+            trailers[key] = value
+        }
+        return trailers
+    }
+
+    /// Turns trailers into an error, or nil when the call succeeded.
+    static func error(from trailers: [String: String]) -> DrawThingsError? {
+        guard let status = trailers["grpc-status"], let code = Int(status), code != 0 else { return nil }
+        let message = trailers["grpc-message"]?.removingPercentEncoding
+            ?? trailers["grpc-message"]
+            ?? "no detail"
+        return .serverError(code: code, message: message)
+    }
+
+    /// gRPC's only widely used compressor. Servers honour our `identity`
+    /// preference, but older builds ignore it.
+    static func gunzip(_ data: Data) -> Data? {
+        guard data.count > 18, data[data.startIndex] == 0x1F, data[data.startIndex + 1] == 0x8B else {
+            return nil
+        }
+        let flags = data[data.startIndex + 3]
+        var index = data.startIndex + 10
+
+        if flags & 0x04 != 0 {
+            guard index + 1 < data.endIndex else { return nil }
+            let extraLength = Int(data[index]) | Int(data[index + 1]) << 8
+            index += 2 + extraLength
+        }
+        for mask in [UInt8(0x08), UInt8(0x10)] where flags & mask != 0 {
+            while index < data.endIndex, data[index] != 0 { index += 1 }
+            index += 1
+        }
+        if flags & 0x02 != 0 { index += 2 }
+
+        guard index < data.endIndex - 8 else { return nil }
+        let deflated = data[index..<(data.endIndex - 8)]
+        return try? (Data(deflated) as NSData).decompressed(using: .zlib) as Data
+    }
+}
+
+// MARK: - Streaming delegate
+
+private final class DrawThingsStreamDelegate: NSObject, URLSessionDataDelegate {
+
+    private let continuation: AsyncThrowingStream<Data, Error>.Continuation
+    private var buffer = Data()
+    private var statusError: DrawThingsError?
+    private var finished = false
+
+    init(continuation: AsyncThrowingStream<Data, Error>.Continuation) {
+        self.continuation = continuation
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        // A gRPC error raised before any message arrives comes back as a
+        // trailers-only response, which URLSession surfaces as plain headers.
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode != 200 {
+                statusError = .networkError("HTTP \(http.statusCode)")
+            } else if let status = http.value(forHTTPHeaderField: "grpc-status"),
+                      let code = Int(status), code != 0 {
+                let message = http.value(forHTTPHeaderField: "grpc-message")?
+                    .removingPercentEncoding ?? "no detail"
+                statusError = .serverError(code: code, message: message)
+            }
+        }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        buffer.append(data)
+        do {
+            for frame in try DrawThingsFraming.drain(&buffer) {
+                switch frame {
+                case .message(let message):
+                    continuation.yield(message)
+                case .trailers(let trailers):
+                    if let error = DrawThingsFraming.error(from: trailers) {
+                        statusError = error
+                    }
+                }
+            }
+        } catch {
+            finish(with: error, session: session)
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            let nsError = error as NSError
+            if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+                finish(with: CancellationError(), session: session)
+            } else {
+                finish(with: DrawThingsError.networkError(error.localizedDescription), session: session)
+            }
+            return
+        }
+        finish(with: statusError, session: session)
+    }
+
+    private func finish(with error: Error?, session: URLSession) {
+        guard !finished else { return }
+        finished = true
+        continuation.finish(throwing: error)
+        session.finishTasksAndInvalidate()
+    }
+}
+
+// MARK: - Progress tracking
+
+/// Turns the server's signpost stream into a fraction and an ETA.
+///
+/// The step count can't be taken purely from the request: Draw Things shortens
+/// the sampling schedule for image-to-image, and rounds it in its own way, so
+/// the estimate adapts upward whenever a later step arrives than expected.
+struct DrawThingsProgressTracker {
+
+    private(set) var current = DrawThingsProgress()
+    private var estimatedSteps: Int
+    private let latentFamily: DrawThingsLatentFamily
+
+    private var lastStepAt: Date?
+    private var averageStepDuration: TimeInterval?
+    private var samplingStartedAt: Date?
+
+    /// Weights for the fraction: everything before sampling is a short prelude,
+    /// sampling dominates, decoding is the tail.
+    private let preludeWeight = 0.06
+    private let samplingWeight = 0.84
+
+    init(estimatedSteps: Int, latentFamily: DrawThingsLatentFamily) {
+        self.estimatedSteps = max(1, estimatedSteps)
+        self.latentFamily = latentFamily
+        current.totalSteps = self.estimatedSteps
+    }
+
+    mutating func update(with response: ImageGenerationResponse) -> DrawThingsProgress? {
+        var changed = false
+
+        if response.hasRemoteDownload {
+            let download = response.remoteDownload
+            current.stage = .downloadingModel
+            if download.bytesExpected > 0 {
+                current.downloadFraction = Double(download.bytesReceived) / Double(download.bytesExpected)
+            }
+            current.estimatedTimeRemaining = nil
+            changed = true
+        }
+
+        if response.hasCurrentSignpost, let signpost = response.currentSignpost.signpost {
+            changed = apply(signpost) || changed
+        }
+
+        // Previews don't come with every step, so the last one stays put rather
+        // than flickering off in between.
+        if response.hasPreviewImage, !response.previewImage.isEmpty,
+           let preview = DrawThingsTensor
+            .decodePreview(response.previewImage, family: latentFamily)?
+            .drawThingsPNGData() {
+            current.previewPNG = preview
+            changed = true
+        }
+
+        if response.hasDownloadSize, response.downloadSize > 0, current.stage != .downloadingModel {
+            // The server announces the size of the finished tensor just before
+            // it sends it — a good moment to stop showing a stalled step count.
+            current.stage = .receiving
+            current.fractionCompleted = max(current.fractionCompleted, preludeWeight + samplingWeight)
+            current.estimatedTimeRemaining = nil
+            changed = true
+        }
+
+        return changed ? current : nil
+    }
+
+    private mutating func apply(_ signpost: ImageGenerationSignpostProto.OneOf_Signpost) -> Bool {
+        switch signpost {
+        case .textEncoded:
+            current.stage = .encodingText
+            current.fractionCompleted = max(current.fractionCompleted, preludeWeight * 0.5)
+        case .imageEncoded:
+            current.stage = .encodingImage
+            current.fractionCompleted = max(current.fractionCompleted, preludeWeight)
+        case .sampling(let sampling):
+            noteSamplingStep(Int(sampling.step))
+        case .secondPassImageEncoded:
+            current.stage = .secondPass
+        case .secondPassSampling(let sampling):
+            current.stage = .secondPass
+            noteSamplingStep(Int(sampling.step), stage: .secondPass)
+        case .imageDecoded, .secondPassImageDecoded:
+            current.stage = .decoding
+            current.step = current.totalSteps
+            current.fractionCompleted = max(current.fractionCompleted, preludeWeight + samplingWeight)
+            current.estimatedTimeRemaining = nil
+        case .faceRestored:
+            current.stage = .restoringFaces
+        case .imageUpscaled:
+            current.stage = .upscaling
+        }
+        return true
+    }
+
+    private mutating func noteSamplingStep(_ step: Int, stage: DrawThingsStage = .sampling) {
+        let now = Date()
+        current.stage = stage
+
+        // A step past the estimate means the schedule was longer than predicted
+        // (rounding on image-to-image, or a model that adds refinement steps).
+        if step > estimatedSteps {
+            estimatedSteps = step
+        }
+        current.totalSteps = estimatedSteps
+        current.step = step
+
+        if let lastStepAt {
+            let elapsed = now.timeIntervalSince(lastStepAt)
+            // Smooth it: the first steps are usually slower than the rest.
+            averageStepDuration = averageStepDuration.map { $0 * 0.7 + elapsed * 0.3 } ?? elapsed
+        } else {
+            samplingStartedAt = now
+        }
+        lastStepAt = now
+
+        let progressed = Double(min(step, estimatedSteps)) / Double(estimatedSteps)
+        current.fractionCompleted = max(
+            current.fractionCompleted,
+            preludeWeight + samplingWeight * progressed
+        )
+
+        if let averageStepDuration, step < estimatedSteps {
+            let remaining = Double(estimatedSteps - step) * averageStepDuration
+            // Decoding the latent costs roughly one more step's worth of time.
+            current.estimatedTimeRemaining = remaining + averageStepDuration
+        } else {
+            current.estimatedTimeRemaining = averageStepDuration
+        }
+    }
+
+    mutating func finished() -> DrawThingsProgress {
+        current.stage = .finished
+        current.fractionCompleted = 1
+        current.estimatedTimeRemaining = nil
+        current.previewPNG = nil
+        return current
+    }
+}
+
+// MARK: - Catalog parsing
+
+enum DrawThingsCatalogParser {
+
+    /// Files that support a model rather than being one.
+    private static let auxiliaryMarkers = [
+        "clip", "vae", "autoencoder", "text_encoder", "encoder", "t5", "umt5",
+        "lora", "loha", "lycoris", "embedding", "textual_inversion", "esrgan",
+        "upscaler", "controlnet", "control_net", "ip_adapter", "tokenizer"
+    ]
+
+    static func parse(_ reply: EchoReply) -> DrawThingsCatalog {
+        var catalog = DrawThingsCatalog()
+        catalog.files = reply.files.sorted()
+
+        var referenced = Set<String>()
+
+        if reply.hasOverride {
+            let override = reply.override
+            let entries = decodeEntries(override.models)
+            for entry in entries {
+                guard let file = entry["file"] as? String, !file.isEmpty else { continue }
+                let model = DrawThingsModel(
+                    file: file,
+                    name: (entry["name"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                        ?? prettify(file),
+                    version: entry["version"] as? String,
+                    defaultScale: entry["default_scale"] as? Int,
+                    modifier: entry["modifier"] as? String
+                )
+                catalog.models.append(model)
+                // Anything a model points at is support weight, not a model.
+                for key in ["text_encoder", "clip_encoder", "autoencoder", "image_encoder", "t5_encoder"] {
+                    if let referencedFile = entry[key] as? String { referenced.insert(referencedFile) }
+                }
+            }
+
+            catalog.loras = assets(from: override.loras)
+            catalog.controlNets = assets(from: override.controlNets)
+            catalog.upscalers = assets(from: override.upscalers)
+        }
+
+        // Files the metadata didn't describe can still be generatable — the
+        // built-in catalog models (SDXL base and friends) show up only here.
+        let known = Set(catalog.models.map(\.file))
+        for file in catalog.files where !known.contains(file) && !referenced.contains(file) {
+            guard isLikelyBaseModel(file) else { continue }
+            catalog.models.append(DrawThingsModel(
+                file: file,
+                name: prettify(file),
+                version: nil,
+                defaultScale: nil,
+                modifier: nil
+            ))
+        }
+
+        catalog.models.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return catalog
+    }
+
+    private static func assets(from json: Data) -> [DrawThingsAsset] {
+        decodeEntries(json).compactMap { entry in
+            guard let file = entry["file"] as? String, !file.isEmpty else { return nil }
+            return DrawThingsAsset(
+                file: file,
+                name: (entry["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? prettify(file)
+            )
+        }
+    }
+
+    private static func decodeEntries(_ json: Data) -> [[String: Any]] {
+        guard !json.isEmpty,
+              let parsed = try? JSONSerialization.jsonObject(with: json),
+              let array = parsed as? [[String: Any]] else {
+            return []
+        }
+        return array
+    }
+
+    static func isLikelyBaseModel(_ file: String) -> Bool {
+        let name = file.lowercased()
+        guard name.hasSuffix(".ckpt") || name.hasSuffix(".safetensors") else { return false }
+        return !auxiliaryMarkers.contains { name.contains($0) }
+    }
+
+    static func prettify(_ file: String) -> String {
+        var name = file
+        for suffix in [".ckpt", ".safetensors", ".bin"] {
+            if name.hasSuffix(suffix) { name.removeLast(suffix.count) }
+        }
+        // Quantisation and precision suffixes are noise in a picker.
+        for marker in ["_q6p_q8p", "_q8p", "_q6p", "_f16", "_f32", "_fp16"] {
+            name = name.replacingOccurrences(of: marker, with: "")
+        }
+        name = name.replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return file }
+        return name.split(separator: " ")
+            .map { $0.count <= 3 ? $0.uppercased() : $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: " ")
+    }
+}

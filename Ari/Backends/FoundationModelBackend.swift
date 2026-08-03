@@ -190,8 +190,16 @@ final class FoundationModelBackend: ChatModelBackend {
         history: [ChatBackendMessage],
         instructions: String
     ) -> LanguageModelSession {
+        // Hand Ari's own tools to the model when there's a workspace for them to
+        // act on. The framework calls them natively, so this path doesn't rely
+        // on the model emitting parseable JSON — which is what made small
+        // on-device models unreliable as agents.
+        let tools: [any Tool] = AriFoundationModelTools.isAvailableSync ? AriFoundationModelTools.all() : []
+
         guard !history.isEmpty else {
-            return LanguageModelSession(instructions: instructions)
+            return tools.isEmpty
+                ? LanguageModelSession(instructions: instructions)
+                : LanguageModelSession(tools: tools, instructions: instructions)
         }
 
         var entries: [Transcript.Entry] = []

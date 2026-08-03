@@ -274,11 +274,38 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     func togglePause(_ promptID: UUID, pause: Bool) {
+        togglePause([promptID], pause: pause)
+    }
+
+    /// Pauses or resumes several prompts with a single queue load and save.
+    /// Calling the single-ID version in a loop re-reads, re-decrypts and
+    /// re-writes the whole queue per prompt — that's what made the pause button
+    /// beachball on a batch.
+    func togglePause(_ promptIDs: [UUID], pause: Bool) {
+        guard !promptIDs.isEmpty else { return }
+        let ids = Set(promptIDs)
         var queue = loadQueue()
-        if let index = queue.firstIndex(where: { $0.id == promptID }) {
+        var changed = false
+        for index in queue.indices where ids.contains(queue[index].id) {
             queue[index].pauseRequested = pause
-            saveQueue(queue)
+            changed = true
         }
+        if changed { saveQueue(queue) }
+    }
+
+    /// Cancels several prompts with a single queue load and save.
+    func cancelPrompts(_ promptIDs: [UUID]) {
+        guard !promptIDs.isEmpty else { return }
+        let ids = Set(promptIDs)
+        var queue = loadQueue()
+        var changed = false
+        for index in queue.indices where ids.contains(queue[index].id) {
+            queue[index].cancelRequested = true
+            queue[index].status = .cancelled
+            queue[index].completedAt = Date()
+            changed = true
+        }
+        if changed { saveQueue(queue) }
     }
 
     /// Get prompts for a specific conversation
@@ -569,6 +596,10 @@ class DispatchQueueProcessor: ObservableObject {
         }
         prompt.progress = 1.0
         prompt.completedAt = Date()
+        // Feed the rolling average that drives the queue-wide ETA.
+        if prompt.status == .completed, let started = prompt.startedAt {
+            QueuedPrompt.QueueETA.record(duration: Date().timeIntervalSince(started))
+        }
         updatePrompt(prompt)
     }
 

@@ -109,6 +109,37 @@ public final class KeychainManager {
     /// Retrieve data from iCloud Keychain
     /// - Parameter key: The key to look up
     /// - Returns: The stored data, or nil if not found
+    /// Distinguishes "this key genuinely isn't stored" from "the read failed".
+    /// A nil from `getData` covers both, and treating a locked or not-yet-synced
+    /// keychain as "absent" is how an app destroys user data — see
+    /// `PassphraseManager.getOrCreatePassphrase`.
+    public enum ReadOutcome {
+        case found(Data)
+        case notFound
+        case failed(OSStatus)
+    }
+
+    public func readData(forKey key: String) -> ReadOutcome {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+        ]
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+
+        if status == errSecItemNotFound { return .notFound }
+        guard status == errSecSuccess, let data = result as? Data else {
+            print("Warning: [KeychainManager] Failed to retrieve \(key): \(status)")
+            return .failed(status)
+        }
+        return .found(data)
+    }
+
     public func getData(forKey key: String) -> Data? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -302,6 +333,10 @@ extension KeychainManager {
         }
 
         if migrated {
+            // Migration writes the passphrase behind PassphraseManager's back,
+            // so drop anything it may already be holding.
+            PassphraseManager.shared.clearCaches()
+
             // Only mark migration as completed if we actually migrated something
             if setString("1", forKey: KeychainManager.migrationCompletedKey) {
                 // Clear legacy storage after successful migration

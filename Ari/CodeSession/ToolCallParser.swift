@@ -619,10 +619,15 @@ class ToolCallParser {
             }
         }
 
-        // Self-heal pass: if still empty but text clearly has tool-ish JSON, scan every `{`
-        if calls.isEmpty && (text.contains("\"tool\"") || text.contains("\"arguments\"") || text.contains("tool_call")) {
+        // Self-heal pass: if still empty but text clearly has tool-ish JSON, scan every `{`.
+        // Check against straightened quotes — a model that emitted “tool” never
+        // matched this gate, so its output never reached the healer at all.
+        let straightened = text
+            .replacingOccurrences(of: "\u{201C}", with: "\"")
+            .replacingOccurrences(of: "\u{201D}", with: "\"")
+        if calls.isEmpty && (straightened.contains("\"tool\"") || straightened.contains("\"arguments\"") || straightened.contains("tool_call")) {
             print("🛠️ [Parser] Self-heal: deep scan for JSON objects")
-            for block in deepScanJSONObjects(in: text) {
+            for block in deepScanJSONObjects(in: straightened) {
                 let healed = healJSONCandidate(block)
                 if let call = parseToolBlock(healed) ?? parseToolBlock(block) {
                     let sig = callSignature(call)

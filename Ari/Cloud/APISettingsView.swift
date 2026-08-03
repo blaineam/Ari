@@ -557,8 +557,8 @@ struct APISettingsViewiOS: View {
                                 .foregroundColor(.pink)
                                 .frame(width: 20)
                             
-                            TextField("http://127.0.0.1:50051", text: Binding(
-                                get: { UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:50051" },
+                            TextField("http://127.0.0.1:7888", text: Binding(
+                                get: { UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888" },
                                 set: { UserDefaults.standard.set($0, forKey: "DrawThings_Server_URL") }
                             ))
                             .textFieldStyle(RoundedBorderTextFieldStyle())
@@ -588,9 +588,13 @@ struct APISettingsViewiOS: View {
                             HStack(alignment: .top) {
                                 Image(systemName: "checkmark.circle.fill")
                                     .foregroundColor(.green)
-                                Text("Connected — no models found. Add models in Draw Things to use them here.")
+                                // The server answering with an empty catalog is
+                                // almost never an empty models folder — it's
+                                // either --model-browser being off or the server
+                                // lacking permission to list the folder.
+                                Text("Connected, but the server listed no models. Start gRPCServerCLI with --model-browser, and if its models live in another app's container, give it Full Disk Access (re-add it after a Draw Things update — the grant is tied to the binary).")
                                     .font(.caption)
-                                    .foregroundColor(.green)
+                                    .foregroundColor(.orange)
                             }
                         } else if let err = drawThingsCheckError {
                             HStack(alignment: .top) {
@@ -1147,17 +1151,12 @@ struct APISettingsViewiOS: View {
 
         let client = CloudModelClient()
         do {
-            let models = try await client.fetchDrawThingsModelsThrowing()
+            let catalog = try await client.fetchDrawThingsCatalog()
             await MainActor.run {
-                availableDrawThingsModels = models.values.sorted()
+                availableDrawThingsModels = catalog.models.map(\.name)
                 drawThingsCheckSucceeded = true
                 drawThingsCheckError = nil
-                if !models.isEmpty {
-                    let currentModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
-                    if currentModel.isEmpty || !models.values.sorted().contains(currentModel) {
-                        UserDefaults.standard.set(models.values.sorted()[0], forKey: "DrawThings_Model")
-                    }
-                }
+                DrawThingsSelection.apply(catalog)
                 isLoadingDrawThingsModels = false
             }
         } catch {
@@ -1168,6 +1167,22 @@ struct APISettingsViewiOS: View {
                 isLoadingDrawThingsModels = false
             }
         }
+    }
+}
+
+/// Keeps the stored Draw Things model selection valid and expressed as a file
+/// name. Older builds stored the display name, which the server can't resolve.
+enum DrawThingsSelection {
+    static func apply(_ catalog: DrawThingsCatalog) {
+        let defaults = UserDefaults.standard
+        let stored = defaults.string(forKey: "SelectedDrawThingsModel") ?? ""
+        let resolved = catalog.resolve(stored) ?? catalog.models.first
+        guard let resolved else { return }
+        if resolved.file != stored {
+            defaults.set(resolved.file, forKey: "SelectedDrawThingsModel")
+        }
+        // Kept in sync so both settings screens agree on one identifier.
+        defaults.set(resolved.file, forKey: "DrawThings_Model")
     }
 }
 //
@@ -2337,20 +2352,13 @@ struct APISettingsViewMacOS: View {
 
         let client = CloudModelClient()
         do {
-            let models = try await client.fetchDrawThingsModelsThrowing()
+            let catalog = try await client.fetchDrawThingsCatalog()
             await MainActor.run {
-                availableDrawThingsModels = models.values.sorted()
+                availableDrawThingsModels = catalog.models.map(\.name)
                 drawThingsCheckSucceeded = true
                 drawThingsCheckError = nil
-                if !models.isEmpty {
-                    let currentModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
-                    if currentModel.isEmpty || !models.values.sorted().contains(currentModel) {
-                        selectedDrawThingsModel = models.values.sorted()[0]
-                        UserDefaults.standard.set(models.values.sorted()[0], forKey: "DrawThings_Model")
-                    } else {
-                        selectedDrawThingsModel = currentModel
-                    }
-                }
+                DrawThingsSelection.apply(catalog)
+                selectedDrawThingsModel = UserDefaults.standard.string(forKey: "DrawThings_Model") ?? ""
                 isLoadingDrawThingsModels = false
             }
         } catch {

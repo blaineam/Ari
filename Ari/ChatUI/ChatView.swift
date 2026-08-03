@@ -788,6 +788,21 @@ struct ChatView: View {
     @State private var shouldStopRepeating = false
     @State private var repeatTargetConversationID: UUID? = nil  // Track which conversation repeat belongs to
     @State private var showTemplateConfirmDialog = false
+    /// Payload for the template confirmation sheet.
+    ///
+    /// `.sheet(isPresented:)` builds its content from whatever the state held
+    /// when the flag flipped, so setting the permutations and the flag in the
+    /// same update showed a count of 0 on first present and the *previous*
+    /// count afterwards. Carrying the data as the sheet's item makes the
+    /// presentation and its contents one atomic change.
+    struct TemplateConfirmation: Identifiable {
+        let id = UUID()
+        let permutations: [String]
+        let originalText: String
+        /// How many times to run the whole set (1 = once).
+        var repeatCount: Int = 1
+    }
+    @State private var templateConfirmation: TemplateConfirmation?
     @State private var templatePermutations: [String] = []
     @State private var originalTemplateText: String = ""  // Store original template for conversation history
     @State private var isExecutingTemplate = false
@@ -919,9 +934,24 @@ struct ChatView: View {
     private let synthesizer: AVSpeechSynthesizer = .init()
     
     @State private var availableOllamaModels: [String] = []
-    @State private var availableDrawThingsModels: [String] = []
+    /// Draw Things models keyed by the file name the server expects; the display
+    /// name is only for the menu.
+    @State private var availableDrawThingsModels: [DrawThingsModel] = []
     @State private var availableBedrockModels: [BedrockModelInfo] = BedrockModelInfo.availableModels
     @AppStorage("SelectedDrawThingsModel") private var selectedDrawThingsModel = ""
+    // Live Draw Things progress lives in DrawThingsProgressStore, not here:
+    // reading it from this view's body re-rendered the whole chat on every
+    // sampling step and dismissed any open menu.
+    /// Repeat count to apply to the next templated submission, set from the
+    /// send button's context menu before the confirmation sheet appears.
+    @State private var pendingTemplateRepeatCount = 1
+    /// When each conversation's template run started, for the banner ETA.
+    @State private var templateRunStartedAt: [UUID: Date] = [:]
+    /// Rotation state for single-slot backends, so the UI can show whose turn
+    /// it is and how long this conversation has to wait.
+    @ObservedObject private var runScheduler = LocalRunScheduler.shared
+    /// Progress reported by whichever device is executing a dispatched prompt.
+    @ObservedObject private var imageProgressSync = ImageProgressSync.shared
     @State private var downloadedModels: [String] = []
     @State private var isMainMenuOpen = false
     @State private var lastModelRefreshTime = Date()
@@ -967,6 +997,11 @@ struct ChatView: View {
     @AppStorage("DrawThings_Width") private var dtWidth = 1024
     @AppStorage("DrawThings_Height") private var dtHeight = 1024
     @AppStorage("DrawThings_Seed") private var dtSeed = -1
+    @AppStorage("DrawThings_Sampler") private var dtSampler = 0
+    /// How far an attached image gets reworked (only used for image-to-image).
+    @AppStorage("DrawThings_Strength") private var dtStrength = 0.65
+    @AppStorage("DrawThings_NumFrames") private var dtNumFrames = 1
+    @AppStorage("DrawThings_FPS") private var dtFPS = 16
 
     // Gemini image generation settings
     @AppStorage("GeminiImage_AspectRatio") private var geminiImageAspectRatio = "1:1"
@@ -1887,12 +1922,19 @@ struct ChatView: View {
                 )
             }
         }
-        .sheet(isPresented: $showTemplateConfirmDialog) {
+        .sheet(item: $templateConfirmation) { confirmation in
             PrivacyBlurWrapper {
                 TemplateConfirmDialogView(
-                permutationCount: templatePermutations.count,
+                permutationCount: confirmation.permutations.count,
+                repeatCount: confirmation.repeatCount,
                 onConfirm: {
-                    showTemplateConfirmDialog = false
+                    // Repeating a template runs the whole permutation set again,
+                    // which is what "repeat 3×" means for a 12-prompt template.
+                    templatePermutations = confirmation.repeatCount > 1
+                        ? Array(repeating: confirmation.permutations, count: confirmation.repeatCount).flatMap { $0 }
+                        : confirmation.permutations
+                    originalTemplateText = confirmation.originalText
+                    templateConfirmation = nil
 
                     // Add the original template text to conversation history
                     if !originalTemplateText.isEmpty, var currentConversation = chatModel.current {
@@ -1918,7 +1960,7 @@ struct ChatView: View {
                 onCancel: {
                     templatePermutations = []
                     originalTemplateText = ""
-                    showTemplateConfirmDialog = false
+                    templateConfirmation = nil
                 }
             )
             }
@@ -2523,6 +2565,36 @@ struct ChatView: View {
                         Button("1000") { dtSeed = 1000 }
                     } label: {
                         Text("Seed: \(dtSeed == -1 ? "Random" : "\(dtSeed)")")
+                    }
+
+                    Picker("Sampler", selection: $dtSampler) {
+                        ForEach(DrawThingsSamplerOption.all, id: \.rawValue) { option in
+                            Text(option.name).tag(Int(option.rawValue))
+                        }
+                    }
+
+                    Menu {
+                        ForEach([0.2, 0.35, 0.5, 0.65, 0.8, 0.95], id: \.self) { value in
+                            Button(String(format: "%.2f", value)) { dtStrength = value }
+                        }
+                    } label: {
+                        Text("Edit Strength: \(String(format: "%.2f", dtStrength))")
+                    }
+
+                    // Frame controls only mean something for video models.
+                    if selectedDrawThingsModelIsVideo {
+                        Picker("Frames", selection: $dtNumFrames) {
+                            Text("Still image").tag(1)
+                            Text("17 frames").tag(17)
+                            Text("33 frames").tag(33)
+                            Text("49 frames").tag(49)
+                            Text("81 frames").tag(81)
+                        }
+                        Picker("Frame Rate", selection: $dtFPS) {
+                            Text("8 fps").tag(8)
+                            Text("16 fps").tag(16)
+                            Text("24 fps").tag(24)
+                        }
                     }
                 } label: {
                     Label("Draw Things Settings", systemImage: "paintbrush.pointed")
@@ -3176,14 +3248,17 @@ struct ChatView: View {
             let drawThingsURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? ""
             if !drawThingsURL.isEmpty && !availableDrawThingsModels.isEmpty {
                 Menu {
-                    ForEach(availableDrawThingsModels, id: \.self) { model in
+                    ForEach(availableDrawThingsModels) { model in
                         Button(action: {
-                            UserDefaults.standard.set(model, forKey: "SelectedDrawThingsModel")
-                            switchToModel(provider: .drawThings, model: model)
+                            // Store the file name — that's the only identifier
+                            // the server understands.
+                            UserDefaults.standard.set(model.file, forKey: "SelectedDrawThingsModel")
+                            UserDefaults.standard.set(model.file, forKey: "DrawThings_Model")
+                            switchToModel(provider: .drawThings, model: model.file)
                         }) {
                             HStack {
-                                Text(model)
-                                if useSelectedModel && selectedCloudProvider == .drawThings && selectedDrawThingsModel == model {
+                                Text(model.isVideo ? "\(model.name) (video)" : model.name)
+                                if useSelectedModel && selectedCloudProvider == .drawThings && selectedDrawThingsModel == model.file {
                                     Image(systemName: "checkmark")
                                 }
                             }
@@ -3292,7 +3367,8 @@ struct ChatView: View {
                             },
                             onOpenVideoInGallery: { filename in
                                 openMediaGalleryAtVideo(filename: filename)
-                            }
+                            },
+                            livePreviewConversationID: livePreviewConversationID(for: message, in: messages)
                         )
                         .id(message)
                             .contextMenu {
@@ -5418,14 +5494,48 @@ struct ChatView: View {
                                 .foregroundColor(.primary)
                         }
 
-                        if let proc = processing, let deviceID = proc.assignedDeviceID {
-                            let deviceName = deviceID == DeviceIdentification.deviceID
-                                ? DeviceIdentification.deviceName
-                                : (dispatchRegistry.registeredDevices.first(where: { $0.id == deviceID })?.name ?? deviceID)
-                            Text("on \(deviceName)")
+                        // The preview itself renders in the message bubble; the
+                        // bar only carries the one-line status.
+                        if let remote = imageProgressSync.remote[conversationID] {
+                            Text(remoteProgressLabel(remote))
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
-                                .lineLimit(1)
+                                .monospacedDigit()
+                        }
+
+                        HStack(spacing: 4) {
+                            if let proc = processing, let deviceID = proc.assignedDeviceID {
+                                let deviceName = deviceID == DeviceIdentification.deviceID
+                                    ? DeviceIdentification.deviceName
+                                    : (dispatchRegistry.registeredDevices.first(where: { $0.id == deviceID })?.name ?? deviceID)
+                                Text("on \(deviceName)")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
+
+                            // Whole-queue ETA: the running generation's own
+                            // estimate plus the average of finished runs for
+                            // everything still waiting.
+                            //
+                            // The per-second tick lives in a TimelineView so it
+                            // only invalidates this label. Driving it from view
+                            // state re-rendered the whole chat once a second,
+                            // which slammed shut any menu the user had open.
+                            if !isPaused, processing != nil || batchTotal > 1 {
+                                TimelineView(.periodic(from: .now, by: 1)) { context in
+                                    if let eta = QueuedPrompt.QueueETA.estimate(
+                                        prompts: prompts,
+                                        liveRemaining: DrawThingsProgressStore.shared.progress(for: conversationID)?.estimatedTimeRemaining,
+                                        now: context.date
+                                    ) {
+                                        Text("~\(QueuedPrompt.QueueETA.format(eta)) left")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary)
+                                            .monospacedDigit()
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -5439,9 +5549,8 @@ struct ChatView: View {
                             $0.conversationID == conversationID &&
                             ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
                         }
-                        for prompt in allConvPrompts {
-                            dispatchProcessor.togglePause(prompt.id, pause: newPause)
-                        }
+                        // One queue write for the whole batch, not one per prompt.
+                        dispatchProcessor.togglePause(allConvPrompts.map(\.id), pause: newPause)
                     }) {
                         Image(systemName: isPaused ? "play.fill" : "pause.fill")
                             .font(.system(size: 14))
@@ -5454,9 +5563,7 @@ struct ChatView: View {
                             $0.conversationID == conversationID &&
                             ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
                         }
-                        for prompt in allConvPrompts {
-                            dispatchProcessor.cancelPrompt(prompt.id)
-                        }
+                        dispatchProcessor.cancelPrompts(allConvPrompts.map(\.id))
                     }) {
                         Image(systemName: "stop.fill")
                             .font(.system(size: 14))
@@ -5469,6 +5576,12 @@ struct ChatView: View {
                 .cornerRadius(8)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 4)
+                // Poll for progress from whichever device is executing.
+                .onAppear { refreshImageProgressWatch() }
+                .onChange(of: dispatchProcessor.queueItems.count) { _, _ in
+                    refreshImageProgressWatch()
+                }
+                .onDisappear { ImageProgressSync.shared.watch([]) }
             }
         }
     }
@@ -5539,6 +5652,38 @@ struct ChatView: View {
             }
             #endif
 
+            // Waiting for a turn on a single-slot backend. Without this the app
+            // just looks stalled while another conversation runs.
+            if let currentConv = chatModel.current {
+                let slotProvider = currentConv.selectedProvider
+                let slotStatus = runScheduler.status(
+                    provider: slotProvider,
+                    conversationID: currentConv.id
+                )
+                if slotStatus.positionInLine > 0 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "hourglass")
+                            .foregroundColor(.secondary)
+                        Text(slotStatus.positionInLine == 1
+                             ? "Next up on \(slotProvider.rawValue)"
+                             : "Waiting for \(slotProvider.rawValue) — \(ordinal(slotStatus.positionInLine)) in line")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if slotStatus.contenders > 1 {
+                            Text("· \(slotStatus.contenders) conversations sharing")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.secondary.opacity(0.08))
+                    .cornerRadius(8)
+                    .padding(.horizontal, 12)
+                }
+            }
+
             // Queue progress indicator (only show for current conversation)
             if let currentConv = chatModel.current {
                 // Template execution progress
@@ -5551,6 +5696,25 @@ struct ChatView: View {
                         Text(progress.total == 0 ? "Template: \(progress.current)/∞" : "Template: \(progress.current)/\(progress.total)")
                             .font(.caption)
                             .foregroundColor(.primary)
+
+                        // Overall ETA for the run, same as the remote dispatch
+                        // bar. Averaged over the permutations finished so far,
+                        // so it sharpens as the batch progresses. Scoped in a
+                        // TimelineView so the tick doesn't re-render the chat.
+                        if progress.total > 0, !chatModel.pausedTemplateExecutions.contains(currentConv.id) {
+                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                                if let eta = templateETA(
+                                    conversationID: currentConv.id,
+                                    progress: progress,
+                                    now: context.date
+                                ) {
+                                    Text("~\(QueuedPrompt.QueueETA.format(eta)) left")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
 
                         Spacer()
 
@@ -6098,6 +6262,25 @@ struct ChatView: View {
                     #endif
                     if !inputText.isEmpty {
                         Divider()
+                        // Repeat straight from the first submission — previously
+                        // you had to send once and then repeat the message.
+                        // For a template this repeats the whole permutation set.
+                        //
+                        // This is a plain Button, not a nested Menu: SwiftUI
+                        // doesn't expand a Menu inside a .contextMenu on iOS, and
+                        // having one there stopped the sibling items working too.
+                        Button(action: {
+                            repeatPromptMessage = Message(content: inputText, isCurrentUser: true)
+                            showRepeatPromptDialog = true
+                        }) {
+                            Label(
+                                PromptTemplateParser.isTemplatedPrompt(inputText)
+                                    ? "Repeat Template…"
+                                    : "Repeat…",
+                                systemImage: "repeat"
+                            )
+                        }
+
                         Button(action: {
                             showingDevicePickerSheet = true
                         }) {
@@ -8716,22 +8899,32 @@ struct ChatView: View {
             }
         }
 
-        // Apply Draw Things generation settings via UserDefaults (read by ModelClients)
-        var origDTSettings: (Int?, Double?, Int?, Int?, Int?)? = nil
+        // Apply Draw Things generation settings via UserDefaults (read by ModelClients).
+        // Snapshot every key we touch so the device's own settings survive the
+        // dispatch, including ones the sender left unset.
+        var origDTSettings: [String: Any] = [:]
+        var touchedDTKeys: [String] = []
         if let dts = queuedPrompt.drawThingsSettings {
-            let origSteps = UserDefaults.standard.object(forKey: "DrawThings_Steps") as? Int
-            let origGuidance = UserDefaults.standard.object(forKey: "DrawThings_GuidanceScale") as? Double
-            let origWidth = UserDefaults.standard.object(forKey: "DrawThings_Width") as? Int
-            let origHeight = UserDefaults.standard.object(forKey: "DrawThings_Height") as? Int
-            let origSeed = UserDefaults.standard.object(forKey: "DrawThings_Seed") as? Int
-            origDTSettings = (origSteps, origGuidance, origWidth, origHeight, origSeed)
+            var overrides: [String: Any] = [:]
+            if let v = dts.steps { overrides["DrawThings_Steps"] = v }
+            if let v = dts.guidanceScale { overrides["DrawThings_GuidanceScale"] = v }
+            if let v = dts.width { overrides["DrawThings_Width"] = v }
+            if let v = dts.height { overrides["DrawThings_Height"] = v }
+            if let v = dts.seed { overrides["DrawThings_Seed"] = v }
+            if let v = dts.sampler { overrides["DrawThings_Sampler"] = v }
+            if let v = dts.strength { overrides["DrawThings_Strength"] = v }
+            if let v = dts.numFrames { overrides["DrawThings_NumFrames"] = v }
+            if let v = dts.framesPerSecond { overrides["DrawThings_FPS"] = v }
+            if let v = dts.negativePrompt { overrides["DrawThings_NegativePrompt"] = v }
 
-            if let v = dts.steps { UserDefaults.standard.set(v, forKey: "DrawThings_Steps") }
-            if let v = dts.guidanceScale { UserDefaults.standard.set(v, forKey: "DrawThings_GuidanceScale") }
-            if let v = dts.width { UserDefaults.standard.set(v, forKey: "DrawThings_Width") }
-            if let v = dts.height { UserDefaults.standard.set(v, forKey: "DrawThings_Height") }
-            if let v = dts.seed { UserDefaults.standard.set(v, forKey: "DrawThings_Seed") }
-            print("📤 Remote dispatch: applied Draw Things settings override (steps:\(dts.steps ?? 20), guidance:\(dts.guidanceScale ?? 7.0), \(dts.width ?? 1024)x\(dts.height ?? 1024))")
+            touchedDTKeys = Array(overrides.keys)
+            for key in touchedDTKeys {
+                if let existing = UserDefaults.standard.object(forKey: key) {
+                    origDTSettings[key] = existing
+                }
+                UserDefaults.standard.set(overrides[key], forKey: key)
+            }
+            print("📤 Remote dispatch: applied Draw Things settings override (steps:\(dts.steps ?? 20), guidance:\(dts.guidanceScale ?? 7.0), \(dts.width ?? 1024)x\(dts.height ?? 1024), frames:\(dts.numFrames ?? 1))")
         }
 
         // Apply image generation settings via UserDefaults (read by ModelClients)
@@ -8814,10 +9007,20 @@ struct ChatView: View {
             remoteDispatchTargetConversationID = conversationID
         }
 
-        // Submit through background execution path (message: parameter routes via remoteDispatchTargetConversationID)
+        // Route explicitly. Relying on `remoteDispatchTargetConversationID` meant a
+        // dispatched prompt could be resolved against a template's conversation
+        // instead of its own — the same view-global-state collision that broke
+        // cross-conversation queueing, which is why remote runs never joined the
+        // rotation alongside local batches.
         // Note: executeQuery(message:) appends the user message to the conversation internally
         // Pass image data from QueuedPrompt if present (for vision-capable model dispatch)
-        executeQuery(message: queuedPrompt.prompt, overrideProvider: overrideProvider, overrideModel: overrideModel, imageData: queuedPrompt.imageData)
+        executeQuery(
+            message: queuedPrompt.prompt,
+            overrideProvider: overrideProvider,
+            overrideModel: overrideModel,
+            imageData: queuedPrompt.imageData,
+            targetConversationID: conversationID
+        )
 
         // Wait for the response to complete
         // Poll until the conversation is no longer loading
@@ -8895,17 +9098,12 @@ struct ChatView: View {
             }
 
             // Restore original Draw Things generation settings
-            if let orig = origDTSettings {
-                if let v = orig.0 { UserDefaults.standard.set(v, forKey: "DrawThings_Steps") }
-                else { UserDefaults.standard.removeObject(forKey: "DrawThings_Steps") }
-                if let v = orig.1 { UserDefaults.standard.set(v, forKey: "DrawThings_GuidanceScale") }
-                else { UserDefaults.standard.removeObject(forKey: "DrawThings_GuidanceScale") }
-                if let v = orig.2 { UserDefaults.standard.set(v, forKey: "DrawThings_Width") }
-                else { UserDefaults.standard.removeObject(forKey: "DrawThings_Width") }
-                if let v = orig.3 { UserDefaults.standard.set(v, forKey: "DrawThings_Height") }
-                else { UserDefaults.standard.removeObject(forKey: "DrawThings_Height") }
-                if let v = orig.4 { UserDefaults.standard.set(v, forKey: "DrawThings_Seed") }
-                else { UserDefaults.standard.removeObject(forKey: "DrawThings_Seed") }
+            for key in touchedDTKeys {
+                if let value = origDTSettings[key] {
+                    UserDefaults.standard.set(value, forKey: key)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: key)
+                }
             }
 
             // Restore original image generation settings
@@ -10536,6 +10734,23 @@ struct ChatView: View {
         guard let message = repeatPromptMessage else { return }
         guard let targetConvID = chatModel.current?.id else { return }
 
+        // Repeating a template means running the whole permutation set again,
+        // not sending the raw "{a,b}" text N times.
+        if count > 1, PromptTemplateParser.isTemplatedPrompt(message.content) {
+            let template = PromptTemplateParser.extractTemplate(message.content)
+            if let permutations = try? PromptTemplateParser.generatePermutations(template),
+               permutations.count > 1 {
+                repeatPromptMessage = nil
+                if inputText == message.content { inputText = "" }
+                templateConfirmation = TemplateConfirmation(
+                    permutations: permutations,
+                    originalText: message.content,
+                    repeatCount: count
+                )
+                return
+            }
+        }
+
         // Route through remote dispatch if sticky session is active
         if chatModel.current?.remoteDispatchIsSticky == true,
            let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
@@ -10600,38 +10815,28 @@ struct ChatView: View {
                 print("   - model: \(targetConversation.selectedModel)")
             }
 
-            // Check if provider is busy BEFORE starting repeat execution
+            // A busy backend no longer refuses the run — each prompt waits for
+            // its turn in the rotation instead.
             let providerToUse = targetConversation.selectedProvider
-            let canUse = await MainActor.run { Bot.canUseProvider(providerToUse) }
 
-            if !canUse {
-                // Provider is busy - show dialog and abort
-                // CRITICAL: Store the blocked action so we can resume it later
-                await MainActor.run {
-                    if let busyConvID = Bot.getConversationUsingProvider(providerToUse) {
-                        self.busyProvider = providerToUse
-                        self.busyConversationID = busyConvID
-                        self.blockedConversationID = targetConversation.id
-                        self.blockedAction = .repeatPrompt(message: message, count: count)
-                        self.showingProviderBusyDialog = true
-                        print("⏸️ Repeat blocked for conversation \(targetConversation.id) - provider \(providerToUse.rawValue) busy with conversation \(busyConvID)")
-                    }
-                }
-                return
-            }
-
-            // CRITICAL: Mark provider as busy IMMEDIATELY to prevent race conditions
-            // Don't wait for bot.respond() to mark it - by then another conversation might have passed the check
+            // The slot is taken per prompt inside executeQuery rather than held
+            // across the whole batch — that's what lets other conversations
+            // interleave. Declaring the run count lets every waiting
+            // conversation work out how long the cycle will take.
             await MainActor.run {
-                Bot.markProviderBusy(providerToUse, conversationID: targetConversation.id)
-                print("🔒 Marked \(providerToUse.rawValue) as busy for repeat in conversation: \(targetConversation.id)")
+                LocalRunScheduler.shared.declareRemaining(
+                    provider: providerToUse,
+                    conversationID: targetConversation.id,
+                    count: count
+                )
             }
-
-            // Ensure we release provider when done or on error
             defer {
                 Task { @MainActor in
-                    Bot.markProviderAvailable(providerToUse)
-                    print("🔓 Released \(providerToUse.rawValue) after repeat completion/error")
+                    LocalRunScheduler.shared.declareRemaining(
+                        provider: providerToUse,
+                        conversationID: targetConversation.id,
+                        count: 0
+                    )
                 }
             }
 
@@ -10731,41 +10936,28 @@ struct ChatView: View {
                         }
                     }
 
-                    // Execute the query using conversation's model settings
-                    // Don't touch inputText - let the user type freely in any conversation
-                    executeQuery(
-                        message: message.content,
-                        overrideProvider: conversationProvider,
-                        overrideModel: conversationModel,
-                        forceImageGeneration: asImageGeneration
-                    )
                 }
 
-                // Wait for the conversation to be added to the loading set
-                // (queryLLM/retryMessage starts a Task which may not run immediately)
-                var waitCount = 0
-                var isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                while !isInLoadingSet && waitCount < 50 && !shouldStopRepeating && !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 50_000_000) // 0.05 second
-                    waitCount += 1
-                    isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
+                // Same submit path as templates: wait for the run to genuinely
+                // finish, however long it sits queued behind other
+                // conversations, and retry a transient refusal instead of
+                // silently burning an iteration.
+                let ranIteration = await runBatchPrompt(
+                    message.content,
+                    provider: conversationProvider,
+                    model: conversationModel,
+                    conversationID: targetConversation.id,
+                    forceImageGeneration: asImageGeneration
+                )
+                if !ranIteration {
+                    print("⚠️ Repeat iteration \(i) of \(count) could not be started — stopping")
+                    break
                 }
 
                 // Check if cancelled while waiting
                 if shouldStopRepeating || Task.isCancelled {
-                    print("🛑 Stopped repeating prompts while waiting for loading set at iteration \(i) of \(count)")
+                    print("🛑 Stopped repeating prompts at iteration \(i) of \(count)")
                     break
-                }
-
-                if await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) }) {
-                    // Now wait for this specific conversation to finish processing
-                    var isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                    while isStillLoading && !shouldStopRepeating && !Task.isCancelled {
-                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 second
-                        isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                    }
-                } else {
-                    print("⚠️ Conversation \(targetConversation.id) was not added to loading set - may have been rejected")
                 }
 
                 // Check if we should stop immediately after waiting for the bot to finish
@@ -10826,41 +11018,26 @@ struct ChatView: View {
                 targetConversation.selectedProvider = self.useSelectedModel ? self.selectedCloudProvider : .local
             }
 
-            // Check if provider is busy BEFORE starting template execution
+            // Templates queue into the rotation like anything else — each
+            // permutation waits its turn rather than the batch being refused.
             let providerToUse = targetConversation.selectedProvider
-            let canUse = await MainActor.run { Bot.canUseProvider(providerToUse) }
-
-            if !canUse {
-                // Provider is busy - show dialog and abort
-                // CRITICAL: Store the blocked action so we can resume it later
-                await MainActor.run {
-                    if let busyConvID = Bot.getConversationUsingProvider(providerToUse) {
-                        self.busyProvider = providerToUse
-                        self.busyConversationID = busyConvID
-                        self.blockedConversationID = targetConversation.id
-                        self.blockedAction = .templatePermutations(
-                            permutations: self.templatePermutations,
-                            originalText: self.originalTemplateText
-                        )
-                        self.showingProviderBusyDialog = true
-                        print("⏸️ Template blocked for conversation \(targetConversation.id) - provider \(providerToUse.rawValue) busy with conversation \(busyConvID)")
-                    }
-                }
-                return
-            }
 
             // CRITICAL: Mark provider as busy IMMEDIATELY to prevent race conditions
             // Don't wait for bot.respond() to mark it - by then another conversation might have passed the check
             await MainActor.run {
-                Bot.markProviderBusy(providerToUse, conversationID: targetConversation.id)
-                print("🔒 Marked \(providerToUse.rawValue) as busy for template in conversation: \(targetConversation.id)")
+                LocalRunScheduler.shared.declareRemaining(
+                    provider: providerToUse,
+                    conversationID: targetConversation.id,
+                    count: templatePermutations.count
+                )
             }
-
-            // Ensure we release provider when done or on error
             defer {
                 Task { @MainActor in
-                    Bot.markProviderAvailable(providerToUse)
-                    print("🔓 Released \(providerToUse.rawValue) after template completion/error")
+                    LocalRunScheduler.shared.declareRemaining(
+                        provider: providerToUse,
+                        conversationID: targetConversation.id,
+                        count: 0
+                    )
                 }
             }
 
@@ -10907,6 +11084,7 @@ struct ChatView: View {
                 templateTargetConversationID = targetConversation.id
                 // Initialize progress tracking (guard check has passed, so we can show progress now)
                 chatModel.templateExecutionProgress[targetConversation.id] = (0, templatePermutations.count)
+                templateRunStartedAt[targetConversation.id] = Date()
                 print("🔒 Template progress initialized for conversation: \(targetConversation.id)")
                 #if os(iOS)
                 updateIdleTimerState()
@@ -10949,44 +11127,21 @@ struct ChatView: View {
                     print("📈 Template progress updated: \(index + 1)/\(templatePermutations.count) for conversation: \(targetConversation.id)")
                 }
 
-                // Execute this permutation using conversation's model settings
-                await MainActor.run {
-                    print("📤 About to call executeQuery() for permutation \(index + 1) with conversation's model settings")
-                    executeQuery(
-                        message: permutation,
-                        overrideProvider: conversationProvider,
-                        overrideModel: conversationModel
-                    )
-                }
-                print("📤 executeQuery() called for permutation \(index + 1), waiting for conversation to be added to loading set...")
-
-                // Wait for the conversation to be added to the loading set
-                // (executeQuery starts a Task which may not run immediately)
-                var waitCount = 0
-                var isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                while !isInLoadingSet && waitCount < 50 {
-                    try? await Task.sleep(nanoseconds: 50_000_000) // 0.05 second
-                    waitCount += 1
-                    isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                    if waitCount % 10 == 0 {
-                        print("⏳ Still waiting for conversation to be added to loading set... (\(Double(waitCount) * 0.05)s)")
-                    }
-                }
-
-                if await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) }) {
-                    print("✅ Conversation added to loading set, now waiting for completion...")
-                    // Now wait for this specific conversation to finish processing
-                    var isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                    var shouldStopWhileWaiting = await MainActor.run { shouldStopTemplate }
-                    while isStillLoading && !shouldStopWhileWaiting {
-                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 second
-                        isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                        shouldStopWhileWaiting = await MainActor.run { shouldStopTemplate }
-                    }
+                // Execute this permutation and wait for it to actually finish,
+                // however long it spends queued behind other conversations.
+                print("📤 Submitting permutation \(index + 1) with conversation's model settings")
+                let ranPermutation = await runBatchPrompt(
+                    permutation,
+                    provider: conversationProvider,
+                    model: conversationModel,
+                    conversationID: targetConversation.id
+                )
+                if ranPermutation {
                     print("✅ Conversation finished processing permutation \(index + 1)")
                 } else {
-                    print("⚠️ Conversation \(targetConversation.id) was not added to loading set after \(Double(waitCount) * 0.05)s - may have been rejected")
+                    print("⚠️ Permutation \(index + 1) was refused before starting")
                 }
+
 
                 // Small delay between requests (check stop flag on MainActor)
                 let shouldStopBeforeDelay = await MainActor.run { shouldStopTemplate }
@@ -11037,38 +11192,17 @@ struct ChatView: View {
                 targetConversation.selectedProvider = self.useSelectedModel ? self.selectedCloudProvider : .local
             }
 
-            // Check if provider is busy BEFORE starting lazy template execution
             let providerToUse = targetConversation.selectedProvider
-            let canUse = await MainActor.run { Bot.canUseProvider(providerToUse) }
 
-            if !canUse {
-                // Provider is busy - show dialog and abort
-                await MainActor.run {
-                    if let busyConvID = Bot.getConversationUsingProvider(providerToUse) {
-                        self.busyProvider = providerToUse
-                        self.busyConversationID = busyConvID
-                        self.showingProviderBusyDialog = true
-                    }
-                    // Clear template state
-                    self.originalTemplateText = ""
-                    // Remove progress tracking
-                    self.chatModel.templateExecutionProgress.removeValue(forKey: targetConversation.id)
-                }
-                return
-            }
-
-            // CRITICAL: Mark provider as busy IMMEDIATELY to prevent race conditions
-            // Don't wait for bot.respond() to mark it - by then another conversation might have passed the check
-            await MainActor.run {
-                Bot.markProviderBusy(providerToUse, conversationID: targetConversation.id)
-                print("🔒 Marked \(providerToUse.rawValue) as busy for lazy template in conversation: \(targetConversation.id)")
-            }
-
-            // Ensure we release provider when done or on error
+            // Lazy templates don't know their total up front, so nothing is
+            // declared — the rotation still gives them one turn per cycle.
             defer {
                 Task { @MainActor in
-                    Bot.markProviderAvailable(providerToUse)
-                    print("🔓 Released \(providerToUse.rawValue) after lazy template completion/error")
+                    LocalRunScheduler.shared.declareRemaining(
+                        provider: providerToUse,
+                        conversationID: targetConversation.id,
+                        count: 0
+                    )
                 }
             }
 
@@ -11118,6 +11252,7 @@ struct ChatView: View {
                 templateTargetConversationID = targetConversation.id
                 // Initialize with unknown total (0 means unknown/lazy mode)
                 chatModel.templateExecutionProgress[targetConversation.id] = (0, 0)
+                templateRunStartedAt[targetConversation.id] = Date()
                 print("🔒 Lazy template progress initialized for conversation: \(targetConversation.id)")
                 #if os(iOS)
                 updateIdleTimerState()
@@ -11163,37 +11298,35 @@ struct ChatView: View {
                     print("📈 Lazy template progress updated: \(index)/∞ for conversation: \(targetConversation.id)")
                 }
 
-                // Execute this permutation using conversation's model settings
-                await MainActor.run {
-                    print("📤 About to call executeQuery() for lazy permutation \(index)")
-                    executeQuery(
-                        message: permutation,
-                        overrideProvider: conversationProvider,
-                        overrideModel: conversationModel
-                    )
-                }
+                // Execute this permutation and wait for it to actually finish.
+                // A run can sit queued behind other conversations for minutes;
+                // the loop is told when it ends rather than polling for it.
+                print("📤 Submitting lazy permutation \(index)")
+                let ranPermutation = await runBatchPrompt(
+                    permutation,
+                    provider: conversationProvider,
+                    model: conversationModel,
+                    conversationID: targetConversation.id
+                )
 
-                // Wait for the conversation to be added to the loading set
-                var waitCount = 0
-                var isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                while !isInLoadingSet && waitCount < 50 {
-                    try? await Task.sleep(nanoseconds: 50_000_000) // 0.05 second
-                    waitCount += 1
-                    isInLoadingSet = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                }
-
-                if await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) }) {
-                    // Wait for completion
-                    var isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                    var shouldStopWhileWaiting = await MainActor.run { shouldStopTemplate }
-                    while isStillLoading && !shouldStopWhileWaiting {
-                        try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 second
-                        isStillLoading = await MainActor.run(body: { conversationsLoading.contains(targetConversation.id) })
-                        shouldStopWhileWaiting = await MainActor.run { shouldStopTemplate }
-                    }
+                if ranPermutation {
                     print("✅ Conversation finished processing lazy permutation \(index)")
                 } else {
-                    print("⚠️ Conversation \(targetConversation.id) was not added to loading set - may have been rejected")
+                    // Refused before starting — stop rather than spinning through
+                    // permutations that produce no output.
+                    print("⚠️ Lazy permutation \(index) was refused — stopping the template run")
+                    await MainActor.run {
+                        let notice = Message(
+                            content: "⚠️ Template stopped: a prompt couldn't be started.",
+                            isCurrentUser: false
+                        )
+                        if var conversation = self.chatModel.conversations.first(where: { $0.id == targetConversation.id })
+                            ?? self.chatModel.privateConversations.first(where: { $0.id == targetConversation.id }) {
+                            conversation.messages.append(notice)
+                            self.chatModel.update(conversation)
+                        }
+                    }
+                    break
                 }
 
                 // Small delay between requests (check stop flag on MainActor)
@@ -11485,7 +11618,7 @@ struct ChatView: View {
         print("🟢 queryLLM() called - inputText: \(inputText.prefix(50)), current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
         print("🟢 conversationsLoading: \(conversationsLoading.map { $0.uuidString })")
 
-        guard let currentConv = chatModel.current else { return }
+        guard chatModel.current != nil else { return }
 
         // CRITICAL: Determine which provider will ACTUALLY be used (from global UI settings, not conversation settings)
         // This matches what will happen in executeQuery when it syncs settings
@@ -11493,46 +11626,9 @@ struct ChatView: View {
 
         print("🔍 Provider check - useSelectedModel: \(useSelectedModel), providerToUse: \(providerToUse.rawValue)")
 
-        // CRITICAL: Detect template type BEFORE checking provider guard
-        // This way we can store the correct blocked action type
-        let isTemplate = PromptTemplateParser.isTemplatedPrompt(inputText)
-        var templatePermutationsForBlock: [String] = []
-        var originalTemplateForBlock: String = ""
-
-        if isTemplate {
-            let template = PromptTemplateParser.extractTemplate(inputText)
-            // Try to generate permutations upfront
-            if let permutations = try? PromptTemplateParser.generatePermutations(template), permutations.count > 1 {
-                templatePermutationsForBlock = permutations
-                originalTemplateForBlock = inputText
-            }
-        }
-
-        // Check if provider is busy (only for resource-limited providers)
-        if !Bot.canUseProvider(providerToUse) {
-            // Provider is busy - show dialog
-            // CRITICAL: Store the blocked action with correct type
-            if let busyConvID = Bot.getConversationUsingProvider(providerToUse) {
-                busyProvider = providerToUse
-                busyConversationID = busyConvID
-                blockedConversationID = currentConv.id
-
-                // Store correct action type
-                if !templatePermutationsForBlock.isEmpty {
-                    blockedAction = .templatePermutations(
-                        permutations: templatePermutationsForBlock,
-                        originalText: originalTemplateForBlock
-                    )
-                    print("⏸️ Template query blocked for conversation \(currentConv.id) - provider \(providerToUse.rawValue) is busy")
-                } else {
-                    blockedAction = .normalQuery(text: inputText)
-                    print("⏸️ Normal query blocked for conversation \(currentConv.id) - provider \(providerToUse.rawValue) is busy")
-                }
-
-                showingProviderBusyDialog = true
-            }
-            return
-        }
+        // A busy single-slot backend is no longer a refusal. The prompt is
+        // submitted normally and waits for its turn in the rotation, so several
+        // conversations can queue against Ollama or Draw Things at once.
 
         print("✅ Provider \(providerToUse.rawValue) is available, continuing...")
 
@@ -11545,11 +11641,17 @@ struct ChatView: View {
                 let permutations = try PromptTemplateParser.generatePermutations(template)
 
                 if permutations.count > 1 {
-                    // Show confirmation dialog
-                    // Store original template text to add to conversation history
+                    // Show confirmation dialog. The sheet reads its count from
+                    // this payload, not from `templatePermutations`, so it can't
+                    // race the state update.
                     originalTemplateText = inputText
                     templatePermutations = permutations
-                    showTemplateConfirmDialog = true
+                    templateConfirmation = TemplateConfirmation(
+                        permutations: permutations,
+                        originalText: inputText,
+                        repeatCount: pendingTemplateRepeatCount
+                    )
+                    pendingTemplateRepeatCount = 1
                     return
                 } else {
                     // Single permutation, just use it directly
@@ -11720,7 +11822,20 @@ struct ChatView: View {
         executeQuery()
     }
     
-    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil, imageData: [Data]? = nil, forceImageGeneration: Bool = false) {
+    /// - Parameter onFinished: called exactly once when this run is over,
+    ///   whether it completed, failed or was refused before starting. Batch
+    ///   loops use it instead of polling `conversationsLoading`, which raced:
+    ///   with the fair scheduler a run can sit queued for minutes, and a loop
+    ///   that gave up after 2.5s skipped straight to the next permutation
+    ///   without ever generating anything.
+    /// - Parameter targetConversationID: the conversation this run belongs to.
+    ///   Batch loops MUST pass it. `templateTargetConversationID` and
+    ///   `repeatTargetConversationID` are single `@State` slots shared by the
+    ///   whole view, so two conversations running batches at once overwrote each
+    ///   other and both loops resolved to the same conversation — every prompt
+    ///   from the loser was refused as "already-loading" against the winner's
+    ///   in-flight run. That is why cross-conversation queueing never worked.
+    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil, imageData: [Data]? = nil, forceImageGeneration: Bool = false, targetConversationID: UUID? = nil, onFinished: (@MainActor @Sendable (Bool) -> Void)? = nil) {
         print("🔵 executeQuery() called - message: \(message?.prefix(50) ?? "nil"), inputText: \(inputText.prefix(50)), pendingUserMessage: \(pendingUserMessage.prefix(50))")
         print("🔵 Current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
         print("🔵 Model overrides - provider: \(overrideProvider?.rawValue ?? "nil"), model: \(overrideModel ?? "nil")")
@@ -11728,6 +11843,27 @@ struct ChatView: View {
         print("🔵 isRepeating: \(isRepeating), repeatTargetConversationID: \(repeatTargetConversationID?.uuidString ?? "nil")")
         Task {
             print("🔵 executeQuery Task started")
+
+            // Whoever is driving a batch must be told when this run ends, on
+            // every exit path — otherwise the loop stalls or races ahead.
+            var didStartRun = false
+            // Captured once the conversation is known, so the completion
+            // handler can clear its loading state before anyone is told the run
+            // is over.
+            var runConversationID: UUID?
+            defer {
+                let started = didStartRun
+                let finishedID = runConversationID
+                Task { @MainActor in
+                    // The loading flag is cleared by several downstream paths at
+                    // different times. A batch loop that submits the moment this
+                    // callback fires would otherwise be rejected as "already
+                    // processing" — which is what stopped templates and repeats
+                    // dead after their first run.
+                    if let finishedID { conversationsLoading.remove(finishedID) }
+                    onFinished?(started)
+                }
+            }
 
             // Determine if this is a background execution (template/repeat queue)
             let isBackgroundExecution = message != nil
@@ -11795,8 +11931,25 @@ struct ChatView: View {
             // Otherwise, use the current conversation (this allows parallel execution in other conversations)
             var currentConversation: Conversation
             if message != nil {
+                // Any background run without an explicit target is a bug waiting
+                // to happen: it falls back to view-global @State that a second
+                // conversation can overwrite. Shout rather than mis-route
+                // silently, so a new call site is caught the first time it runs.
+                if targetConversationID == nil {
+                    convoStoreLog.error("BACKGROUND-RUN-WITHOUT-TARGET — falling back to shared state; this call site needs targetConversationID")
+                }
+                // An explicit target always wins over the shared @State slots.
+                if let explicitID = targetConversationID {
+                    if let targetConv = chatModel.conversations.first(where: { $0.id == explicitID })
+                        ?? chatModel.privateConversations.first(where: { $0.id == explicitID }) {
+                        currentConversation = targetConv
+                    } else {
+                        print("💬 ERROR: Explicit target conversation \(explicitID) not found!")
+                        return
+                    }
+                }
                 // This is a background template/repeat execution - use target conversation
-                if isExecutingTemplate, let templateTargetID = templateTargetConversationID {
+                else if isExecutingTemplate, let templateTargetID = templateTargetConversationID {
                     print("🔵 Template execution - finding target conversation \(templateTargetID)")
                     // Find the template target conversation
                     if let targetConv = chatModel.conversations.first(where: { $0.id == templateTargetID }) {
@@ -12005,6 +12158,7 @@ struct ChatView: View {
                     return
                 }
                 #endif
+                convoStoreLog.error("REFUSED conv=\(currentConversation.id.uuidString.prefix(8), privacy: .public) reason=already-loading loadingSet=\(conversationsLoading.count, privacy: .public)")
                 print("🔴 ⚠️ Conversation \(currentConversation.id) is already processing a request - REJECTING")
                 // Only clear inputText for direct user submissions, not background executions
                 if !isBackgroundExecution {
@@ -12019,6 +12173,7 @@ struct ChatView: View {
 
             // Check if we're at the parallel execution limit
             if conversationsLoading.count >= maxParallelConversations {
+                convoStoreLog.error("REFUSED reason=max-parallel loadingSet=\(conversationsLoading.count, privacy: .public)")
                 print("🔴 ⚠️ Maximum parallel conversations (\(maxParallelConversations)) reached - REJECTING")
                 // Show user feedback
                 await MainActor.run {
@@ -12035,6 +12190,7 @@ struct ChatView: View {
             }
 
             // Mark this conversation as loading
+            runConversationID = currentConversation.id
             print("🔵 Adding conversation \(currentConversation.id) to loading set...")
             await MainActor.run {
                 conversationsLoading.insert(currentConversation.id)
@@ -12259,6 +12415,29 @@ struct ChatView: View {
 
             print("🤖 About to process query - conversation provider: \(conversationProvider.rawValue), model: \(conversationModel)")
 
+            // Take the backend's single slot for exactly one prompt. Every path
+            // — plain submit, repeat iteration, template permutation, remote
+            // dispatch execution — funnels through here, so this is the one
+            // place that has to be fair. Conversations rotate one prompt at a
+            // time instead of one batch at a time.
+            let slotProvider = conversationProvider
+            let slotConversationID = currentConversation.id
+            await LocalRunScheduler.shared.acquire(
+                provider: slotProvider,
+                conversationID: slotConversationID
+            )
+            didStartRun = true
+            let slotStartedAt = Date()
+            defer {
+                Task { @MainActor in
+                    LocalRunScheduler.shared.release(
+                        provider: slotProvider,
+                        conversationID: slotConversationID,
+                        duration: Date().timeIntervalSince(slotStartedAt)
+                    )
+                }
+            }
+
             if isVideoReq {
                 #if os(iOS)
                 let videoImageData = imagesToProcess.compactMap { $0.jpegData(compressionQuality: 0.9) }
@@ -12453,6 +12632,18 @@ struct ChatView: View {
             }
         }
 
+        // Draw Things streams its progress, so replace the static status line
+        // with the live step count, ETA and preview as they arrive.
+        if imageProvider == .drawThings {
+            let progressConversationID = targetConversation.id
+            bot.selectedModelClient.drawThingsProgressHandler = { progress in
+                Task { @MainActor in
+                    updateDrawThingsProgress(progress, conversationID: progressConversationID)
+                }
+            }
+        }
+        defer { bot.selectedModelClient.drawThingsProgressHandler = nil }
+
         // Generate the image (conversation status already updated above)
         if let imageURL = await bot.selectedModelClient.generateImage(
             from: prompt,
@@ -12484,6 +12675,36 @@ struct ChatView: View {
                 let isCurrentlyViewed = targetResult.isCurrentlyViewed
 
                 let isPrivate = targetConversation.isPrivate
+
+                // A video model returns frames muxed into an mp4, so it has to
+                // land in the video store rather than the image store.
+                if imageURL.pathExtension.lowercased() == "mp4" {
+                    let videoFilename = try ImageEncryptionHelper.shared.saveGeneratedVideo(
+                        data: data,
+                        isPrivate: isPrivate,
+                        userPrompt: prompt,
+                        modelName: imageModel
+                    )
+                    if imageURL.isFileURL { TempFileManager.shared.cleanup(imageURL) }
+
+                    if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+                        let lastIndex = targetConversation.messages.count - 1
+                        targetConversation.messages[lastIndex].videoFilename = videoFilename
+                        targetConversation.messages[lastIndex].content = "✨ Video generated and saved successfully!"
+                        targetConversation.messages[lastIndex].generatedByProvider = imageProvider
+                        targetConversation.messages[lastIndex].generatedByModel = imageModel
+                        await MainActor.run {
+                            chatModel.update(targetConversation)
+                            if isCurrentlyViewed {
+                                chatModel.current = targetConversation
+                                scrollID = UUID()
+                            }
+                        }
+                    }
+                    await MainActor.run { self.loading = false }
+                    return
+                }
+
                 let filename = try ImageEncryptionHelper.shared.saveGeneratedImage(
                     data: data,
                     isPrivate: isPrivate,
@@ -13416,19 +13637,260 @@ struct ChatView: View {
         }
     }
 
+    /// Submits one prompt and waits for it to actually finish.
+    ///
+    /// A refusal is almost always transient — the conversation's previous run
+    /// hasn't finished clearing its loading flag yet — so it retries briefly
+    /// rather than treating it as fatal. Killing a 24-prompt batch because one
+    /// submit landed a few hundred milliseconds early is not acceptable.
+    private func runBatchPrompt(
+        _ prompt: String,
+        provider: ModelProvider,
+        model: String,
+        conversationID: UUID,
+        forceImageGeneration: Bool = false
+    ) async -> Bool {
+        // Never submit while this conversation is still busy. executeQuery
+        // refuses an overlapping run outright ("already-loading"), and the log
+        // showed a batch burning through its whole permutation list doing
+        // exactly that — granted the slot, then refusing its own next prompt
+        // every 0.7s. Waiting here is the difference between a queue and a spin.
+        var waited: TimeInterval = 0
+        while await MainActor.run(body: { conversationsLoading.contains(conversationID) }) {
+            if Task.isCancelled { return false }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            waited += 0.25
+            // A run legitimately takes minutes when queued behind other
+            // conversations; only bail if it's clearly never going to clear.
+            if waited > 1_800 {
+                print("⚠️ Conversation \(conversationID) never cleared its loading flag after 30m")
+                return false
+            }
+        }
+
+        for attempt in 1...4 {
+            let started: Bool = await withCheckedContinuation { continuation in
+                Task { @MainActor in
+                    var resumed = false
+                    executeQuery(
+                        message: prompt,
+                        overrideProvider: provider,
+                        overrideModel: model,
+                        forceImageGeneration: forceImageGeneration,
+                        targetConversationID: conversationID
+                    ) { didStart in
+                        guard !resumed else { return }
+                        resumed = true
+                        continuation.resume(returning: didStart)
+                    }
+                }
+            }
+            if started { return true }
+            print("⏳ Prompt was refused (attempt \(attempt)/4) — retrying shortly")
+            try? await Task.sleep(nanoseconds: 700_000_000)
+        }
+        return false
+    }
+
+    /// True while a conversation still has a prompt in flight — running, or
+    /// waiting its turn on a shared backend.
+    ///
+    /// The template loops used to decide this from `conversationsLoading` alone,
+    /// with a 2.5s window to appear. That was fine when a conversation either
+    /// started immediately or had been refused, but with the fair scheduler a
+    /// run legitimately sits queued behind other conversations for minutes, and
+    /// the loop read that as "rejected" and raced on to the next permutation.
+    @MainActor
+    private func hasWorkInFlight(_ conversationID: UUID, provider: ModelProvider) -> Bool {
+        if conversationsLoading.contains(conversationID) { return true }
+        let status = LocalRunScheduler.shared.status(provider: provider, conversationID: conversationID)
+        return status.isRunning || status.positionInLine > 0
+    }
+
+    private func ordinal(_ value: Int) -> String {
+        switch value {
+        case 1: return "1st"
+        case 2: return "2nd"
+        case 3: return "3rd"
+        default: return "\(value)th"
+        }
+    }
+
+    /// Seconds left in a local template run.
+    ///
+    /// When the backend is shared, the scheduler's estimate wins — it counts the
+    /// turns other conversations take between ours, which is the difference
+    /// between "12 runs left" and "12 runs left while two other conversations
+    /// each take a turn in between". Otherwise fall back to our own average.
+    private func templateETA(
+        conversationID: UUID,
+        progress: (current: Int, total: Int),
+        now: Date
+    ) -> TimeInterval? {
+        if let conversation = chatModel.current,
+           conversation.id == conversationID,
+           let shared = runScheduler.estimatedCompletion(
+                provider: conversation.selectedProvider,
+                conversationID: conversationID
+           ) {
+            return shared
+        }
+
+        guard progress.total > 0, progress.current > 0, progress.current < progress.total,
+              let started = templateRunStartedAt[conversationID] else {
+            return nil
+        }
+        let elapsed = now.timeIntervalSince(started)
+        guard elapsed > 0 else { return nil }
+        let average = elapsed / Double(progress.current)
+        return average * Double(progress.total - progress.current)
+    }
+
+    /// Runs whatever is in the input box `count` times, before it has ever been
+    /// sent. A templated prompt repeats the entire permutation set; a plain one
+    /// goes through the existing repeat path.
+    private func startRepeatFromInput(count: Int) {
+        let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, count > 1 else { return }
+
+        // Remote dispatch already expands templates and multiplies by the repeat
+        // count on the sending side, so hand it the raw text and let it do both.
+        if chatModel.current?.remoteDispatchIsSticky == true,
+           let targetDeviceID = chatModel.current?.remoteDispatchTargetDeviceID {
+            let modelInfo = getCurrentModelInfo()
+            queuePromptForRemoteDispatch(
+                deviceID: targetDeviceID,
+                executionType: .repeat,
+                repeatCount: count,
+                modelProvider: modelInfo.provider.rawValue,
+                modelID: modelInfo.model,
+                workspacePath: chatModel.current?.remoteDispatchWorkspacePath
+            )
+            return
+        }
+
+        if PromptTemplateParser.isTemplatedPrompt(text) {
+            // Let the normal template flow build the permutations and show the
+            // confirmation, but with the repeat factor already applied.
+            pendingTemplateRepeatCount = count
+            queryLLM()
+            return
+        }
+
+        repeatPromptMessage = Message(content: text, isCurrentUser: true)
+        inputText = ""
+        repeatPrompt(count: count)
+    }
+
+    /// The conversation whose in-flight preview belongs to this message — the
+    /// trailing assistant message, and only while it has no image yet.
+    ///
+    /// Returns an id rather than the image: MessageView subscribes to the
+    /// progress store itself, so a new preview repaints one bubble instead of
+    /// invalidating the whole chat.
+    private func livePreviewConversationID(for message: Message, in messages: [Message]) -> UUID? {
+        guard let conversationID = chatModel.current?.id,
+              message.imageFilename == nil,
+              messages.last?.id == message.id else {
+            return nil
+        }
+        // Normally the preview belongs to the assistant's placeholder bubble.
+        // On the device that *dispatched* the prompt there is no such bubble —
+        // only the user's message — so the preview attaches there instead. That
+        // was why the phone showed a live status line but never the image.
+        if message.isCurrentUser {
+            return ImageProgressSync.shared.remote[conversationID] != nil ? conversationID : nil
+        }
+        return conversationID
+    }
+
+    /// True when the selected Draw Things model produces frames rather than a
+    /// single image, which is what gates the video controls.
+    private var selectedDrawThingsModelIsVideo: Bool {
+        availableDrawThingsModels.first { $0.file == selectedDrawThingsModel }?.isVideo ?? false
+    }
+
+    /// "Generating 6/20 · 34s left", from whatever the executing device last
+    /// reported.
+    private func remoteProgressLabel(_ payload: ImageProgressPayload) -> String {
+        var text = DrawThingsStage(rawValue: payload.stage)?.label ?? payload.stage.capitalized
+        if payload.totalSteps > 0, payload.step > 0 {
+            text += " \(min(payload.step, payload.totalSteps))/\(payload.totalSteps)"
+        }
+        if let eta = payload.estimatedTimeRemaining, eta > 0.5 {
+            text += " · \(DrawThingsProgress.format(eta)) left"
+        }
+        return text
+    }
+
+    /// Conversations whose prompts are being executed on another device, so we
+    /// poll for their progress rather than showing a bare queue position.
+    @MainActor
+    private func refreshImageProgressWatch() {
+        let remoteConversations = Set(
+            dispatchProcessor.queueItems
+                .filter { $0.status == .processing || $0.status == .assigned }
+                .filter { $0.assignedDeviceID != nil && $0.assignedDeviceID != DeviceIdentification.deviceID }
+                .compactMap(\.conversationID)
+        )
+        ImageProgressSync.shared.watch(remoteConversations)
+    }
+
+    /// Mirrors a Draw Things progress event into the placeholder assistant
+    /// message so the user sees the step count and ETA rather than a spinner.
+    @MainActor
+    private func updateDrawThingsProgress(_ progress: DrawThingsProgress, conversationID: UUID) {
+        DrawThingsProgressStore.shared.update(
+            progress.stage == .finished ? nil : progress,
+            for: conversationID
+        )
+
+        // Mirror it to iCloud so the device that dispatched this prompt can show
+        // the same preview and ETA instead of just a queue position.
+        let target = getTargetConversation(conversationID: conversationID)
+        if progress.stage == .finished {
+            ImageProgressSync.shared.finish(conversationID: conversationID)
+        } else {
+            ImageProgressSync.shared.publish(
+                progress,
+                conversationID: conversationID,
+                isPrivate: target?.conversation.isPrivate ?? false
+            )
+        }
+
+        guard let target = getTargetConversation(conversationID: conversationID) else { return }
+        var conversation = target.conversation
+        guard let last = conversation.messages.last, !last.isCurrentUser else { return }
+
+        let line = "Generating image with Draw Things… \(progress.statusText)"
+        let index = conversation.messages.count - 1
+        guard conversation.messages[index].content != line else { return }
+        conversation.messages[index].content = line
+
+        chatModel.update(conversation)
+        if target.isCurrentlyViewed {
+            chatModel.current = conversation
+        }
+    }
+
     private func fetchDrawThingsModels() async {
         let client = CloudModelClient()
-        let models = await client.fetchDrawThingsModels()
-        let sortedModels = models.values.sorted()
+        guard let catalog = try? await client.fetchDrawThingsCatalog() else { return }
+        let models = catalog.models
 
         await MainActor.run {
             // Only update if changed to avoid unnecessary re-renders (dismisses open menus)
-            if availableDrawThingsModels != sortedModels {
-                availableDrawThingsModels = sortedModels
+            if availableDrawThingsModels != models {
+                availableDrawThingsModels = models
             }
-            if !models.isEmpty && selectedDrawThingsModel.isEmpty {
-                selectedDrawThingsModel = sortedModels[0]
-                UserDefaults.standard.set(sortedModels[0], forKey: "SelectedDrawThingsModel")
+            guard let first = models.first else { return }
+            // Older builds stored the display name here; re-point it at the file.
+            if let resolved = catalog.resolve(selectedDrawThingsModel), resolved.file != selectedDrawThingsModel {
+                selectedDrawThingsModel = resolved.file
+                UserDefaults.standard.set(resolved.file, forKey: "SelectedDrawThingsModel")
+            } else if selectedDrawThingsModel.isEmpty {
+                selectedDrawThingsModel = first.file
+                UserDefaults.standard.set(first.file, forKey: "SelectedDrawThingsModel")
             }
         }
     }
@@ -15260,23 +15722,34 @@ struct RepeatPromptDialogView: View {
 
 struct TemplateConfirmDialogView: View {
     var permutationCount: Int
+    var repeatCount: Int = 1
     var onConfirm: () -> Void
     var onCancel: () -> Void
+
+    private var totalRuns: Int { permutationCount * max(1, repeatCount) }
 
     var body: some View {
         VStack(spacing: 20) {
             Text("Template Prompt")
                 .font(.headline)
 
-            Text("This template will generate \(permutationCount) different prompts.")
+            Text(repeatCount > 1
+                 ? "This template will generate \(permutationCount) different prompts, repeated \(repeatCount) times."
+                 : "This template will generate \(permutationCount) different prompts.")
                 .font(.subheadline)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
 
-            Text("\(permutationCount) permutations")
+            Text(repeatCount > 1 ? "\(totalRuns) runs" : "\(permutationCount) permutations")
                 .font(.title2)
                 .fontWeight(.bold)
                 .foregroundColor(.blue)
+
+            if repeatCount > 1 {
+                Text("\(permutationCount) permutations × \(repeatCount)")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
 
             Text("Each permutation will be executed in series, one after another, in the same conversation.")
                 .font(.caption)
@@ -15290,7 +15763,7 @@ struct TemplateConfirmDialogView: View {
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button("Execute All") {
+                Button(repeatCount > 1 ? "Run \(totalRuns)" : "Execute All") {
                     onConfirm()
                 }
                 .keyboardShortcut(.defaultAction)

@@ -217,6 +217,10 @@ class CloudModelClient: ObservableObject {
     var lastOutputTokens: Int = 0
     var lastImageGenerationError: String?
 
+    /// Called as Draw Things reports sampling progress, so the chat UI can show
+    /// a live step count, ETA and preview instead of an indefinite spinner.
+    var drawThingsProgressHandler: ((DrawThingsProgress) -> Void)?
+
     func setOutput(to newOutput: String) async {
         await MainActor.run {
             self.output = newOutput
@@ -2910,7 +2914,12 @@ extension CloudModelClient {
         // Handle Draw Things separately as it doesn't require an API key
         if provider == .drawThings {
             let selectedModel = UserDefaults.standard.string(forKey: "SelectedDrawThingsModel")
-            return await generateDrawThingsImage(from: prompt, model: selectedModel)
+            // An attached image turns this into an edit / image-to-image run.
+            return await generateDrawThingsImage(
+                from: prompt,
+                model: selectedModel,
+                inputImage: inputImageDataArray.first
+            )
         }
         
         // Determine URL and model based on provider
@@ -3168,6 +3177,14 @@ extension CloudModelClient {
     }
     
     // MARK: - Draw Things Support
+
+    /// Shared configuration for every Draw Things call.
+    static func drawThingsClient() -> DrawThingsGRPCClientV2 {
+        let serverURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888"
+        let sharedSecret = KeychainManager.shared.getString(forKey: KeychainManager.drawThingsSharedSecret)
+        return DrawThingsGRPCClientV2(baseURL: serverURL, sharedSecret: sharedSecret)
+    }
+
     func fetchDrawThingsModels() async -> [String:String] {
         // Non-throwing convenience for background callers.
         (try? await fetchDrawThingsModelsThrowing()) ?? [:]
@@ -3176,58 +3193,123 @@ extension CloudModelClient {
     /// Throwing variant for user-facing Validate Connection — surfaces a real
     /// reason on failure (invalid URL, server unreachable, etc).
     func fetchDrawThingsModelsThrowing() async throws -> [String:String] {
-        let serverURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888"
-        let sharedSecret = KeychainManager.shared.getString(forKey: KeychainManager.drawThingsSharedSecret)
-        let client = DrawThingsGRPCClientV2(baseURL: serverURL, sharedSecret: sharedSecret)
-        return try await client.fetchModelsThrowing()
+        try await CloudModelClient.drawThingsClient().fetchModelsThrowing()
     }
-    
+
+    /// Full catalog: real model names, LoRAs, ControlNets and upscalers.
+    func fetchDrawThingsCatalog() async throws -> DrawThingsCatalog {
+        try await CloudModelClient.drawThingsClient().fetchCatalog()
+    }
+
     // MARK: - Draw Things Image Generation
-    private func generateDrawThingsImage(from prompt: String, model: String? = nil) async -> URL? {
-        // Get Draw Things server URL from UserDefaults
-        let serverURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888"
-        let sharedSecret = KeychainManager.shared.getString(forKey: KeychainManager.drawThingsSharedSecret)
 
-        // Read overridable settings from UserDefaults (set by remote dispatch, defaults to hardcoded values)
-        let steps = UserDefaults.standard.object(forKey: "DrawThings_Steps") as? Int ?? 20
-        let guidanceScale = UserDefaults.standard.object(forKey: "DrawThings_GuidanceScale") as? Double ?? 7.0
-        let width = UserDefaults.standard.object(forKey: "DrawThings_Width") as? Int ?? 1024
-        let height = UserDefaults.standard.object(forKey: "DrawThings_Height") as? Int ?? 1024
-        let seed: Int? = {
-            let val = UserDefaults.standard.object(forKey: "DrawThings_Seed") as? Int
-            return (val == nil || val == -1) ? nil : val
-        }()
+    /// Builds the generation request from the stored settings, resolving the
+    /// selected model through the catalog so the server always receives a file
+    /// name rather than a display name.
+    static func drawThingsRequest(
+        prompt: String,
+        model: String? = nil,
+        inputImage: Data? = nil
+    ) -> DrawThingsGenerationRequest {
+        let defaults = UserDefaults.standard
+        let catalog = DrawThingsGRPCClientV2.cachedCatalog()
+        let selection = model ?? defaults.string(forKey: "SelectedDrawThingsModel")
+        let resolved = catalog?.resolve(selection)
 
-        let client = DrawThingsGRPCClientV2(baseURL: serverURL, sharedSecret: sharedSecret)
+        var request = DrawThingsGenerationRequest()
+        request.prompt = prompt
+        request.negativePrompt = defaults.string(forKey: "DrawThings_NegativePrompt") ?? ""
+        request.modelFile = resolved?.file ?? selection
+        request.steps = defaults.object(forKey: "DrawThings_Steps") as? Int ?? 20
+        request.guidanceScale = Float(defaults.object(forKey: "DrawThings_GuidanceScale") as? Double ?? 7.0)
+
+        // Fall back to the model's native resolution rather than a blanket 1024:
+        // running SDXL at 512 produces mush, and video models have their own size.
+        let nativeSize = resolved?.defaultPixelSize ?? 1024
+        request.width = defaults.object(forKey: "DrawThings_Width") as? Int ?? nativeSize
+        request.height = defaults.object(forKey: "DrawThings_Height") as? Int ?? nativeSize
+
+        if let seed = defaults.object(forKey: "DrawThings_Seed") as? Int, seed != -1 {
+            request.seed = seed
+        }
+        if let rawSampler = defaults.object(forKey: "DrawThings_Sampler") as? Int,
+           let sampler = SamplerType(rawValue: Int8(truncatingIfNeeded: rawSampler)) {
+            request.sampler = sampler
+        }
+        if let clipSkip = defaults.object(forKey: "DrawThings_ClipSkip") as? Int {
+            request.clipSkip = clipSkip
+        }
+        if let strength = defaults.object(forKey: "DrawThings_Strength") as? Double {
+            request.strength = Float(strength)
+        }
+        if let lorasData = defaults.data(forKey: "DrawThings_LoRAs"),
+           let loras = try? JSONDecoder().decode([DrawThingsLoRASelection].self, from: lorasData) {
+            request.loras = loras
+        }
+
+        // Video: only meaningful for models that produce frames.
+        let requestedFrames = defaults.object(forKey: "DrawThings_NumFrames") as? Int
+        if let frames = requestedFrames, frames > 1, resolved?.isVideo ?? false {
+            request.numFrames = frames
+            request.framesPerSecond = defaults.object(forKey: "DrawThings_FPS") as? Int ?? 16
+            if let shift = defaults.object(forKey: "DrawThings_Shift") as? Double {
+                request.shift = Float(shift)
+            }
+        }
+
+        request.inputImage = inputImage
+        return request
+    }
+
+    private func generateDrawThingsImage(
+        from prompt: String,
+        model: String? = nil,
+        inputImage: Data? = nil
+    ) async -> URL? {
+        let request = CloudModelClient.drawThingsRequest(
+            prompt: prompt,
+            model: model,
+            inputImage: inputImage
+        )
+        let client = CloudModelClient.drawThingsClient()
+        let handler = drawThingsProgressHandler
 
         do {
-            // Generate image using the gRPC client (returns raw Draw Things data)
-            guard let rawImageData = try await client.generateImage(
-                prompt: prompt,
-                negativePrompt: "",
-                model: model,
-                steps: steps,
-                guidanceScale: Float(guidanceScale),
-                width: width,
-                height: height,
-                seed: seed
-            ) else {
-                print("Failed to generate image via Draw Things")
-                return nil
+            var frames: [Data] = []
+            var isVideo = false
+
+            for try await event in client.generate(request) {
+                switch event {
+                case .progress(let progress):
+                    handler?(progress)
+                case .completed(let result):
+                    frames = result.frames
+                    isVideo = result.isVideo
+                }
             }
-            
-            // Convert Draw Things format to PNG
-            guard let pngData = client.convertDrawThingsImageToPNG(rawImageData) else {
-                print("Failed to convert Draw Things image to PNG")
+
+            guard let first = frames.first else {
+                lastImageGenerationError = DrawThingsError.noImageReturned.localizedDescription
                 return nil
             }
 
-            // Save the PNG to a temporary file (with tracking prefix for cleanup)
+            if isVideo, frames.count > 1 {
+                let fps = request.framesPerSecond
+                if let videoURL = await DrawThingsVideoWriter.write(frames: frames, framesPerSecond: fps) {
+                    return videoURL
+                }
+                // Fall through to the first frame if muxing failed — better a
+                // still than nothing after a long generation.
+            }
+
             let tempURL = TempFileManager.shared.createTempURL(filename: "drawthings_image", ext: "png")
-            try pngData.write(to: tempURL, options: [.atomic, .completeFileProtection])
+            try first.write(to: tempURL, options: [.atomic, .completeFileProtection])
             return tempURL
+        } catch is CancellationError {
+            return nil
         } catch {
             print("Draw Things generation error: \(error)")
+            lastImageGenerationError = error.localizedDescription
             return nil
         }
     }

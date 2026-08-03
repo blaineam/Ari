@@ -17,6 +17,12 @@ class PassphraseManager {
         print("[PassphraseManager] Initialized")
     }
 
+    /// In-memory copies of the keychain-backed material. Guarded because
+    /// decryption happens from both the main actor and background tasks.
+    private let cacheLock = NSLock()
+    private var cachedPassphrase: SymmetricKey?
+    private var cachedHistory: [PassphraseEntry]?
+
     /// Zero-out sensitive Data in memory to prevent key material from lingering after use
     private func zeroData(_ data: inout Data) {
         data.withUnsafeMutableBytes { buffer in
@@ -42,13 +48,20 @@ class PassphraseManager {
         }
     }
 
-    /// Gets all passphrase history entries from iCloud Keychain
+    /// Gets all passphrase history entries from iCloud Keychain.
+    /// Cached for the same reason as the active passphrase — `decryptWithHistory`
+    /// walks this list on every failed decrypt.
     func getPassphraseHistory() -> [PassphraseEntry] {
+        if let cached = cacheLock.withLock({ cachedHistory }) {
+            return cached
+        }
         guard let historyData = KeychainManager.shared.getData(forKey: KeychainManager.encryptionPassphraseHistoryKey),
               let history = try? JSONDecoder().decode([PassphraseEntry].self, from: historyData) else {
             return []
         }
-        return history.sorted { $0.lastUsedDate > $1.lastUsedDate }
+        let sorted = history.sorted { $0.lastUsedDate > $1.lastUsedDate }
+        cacheLock.withLock { cachedHistory = sorted }
+        return sorted
     }
 
     /// Saves passphrase history to iCloud Keychain
@@ -56,6 +69,7 @@ class PassphraseManager {
         guard var data = try? JSONEncoder().encode(history) else { return }
         KeychainManager.shared.setData(data, forKey: KeychainManager.encryptionPassphraseHistoryKey)
         zeroData(&data)
+        cacheLock.withLock { cachedHistory = nil }
     }
 
     /// Adds a new passphrase to history
@@ -169,34 +183,71 @@ class PassphraseManager {
             print("[PassphraseManager] WARNING: Sync incomplete, but proceeding anyway")
         }
 
-        // Try to load from iCloud Keychain
-        if let passphraseString = KeychainManager.shared.getString(forKey: KeychainManager.encryptionPassphraseKey),
-           var passphraseData = Data(base64Encoded: passphraseString) {
-            let key = SymmetricKey(data: passphraseData)
-            zeroData(&passphraseData)
-            addToHistory(key, isActive: true)
-            return key
+        // Try to load from iCloud Keychain.
+        switch KeychainManager.shared.readData(forKey: KeychainManager.encryptionPassphraseKey) {
+        case .found(let stored):
+            if let string = String(data: stored, encoding: .utf8),
+               var passphraseData = Data(base64Encoded: string) {
+                let key = SymmetricKey(data: passphraseData)
+                zeroData(&passphraseData)
+                cacheLock.withLock { cachedPassphrase = key }
+                addToHistory(key, isActive: true)
+                return key
+            }
+            // Stored but unreadable — minting a replacement would orphan every
+            // encrypted conversation, so hand back a session-only key instead.
+            print("[PassphraseManager] ⚠️ Stored passphrase is malformed; NOT replacing it")
+            return SymmetricKey(size: .bits256)
+
+        case .failed(let status):
+            // Locked keychain, iCloud Keychain not synced yet, entitlement
+            // hiccup after a reinstall — all report as a failed read, none of
+            // them mean "no passphrase exists". Creating a new one here is what
+            // makes every existing conversation undecryptable.
+            print("[PassphraseManager] ⚠️ Passphrase read failed (OSStatus \(status)); NOT creating a replacement")
+            return SymmetricKey(size: .bits256)
+
+        case .notFound:
+            // Genuinely absent — safe to create one.
+            print("[PassphraseManager] Generating new passphrase (none stored)")
+            let newKey = SymmetricKey(size: .bits256)
+            setPassphrase(newKey, isNewCreation: true)
+            return newKey
         }
-
-        // Generate new passphrase
-        print("[PassphraseManager] Generating new passphrase")
-        let newKey = SymmetricKey(size: .bits256)
-        setPassphrase(newKey, isNewCreation: true)
-
-        return newKey
     }
 
-    /// Gets the current active passphrase without creating one
+    /// Gets the current active passphrase without creating one.
+    ///
+    /// The result is cached in memory. Every `SecItemCopyMatching` is a
+    /// synchronous XPC round-trip to securityd, and callers decrypt in loops —
+    /// one call per queued prompt, per message — so an uncached read beachballs
+    /// the app for as long as the loop runs. The key is already resident while
+    /// decrypting, so holding it costs nothing extra; `clearCaches()` drops it
+    /// whenever the passphrase changes.
     func getCurrentPassphrase() -> SymmetricKey? {
+        if let cached = cacheLock.withLock({ cachedPassphrase }) {
+            return cached
+        }
+
         // Try to load from iCloud Keychain
         if let passphraseString = KeychainManager.shared.getString(forKey: KeychainManager.encryptionPassphraseKey),
            var passphraseData = Data(base64Encoded: passphraseString) {
             let key = SymmetricKey(data: passphraseData)
             zeroData(&passphraseData)
+            cacheLock.withLock { cachedPassphrase = key }
             return key
         }
 
         return nil
+    }
+
+    /// Drops the in-memory copies so the next read goes back to the keychain.
+    /// Call this any time the stored passphrase or its history changes.
+    func clearCaches() {
+        cacheLock.withLock {
+            cachedPassphrase = nil
+            cachedHistory = nil
+        }
     }
 
     /// Sets a new passphrase (used for manual override or creation)
@@ -216,6 +267,7 @@ class PassphraseManager {
 
         // Save to iCloud Keychain
         KeychainManager.shared.setString(base64String, forKey: KeychainManager.encryptionPassphraseKey)
+        cacheLock.withLock { cachedPassphrase = key }
 
         // Add new passphrase to history as active
         addToHistory(key, isActive: true)
@@ -264,6 +316,7 @@ class PassphraseManager {
         // Set restored passphrase as active
         let base64String = entry.passphraseBase64
         KeychainManager.shared.setString(base64String, forKey: KeychainManager.encryptionPassphraseKey)
+        cacheLock.withLock { cachedPassphrase = key }
 
         // Update history to mark this one as active
         addToHistory(key, isActive: true)

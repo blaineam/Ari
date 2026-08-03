@@ -1,8 +1,71 @@
 Ari Changelog
 =============
 
-Unreleased
+5.8.3
 --------------------
+Remote dispatch shows live image progress, and Apple Intelligence gets Ari's tools.
+* REMOTE PREVIEW: the device running a dispatched image prompt publishes stage,
+  step, ETA and a small JPEG of the latent preview to
+  ConversationSync/ImageProgressSync_<id>.json every ~3s; the dispatching device
+  polls it and shows a thumbnail plus "Generating 6/20 · 34s left" in the queue
+  bar. Encrypted for private conversations, written off the main actor, and kept
+  out of DispatchQueue.json (which is decrypted and rewritten on every touch).
+* APPLE INTELLIGENCE TOOLS: read_file, write_file, edit_file, list_files,
+  search_files, glob, run_command, git_status, git_diff and todowrite are now
+  FoundationModels Tool conformances, so the on-device model — and Private Cloud
+  Compute, which WWDC26 opened to third-party apps — can call Ari's own tools
+  natively instead of via JSON-in-text. Each delegates to executeToolForAgent, so
+  there is one implementation and one set of safety checks.
+* SAFETY: a save cycle that would delete more than five conversations now refuses
+  and logs instead; every conversation-file deletion logs its reason. A watchdog
+  force-releases a single-slot backend held far past its expected run time.
+
+Fair queueing across conversations for single-slot backends.
+* SCHEDULER: Ollama, Draw Things and local models now rotate one prompt at a
+  time across every conversation that wants them, instead of a conversation
+  holding the backend for a whole batch. A 12-permutation template no longer
+  locks out every other chat, and the "provider is busy" refusal is gone —
+  prompts queue for their turn. Conversations joining mid-run wait at most one
+  cycle. Cloud providers are untouched; they were never serialized.
+* ETA: estimates now count the turns other conversations take in between, so a
+  backend shared by two busy chats reports roughly double, not the same number.
+* UI: the chat shows its place in line ("Waiting for Ollama — 2nd in line") and
+  how many conversations are sharing the backend.
+* FIX: the send button's context menu gained Repeat…, usable on the very first
+  submission; for a template it repeats the whole permutation set.
+* FIX: the template confirmation showed 0 permutations the first time it opened
+  (and the previous count afterwards) because the sheet read state that landed
+  in the same update; it now carries its own payload.
+* FIX: an open menu no longer slams shut once a second while a queue is running.
+
+Fix the beachball when the dispatch queue holds private prompts.
+* PERF: PassphraseManager caches the active passphrase and its history in
+  memory. Every decrypt was fetching the key from the keychain again, and each
+  fetch is a synchronous XPC round-trip to securityd — loading a queue of
+  private prompts did 2-3 of them per prompt on the main thread. A live sample
+  of a beachballing app put 941 of 944 main-thread samples in that loop, ~72%
+  of them inside SecItemCopyMatching. Caches are dropped whenever the
+  passphrase changes, is restored from history, or is migrated.
+
+Draw Things: live progress, image editing, video, and a model list that works.
+* MODELS: read the server's metadata catalog (real names, native resolution,
+  video detection) instead of guessing from file names; the selection is now
+  stored as the file name the server understands, and Settings and the chat
+  picker finally agree on one key. Empty catalogs say why instead of "0 models".
+* PROGRESS: GenerateImage is a streaming RPC — Ari now reads every signpost, so
+  generations show the live step count, a smoothed ETA and the server's latent
+  preview instead of an indefinite spinner. Model downloads report progress too.
+* EDITING: attach an image to run image-to-image; strength, mask and sampler are
+  wired through. (The server needs scaleFactor set — leaving it unset crashes it.)
+* VIDEO: frame count / frame rate for video models; returned frames are muxed
+  into an mp4 and saved as a video message.
+* PROTOCOL: replaced the hand-rolled protobuf byte-poking with the generated
+  types, added shared-secret support, gRPC status reporting from in-band
+  trailers, gzip handling and cancellation. Non-square images no longer come
+  back scrambled — the tensor is [N, H, W, C], not [N, W, H, C].
+* DISPATCH: sampler, strength, frames and negative prompt cross remote dispatch,
+  and the device picker shows readable model names.
+
 Shell + Open Web reliability under App Sandbox.
 * SHELL: prefer Shell Helper (outside App Sandbox) for all commands; skip nested
   seatbelt that broke even `echo hello`; auto-upgrade helper to v2 in place.
