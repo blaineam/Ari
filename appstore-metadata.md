@@ -46,11 +46,13 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-SuperGrok sign-in for Grok models — use your SuperGrok / X Premium+ subscription instead of (or alongside) a console API key. Prefer SuperGrok-only billing when you want, with automatic session refresh via iCloud Keychain.
+Run several conversations against the same local model at once. Ollama, Draw Things and on-device models now take turns fairly — each conversation gets one prompt per cycle instead of one chat holding the model for its entire batch, and a busy backend no longer refuses your prompt. New conversations join the rotation as soon as a turn opens, and the queue shows your place in line with an estimate that accounts for everyone else's turns.
 
-Code Session tooling is much more reliable: Grok tool calls are parsed and forced when needed, shell commands work better under App Sandbox (Shell Helper setup), and the Mac sidebar now tabs Browser, Terminal, and Activity so they don’t all fight for space. Open multiple browser tabs and terminal sessions side by side. Session diffs, expandable activity rows, and multi-agent task settings round out the agent workflow.
+Draw Things is far more capable: live previews and per-step progress while an image renders, accurate ETAs, image-to-image and inpainting from an attached photo, video generation, LoRA and ControlNet support, and cancellation. Dispatch a prompt from one device and watch the preview stream in live from the Mac that's actually rendering it.
 
-Also in this release: image attachments with Apple Intelligence via on-device Vision; Grok 4.5 agentic coding; Local Inference API; OpenAI GPT-5.6; and animated-image fixes.
+Apple Intelligence can now use Ari's own tools — reading and writing files, searching, running commands and inspecting git — on device or through Private Cloud Compute.
+
+Also: a fix for the beachball when opening a queue of private prompts, a repeat option straight from the send button that works with templates, and a correction to the template confirmation's permutation count.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
