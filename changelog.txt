@@ -16,6 +16,11 @@ Remote dispatch shows live image progress, and Apple Intelligence gets Ari's too
   Compute, which WWDC26 opened to third-party apps — can call Ari's own tools
   natively instead of via JSON-in-text. Each delegates to executeToolForAgent, so
   there is one implementation and one set of safety checks.
+* FIX: batches no longer stop each other. shouldStopTemplate / shouldStopRepeating
+  were one Bool each for the whole view, so a conversation finishing or being
+  stopped ended every other conversation's batch — runs died after two or three
+  turns once several were queued. Stops are tracked per conversation now, and a
+  finishing run only clears shared state that still belongs to it.
 * FIX: Apple Intelligence turns crashed the app. Tool availability was checked
   with MainActor.assumeIsolated from a background queue — that's an assertion,
   not an actor hop, so it trapped. Session tools are now resolved with a real

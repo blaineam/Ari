@@ -807,6 +807,11 @@ struct ChatView: View {
     @State private var originalTemplateText: String = ""  // Store original template for conversation history
     @State private var isExecutingTemplate = false
     @State private var shouldStopTemplate = false
+    /// Conversations whose batch the user asked to stop. `shouldStopTemplate` is
+    /// one Bool for the whole view, so stopping (or finishing) one conversation
+    /// ended everyone else's batch too — which is why runs died after two or
+    /// three turns once several conversations were queued.
+    @State private var stoppedBatchConversations: Set<UUID> = []
     @State private var templateTargetConversationID: UUID? = nil  // Track which conversation template belongs to
     @State private var remoteDispatchTargetConversationID: UUID? = nil  // Track remote dispatch background execution target
     @State private var draftSaveTask: Task<Void, Never>? = nil  // Debounce draft prompt saves
@@ -1669,6 +1674,7 @@ struct ChatView: View {
                 // Stop any ongoing repeat requests when app goes to background
                 if isRepeating {
                     shouldStopRepeating = true
+                    stoppedBatchConversations.formUnion(chatModel.repeatExecutionProgress.keys)
                     print("🛑 Stopping repeat requests due to app backgrounding")
                 }
 
@@ -2200,8 +2206,8 @@ struct ChatView: View {
             conversationsUsingLocalModel: chatModel.conversationsUsingLocalModel,
             onStopQueue: { [self] in
                 if let currentConv = chatModel.current {
-                    shouldStopTemplate = true
-                    shouldStopRepeating = true
+                    stoppedBatchConversations.insert(currentConv.id)
+                    stoppedBatchConversations.insert(currentConv.id)
                     // Cancel tasks
                     if let templateTask = chatModel.templateExecutionTasks[currentConv.id] {
                         templateTask.cancel()
@@ -5737,7 +5743,7 @@ struct ChatView: View {
                         // Stop button
                         Button(action: {
                             print("🛑 User clicked STOP button for template queue in conversation: \(currentConv.id)")
-                            shouldStopTemplate = true
+                            stoppedBatchConversations.insert(currentConv.id)
                             chatModel.templateExecutionProgress.removeValue(forKey: currentConv.id)
                             chatModel.pausedTemplateExecutions.remove(currentConv.id)
                             conversationsLoading.remove(currentConv.id)
@@ -5792,7 +5798,7 @@ struct ChatView: View {
                         // Stop button
                         Button(action: {
                             print("🛑 User clicked STOP button for repeat queue in conversation: \(currentConv.id)")
-                            shouldStopRepeating = true
+                            stoppedBatchConversations.insert(currentConv.id)
                             // Cancel the task
                             if let task = chatModel.repeatExecutionTasks[currentConv.id] {
                                 task.cancel()
@@ -6883,7 +6889,7 @@ struct ChatView: View {
                 Button(action: {
                     // Stop template execution for this conversation
                     if templateTargetConversationID == conversation.id {
-                        shouldStopTemplate = true
+                        stoppedBatchConversations.insert(conversation.id)
                     }
                     chatModel.templateExecutionProgress.removeValue(forKey: conversation.id)
                     chatModel.pausedTemplateExecutions.remove(conversation.id)
@@ -6932,7 +6938,7 @@ struct ChatView: View {
                 Button(action: {
                     // Stop repeat execution for this conversation
                     if repeatTargetConversationID == conversation.id {
-                        shouldStopRepeating = true
+                        stoppedBatchConversations.insert(conversation.id)
                     }
                     // Cancel the task
                     if let task = chatModel.repeatExecutionTasks[conversation.id] {
@@ -9631,7 +9637,10 @@ struct ChatView: View {
     // Stop all running template and repeat queues
     private func stopAllQueues() {
         // Stop template execution
+        // Genuinely stop everything.
         shouldStopTemplate = true
+        stoppedBatchConversations.formUnion(chatModel.templateExecutionProgress.keys)
+        stoppedBatchConversations.formUnion(chatModel.repeatExecutionProgress.keys)
         // Cancel all template tasks
         for (convID, task) in chatModel.templateExecutionTasks {
             task.cancel()
@@ -10435,8 +10444,8 @@ struct ChatView: View {
             }
 
             // Stop any running queues (template or repeat) for the current conversation
-            shouldStopTemplate = true
-            shouldStopRepeating = true
+            stoppedBatchConversations.insert(currentConv.id)
+            stoppedBatchConversations.insert(currentConv.id)
 
             // Cancel and clean up template tasks
             if let templateTask = chatModel.templateExecutionTasks[currentConv.id] {
@@ -10870,18 +10879,18 @@ struct ChatView: View {
                 }
 
                 // Check if we should stop (e.g., app went to background)
-                if shouldStopRepeating {
+                if stoppedBatchConversations.contains(targetConversation.id) {
                     print("🛑 Stopped repeating prompts at iteration \(i) of \(count)")
                     break
                 }
 
                 // Wait while paused
-                while await MainActor.run(body: { chatModel.pausedRepeatExecutions.contains(targetConversation.id) }) && !shouldStopRepeating && !Task.isCancelled {
+                while await MainActor.run(body: { chatModel.pausedRepeatExecutions.contains(targetConversation.id) }) && !stoppedBatchConversations.contains(targetConversation.id) && !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 200_000_000) // 0.2 second
                 }
 
                 // Check again if we should stop after being paused
-                if shouldStopRepeating || Task.isCancelled {
+                if stoppedBatchConversations.contains(targetConversation.id) || Task.isCancelled {
                     print("🛑 Stopped repeating prompts while/after paused at iteration \(i) of \(count)")
                     break
                 }
@@ -10955,19 +10964,19 @@ struct ChatView: View {
                 }
 
                 // Check if cancelled while waiting
-                if shouldStopRepeating || Task.isCancelled {
+                if stoppedBatchConversations.contains(targetConversation.id) || Task.isCancelled {
                     print("🛑 Stopped repeating prompts at iteration \(i) of \(count)")
                     break
                 }
 
                 // Check if we should stop immediately after waiting for the bot to finish
-                if shouldStopRepeating || Task.isCancelled {
+                if stoppedBatchConversations.contains(targetConversation.id) || Task.isCancelled {
                     print("🛑 Stopped repeating prompts after bot finished at iteration \(i) of \(count)")
                     break
                 }
 
                 // Small delay between requests
-                if i < count && !shouldStopRepeating {
+                if i < count && !stoppedBatchConversations.contains(targetConversation.id) {
                     try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 second
                 }
             }
@@ -11101,19 +11110,19 @@ struct ChatView: View {
                 }
 
                 // Check if we should stop (must check on MainActor since shouldStopTemplate is @State)
-                let shouldStop = await MainActor.run { shouldStopTemplate }
+                let shouldStop = await MainActor.run { stoppedBatchConversations.contains(targetConversation.id) }
                 if shouldStop {
                     print("🛑 Stopped template execution at permutation \(index + 1) of \(templatePermutations.count)")
                     break
                 }
 
                 // Wait while paused
-                while await MainActor.run(body: { chatModel.pausedTemplateExecutions.contains(targetConversation.id) && !shouldStopTemplate }) {
+                while await MainActor.run(body: { chatModel.pausedTemplateExecutions.contains(targetConversation.id) && !stoppedBatchConversations.contains(targetConversation.id) }) {
                     try? await Task.sleep(nanoseconds: 200_000_000) // 0.2 second
                 }
 
                 // Check again if we should stop after being paused (must check on MainActor)
-                let shouldStopAfterPause = await MainActor.run { shouldStopTemplate }
+                let shouldStopAfterPause = await MainActor.run { stoppedBatchConversations.contains(targetConversation.id) }
                 if shouldStopAfterPause {
                     print("🛑 Stopped template execution while paused at permutation \(index + 1) of \(templatePermutations.count)")
                     break
@@ -11144,17 +11153,22 @@ struct ChatView: View {
 
 
                 // Small delay between requests (check stop flag on MainActor)
-                let shouldStopBeforeDelay = await MainActor.run { shouldStopTemplate }
+                let shouldStopBeforeDelay = await MainActor.run { stoppedBatchConversations.contains(targetConversation.id) }
                 if index < templatePermutations.count - 1 && !shouldStopBeforeDelay {
                     try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 second
                 }
             }
 
             await MainActor.run {
-                isExecutingTemplate = false
-                templatePermutations = []
-                originalTemplateText = ""
-                templateTargetConversationID = nil
+                // Only clear shared state if it still belongs to this run —
+                // another conversation may have started a batch in the meantime.
+                stoppedBatchConversations.remove(targetConversation.id)
+                if templateTargetConversationID == targetConversation.id {
+                    isExecutingTemplate = false
+                    templatePermutations = []
+                    originalTemplateText = ""
+                    templateTargetConversationID = nil
+                }
                 // Clear progress tracking and task
                 print("🏁 Template queue COMPLETED for conversation: \(targetConversation.id) - clearing progress")
                 chatModel.templateExecutionProgress.removeValue(forKey: targetConversation.id)
@@ -11272,19 +11286,19 @@ struct ChatView: View {
                 }
 
                 // Check if we should stop (must check on MainActor since shouldStopTemplate is @State)
-                let shouldStop = await MainActor.run { shouldStopTemplate }
+                let shouldStop = await MainActor.run { stoppedBatchConversations.contains(targetConversation.id) }
                 if shouldStop {
                     print("🛑 Stopped lazy template execution at permutation \(index)")
                     break
                 }
 
                 // Wait while paused
-                while await MainActor.run(body: { chatModel.pausedTemplateExecutions.contains(targetConversation.id) && !shouldStopTemplate }) {
+                while await MainActor.run(body: { chatModel.pausedTemplateExecutions.contains(targetConversation.id) && !stoppedBatchConversations.contains(targetConversation.id) }) {
                     try? await Task.sleep(nanoseconds: 200_000_000) // 0.2 second
                 }
 
                 // Check again if we should stop after being paused (must check on MainActor)
-                let shouldStopAfterPause = await MainActor.run { shouldStopTemplate }
+                let shouldStopAfterPause = await MainActor.run { stoppedBatchConversations.contains(targetConversation.id) }
                 if shouldStopAfterPause {
                     print("🛑 Stopped lazy template execution while paused at permutation \(index)")
                     break
@@ -11330,17 +11344,22 @@ struct ChatView: View {
                 }
 
                 // Small delay between requests (check stop flag on MainActor)
-                let shouldStopBeforeDelay = await MainActor.run { shouldStopTemplate }
+                let shouldStopBeforeDelay = await MainActor.run { stoppedBatchConversations.contains(targetConversation.id) }
                 if !shouldStopBeforeDelay {
                     try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 second
                 }
             }
 
             await MainActor.run {
-                isExecutingTemplate = false
-                templatePermutations = []
-                originalTemplateText = ""
-                templateTargetConversationID = nil
+                // Only clear shared state if it still belongs to this run —
+                // another conversation may have started a batch in the meantime.
+                stoppedBatchConversations.remove(targetConversation.id)
+                if templateTargetConversationID == targetConversation.id {
+                    isExecutingTemplate = false
+                    templatePermutations = []
+                    originalTemplateText = ""
+                    templateTargetConversationID = nil
+                }
                 print("🏁 Lazy template queue COMPLETED for conversation: \(targetConversation.id) - processed \(index) permutations")
                 chatModel.templateExecutionProgress.removeValue(forKey: targetConversation.id)
                 chatModel.templateExecutionTasks.removeValue(forKey: targetConversation.id)
