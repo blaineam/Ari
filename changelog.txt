@@ -16,6 +16,10 @@ Remote dispatch shows live image progress, and Apple Intelligence gets Ari's too
   Compute, which WWDC26 opened to third-party apps — can call Ari's own tools
   natively instead of via JSON-in-text. Each delegates to executeToolForAgent, so
   there is one implementation and one set of safety checks.
+* FIX: taking a turn in the cross-conversation rotation no longer jumps you to
+  the conversation that just started running. Whether to follow a run was
+  inferred from view-global flags, so a queued run for one conversation was
+  judged by whether a different one happened to be templating.
 * SAFETY: a save cycle that would delete more than five conversations now refuses
   and logs instead; every conversation-file deletion logs its reason. A watchdog
   force-releases a single-slot backend held far past its expected run time.

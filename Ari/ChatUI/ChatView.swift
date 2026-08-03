@@ -12299,9 +12299,14 @@ struct ChatView: View {
             
             // Force UI update immediately
             await MainActor.run {
-                // Only switch to the conversation if it's the one we're currently viewing
-                // or if we're not in template/repeat mode (normal user interaction)
-                let shouldSwitchToConversation = !self.isExecutingTemplate && !self.isRepeating && self.remoteDispatchTargetConversationID == nil
+                // A background run must never steal the user's view. This used to
+                // be inferred from view-global flags (isExecutingTemplate /
+                // isRepeating / remoteDispatchTargetConversationID), so a queued
+                // run for one conversation was judged by whether a *different*
+                // conversation happened to be templating — and taking a turn in
+                // the cross-conversation rotation jumped the user to it.
+                // `isBackgroundExecution` is per-run and already correct.
+                let shouldSwitchToConversation = !isBackgroundExecution
 
                 if shouldSwitchToConversation || self.chatModel.current?.id == currentConversation.id {
                     // Force SwiftUI to detect the conversation change by reassigning current
