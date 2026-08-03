@@ -58,7 +58,13 @@ HF_BASE="https://huggingface.co/mlx-community/gemma-4-e2b-it-4bit/resolve/main"
 for f in config.json generation_config.json model.safetensors model.safetensors.index.json \
          processor_config.json tokenizer.json tokenizer_config.json chat_template.jinja; do
     echo "  Downloading $f..."
-    curl -L --fail --progress-bar "$HF_BASE/$f" -o "$MODEL_DIR/$f"
+    # Retry transient network/TLS failures. A single curl exit 35 (SSL connect
+    # error) against huggingface.co used to abort the whole archive under set -e,
+    # failing the macOS build for reasons that had nothing to do with the app.
+    curl -L --fail --progress-bar \
+         --retry 5 --retry-delay 3 --retry-all-errors \
+         --connect-timeout 30 --max-time 1800 \
+         "$HF_BASE/$f" -o "$MODEL_DIR/$f"
 done
 
 echo "==> Model ready ($(du -sh "$MODEL_DIR" | cut -f1))"
