@@ -350,11 +350,26 @@ final class LANPeerTransport {
                 keyData as __DispatchData,
                 identity as __DispatchData
             )
-            // PSK requires an explicitly selected ciphersuite.
-            sec_protocol_options_append_tls_ciphersuite(
-                tlsOptions.securityProtocolOptions,
-                tls_ciphersuite_t(rawValue: TLS_PSK_WITH_AES_128_GCM_SHA256)!
-            )
+            // PSK requires an explicitly selected ciphersuite:
+            // TLS_PSK_WITH_AES_128_GCM_SHA256, IANA 0x00AB.
+            //
+            // Spelled as a literal rather than the SDK constant ON PURPOSE. That
+            // symbol is declared TWICE — as UInt16 by Network's
+            // `tls_ciphersuite_t` and as UInt32 by Security's legacy
+            // `SSLCipherSuite` — and which declaration wins depends on the
+            // Xcode/SDK version and on member-import-visibility. Both local
+            // Xcodes resolved it to UInt16 while Xcode Cloud's toolchain
+            // resolved it to UInt32, so the macOS archive failed with "Cannot
+            // convert value of type 'SSLCipherSuite' to expected argument type
+            // 'UInt16'" on a commit that built green locally on two Xcodes.
+            // `tls_ciphersuite_t` is UInt16-backed on every SDK, so the literal
+            // is unambiguous everywhere.
+            if let pskSuite = tls_ciphersuite_t(rawValue: 0x00AB) {
+                sec_protocol_options_append_tls_ciphersuite(
+                    tlsOptions.securityProtocolOptions,
+                    pskSuite
+                )
+            }
         }
 
         let parameters = NWParameters(tls: tlsOptions, tcp: .init())
