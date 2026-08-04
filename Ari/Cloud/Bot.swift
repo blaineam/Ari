@@ -132,8 +132,10 @@ class Bot: LLM {
         switch provider {
         case .openai, .anthropic, .grok, .gemini, .bedrock, .appleIntelligence:
             return true
-        case .local, .ollama, .drawThings:
-            // Resource-limited providers: only allow one at a time
+        case .local, .ollama, .drawThings, .claudeAgent:
+            // Resource-limited providers: only allow one at a time.
+            // Claude Agent spawns a CLI process per turn and resumes a shared
+            // session, so it belongs here rather than with the HTTP providers.
             return busyProviders[provider] == nil
         }
     }
@@ -150,7 +152,7 @@ class Bot: LLM {
 
         // Only track resource-limited providers
         switch provider {
-        case .local, .ollama, .drawThings:
+        case .local, .ollama, .drawThings, .claudeAgent:
             busyProviders[provider] = conversationID
         case .openai, .anthropic, .grok, .gemini, .bedrock, .appleIntelligence:
             break // Cloud + system-managed providers don't need tracking
@@ -171,6 +173,7 @@ class Bot: LLM {
     @Published private var instanceSelectedOpenAIModel: String?
     @Published private var instanceSelectedGrokModel: String?
     @Published private var instanceSelectedAnthropicModel: String?
+    @Published private var instanceSelectedClaudeAgentModel: String?
     @Published private var instanceSelectedOllamaModel: String?
     @Published private var instanceAutoSelectOpenAI: Bool?
     @Published private var instanceAutoSelectGrok: Bool?
@@ -185,6 +188,9 @@ class Bot: LLM {
     @AppStorage("SelectedOpenAIModel") private var appStorageSelectedOpenAIModel: String = "gpt-5.5"
     @AppStorage("SelectedGrokModel") private var appStorageSelectedGrokModel: String = "grok-4.5"
     @AppStorage("SelectedAnthropicModel") private var appStorageSelectedAnthropicModel: String = "claude-sonnet-5"
+    // CLI aliases, not API ids — the CLI resolves them against whatever the
+    // subscription currently entitles. See CloudModelClient.claudeAgentModels.
+    @AppStorage("SelectedClaudeAgentModel") private var appStorageSelectedClaudeAgentModel: String = "sonnet"
     @AppStorage("SelectedGeminiModel") private var appStorageSelectedGeminiModel: String = "gemini-3.5-flash"
     @AppStorage("SelectedOllamaModel") private var appStorageSelectedOllamaModel: String = "llama3.2"
     @AppStorage("AutoSelectOpenAI") private var appStorageAutoSelectOpenAI: Bool = false
@@ -247,6 +253,17 @@ class Bot: LLM {
                 instanceSelectedAnthropicModel = newValue
             } else {
                 appStorageSelectedAnthropicModel = newValue
+            }
+        }
+    }
+
+    var selectedClaudeAgentModel: String {
+        get { instanceSelectedClaudeAgentModel ?? appStorageSelectedClaudeAgentModel }
+        set {
+            if instanceSelectedClaudeAgentModel != nil {
+                instanceSelectedClaudeAgentModel = newValue
+            } else {
+                appStorageSelectedClaudeAgentModel = newValue
             }
         }
     }
@@ -407,6 +424,7 @@ class Bot: LLM {
         self.instanceSelectedOpenAIModel = self.appStorageSelectedOpenAIModel
         self.instanceSelectedGrokModel = self.appStorageSelectedGrokModel
         self.instanceSelectedAnthropicModel = self.appStorageSelectedAnthropicModel
+        self.instanceSelectedClaudeAgentModel = self.appStorageSelectedClaudeAgentModel
         self.instanceSelectedGeminiModel = self.appStorageSelectedGeminiModel
         self.instanceSelectedOllamaModel = self.appStorageSelectedOllamaModel
         self.instanceAutoSelectOpenAI = self.appStorageAutoSelectOpenAI
@@ -453,6 +471,7 @@ class Bot: LLM {
             case .gemini: self.instanceSelectedGeminiModel = model
             case .ollama: self.instanceSelectedOllamaModel = model
             case .bedrock: self.instanceSelectedBedrockModel = model
+            case .claudeAgent: self.instanceSelectedClaudeAgentModel = model
             case .local, .appleIntelligence, .drawThings: break
             }
         }
@@ -591,6 +610,28 @@ class Bot: LLM {
                         history: history,
                         systemPrompt: codeSessionSystemPrompt
                     )
+
+                case .claudeAgent:
+                    #if os(macOS)
+                    guard ClaudeCodeCLI.isAvailable else {
+                        await selectedModelClient.setOutput(to: ClaudeAgentError.helperNotInstalled.errorDescription ?? "Claude Agent isn't set up.")
+                        working = false
+                        return
+                    }
+                    lastUsedProvider = .claudeAgent
+                    lastUsedModel = selectedClaudeAgentModel
+                    response = try await selectedModelClient.makeClaudeAgentRequestStreaming(
+                        prompt: input,
+                        model: selectedClaudeAgentModel,
+                        history: history,
+                        systemPrompt: codeSessionSystemPrompt,
+                        conversationID: conversationID
+                    )
+                    #else
+                    await selectedModelClient.setOutput(to: ClaudeAgentError.unsupportedPlatform.errorDescription ?? "")
+                    working = false
+                    return
+                    #endif
 
                 case .gemini:
                     guard let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !key.isEmpty else {
@@ -860,6 +901,29 @@ class Bot: LLM {
                         imageDataArray: imageDataArray,
                         systemPrompt: imageCodeSessionPrompt
                     )
+
+                case .claudeAgent:
+                    #if os(macOS)
+                    guard ClaudeCodeCLI.isAvailable else {
+                        await selectedModelClient.setOutput(to: ClaudeAgentError.helperNotInstalled.errorDescription ?? "Claude Agent isn't set up.")
+                        working = false
+                        return
+                    }
+                    lastUsedProvider = .claudeAgent
+                    lastUsedModel = selectedClaudeAgentModel
+                    response = try await selectedModelClient.makeClaudeAgentRequestStreaming(
+                        prompt: input,
+                        model: selectedClaudeAgentModel,
+                        history: history,
+                        imageDataArray: imageDataArray,
+                        systemPrompt: imageCodeSessionPrompt,
+                        conversationID: conversationID
+                    )
+                    #else
+                    await selectedModelClient.setOutput(to: ClaudeAgentError.unsupportedPlatform.errorDescription ?? "")
+                    working = false
+                    return
+                    #endif
 
                 case .gemini:
                     guard let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !key.isEmpty else {
@@ -1133,6 +1197,23 @@ class Bot: LLM {
                         history: history,
                         imageDataArray: imageDataArray,
                         systemPrompt: macCodeSessionPrompt
+                    )
+
+                case .claudeAgent:
+                    guard ClaudeCodeCLI.isAvailable else {
+                        await selectedModelClient.setOutput(to: ClaudeAgentError.helperNotInstalled.errorDescription ?? "Claude Agent isn't set up.")
+                        working = false
+                        return
+                    }
+                    lastUsedProvider = .claudeAgent
+                    lastUsedModel = selectedClaudeAgentModel
+                    response = try await selectedModelClient.makeClaudeAgentRequestStreaming(
+                        prompt: input,
+                        model: selectedClaudeAgentModel,
+                        history: history,
+                        imageDataArray: imageDataArray,
+                        systemPrompt: macCodeSessionPrompt,
+                        conversationID: conversationID
                     )
 
                 case .gemini:
@@ -1415,6 +1496,8 @@ class Bot: LLM {
             message += " with Grok"
         case .anthropic:
             message += " with Anthropic"
+        case .claudeAgent:
+            message += " with Claude Agent"
         case .gemini:
             message += " with Gemini"
         case .ollama:

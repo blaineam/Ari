@@ -974,6 +974,9 @@ struct ChatView: View {
     @AppStorage("SelectedOpenAIModel") private var selectedOpenAIModel = "gpt-5.5"
     @AppStorage("SelectedGrokModel") private var selectedGrokModel = "grok-4.5"
     @AppStorage("SelectedAnthropicModel") private var selectedAnthropicModel = "claude-sonnet-5"
+    // CLI aliases rather than API ids — see CloudModelClient.claudeAgentModels.
+    @AppStorage("SelectedClaudeAgentModel") private var selectedClaudeAgentModel = "sonnet"
+    @AppStorage("AutoSelectClaudeAgent") private var autoSelectClaudeAgent = false
     @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = "gemini-3.5-flash"
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
     @AppStorage("SelectedBedrockModel") private var selectedBedrockModel = "anthropic.claude-sonnet-4-6-v1:0"
@@ -2139,6 +2142,13 @@ struct ChatView: View {
                         autoSelectAnthropic = false
                         selectedAnthropicModel = pendingCloudModel
                     }
+                case .claudeAgent:
+                    if pendingCloudModel == "auto" {
+                        autoSelectClaudeAgent = true
+                    } else {
+                        autoSelectClaudeAgent = false
+                        selectedClaudeAgentModel = pendingCloudModel
+                    }
                 case .gemini:
                     if pendingCloudModel == "auto" {
                         autoSelectGemini = true
@@ -3155,6 +3165,57 @@ struct ChatView: View {
                     }
                 }
             }
+
+            // Claude Agent — the user's own Claude Code CLI, billed to their
+            // Claude subscription. macOS only, and only once the helper is
+            // installed: an unconfigured entry here would just fail at send.
+            #if os(macOS)
+            if !FortressMode.shared.isEnabled, ModelProvider.claudeAgent.isSelectable {
+                Menu {
+                    Button(action: {
+                        if currentConversationHasQueue() {
+                            showingQueueRunningWarning = true
+                        } else {
+                            autoSelectClaudeAgent = true
+                            selectedCloudProvider = .claudeAgent
+                            useSelectedModel = true
+                        }
+                    }) {
+                        HStack {
+                            Text("Auto-select (Optimal)")
+                            if useSelectedModel && selectedCloudProvider == .claudeAgent && autoSelectClaudeAgent {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+
+                    Divider()
+
+                    ForEach(CloudModelClient.claudeAgentModels, id: \.self) { model in
+                        Button(action: {
+                            autoSelectClaudeAgent = false
+                            switchToModel(provider: .claudeAgent, model: model)
+                        }) {
+                            HStack {
+                                Text(ModelSelectionHelper.getDisplayName(for: model, provider: .claudeAgent))
+                                if useSelectedModel && selectedCloudProvider == .claudeAgent && !autoSelectClaudeAgent && selectedClaudeAgentModel == model {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Label("Claude Agent", systemImage: "terminal.fill")
+                        if useSelectedModel && selectedCloudProvider == .claudeAgent {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
+                }
+            }
+            #endif
 
             // Gemini Models - only show if API key is configured and not blocked by Fortress mode
             if !FortressMode.shared.isEnabled, let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey), !apiKey.isEmpty {
@@ -7493,6 +7554,8 @@ struct ChatView: View {
             return ModelSelectionHelper.grokVisionChatModels.contains(selectedGrokModel)
         case .anthropic:
             return true // All Claude 3 and 4 models support vision
+        case .claudeAgent:
+            return true // Same Claude models, reached through the CLI
         case .gemini:
             return true // All Gemini 2.x models support vision
         case .ollama:
@@ -7620,6 +7683,8 @@ struct ChatView: View {
                 return (.grok, selectedGrokModel)
             case .anthropic:
                 return (.anthropic, selectedAnthropicModel)
+            case .claudeAgent:
+                return (.claudeAgent, selectedClaudeAgentModel)
             case .gemini:
                 return (.gemini, selectedGeminiModel)
             case .ollama:
@@ -10638,6 +10703,8 @@ struct ChatView: View {
             return "Grok \(model)"
         case .anthropic:
             return "Claude \(model)"
+        case .claudeAgent:
+            return "Claude Agent \(model)"
         case .gemini:
             return "Gemini \(model)"
         case .ollama:
@@ -10726,6 +10793,8 @@ struct ChatView: View {
             selectedGrokModel = model
         case .anthropic:
             selectedAnthropicModel = model
+        case .claudeAgent:
+            selectedClaudeAgentModel = model
         case .gemini:
             selectedGeminiModel = model
         case .ollama:
@@ -10904,6 +10973,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedGrokModel
                 case .anthropic:
                     targetConversation.selectedModel = self.selectedAnthropicModel
+                case .claudeAgent:
+                    targetConversation.selectedModel = self.selectedClaudeAgentModel
                 case .gemini:
                     targetConversation.selectedModel = self.selectedGeminiModel
                 case .ollama:
@@ -11162,6 +11233,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedGrokModel
                 case .anthropic:
                     targetConversation.selectedModel = self.selectedAnthropicModel
+                case .claudeAgent:
+                    targetConversation.selectedModel = self.selectedClaudeAgentModel
                 case .gemini:
                     targetConversation.selectedModel = self.selectedGeminiModel
                 case .ollama:
@@ -11336,6 +11409,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedGrokModel
                 case .anthropic:
                     targetConversation.selectedModel = self.selectedAnthropicModel
+                case .claudeAgent:
+                    targetConversation.selectedModel = self.selectedClaudeAgentModel
                 case .gemini:
                     targetConversation.selectedModel = self.selectedGeminiModel
                 case .ollama:
@@ -11831,6 +11906,7 @@ struct ChatView: View {
         case .openai: currentConv.selectedModel = selectedOpenAIModel
         case .grok: currentConv.selectedModel = selectedGrokModel
         case .anthropic: currentConv.selectedModel = selectedAnthropicModel
+        case .claudeAgent: currentConv.selectedModel = selectedClaudeAgentModel
         case .gemini: currentConv.selectedModel = selectedGeminiModel
         case .ollama: currentConv.selectedModel = selectedOllamaModel
         case .drawThings: currentConv.selectedModel = selectedDrawThingsModel
@@ -12140,6 +12216,8 @@ struct ChatView: View {
                         currentConversation.selectedModel = self.selectedGrokModel
                     case .anthropic:
                         currentConversation.selectedModel = self.selectedAnthropicModel
+                    case .claudeAgent:
+                        currentConversation.selectedModel = self.selectedClaudeAgentModel
                     case .gemini:
                         currentConversation.selectedModel = self.selectedGeminiModel
                     case .ollama:
@@ -12483,6 +12561,8 @@ struct ChatView: View {
                         currentConversation.lastUsedModel = selectedGrokModel
                     case .anthropic:
                         currentConversation.lastUsedModel = selectedAnthropicModel
+                    case .claudeAgent:
+                        currentConversation.lastUsedModel = selectedClaudeAgentModel
                     case .gemini:
                         currentConversation.lastUsedModel = selectedGeminiModel
                     case .ollama:
@@ -14117,6 +14197,7 @@ struct ChatView: View {
             case .openai: selectedOpenAIModel
             case .grok: selectedGrokModel
             case .anthropic: selectedAnthropicModel
+            case .claudeAgent: selectedClaudeAgentModel
             case .gemini: selectedGeminiModel
             case .ollama: selectedOllamaModel
             case .drawThings: selectedDrawThingsModel
@@ -14142,6 +14223,8 @@ struct ChatView: View {
                 shouldUseAutoSelect = autoSelectGrok
             case .anthropic:
                 shouldUseAutoSelect = autoSelectAnthropic
+            case .claudeAgent:
+                shouldUseAutoSelect = autoSelectClaudeAgent
             case .gemini:
                 shouldUseAutoSelect = autoSelectGemini
             default:
@@ -14172,6 +14255,12 @@ struct ChatView: View {
                 return "Anthropic: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .anthropic)))"
             }
             return "Anthropic: \(ModelSelectionHelper.getDisplayName(for: model, provider: .anthropic))"
+        case .claudeAgent:
+            if shouldUseAutoSelect {
+                let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .claudeAgent)
+                return "Claude Agent: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .claudeAgent)))"
+            }
+            return "Claude Agent: \(ModelSelectionHelper.getDisplayName(for: model, provider: .claudeAgent))"
         case .gemini:
             if shouldUseAutoSelect {
                 let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .gemini)
@@ -14226,6 +14315,8 @@ struct ChatView: View {
             return "bolt.fill"
         case .anthropic:
             return "brain.head.profile"
+        case .claudeAgent:
+            return "terminal.fill"
         case .gemini:
             return "sparkles"
         case .ollama:
@@ -14268,6 +14359,8 @@ struct ChatView: View {
             return .purple
         case .anthropic:
             return .orange
+        case .claudeAgent:
+            return .teal
         case .gemini:
             return .blue
         case .ollama:

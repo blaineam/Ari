@@ -9,6 +9,9 @@ enum ModelProvider: String, CaseIterable, Codable {
     case appleIntelligence = "Apple Intelligence"
     case openai = "OpenAI"
     case anthropic = "Anthropic"
+    /// Chat run through the user's own Claude Code CLI, billed to their Claude
+    /// subscription instead of an API key. macOS only — see ClaudeCodeCLI.
+    case claudeAgent = "Claude Agent"
     case grok = "Grok"
     case gemini = "Gemini"
     case ollama = "Ollama"
@@ -24,6 +27,21 @@ enum ModelProvider: String, CaseIterable, Codable {
             return true
         case .openai, .anthropic, .grok, .gemini:
             return false
+        case .claudeAgent:
+            // The CLI is local, but the inference is not: turns still reach
+            // Anthropic. Who pays for them doesn't change where they go.
+            return false
+        }
+    }
+
+    /// Providers that depend on something outside Ari and should disappear from
+    /// pickers when it isn't there, rather than failing at send time.
+    var isSelectable: Bool {
+        switch self {
+        case .claudeAgent:
+            return ClaudeCodeCLI.isAvailable
+        default:
+            return true
         }
     }
 }

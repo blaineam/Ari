@@ -1310,6 +1310,7 @@ struct APISettingsViewMacOS: View {
                     openAISection
                     grokSection
                     anthropicSection
+                    claudeAgentSection
                     geminiSection
                     bedrockSection
                     ollamaSection
@@ -1953,6 +1954,29 @@ struct APISettingsViewMacOS: View {
     @State private var showPassphraseManagement = false
 
     // MARK: - Local Inference API Section
+    // MARK: - Claude Agent Section
+    private var claudeAgentSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "terminal.fill")
+                    .foregroundColor(.teal)
+                    .font(.title3)
+                Text("Claude Agent")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Text("Runs chat through Claude Code, the command line tool, so an existing Claude subscription pays for turns instead of a metered API key. Needs Claude Code installed and signed in on this Mac — Ari won't install it for you.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            ClaudeAgentSettingsSection()
+        }
+        .padding()
+        .background(Color.gray.opacity(0.1))
+        .cornerRadius(10)
+    }
+
     private var localInferenceAPISection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {

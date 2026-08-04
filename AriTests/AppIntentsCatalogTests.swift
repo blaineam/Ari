@@ -44,6 +44,7 @@ struct MockModelCatalogDataSource: ModelCatalogDataSource {
         case .ollama: return configuredOllamaModel
         case .bedrock: return "anthropic.claude-sonnet-4-6-v1:0"
         case .drawThings: return selectedDrawThingsModel
+        case .claudeAgent: return "sonnet"
         }
     }
 }

@@ -88,6 +88,10 @@ final class LocalRunScheduler: ObservableObject {
         switch provider {
         case .local, .ollama, .drawThings:
             return true
+        case .claudeAgent:
+            // Every turn is a subprocess, and two turns resuming the same CLI
+            // session concurrently would fight over its transcript. Queue them.
+            return true
         case .openai, .anthropic, .grok, .gemini, .bedrock, .appleIntelligence:
             return false
         }

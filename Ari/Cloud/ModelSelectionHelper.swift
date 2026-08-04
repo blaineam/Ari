@@ -226,6 +226,17 @@ struct ModelSelectionHelper {
                 return "claude-sonnet-5"
             }
 
+        case .claudeAgent:
+            // Aliases, not model ids — the CLI resolves each to whatever the
+            // subscription entitles, so this tier logic survives model releases.
+            if (analysis.isReasoning || analysis.isResearch) && isComplex {
+                return "opus"
+            } else if analysis.isQuick || wordCount < 30 {
+                return "haiku"
+            } else {
+                return "sonnet"
+            }
+
         case .gemini:
             // Gemini 3.1 Pro Preview is the most capable for complex reasoning and research
             if (analysis.isReasoning || analysis.isResearch) && isComplex {
@@ -310,6 +321,15 @@ struct ModelSelectionHelper {
             case "veo-3.1-generate-preview": return "Veo 3.1 (Video)"
             case "veo-3.1-fast-generate-preview": return "Veo 3.1 Fast (Video)"
             case "veo-3.1-lite-generate-preview": return "Veo 3.1 Lite (Video)"
+            default: return model
+            }
+
+        case .claudeAgent:
+            switch model {
+            case "opus": return "Claude Opus (subscription)"
+            case "sonnet": return "Claude Sonnet (subscription)"
+            case "haiku": return "Claude Haiku (subscription)"
+            case "fable": return "Claude Fable (subscription)"
             default: return model
             }
 

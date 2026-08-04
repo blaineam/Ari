@@ -165,6 +165,7 @@ enum ModelDisplayName {
         case .bedrock: return BedrockModelInfo.displayName(for: modelID)
         case .appleIntelligence: return "Apple Intelligence"
         case .drawThings: return "Draw Things (\(modelID))"
+        case .claudeAgent: return "Claude Agent (\(modelID))"
         case .local, .ollama: return modelID
         }
     }
@@ -270,6 +271,8 @@ struct LiveModelCatalogDataSource: ModelCatalogDataSource {
             return defaults.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-6-v1:0"
         case .drawThings:
             return selectedDrawThingsModel
+        case .claudeAgent:
+            return defaults.string(forKey: "SelectedClaudeAgentModel") ?? "sonnet"
         }
     }
 }
@@ -723,6 +726,23 @@ enum IntentModelRouter {
                 imageDataArray: imageDataArray,
                 maxTokens: maxTokens
             )
+
+        case .claudeAgent:
+            #if os(macOS)
+            guard ClaudeCodeCLI.isAvailable else {
+                throw AriIntentError.message(ClaudeAgentError.helperNotInstalled.errorDescription ?? "Claude Agent isn't set up.")
+            }
+            // No conversationID here: Shortcuts turns are one-offs, so they get
+            // a throwaway CLI session with the history carried in the prompt.
+            return try await client.makeClaudeAgentRequestStreaming(
+                prompt: prompt,
+                model: model.modelID,
+                history: history,
+                imageDataArray: imageDataArray
+            )
+            #else
+            throw AriIntentError.message(ClaudeAgentError.unsupportedPlatform.errorDescription ?? "")
+            #endif
 
         case .grok:
             guard let apiKey = GrokCredentialResolver.bearerTokenSync(), !apiKey.isEmpty else {
@@ -1254,7 +1274,7 @@ struct AskAri: AppIntent {
                 return make(.local, name)
             case .bedrock:
                 return make(.bedrock, UserDefaults.standard.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-6-v1:0")
-            case .gemini, .drawThings:
+            case .gemini, .drawThings, .claudeAgent:
                 return nil // never reachable from AIProviderEnum
             }
         }

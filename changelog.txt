@@ -4,6 +4,20 @@ Ari Changelog
 5.9.0
 --------------------
 Remote dispatch streams. The words now travel as fast as the numbers beside them.
+* CLAUDE AGENT PROVIDER (Mac): chat can now run through Claude Code, the command
+  line tool, so an existing Claude subscription pays for turns instead of a
+  metered API key. Ari never sees your Claude credentials — the CLI keeps its own
+  login, and any ANTHROPIC_API_KEY in the environment is unset before it starts,
+  because a stray key would silently bill the API instead of the subscription.
+  Optional and off until you set it up: the provider stays hidden from the model
+  picker unless the helper is installed, and Ari will not install Claude Code for
+  you. macOS only — iOS has no way to run a local process.
+  Pure chat, not an agent: it runs with no tools, no MCP servers and no access to
+  your own CLAUDE.md, hooks or settings. Follow-ups resume the same CLI session
+  rather than re-uploading the transcript, and Stop interrupts the running turn
+  over its own input stream. Set up in Settings → API → Claude Agent (one-time
+  Application Scripts permission, the same mechanism Code Session's shell helper
+  already uses to run outside the App Sandbox).
 * LIVE ASSISTANT TEXT: the executing device publishes the reply as it is
   generated (AssistantStreamSync — cumulative snapshot, sequence-numbered,
   throttled to ~450ms) instead of only writing it to an iCloud Drive file. Before
