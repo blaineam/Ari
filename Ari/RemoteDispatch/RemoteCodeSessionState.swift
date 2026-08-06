@@ -92,11 +92,13 @@ class RemoteCodeSessionMonitor: ObservableObject {
         lastSessionStartTokens = 0
         print("📡 [RemoteCodeSession] Started monitoring conversation \(conversationID)")
 
-        // Poll immediately, then every 3 seconds (CloudKit push accelerates when available)
-        pollSyncFile()
+        // Poll immediately, then every 3 seconds (CloudKit push accelerates when available).
+        // The immediate poll is a Task now: pollSyncFile reads iCloud off the
+        // main actor, so it can no longer be called synchronously from here.
+        Task { @MainActor [weak self] in await self?.pollSyncFile() }
         pollingTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.pollSyncFile()
+                await self?.pollSyncFile()
             }
         }
     }
@@ -166,14 +168,15 @@ class RemoteCodeSessionMonitor: ObservableObject {
         processPayload(payload)
     }
 
-    func pollSyncFile() {
-        guard let conversationID = monitoredConversationID else { return }
-
+    /// Reads the sync file for a conversation. `nonisolated` because
+    /// `resourceValues`, `startDownloadingUbiquitousItem` and `Data(contentsOf:)`
+    /// are all synchronous FileProvider XPC against iCloud — on the main actor,
+    /// on a 3-second timer, that is a UI stall waiting to happen.
+    nonisolated private static func readSyncData(for conversationID: UUID) -> Data? {
         let cloudURL = Storage.getCloudURL()
         let syncDir = cloudURL.appendingPathComponent("ConversationSync")
         let fileURL = syncDir.appendingPathComponent("CodeSessionSync_\(conversationID.uuidString).json")
 
-        // Trigger iCloud download if needed
         do {
             let rv = try fileURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
             if rv.isUbiquitousItem == true, rv.ubiquitousItemDownloadingStatus != .current {
@@ -182,9 +185,17 @@ class RemoteCodeSessionMonitor: ObservableObject {
         } catch {
             // Not an iCloud file or doesn't exist yet — fine
         }
+        return try? Data(contentsOf: fileURL)
+    }
 
-        // Read and decode
-        guard let data = try? Data(contentsOf: fileURL) else {
+    func pollSyncFile() async {
+        guard let conversationID = monitoredConversationID else { return }
+
+        let data = await Task.detached(priority: .utility) {
+            Self.readSyncData(for: conversationID)
+        }.value
+
+        guard let data else {
             // No sync file — check if session ended
             if activeSession != nil {
                 // Don't clear immediately — file might just not be synced yet

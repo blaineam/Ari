@@ -47,7 +47,7 @@ struct RemoteApprovalRequest: Codable {
 class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = RemoteApprovalManager()
 
-    private static let filePrefix = "ApprovalRequest_"
+    nonisolated private static let filePrefix = "ApprovalRequest_"
 
     @Published var pendingRequests: [RemoteApprovalRequest] = []
 
@@ -230,11 +230,18 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         await checkForPendingRequests()
     }
 
-    func checkForPendingRequests() async {
+    /// Scans the iCloud approval directory and decodes pending requests.
+    ///
+    /// `nonisolated` because every step here is blocking I/O against iCloud:
+    /// directory enumeration, `resourceValues`, `startDownloadingUbiquitousItem`
+    /// and `Data(contentsOf:)` all go through FileProvider, which is a
+    /// synchronous XPC round-trip. This runs on a 3-second timer, so on the
+    /// main actor it stalls the UI exactly like DispatchQueueProcessor did.
+    nonisolated private static func loadPendingRequests() -> [RemoteApprovalRequest] {
         let cloudURL = Storage.getCloudURL()
         let fm = FileManager.default
 
-        guard let contents = try? fm.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: nil) else { return }
+        guard let contents = try? fm.contentsOfDirectory(at: cloudURL, includingPropertiesForKeys: nil) else { return [] }
 
         let approvalFiles = contents.filter { $0.lastPathComponent.hasPrefix(Self.filePrefix) }
 
@@ -279,6 +286,14 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
             print("🔔 [RemoteApproval] Loaded request \(request.id) with \(request.toolCalls.count) tool call(s)")
             newRequests.append(request)
         }
+        return newRequests
+    }
+
+    func checkForPendingRequests() async {
+        // File scanning/decoding happens off the main actor — see above.
+        let newRequests = await Task.detached(priority: .utility) {
+            Self.loadPendingRequests()
+        }.value
 
         // Check for new requests we haven't notified about yet
         let existingIDs = Set(pendingRequests.map { $0.id })
