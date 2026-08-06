@@ -135,6 +135,24 @@ class DispatchQueueProcessor: ObservableObject {
     /// last-known state. An individual prompt that fails to decode (mid-sync
     /// partial write) is skipped rather than failing the whole read — with one
     /// file per prompt, one bad file no longer blinds us to all the others.
+    /// Async form of `loadQueueSafe` that keeps the blocking iCloud reads off the
+    /// main actor. Decryption stays main-actor because it reaches the keychain.
+    private func loadQueueOffMain() async -> [QueuedPrompt]? {
+        guard let directory = queueDirectory() else { return nil }
+
+        // Reads AND decryption both happen off the main actor. Decryption was
+        // the more expensive half: each prompt can cost a full AES-GCM pass per
+        // historical passphrase, and this runs every 3 seconds.
+        return await Task.detached(priority: .utility) { [self] () -> [QueuedPrompt]? in
+            guard let raw = Self.readQueueFiles(in: directory) else { return nil }
+            var prompts = raw.map { decryptIfNeeded($0) }
+            // Stable order so `queueItems` comparisons don't churn SwiftUI purely
+            // because the filesystem handed the directory back differently.
+            prompts.sort { ($0.batchIndex ?? 0, $0.createdAt) < ($1.batchIndex ?? 0, $1.createdAt) }
+            return prompts
+        }.value
+    }
+
     private func loadQueueSafe() -> [QueuedPrompt]? {
         guard let directory = queueDirectory() else { return nil }
 
@@ -184,6 +202,53 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     /// Trigger iCloud download if the file is a cloud-only stub
+    /// Reads the per-prompt queue files WITHOUT touching the main actor.
+    ///
+    /// These files live in iCloud, so `Data(contentsOf:)` blocks for as long as
+    /// the sync daemon needs to materialize each one — unbounded, and on a phone
+    /// that has never downloaded them, many seconds. `DispatchQueueProcessor` is
+    /// `@MainActor`, so doing this inline stalled scene updates and iOS killed
+    /// the app with 0x8BADF00D "scene-update watchdog transgression: exhausted
+    /// real (wall clock) time allowance of 10.00 seconds" — while burning only
+    /// 0.034s of app CPU, because it was parked in `read`, not computing.
+    /// Decoding stays here too; only the (main-actor) decryption hops back.
+    nonisolated static func readQueueFiles(in directory: URL) -> [QueuedPrompt]? {
+        Self.ensureDownloadedNonisolated(directory)
+
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: [.ubiquitousItemDownloadingStatusKey],
+                options: .skipsHiddenFiles
+            )
+        } catch {
+            return nil
+        }
+
+        let decoder = JSONDecoder()
+        var prompts: [QueuedPrompt] = []
+        for file in files where file.pathExtension == "json" {
+            Self.ensureDownloadedNonisolated(file)
+            guard let data = try? Data(contentsOf: file), !data.isEmpty else { continue }
+            guard let prompt = try? decoder.decode(QueuedPrompt.self, from: data) else { continue }
+            prompts.append(prompt)
+        }
+        return prompts
+    }
+
+    nonisolated static func ensureDownloadedNonisolated(_ url: URL) {
+        do {
+            let resourceValues = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
+            if resourceValues.isUbiquitousItem == true,
+               resourceValues.ubiquitousItemDownloadingStatus != .current {
+                try FileManager.default.startDownloadingUbiquitousItem(at: url)
+            }
+        } catch {
+            // Not an iCloud file or already downloaded — fine
+        }
+    }
+
     private func ensureDownloaded(_ url: URL) {
         do {
             let resourceValues = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
@@ -353,8 +418,13 @@ class DispatchQueueProcessor: ObservableObject {
         return encrypted
     }
 
-    /// Decrypt sensitive fields of a QueuedPrompt if it was encrypted
-    private func decryptIfNeeded(_ prompt: QueuedPrompt) -> QueuedPrompt {
+    /// Decrypt sensitive fields of a QueuedPrompt if it was encrypted.
+    ///
+    /// `nonisolated` on purpose: `EncryptionManager` is a plain singleton with no
+    /// actor isolation, and every call here can walk the passphrase history —
+    /// a full AES-GCM pass per historical key. Running that on the main actor for
+    /// each queued prompt, on a 3-second timer, freezes the UI in visible bursts.
+    nonisolated private func decryptIfNeeded(_ prompt: QueuedPrompt) -> QueuedPrompt {
         guard prompt.isEncrypted else { return prompt }
         var decrypted = prompt
         // Decrypt prompt text
@@ -598,8 +668,11 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     func checkForWork() async {
-        // Use loadQueueSafe to avoid clearing state on iCloud sync failures
-        guard let queue = loadQueueSafe() else {
+        // Use loadQueueSafe to avoid clearing state on iCloud sync failures.
+        // The file reads happen OFF the main actor — see readQueueFiles — because
+        // this runs on a 3-second timer and a single un-materialized iCloud file
+        // is enough to park the main thread past the 10s scene-update watchdog.
+        guard let queue = await loadQueueOffMain() else {
             // File read failed (iCloud sync in progress) — keep last-known queueItems
             return
         }

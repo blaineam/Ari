@@ -43,18 +43,63 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         aiResponseComplete = complete
     }
 
-    func speak(_ text: String, completion: (() -> Void)? = nil) {
-        guard !text.isEmpty else { return }
-        completionHandler = completion
-        isSpeaking = true
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice.speechVoices().filter {
+    // MARK: - Voice selection (cached)
+
+    /// `AVSpeechSynthesisVoice.speechVoices()` is not a cheap accessor: on iOS 27
+    /// it goes through TextToSpeech/AXCoreUtilities, which does its own
+    /// `DispatchSemaphore.wait` internally (`axUnsafeForcedSync`). Calling it on
+    /// every `speak()` blocked the main thread for ~2.5s each time a bot response
+    /// finished — caught on device as:
+    ///     semaphore_wait_trap → axUnsafeForcedSync → TextToSpeech
+    ///       → SpeechManager.speak → ChatView.resetStateAfterBotFinishes
+    /// The installed voice set does not change while the app runs, so resolve it
+    /// once and reuse. `warmVoiceCache()` does the first resolve off the main
+    /// thread so even the first utterance doesn't pay for it.
+    nonisolated private static let voiceLock = NSLock()
+    nonisolated(unsafe) private static var cachedVoice: AVSpeechSynthesisVoice?
+    nonisolated(unsafe) private static var voiceResolved = false
+
+    nonisolated private static func resolveVoice() -> AVSpeechSynthesisVoice? {
+        AVSpeechSynthesisVoice.speechVoices().filter {
             $0.language.contains("en")
         }.sorted { lhs, rhs in
             lhs.language.count < rhs.language.count
         }.sorted { lhs, rhs in
             lhs.quality.rawValue > rhs.quality.rawValue
         }.first ?? AVSpeechSynthesisVoice(language: UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first)
+    }
+
+    nonisolated static func preferredVoice() -> AVSpeechSynthesisVoice? {
+        voiceLock.lock()
+        if voiceResolved {
+            let voice = cachedVoice
+            voiceLock.unlock()
+            return voice
+        }
+        voiceLock.unlock()
+
+        // Cold — resolve inline this once rather than speak with no voice.
+        let voice = resolveVoice()
+        voiceLock.lock()
+        cachedVoice = voice
+        voiceResolved = true
+        voiceLock.unlock()
+        return voice
+    }
+
+    /// Resolve the voice ahead of first use, off the main thread.
+    nonisolated static func warmVoiceCache() {
+        DispatchQueue.global(qos: .utility).async {
+            _ = preferredVoice()
+        }
+    }
+
+    func speak(_ text: String, completion: (() -> Void)? = nil) {
+        guard !text.isEmpty else { return }
+        completionHandler = completion
+        isSpeaking = true
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = Self.preferredVoice()
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.25)
         synthesizer.speak(utterance)
     }

@@ -227,6 +227,25 @@ struct AriApp: App {
     #endif
 
     init() {
+        #if DEBUG
+        // Build marker: proves which binary is actually running on the device,
+        // and arms the main-thread stall reporter so UI freezes name themselves.
+        let shortVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let bundleVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        // Executable mtime is the only reliable "which binary is this" signal —
+        // version/build strings are identical across local rebuilds.
+        let builtAt = (try? Bundle.main.executableURL
+            .flatMap { try FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date })
+            .flatMap { $0 }
+        let stamp = builtAt.map { ISO8601DateFormatter().string(from: $0) } ?? "unknown"
+        print("🏷️ [Build] \(shortVersion) (\(bundleVersion)) executable built \(stamp)")
+        MainThreadStallDetector.shared.start()
+        #endif
+
+        // Resolve the speech voice off the main thread now, so the first spoken
+        // reply doesn't pay for AVSpeechSynthesisVoice.speechVoices().
+        SpeechManager.warmVoiceCache()
+
         // MLX crash sentinel — if the previous run trapped inside the MLX
         // C++ backend (uncatchable from Swift), this flips a sticky flag
         // that makes future inference calls return a Swift error instead

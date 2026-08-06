@@ -87,7 +87,7 @@ class AriHelpersRegistry: ObservableObject {
     // MARK: - Per-Device File I/O
 
     /// Directory where heartbeat files are stored
-    private func heartbeatDirectory() -> URL? {
+    nonisolated private func heartbeatDirectory() -> URL? {
         guard let containerURL = iCloudManager.shared.getICloudContainerURL() else {
             return nil
         }
@@ -105,7 +105,7 @@ class AriHelpersRegistry: ObservableObject {
     }
 
     /// Read a single device's heartbeat file
-    private func loadDeviceInfo(from url: URL) -> DeviceInfo? {
+    nonisolated private func loadDeviceInfo(from url: URL) -> DeviceInfo? {
         ensureDownloaded(url)
         do {
             let data = try Data(contentsOf: url)
@@ -116,7 +116,12 @@ class AriHelpersRegistry: ObservableObject {
     }
 
     /// Read all device heartbeat files from the directory
-    private func loadAllDevices() -> [DeviceInfo] {
+    /// `nonisolated` because every call here reaches iCloud: `ensureDownloaded`
+    /// and the per-file reads go through FileProvider, which is a SYNCHRONOUS XPC
+    /// round-trip. On `@MainActor` that parked the UI — caught on device as
+    /// xpc_connection_send_message_with_reply_sync → FileProvider →
+    /// AriHelpersRegistry.loadAllDevices, blocking 1.25s.
+    nonisolated private func loadAllDevices() -> [DeviceInfo] {
         guard let dir = heartbeatDirectory() else { return [] }
 
         // Trigger download of the directory contents
@@ -145,7 +150,7 @@ class AriHelpersRegistry: ObservableObject {
     }
 
     /// Trigger iCloud download if the file/directory is a cloud-only stub
-    private func ensureDownloaded(_ url: URL) {
+    nonisolated private func ensureDownloaded(_ url: URL) {
         do {
             let resourceValues = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey, .isUbiquitousItemKey])
             if resourceValues.isUbiquitousItem == true {
@@ -228,7 +233,10 @@ class AriHelpersRegistry: ObservableObject {
     // MARK: - Refresh
 
     func refreshRegistry() async {
-        let allDevices = loadAllDevices()
+        // Off the main actor — see loadAllDevices.
+        let allDevices = await Task.detached(priority: .utility) { [self] in
+            loadAllDevices()
+        }.value
 
         // Filter: exclude current device, exclude stale devices (offline > 5 minutes)
         let currentID = DeviceIdentification.deviceID

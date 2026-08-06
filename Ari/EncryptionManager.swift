@@ -50,17 +50,39 @@ class EncryptionManager {
 
     /// Decrypts data using AES-256-GCM (tries current passphrase and history)
     func decrypt(_ data: Data) throws -> Data {
-        // Try decrypting with passphrase history for automatic migration
-        if let (decryptedData, _) = PassphraseManager.shared.decryptWithHistory(data: data) {
-            return decryptedData
+        try decryptReportingLegacy(data).data
+    }
+
+    /// Decrypts, and reports whether a *historical* passphrase was needed.
+    ///
+    /// Callers that own the file the ciphertext came from should re-encrypt and
+    /// rewrite it when `usedLegacyKey` is true. Without that, every launch pays
+    /// the full cost again: `decryptWithHistory` tries the current key, fails,
+    /// then runs AES-GCM over the entire payload once per historical key until
+    /// one opens it. Across a few hundred restored conversations — some of them
+    /// approaching a megabyte — that is enough sustained work to trip the iOS
+    /// launch watchdog, which is exactly how 5.9.0 (602) died on device while
+    /// surviving on macOS (no watchdog) and in a fresh simulator (no such data).
+    func decryptReportingLegacy(_ data: Data) throws -> (data: Data, usedLegacyKey: Bool) {
+        // Current key first — the overwhelmingly common case, and the one we
+        // want to stay on the fast path.
+        let currentKey = getOrCreateEncryptionKeySync()
+        if let sealedBox = try? AES.GCM.SealedBox(combined: data),
+           let decrypted = try? AES.GCM.open(sealedBox, using: currentKey) {
+            return (decrypted, false)
         }
 
-        // Fallback to current key only
-        let key = getOrCreateEncryptionKeySync()
-        let sealedBox = try AES.GCM.SealedBox(combined: data)
-        let decrypted = try AES.GCM.open(sealedBox, using: key)
+        // Try decrypting with passphrase history for automatic migration
+        if let (decryptedData, usedKey) = PassphraseManager.shared.decryptWithHistory(data: data) {
+            return (decryptedData, usedKey != currentKey)
+        }
 
-        return decrypted
+        // Neither the current key nor any historical one opened it. Re-run the
+        // current-key path without `try?` so the caller gets the real CryptoKit
+        // error rather than a generic failure.
+        let sealedBox = try AES.GCM.SealedBox(combined: data)
+        let decrypted = try AES.GCM.open(sealedBox, using: currentKey)
+        return (decrypted, false)
     }
 
     /// Encrypts a string

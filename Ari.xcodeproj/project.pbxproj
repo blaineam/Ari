@@ -62,6 +62,8 @@
 		0D85A67D2EA03671004AD636 /* ExportFolderPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D85A67C2EA03671004AD636 /* ExportFolderPicker.swift */; };
 		0D94C8662E5E25E30029A9C6 /* ImageViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8612E5E25E30029A9C6 /* ImageViews.swift */; };
 		0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8622E5E25E30029A9C6 /* ModelClients.swift */; };
+		CC0000010000000BSTALL2 /* MainThreadStallDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */; };
+		CC0000010000000CSTALL3 /* MainThreadStallDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */; };
 		CC00000100000008CLAUDE8 /* ClaudeAgentSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000100000007CLAUDE7 /* ClaudeAgentSettingsView.swift */; };
 		CC00000100000009CLAUDE9 /* ClaudeAgentSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000100000007CLAUDE7 /* ClaudeAgentSettingsView.swift */; };
 		CC00000100000005CLAUDE5 /* ClaudeAgentClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000100000004CLAUDE4 /* ClaudeAgentClient.swift */; };
@@ -428,6 +430,7 @@
 		0D94C8602E5E25E30029A9C6 /* Bot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bot.swift; sourceTree = "<group>"; };
 		0D94C8612E5E25E30029A9C6 /* ImageViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageViews.swift; sourceTree = "<group>"; };
 		0D94C8622E5E25E30029A9C6 /* ModelClients.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelClients.swift; sourceTree = "<group>"; };
+		CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainThreadStallDetector.swift; sourceTree = "<group>"; };
 		CC00000100000007CLAUDE7 /* ClaudeAgentSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeAgentSettingsView.swift; sourceTree = "<group>"; };
 		CC00000100000004CLAUDE4 /* ClaudeAgentClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeAgentClient.swift; sourceTree = "<group>"; };
 		CC00000100000001CLAUDE1 /* ClaudeCodeCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeCLI.swift; sourceTree = "<group>"; };
@@ -728,6 +731,7 @@
 				0D94C86E2E5E8FBC0029A9C6 /* ModelSelectionHelper.swift */,
 				0D94C85E2E5E25E30029A9C6 /* APISettingsView.swift */,
 				0D94C8622E5E25E30029A9C6 /* ModelClients.swift */,
+				CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */,
 				CC00000100000007CLAUDE7 /* ClaudeAgentSettingsView.swift */,
 				CC00000100000004CLAUDE4 /* ClaudeAgentClient.swift */,
 				CC00000100000001CLAUDE1 /* ClaudeCodeCLI.swift */,
@@ -1237,6 +1241,7 @@
 				0D9BDEBD2D583572008DB7C4 /* SplashCodeSyntaxHighlighter.swift in Sources */,
 				0D9BDEBF2D58357F008DB7C4 /* TextOutputFormat.swift in Sources */,
 				0D94C8672E5E25E30029A9C6 /* ModelClients.swift in Sources */,
+				CC0000010000000BSTALL2 /* MainThreadStallDetector.swift in Sources */,
 				CC00000100000008CLAUDE8 /* ClaudeAgentSettingsView.swift in Sources */,
 				CC00000100000005CLAUDE5 /* ClaudeAgentClient.swift in Sources */,
 				CC00000100000002CLAUDE2 /* ClaudeCodeCLI.swift in Sources */,
@@ -1364,6 +1369,7 @@
 				0DFFAA182FD006BE00286A0D /* SplashCodeSyntaxHighlighter.swift in Sources */,
 				0DFFAA192FD006BE00286A0D /* TextOutputFormat.swift in Sources */,
 				0DFFAA1A2FD006BE00286A0D /* ModelClients.swift in Sources */,
+				CC0000010000000CSTALL3 /* MainThreadStallDetector.swift in Sources */,
 				CC00000100000009CLAUDE9 /* ClaudeAgentSettingsView.swift in Sources */,
 				CC00000100000006CLAUDE6 /* ClaudeAgentClient.swift in Sources */,
 				CC00000100000003CLAUDE3 /* ClaudeCodeCLI.swift in Sources */,

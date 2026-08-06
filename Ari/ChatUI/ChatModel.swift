@@ -757,8 +757,19 @@ class ChatModel: ObservableObject {
             do {
                 let convo: Conversation
                 if entry.isPrivate {
-                    let decrypted = try EncryptionManager.shared.decrypt(fileData)
+                    let (decrypted, usedLegacyKey) = try EncryptionManager.shared.decryptReportingLegacy(fileData)
                     convo = try fileDecoder.decode(Conversation.self, from: decrypted)
+                    // UPGRADE-ON-READ: this file was written under an older
+                    // passphrase, so opening it cost a full AES-GCM pass per
+                    // historical key. Rewrite it with the current key now and
+                    // every later launch takes the first-try fast path. Purely
+                    // an optimization — a failed rewrite leaves the original
+                    // intact and the conversation still loaded above.
+                    if usedLegacyKey {
+                        if let reEncrypted = try? EncryptionManager.shared.encrypt(decrypted) {
+                            try? reEncrypted.write(to: fileURL, options: .atomic)
+                        }
+                    }
                 } else {
                     convo = try fileDecoder.decode(Conversation.self, from: fileData)
                 }

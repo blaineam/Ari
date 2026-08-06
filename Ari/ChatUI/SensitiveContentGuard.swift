@@ -78,8 +78,56 @@ final class SystemSensitiveImageAnalyzer: SensitiveImageAnalyzing {
     #if canImport(SensitiveContentAnalysis)
     private let analyzer = SCSensitivityAnalyzer()
 
+    /// Cached because reading it is not free: `SCSensitivityAnalyzer.analysisPolicy`
+    /// is a SYNCHRONOUS XPC round-trip to the SensitiveContentAnalysis service.
+    /// SwiftUI evaluates this from `ChatView.body` (via conversationSensitiveShield),
+    /// so every conversation switch parked the main thread on a semaphore —
+    /// measured at 2.7s to 9.78s on device, and 9.78s is a hair under the 10s
+    /// scene-update watchdog that SIGKILLs the app with 0x8BADF00D. macOS never
+    /// showed it because the sensitivecontentanalysis entitlement is omitted
+    /// there, so the policy reads as disabled without any IPC.
+    ///
+    /// The policy only changes when the user edits Screen Time / Communication
+    /// Safety settings, so a cached value is correct between foregrounds. Until
+    /// the first read completes we report `true` — the protective answer — so a
+    /// shield is never dropped just because the cache is cold.
+    private static let policyLock = NSLock()
+    private static var cachedPolicyActive: Bool?
+    private static var policyWarmInFlight = false
+
     var isAnalysisActive: Bool {
-        analyzer.analysisPolicy != .disabled
+        Self.policyLock.lock()
+        if let cached = Self.cachedPolicyActive {
+            Self.policyLock.unlock()
+            return cached
+        }
+        let alreadyWarming = Self.policyWarmInFlight
+        Self.policyWarmInFlight = true
+        Self.policyLock.unlock()
+
+        if !alreadyWarming { warmPolicyCache() }
+        return true
+    }
+
+    /// Reads the policy off the main thread and publishes it to the cache.
+    private func warmPolicyCache() {
+        let analyzer = self.analyzer
+        DispatchQueue.global(qos: .userInitiated).async {
+            let active = analyzer.analysisPolicy != .disabled
+            Self.policyLock.lock()
+            Self.cachedPolicyActive = active
+            Self.policyWarmInFlight = false
+            Self.policyLock.unlock()
+        }
+    }
+
+    /// Drop the cached policy so the next read re-queries. Call when the app
+    /// returns to the foreground, since the user may have changed the setting
+    /// in Settings while away.
+    static func invalidatePolicyCache() {
+        policyLock.lock()
+        cachedPolicyActive = nil
+        policyLock.unlock()
     }
 
     /// Max pixel dimension fed to SCA. Decoding a full-resolution CGImage

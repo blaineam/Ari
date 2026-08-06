@@ -46,13 +46,17 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-Run several conversations against the same local model at once. Ollama, Draw Things and on-device models now take turns fairly — each conversation gets one prompt per cycle instead of one chat holding the model for its entire batch, and a busy backend no longer refuses your prompt. New conversations join the rotation as soon as a turn opens, and the queue shows your place in line with an estimate that accounts for everyone else's turns.
+Chat can now run on your Claude subscription. On Mac, the new Claude Agent provider sends your messages through Claude Code, the command line tool, so an existing Claude subscription pays for replies instead of a metered API key. Ari never sees your Claude credentials, never installs anything for you, and the provider stays hidden until you set it up yourself.
 
-Draw Things is far more capable: live previews and per-step progress while an image renders, accurate ETAs, image-to-image and inpainting from an attached photo, video generation, LoRA and ControlNet support, and cancellation. Dispatch a prompt from one device and watch the preview stream in live from the Mac that's actually rendering it.
+Dispatch a prompt to another device and watch the answer arrive as it is written. Previously the token counts and tool names streamed in within moments while the reply itself sat frozen until the run finished; now the words keep pace with the numbers beside them. Private conversations stay encrypted end to end, and a locked device simply waits rather than showing you a fragment.
 
-Apple Intelligence can now use Ari's own tools — reading and writing files, searching, running commands and inspecting git — on device or through Private Cloud Compute.
+Run several conversations against the same local model at once. Ollama, Draw Things and on-device models now take turns fairly, so one chat can no longer hold the model for its entire batch, and a busy backend no longer refuses your prompt. New conversations join the rotation as soon as a turn opens, and the queue shows your place in line.
 
-Also: a fix for the beachball when opening a queue of private prompts, a repeat option straight from the send button that works with templates, and a correction to the template confirmation's permutation count.
+Draw Things is far more capable: live previews and per-step progress while an image renders, accurate estimates, image-to-image and inpainting from an attached photo, video generation, LoRA and ControlNet support, and cancellation.
+
+Apple Intelligence can now use Ari's own tools, reading and writing files, searching, running commands and inspecting git, on device or through Private Cloud Compute.
+
+Also: prompts dispatched between your devices no longer lose completions or cancels when two devices write at once, background delivery keeps working when your phone is in your pocket, and devices on the same Wi-Fi talk directly for near-instant replies.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
