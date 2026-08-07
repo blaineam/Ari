@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import MillerKit
 #if os(iOS)
 import UIKit
 #else
@@ -1034,6 +1035,9 @@ struct APISettingsViewiOS: View {
                     .foregroundColor(.secondary)
                     .padding(.vertical, 4)
                 }
+
+                SupportSection(app: .ari)
+                LoveThisAppSection(app: .ari)
             }
             .navigationTitle("API Settings")
             #if os(iOS)
