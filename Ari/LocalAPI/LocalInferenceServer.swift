@@ -47,6 +47,47 @@ final class LocalInferenceServer: ObservableObject {
 
     static let enabledDefaultsKey = "LocalAPI_Enabled"
     static let portDefaultsKey = "LocalAPI_Port"
+    /// Opt-in: also accept connections arriving over a Tailscale tailnet.
+    /// OFF by default — loopback-only remains the shipping posture.
+    static let allowTailnetDefaultsKey = "LocalAPI_AllowTailnet"
+
+    /// Is this peer allowed to talk to the local API?
+    ///
+    /// Loopback is always fine. A tailnet peer is fine only when the user opted
+    /// in. Everything else — the coffee-shop LAN, another device on home Wi-Fi —
+    /// is refused at accept time.
+    ///
+    /// Tailscale hands out 100.64.0.0/10 (CGNAT) for IPv4 and fd7a:115c:a1e0::/48
+    /// for IPv6. The /10 bound matters: 100.0.0.0-100.63.255.255 and
+    /// 100.128.0.0-100.255.255.255 are ordinary public space.
+    nonisolated static func isPermittedPeer(_ endpoint: NWEndpoint, allowTailnet: Bool) -> Bool {
+        guard case let .hostPort(host, _) = endpoint else {
+            // Unknown endpoint shape — refuse rather than guess.
+            return false
+        }
+        switch host {
+        case .ipv4(let addr):
+            let b = addr.rawValue
+            guard b.count == 4 else { return false }
+            if b[0] == 127 { return true }                       // loopback
+            guard allowTailnet else { return false }
+            return b[0] == 100 && (64...127).contains(b[1])      // CGNAT /10
+        case .ipv6(let addr):
+            if addr == .loopback { return true }
+            guard allowTailnet else { return false }
+            let b = addr.rawValue
+            guard b.count == 16 else { return false }
+            // fd7a:115c:a1e0::/48
+            return b[0] == 0xfd && b[1] == 0x7a && b[2] == 0x11 && b[3] == 0x5c
+                && b[4] == 0xa1 && b[5] == 0xe0
+        case .name(let name, _):
+            if name == "localhost" { return true }
+            guard allowTailnet else { return false }
+            return name.hasSuffix(".ts.net")
+        @unknown default:
+            return false
+        }
+    }
     static let tokenKeychainKey = "ari-local-api-token"
 
     static let defaultPort: UInt16 = 8765
@@ -129,11 +170,23 @@ final class LocalInferenceServer: ObservableObject {
         if let ip = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
             ip.version = .v4
         }
-        // Loopback only. Same posture as LocalHTTPServer: require the loopback
-        // interface and prohibit every interface that could carry off-device
-        // traffic, so this cannot be reached from the network.
-        params.requiredInterfaceType = .loopback
-        params.prohibitedInterfaceTypes = [.cellular, .wifi, .wiredEthernet, .other]
+        // Loopback only by default. Same posture as LocalHTTPServer: require the
+        // loopback interface and prohibit every interface that could carry
+        // off-device traffic, so this cannot be reached from the network.
+        //
+        // With LocalAPI_AllowTailnet on, the interface restriction is lifted so
+        // the Tailscale utun (which Network.framework reports as .other) can
+        // carry traffic. That alone would expose the endpoint to the whole LAN,
+        // so it is NOT the only control: every accepted connection is checked
+        // against isPermittedPeer below and dropped unless it came from loopback
+        // or a tailnet address. Bearer-token auth still applies on top.
+        let allowTailnet = UserDefaults.standard.bool(forKey: Self.allowTailnetDefaultsKey)
+        if allowTailnet {
+            params.prohibitedInterfaceTypes = [.cellular]
+        } else {
+            params.requiredInterfaceType = .loopback
+            params.prohibitedInterfaceTypes = [.cellular, .wifi, .wiredEthernet, .other]
+        }
         params.includePeerToPeer = false
         params.allowLocalEndpointReuse = true
 
@@ -162,6 +215,13 @@ final class LocalInferenceServer: ObservableObject {
 
         listener.newConnectionHandler = { [weak self] conn in
             guard let self else { conn.cancel(); return }
+            guard Self.isPermittedPeer(conn.endpoint, allowTailnet: allowTailnet) else {
+                // Not loopback, and not a tailnet address — refuse before a
+                // single byte is read, so an unauthorized peer never even gets
+                // to attempt token auth.
+                conn.cancel()
+                return
+            }
             conn.start(queue: self.queue)
             self.receive(on: conn, buffer: Data())
         }

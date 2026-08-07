@@ -112,6 +112,13 @@ enum EndpointValidator {
         if host == "localhost" || host.hasSuffix(".local") {
             return true
         }
+        // Tailscale MagicDNS. A tailnet is a private, authenticated overlay —
+        // reaching a self-hosted Ollama / Draw Things there is the same trust
+        // model as reaching it on the LAN, and MagicDNS names are stabler than
+        // the addresses behind them.
+        if host.hasSuffix(".ts.net") {
+            return true
+        }
         // IPv6 — URL.host typically returns the address without brackets,
         // but tolerate either form just in case.
         if host.contains(":") {
@@ -140,6 +147,11 @@ enum EndpointValidator {
             return false
         }
         if a == 127 { return true }                       // 127.0.0.0/8 loopback
+        // 100.64.0.0/10 — CGNAT, which is the range Tailscale assigns. Deliberately
+        // a /10 and NOT 100.0.0.0/8: 100.0.0.0-100.63.255.255 and
+        // 100.128.0.0-100.255.255.255 are ordinary public space, and allowing
+        // plaintext there would punch a hole straight through this guard.
+        if a == 100 && (64...127).contains(b) { return true }
         if a == 10 { return true }                        // 10.0.0.0/8 private
         if a == 172 && (16...31).contains(b) { return true } // 172.16.0.0/12 private
         if a == 192 && b == 168 { return true }           // 192.168.0.0/16 private
@@ -3259,6 +3271,19 @@ extension CloudModelClient {
         }
         if let strength = defaults.object(forKey: "DrawThings_Strength") as? Double {
             request.strength = Float(strength)
+        }
+        #if DEBUG
+        print("🖼️ [DrawThings] inputImage=\(inputImage?.count ?? -1) bytes, strength=\(request.strength)")
+        #endif
+        if defaults.object(forKey: "DrawThings_Strength") == nil, inputImage != nil {
+            // `strength` is how much of the input image to DISCARD, and it
+            // defaults to 1.0 — "ignore it entirely". With no explicit setting,
+            // an attached photo was faithfully encoded, sent, and then thrown
+            // away by the sampler, so image-to-image looked like a no-op.
+            // 0.7 keeps enough of the source to be recognisably the same image
+            // while leaving the prompt room to change it; it only applies when
+            // an image is actually attached, so pure text-to-image is unchanged.
+            request.strength = 0.7
         }
         if let lorasData = defaults.data(forKey: "DrawThings_LoRAs"),
            let loras = try? JSONDecoder().decode([DrawThingsLoRASelection].self, from: lorasData) {

@@ -748,6 +748,19 @@ struct ChatView: View {
     @State private var inputText: String = ""
     @State private var spokenText: String = ""
     @State private var spokenWordCount: Int = 0  // Track how many words we've already spoken
+    /// The response text most recently flushed to TTS in full.
+    ///
+    /// There are two completion handlers: the streaming path flushes any
+    /// remaining words and then resets `spokenWordCount` to 0, and
+    /// `resetStateAfterBotFinishes` runs its own flush afterwards. With the
+    /// counter already zeroed, its `dropFirst(spokenWordCount)` covered the
+    /// WHOLE response — so every reply was spoken sentence-by-sentence and then
+    /// read out again from the top. This records what has already been voiced so
+    /// the second flush knows there is nothing left to say.
+    @State private var lastFullySpokenResponse: String = ""
+    /// Everything voiced for the CURRENT response, used by speak() to refuse
+    /// text that has already been read aloud. Cleared when a new turn starts.
+    @State private var spokenAccumulated: String = ""
     @State private var waitingForTTSToFinish: Bool = false
     @State private var isTTSSpeaking: Bool = false
     @AppStorage("TTS") private var TTS: Bool = false
@@ -822,6 +835,16 @@ struct ChatView: View {
     @State private var pendingImageGenerationTargetModel = ""
     @State private var skipKeywordImageDetection = false  // Skip re-detection after user chose "Continue with Text"
     @State private var forceImageConfirmation = false  // Force confirmation dialog on retry with images
+
+    /// Remembers the image-vs-text answer per conversation so the dialog is not
+    /// re-asked for every prompt. Keyed by conversation and tagged with the model
+    /// the choice was made against — switching models is a real change of intent,
+    /// so that re-asks, but repeating a prompt to the same model does not.
+    struct ImageGenerationChoice: Equatable {
+        var model: String
+        var generateImage: Bool
+    }
+    @State private var rememberedImageChoice: [UUID: ImageGenerationChoice] = [:]
     @State private var hasShownPrivacyWarningThisSession = false
     @State private var hasUsedNonCloudModel = true  // Start as true to not show on first cloud use
     @State private var pendingPrivateConversationAuth: UUID? = nil  // Track if we need to re-authenticate for a private conversation
@@ -2231,7 +2254,8 @@ struct ChatView: View {
             showImageGenerationConfirm: $showImageGenerationConfirmDialog,
             imageGenerationTargetModel: pendingImageGenerationTargetModel,
             onContinueWithText: handleImageGenerationDialogContinueText,
-            onGenerateImage: handleImageGenerationDialogGenerate
+            onGenerateImage: handleImageGenerationDialogGenerate,
+            onCancelRequest: handleImageGenerationDialogCancel
         ))
     }
 
@@ -2402,6 +2426,7 @@ struct ChatView: View {
                         isTTSSpeaking = false
                         spokenWordCount = 0
                         spokenText = ""
+                        spokenAccumulated = ""
                         waitingForTTSToFinish = false
                     }
                 }
@@ -2738,7 +2763,6 @@ struct ChatView: View {
                 }
                 
                 Divider()
-            }
             
             Button(action: {
                 #if os(iOS)
@@ -2749,6 +2773,7 @@ struct ChatView: View {
             }) {
                 Label("Attach Document", systemImage: "doc.text.fill")
             }
+                }
 
             // Check if conversation has messages to share
             if let messages = chatModel.current?.messages, messages.count > 1 {
@@ -7544,6 +7569,7 @@ struct ChatView: View {
         presentedPrompts = Array(prompts.prefix(4))
     }
     
+
     private func modelSupportsVision() -> Bool {
         switch selectedCloudProvider {
         case .openai:
@@ -7580,7 +7606,11 @@ struct ChatView: View {
             guard isLocalVisionEnabled else { return false }
             return LlamaMultimodalManager.shared.modelHasVisionSupport(selectedLocalModel)
         case .drawThings:
-            return false // Draw Things is for image generation, not vision input
+            // Draw Things accepts an attached image as the SOURCE for
+            // image-to-image and inpainting. It is not "vision" in the
+            // read-the-picture-and-describe-it sense, but the attachment is
+            // used, so warning the user that images are unsupported is wrong.
+            return true
         case .bedrock:
             return false
         case .appleIntelligence:
@@ -9528,7 +9558,21 @@ struct ChatView: View {
 
     // MARK: - Image Generation Dialog Handlers
 
+    /// Dismiss without sending anything, restoring the user's text so a
+    /// mis-detected prompt does not cost them their typing.
+    private func handleImageGenerationDialogCancel() {
+        if inputText.isEmpty { inputText = pendingImageGenerationText }
+        pendingImageGenerationText = ""
+        pendingIsImageRequest = false
+        pendingUserMessage = ""
+        skipKeywordImageDetection = false
+    }
+
     private func handleImageGenerationDialogContinueText() {
+        // Remember this answer for the conversation so we stop asking every turn.
+        if let conv = chatModel.current {
+            rememberedImageChoice[conv.id] = ImageGenerationChoice(model: conv.selectedModel, generateImage: false)
+        }
         // User wants to use text LLM, proceed without image generation
         pendingIsImageRequest = false
         skipKeywordImageDetection = true  // Prevent re-detection in executeQuery
@@ -9538,6 +9582,11 @@ struct ChatView: View {
     }
 
     private func handleImageGenerationDialogGenerate() {
+        // Remember this answer BEFORE the provider/model switch below, so the memo
+        // is tagged with the model the user was actually answering about.
+        if let conv = chatModel.current {
+            rememberedImageChoice[conv.id] = ImageGenerationChoice(model: conv.selectedModel, generateImage: true)
+        }
         // User confirmed image generation - switch to image model for current provider
         pendingIsImageRequest = true
         pendingUserMessage = pendingImageGenerationText
@@ -9547,7 +9596,16 @@ struct ChatView: View {
         if var currentConv = chatModel.current {
             let provider = currentConv.selectedProvider
 
-            if provider == .local || provider == .ollama {
+            if provider == .drawThings {
+                // Already on Draw Things — it IS the image generator. Falling
+                // through to the default below switched the conversation to
+                // Gemini, silently moving image generation off the user's local
+                // model after they explicitly chose "generate image".
+                // Keep the provider and whatever Draw Things model is selected.
+                if currentConv.selectedModel.isEmpty {
+                    currentConv.selectedModel = selectedDrawThingsModel.isEmpty ? "draw-things" : selectedDrawThingsModel
+                }
+            } else if provider == .local || provider == .ollama {
                 // For local/Ollama, use Draw Things for image generation
                 currentConv.selectedProvider = .drawThings
                 currentConv.selectedModel = selectedDrawThingsModel.isEmpty ? "draw-things" : selectedDrawThingsModel
@@ -9890,7 +9948,7 @@ struct ChatView: View {
         // Always perform cleanup, even if response is empty (error case)
 
         // Handle final TTS or conversation mode resumption - only if we have content
-        if TTS && !responseContent.isEmpty {
+        if TTS && !responseContent.isEmpty && responseContent != lastFullySpokenResponse {
             let allWords = responseContent.split(separator: " ", omittingEmptySubsequences: true)
             let totalWords = allWords.count
 
@@ -10014,6 +10072,9 @@ struct ChatView: View {
             self.responseTargetConversationID = nil
 
             // Reset for next response
+            // Mark this response as already voiced so the later flush in
+            // resetStateAfterBotFinishes does not read the whole thing again.
+            self.lastFullySpokenResponse = responseContent
             self.spokenWordCount = 0
 
             // DON'T reset isTTSSpeaking here - let onAllSpeechComplete handle it
@@ -10640,6 +10701,7 @@ struct ChatView: View {
         // Reset TTS state
         spokenWordCount = 0
         spokenText = ""
+        spokenAccumulated = ""
         isTTSSpeaking = false
         waitingForTTSToFinish = false
 
@@ -11939,6 +12001,21 @@ struct ChatView: View {
             needsConfirmation = false
         }
 
+        // Already answered for this conversation on this model? Replay that answer
+        // instead of asking again. Switching models clears the shortcut, because
+        // the right answer genuinely differs between a text model and an image one.
+        if needsConfirmation,
+           let memo = rememberedImageChoice[currentConv.id],
+           memo.model == currentConv.selectedModel {
+            pendingImageGenerationText = inputText
+            if memo.generateImage {
+                handleImageGenerationDialogGenerate()
+            } else {
+                handleImageGenerationDialogContinueText()
+            }
+            return
+        }
+
         if needsConfirmation {
             pendingImageGenerationText = inputText
             // Calculate target image model based on current provider
@@ -12537,6 +12614,9 @@ struct ChatView: View {
                     pendingUserMessage = ""
                     self.spokenText = ""
                     self.spokenWordCount = 0
+                    // New turn: forget what was voiced for the previous reply,
+                    // otherwise speak() would dedupe this response against it.
+                    self.spokenAccumulated = ""
 
                     // Reset template escape choice for next draft
                     templateEscapeChoiceMadeForCurrentDraft = false
@@ -12654,7 +12734,7 @@ struct ChatView: View {
 
             if isVideoReq {
                 #if os(iOS)
-                let videoImageData = imagesToProcess.compactMap { $0.jpegData(compressionQuality: 0.9) }
+                let videoImageData = imagesToProcess.compactMap { $0.jpegDataUpright(compressionQuality: 0.9) }
                 #else
                 let videoImageData = imagesToProcess.compactMap { img -> Data? in
                     guard let tiff = img.tiffRepresentation else { return nil }
@@ -12663,8 +12743,11 @@ struct ChatView: View {
                 #endif
                 await handleVideoGeneration(temporaryInput, conversationID: currentConversation.id, inputImageData: videoImageData.first)
             } else if isImageReq {
+                #if DEBUG
+                print("🖼️ [Route] imageReq=true provider=\(currentConversation.selectedProvider.rawValue) attached=\(imagesToProcess.count)")
+                #endif
                 #if os(iOS)
-                let editImageData = imagesToProcess.compactMap { $0.jpegData(compressionQuality: 0.9) }
+                let editImageData = imagesToProcess.compactMap { $0.jpegDataUpright(compressionQuality: 0.9) }
                 #else
                 let editImageData = imagesToProcess.compactMap { img -> Data? in
                     guard let tiff = img.tiffRepresentation else { return nil }
@@ -12673,6 +12756,9 @@ struct ChatView: View {
                 #endif
                 await handleImageGeneration(temporaryInput, conversationID: currentConversation.id, inputImageDataArray: editImageData)
             } else {
+                #if DEBUG
+                print("🖼️ [Route] imageReq=FALSE provider=\(currentConversation.selectedProvider.rawValue) attached=\(imagesToProcess.count) — going to TEXT path")
+                #endif
                 await handleTextGeneration(temporaryInput, with: imagesToProcess, conversationID: currentConversation.id)
             }
 
@@ -13118,7 +13204,7 @@ struct ChatView: View {
         var inputImage: Data? = inputImageData
         if inputImage == nil && !selectedImages.isEmpty {
             #if os(iOS)
-            inputImage = selectedImages.first?.jpegData(compressionQuality: 0.9)
+            inputImage = selectedImages.first?.jpegDataUpright(compressionQuality: 0.9)
             #endif
         }
 
@@ -13340,7 +13426,7 @@ struct ChatView: View {
         var inputImage: Data? = inputImageData
         if inputImage == nil && !selectedImages.isEmpty {
             #if os(iOS)
-            inputImage = selectedImages.first?.jpegData(compressionQuality: 0.9)
+            inputImage = selectedImages.first?.jpegDataUpright(compressionQuality: 0.9)
             #elseif os(macOS)
             if let tiffData = selectedImages.first?.tiffRepresentation,
                let bitmap = NSBitmapImageRep(data: tiffData) {
@@ -13503,7 +13589,7 @@ struct ChatView: View {
         var inputImage: Data? = nil
         if !selectedImages.isEmpty {
             #if os(iOS)
-            inputImage = selectedImages.first?.jpegData(compressionQuality: 0.9)
+            inputImage = selectedImages.first?.jpegDataUpright(compressionQuality: 0.9)
             #elseif os(macOS)
             if let tiffData = selectedImages.first?.tiffRepresentation,
                let bitmap = NSBitmapImageRep(data: tiffData) {
@@ -13705,9 +13791,48 @@ struct ChatView: View {
     
     func speak() {
         guard !spokenText.isEmpty else { return }
+
+        // Dedupe here rather than at the call sites. Two completion handlers
+        // flush TTS — the streaming path (which speaks sentence by sentence and
+        // then zeroes spokenWordCount) and resetStateAfterBotFinishes (which
+        // flushes dropFirst(spokenWordCount), i.e. EVERYTHING once the counter
+        // has been zeroed). Guarding one of them was not enough: which path runs
+        // depends on the respond() variant, so the whole reply still got read a
+        // second time. Comparing against what has actually been voiced works
+        // regardless of the route taken.
+        let candidate = Self.collapseWhitespace(spokenText)
+        let alreadySaid = Self.collapseWhitespace(spokenAccumulated)
+
+        if !candidate.isEmpty, !alreadySaid.isEmpty {
+            if candidate.hasPrefix(alreadySaid) {
+                // The final flush hands over the WHOLE response, which starts
+                // with everything the incremental path already voiced. Speak
+                // only the tail. A plain "is it contained?" test was not enough:
+                // when the full text carried even a few characters the fragments
+                // missed, the check failed and the entire reply was read again.
+                let remainder = String(candidate.dropFirst(alreadySaid.count))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if remainder.isEmpty {
+                    spokenText = ""
+                    return
+                }
+                spokenText = remainder
+            } else if alreadySaid.contains(candidate) {
+                spokenText = ""
+                return
+            }
+        }
+
+        spokenAccumulated += (spokenAccumulated.isEmpty ? "" : " ") + spokenText
         isTTSSpeaking = true
         speechManager.speak(spokenText)
         spokenText = ""
+    }
+
+    /// Whitespace-insensitive comparison: the incremental path splits on spaces
+    /// and rejoins, so fragment spacing does not match the original exactly.
+    private static func collapseWhitespace(_ text: String) -> String {
+        text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
     
     private func containsInappropriateContent(_ text: String) -> Bool {
@@ -16593,6 +16718,7 @@ struct ModelSwitchAlertsModifier: ViewModifier {
     let imageGenerationTargetModel: String
     let onContinueWithText: () -> Void
     let onGenerateImage: () -> Void
+    let onCancelRequest: () -> Void
 
     func body(content: Content) -> some View {
         content
@@ -16626,11 +16752,17 @@ struct ModelSwitchAlertsModifier: ViewModifier {
                 Text("\(conversationsUsingLocalModel.count) \(conversationsUsingLocalModel.count == 1 ? "conversation is" : "conversations are") currently using the local model. Only one local model can run at a time.\n\nWould you like to stop the current local model processing and switch to the new model?")
             }
             .alert("Generate Image?", isPresented: $showImageGenerationConfirm) {
-                Button("Continue with Text", role: .cancel) {
-                    onContinueWithText()
-                }
                 Button("Generate Image") {
                     onGenerateImage()
+                }
+                Button("Continue with Text") {
+                    onContinueWithText()
+                }
+                // Neither answer is always right: sometimes the prompt was a
+                // mistake, or the wrong model is selected. Without this the only
+                // way out of the dialog was to send something.
+                Button("Cancel", role: .cancel) {
+                    onCancelRequest()
                 }
             } message: {
                 Text("Your message looks like an image request. Switch to \(imageGenerationTargetModel) to generate an image, or continue with the current text model?")

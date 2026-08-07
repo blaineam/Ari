@@ -32,6 +32,28 @@ import AppKit
 // MARK: - Image Compression Utilities
 #if os(iOS)
 extension UIImage {
+    /// JPEG data with the image's orientation BAKED INTO THE PIXELS.
+    ///
+    /// `jpegData(compressionQuality:)` encodes the underlying buffer as-is and
+    /// records the rotation in an EXIF orientation tag. A photo taken in
+    /// portrait is commonly stored as landscape pixels plus "rotate 90°", so any
+    /// consumer that ignores EXIF — which includes image-generation backends
+    /// like Draw Things doing image-to-image — receives a sideways picture.
+    /// Redrawing through a renderer applies the transform for real, so the
+    /// bytes we send match what the user saw when they attached it.
+    func jpegDataUpright(compressionQuality: CGFloat) -> Data? {
+        guard imageOrientation != .up else {
+            return jpegData(compressionQuality: compressionQuality)
+        }
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = scale
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let upright = renderer.image { _ in
+            draw(in: CGRect(origin: .zero, size: size))
+        }
+        return upright.jpegData(compressionQuality: compressionQuality)
+    }
+
     func compressedForAPI() -> Data? {
         // Resize to max 2048x2048 while maintaining aspect ratio
         let resized = self.resized(to: CGSize(width: 2048, height: 2048))
@@ -61,6 +83,15 @@ extension UIImage {
 }
 #else
 extension NSImage {
+    /// NSImage carries no orientation flag — its representation is already
+    /// upright — so this exists purely so call sites can be platform-uniform.
+    func jpegDataUpright(compressionQuality: CGFloat) -> Data? {
+        guard let tiff = tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff) else { return nil }
+        return bitmap.representation(using: .jpeg,
+                                     properties: [.compressionFactor: compressionQuality])
+    }
+
     func compressedForAPI() -> Data? {
         // Resize to max 2048x2048 while maintaining aspect ratio
         let resized = self.resized(to: CGSize(width: 2048, height: 2048))
