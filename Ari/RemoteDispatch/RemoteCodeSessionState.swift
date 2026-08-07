@@ -191,9 +191,9 @@ class RemoteCodeSessionMonitor: ObservableObject {
     func pollSyncFile() async {
         guard let conversationID = monitoredConversationID else { return }
 
-        let data = await Task.detached(priority: .utility) {
+        let data = await CloudIO.run {
             Self.readSyncData(for: conversationID)
-        }.value
+        }
 
         guard let data else {
             // No sync file — check if session ended

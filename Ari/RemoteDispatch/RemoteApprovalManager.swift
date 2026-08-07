@@ -291,9 +291,9 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
 
     func checkForPendingRequests() async {
         // File scanning/decoding happens off the main actor — see above.
-        let newRequests = await Task.detached(priority: .utility) {
+        let newRequests = await CloudIO.run {
             Self.loadPendingRequests()
-        }.value
+        }
 
         // Check for new requests we haven't notified about yet
         let existingIDs = Set(pendingRequests.map { $0.id })

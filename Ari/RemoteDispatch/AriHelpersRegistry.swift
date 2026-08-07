@@ -234,9 +234,9 @@ class AriHelpersRegistry: ObservableObject {
 
     func refreshRegistry() async {
         // Off the main actor — see loadAllDevices.
-        let allDevices = await Task.detached(priority: .utility) { [self] in
+        let allDevices = await CloudIO.run { [self] in
             loadAllDevices()
-        }.value
+        }
 
         // Filter: exclude current device, exclude stale devices (offline > 5 minutes)
         let currentID = DeviceIdentification.deviceID

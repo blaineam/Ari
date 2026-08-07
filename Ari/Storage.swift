@@ -140,3 +140,31 @@ public class Storage {
         return FileManager.default.fileExists(atPath: url.path)
     }
 }
+
+
+/// Runs blocking file/iCloud work off BOTH the main actor and the Swift
+/// cooperative thread pool.
+///
+/// `Task.detached` is the obvious way to get off the main actor, and it is the
+/// wrong tool here. Detached tasks run on the cooperative pool, which is sized
+/// to roughly one thread per core and assumes work yields rather than blocks.
+/// FileProvider/iCloud calls block for as long as the sync daemon takes, so a
+/// couple of 3-second pollers can occupy the whole pool. The main thread stays
+/// responsive — nothing shows up in a main-thread stall detector — while every
+/// other async task (response streaming, speech callbacks) is starved behind
+/// them. That reads to a user as "the app is fine but everything it does is
+/// choppy", which is exactly the symptom this caused.
+///
+/// A dedicated concurrent DispatchQueue has no such contract: blocking a thread
+/// there costs only that thread.
+enum CloudIO {
+    static let queue = DispatchQueue(label: "com.ari.cloud-io",
+                                     qos: .utility,
+                                     attributes: .concurrent)
+
+    static func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: work()) }
+        }
+    }
+}

@@ -143,14 +143,14 @@ class DispatchQueueProcessor: ObservableObject {
         // Reads AND decryption both happen off the main actor. Decryption was
         // the more expensive half: each prompt can cost a full AES-GCM pass per
         // historical passphrase, and this runs every 3 seconds.
-        return await Task.detached(priority: .utility) { [self] () -> [QueuedPrompt]? in
+        return await CloudIO.run { [self] () -> [QueuedPrompt]? in
             guard let raw = Self.readQueueFiles(in: directory) else { return nil }
             var prompts = raw.map { decryptIfNeeded($0) }
             // Stable order so `queueItems` comparisons don't churn SwiftUI purely
             // because the filesystem handed the directory back differently.
             prompts.sort { ($0.batchIndex ?? 0, $0.createdAt) < ($1.batchIndex ?? 0, $1.createdAt) }
             return prompts
-        }.value
+        }
     }
 
     private func loadQueueSafe() -> [QueuedPrompt]? {

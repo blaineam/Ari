@@ -556,16 +556,49 @@ struct MessageView: View {
     /// - Bot messages: strips raw tool call JSON blocks
     /// - User messages containing tool results: converts to readable summary
     private var displayContent: String {
-        let content = currentMessage.content
-        if !currentMessage.isCurrentUser {
-            // Strip tool call JSON from bot responses
-            let stripped = ToolCallParser.stripToolCalls(from: content)
-            return stripped.isEmpty ? content : stripped
-        } else if ToolCallParser.isToolResultMessage(content) {
-            // Convert raw [Tool Result - ...] blocks to readable summary
-            return ToolCallParser.humanReadableFromRawResult(content)
+        Self.displayContent(for: currentMessage.content,
+                            isCurrentUser: currentMessage.isCurrentUser)
+    }
+
+    /// Memoized because this is read from `body`, and SwiftUI re-evaluates a
+    /// body far more often than the text changes. `stripToolCalls` runs several
+    /// NSRegularExpression passes over the WHOLE message; on long conversations
+    /// that showed up on device as repeated 0.4-0.5s main-thread stalls with
+    /// `ToolCallParser.extractBareToolJSON` sitting under `MessageView.body`.
+    ///
+    /// Message text is immutable for a given render, so the content string is a
+    /// sound cache key. Bounded so a long session cannot grow it without limit.
+    private static let displayCacheLock = NSLock()
+    nonisolated(unsafe) private static var displayCache: [String: String] = [:]
+    private static let displayCacheLimit = 400
+
+    static func displayContent(for content: String, isCurrentUser: Bool) -> String {
+        let key = (isCurrentUser ? "u\u{1}" : "b\u{1}") + content
+
+        displayCacheLock.lock()
+        if let hit = displayCache[key] {
+            displayCacheLock.unlock()
+            return hit
         }
-        return content
+        displayCacheLock.unlock()
+
+        let computed: String
+        if !isCurrentUser {
+            let stripped = ToolCallParser.stripToolCalls(from: content)
+            computed = stripped.isEmpty ? content : stripped
+        } else if ToolCallParser.isToolResultMessage(content) {
+            computed = ToolCallParser.humanReadableFromRawResult(content)
+        } else {
+            computed = content
+        }
+
+        displayCacheLock.lock()
+        // Crude eviction: a chat view only ever shows a screenful, so dropping
+        // everything when the cap is hit costs one recompute per visible row.
+        if displayCache.count >= displayCacheLimit { displayCache.removeAll(keepingCapacity: true) }
+        displayCache[key] = computed
+        displayCacheLock.unlock()
+        return computed
     }
 
     var body: some View {

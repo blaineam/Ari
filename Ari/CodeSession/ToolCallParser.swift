@@ -673,7 +673,7 @@ class ToolCallParser {
             .replacingOccurrences(of: "\u{2019}", with: "'")
 
         // Trailing commas before } or ]
-        if let re = try? NSRegularExpression(pattern: #",\s*([}\]])"#) {
+        if let re = cachedRegexOpt(pattern: #",\s*([}\]])"#) {
             s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1")
         }
 
@@ -708,7 +708,7 @@ class ToolCallParser {
     private static func extractGenericFencedJSON(from text: String) -> [String] {
         var blocks: [String] = []
         let pattern = #"```(?:json|JSON|javascript|js)?\s*\n([\s\S]*?)```"#
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        guard let regex = cachedRegexOpt(pattern: pattern) else { return [] }
         let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
         for match in matches {
             guard match.numberOfRanges >= 2,
@@ -799,7 +799,7 @@ class ToolCallParser {
         // --- 0a: <invoke name="tool_name">...</invoke> (Anthropic/Claude format) ---
         if text.contains("<invoke") {
             let invokePattern = #"<invoke\s+name="([^"]+)">([\s\S]*?)</invoke>"#
-            if let invokeRegex = try? NSRegularExpression(pattern: invokePattern) {
+            if let invokeRegex = cachedRegexOpt(pattern: invokePattern) {
                 let matches = invokeRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
                 for match in matches {
                     guard match.numberOfRanges >= 3,
@@ -812,7 +812,7 @@ class ToolCallParser {
 
                     var params: [String: String] = [:]
                     let paramPattern = #"<parameter\s+name="([^"]+)">([\s\S]*?)</parameter>"#
-                    if let paramRegex = try? NSRegularExpression(pattern: paramPattern) {
+                    if let paramRegex = cachedRegexOpt(pattern: paramPattern) {
                         let paramMatches = paramRegex.matches(in: body, range: NSRange(body.startIndex..., in: body))
                         for pm in paramMatches {
                             if pm.numberOfRanges >= 3,
@@ -836,7 +836,7 @@ class ToolCallParser {
         // --- 0b: <tool_call>JSON</tool_call> (Hermes / Functionary style) ---
         if calls.isEmpty && text.contains("<tool_call>") {
             let toolCallPattern = #"<tool_call>([\s\S]*?)</tool_call>"#
-            if let tcRegex = try? NSRegularExpression(pattern: toolCallPattern) {
+            if let tcRegex = cachedRegexOpt(pattern: toolCallPattern) {
                 let matches = tcRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
                 for match in matches {
                     guard match.numberOfRanges >= 2,
@@ -910,7 +910,7 @@ class ToolCallParser {
         guard !toolPattern.isEmpty else { return [] }
 
         let pattern = "<(\(toolPattern))>([\\s\\S]*?)</\\1>"
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        guard let regex = cachedRegexOpt(pattern: pattern) else { return [] }
 
         let matches = regex.matches(in: text, range: NSRange(text.startIndex..., in: text))
         for match in matches {
@@ -924,7 +924,7 @@ class ToolCallParser {
             // Extract child element tags as parameters: <param_name>value</param_name>
             var params: [String: String] = [:]
             let childPattern = #"<([a-zA-Z_][a-zA-Z0-9_]*)>([\s\S]*?)</\1>"#
-            if let childRegex = try? NSRegularExpression(pattern: childPattern) {
+            if let childRegex = cachedRegexOpt(pattern: childPattern) {
                 let childMatches = childRegex.matches(in: body, range: NSRange(body.startIndex..., in: body))
                 for cm in childMatches {
                     if cm.numberOfRanges >= 3,
@@ -1153,7 +1153,7 @@ class ToolCallParser {
         }
 
         // 1) "tool": "name"  anywhere in an object (tool-first OR tool-last)
-        if let toolKeyRegex = try? NSRegularExpression(pattern: #""tool"\s*:\s*""#) {
+        if let toolKeyRegex = cachedRegexOpt(pattern: #""tool"\s*:\s*""#) {
             let matches = toolKeyRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
             for match in matches {
                 guard let r = Range(match.range, in: text) else { continue }
@@ -1162,7 +1162,7 @@ class ToolCallParser {
         }
 
         // 2) OpenAI-style {"name":"…","arguments":{…}}
-        if let nameRegex = try? NSRegularExpression(pattern: #""name"\s*:\s*""#) {
+        if let nameRegex = cachedRegexOpt(pattern: #""name"\s*:\s*""#) {
             let matches = nameRegex.matches(in: text, range: NSRange(text.startIndex..., in: text))
             for match in matches {
                 guard let r = Range(match.range, in: text) else { continue }
@@ -1403,7 +1403,7 @@ class ToolCallParser {
         default:
             // Try to extract all simple string fields
             let fieldPattern = #""(\w+)"\s*:\s*"([^"]*?)""#
-            if let regex = try? NSRegularExpression(pattern: fieldPattern) {
+            if let regex = cachedRegexOpt(pattern: fieldPattern) {
                 let matches = regex.matches(in: block, range: NSRange(block.startIndex..., in: block))
                 for match in matches {
                     if match.numberOfRanges >= 3,
@@ -1461,7 +1461,7 @@ class ToolCallParser {
     private static func extractStringField(named name: String, from text: String) -> String? {
         // Pattern: "name" : "value"  — value captured up to next unescaped "
         let pattern = #""\#(name)"\s*:\s*"((?:[^"\\]|\\.)*)""#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators),
+        guard let regex = cachedRegexOpt(pattern: pattern, options: .dotMatchesLineSeparators),
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               match.numberOfRanges >= 2,
               let range = Range(match.range(at: 1), in: text) else {
@@ -1476,7 +1476,7 @@ class ToolCallParser {
     private static func extractNumericField(named name: String, from text: String) -> String? {
         // Pattern: "name" : 123  OR  "name": "123"
         let unquotedPattern = #""\#(name)"\s*:\s*(\d+)"#
-        if let regex = try? NSRegularExpression(pattern: unquotedPattern),
+        if let regex = cachedRegexOpt(pattern: unquotedPattern),
            let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
            match.numberOfRanges >= 2,
            let range = Range(match.range(at: 1), in: text) {
@@ -1552,8 +1552,8 @@ class ToolCallParser {
         let startPattern = #""\#(name)"\s*:\s*""#
         let endPattern = #""\s*,\s*"\#(nextName)"\s*:"#
 
-        guard let startRegex = try? NSRegularExpression(pattern: startPattern),
-              let endRegex = try? NSRegularExpression(pattern: endPattern),
+        guard let startRegex = cachedRegexOpt(pattern: startPattern),
+              let endRegex = cachedRegexOpt(pattern: endPattern),
               let startMatch = startRegex.firstMatch(in: block, range: NSRange(block.startIndex..., in: block)),
               let startMatchRange = Range(startMatch.range, in: block) else {
             return nil
@@ -1578,7 +1578,7 @@ class ToolCallParser {
     /// Extract the last string field by name (for fields like "replace" at the end of JSON)
     private static func extractLastStringField(named name: String, from block: String) -> String? {
         let pattern = #""\#(name)"\s*:\s*""#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        guard let regex = cachedRegexOpt(pattern: pattern),
               let match = regex.matches(in: block, range: NSRange(block.startIndex..., in: block)).last,
               let matchRange = Range(match.range, in: block) else {
             return nil
@@ -1636,11 +1636,44 @@ class ToolCallParser {
 
     /// Remove tool call blocks from text (for display purposes).
     /// Strips all supported XML and non-XML tool call formats, including tool-last bare JSON.
+    /// Compiled regexes, cached by pattern.
+    ///
+    /// `stripToolCalls` builds eight-plus NSRegularExpressions, and COMPILING
+    /// them — not matching — is the expensive part. It is called from
+    /// `MessageView.displayContent`, i.e. from SwiftUI body evaluation, for
+    /// every visible message, and during streaming the text changes on every
+    /// token. Compiling per call showed up on device as repeated 0.4-0.5s main
+    /// thread stalls with `extractBareToolJSON` under `MessageView.body`.
+    /// Patterns are compile-time constants, so one compile each is enough.
+    private static let regexCacheLock = NSLock()
+    nonisolated(unsafe) private static var regexCache: [String: NSRegularExpression] = [:]
+
+
+    /// Signature-compatible shim so every call site can use the cache.
+    static func cachedRegexOpt(pattern: String, options: NSRegularExpression.Options = []) -> NSRegularExpression? {
+        guard options.isEmpty else { return try? NSRegularExpression(pattern: pattern, options: options) }
+        return cachedRegex(pattern)
+    }
+
+    static func cachedRegex(_ pattern: String) -> NSRegularExpression? {
+        regexCacheLock.lock()
+        if let hit = regexCache[pattern] { regexCacheLock.unlock(); return hit }
+        regexCacheLock.unlock()
+
+        // MUST be the real initializer — routing this through cachedRegexOpt
+        // makes the two call each other forever (stack overflow, SIGSEGV).
+        guard let compiled = try? NSRegularExpression(pattern: pattern) else { return nil }
+        regexCacheLock.lock()
+        regexCache[pattern] = compiled
+        regexCacheLock.unlock()
+        return compiled
+    }
+
     static func stripToolCalls(from text: String) -> String {
         var result = text
 
         let strip: (String) -> Void = { pattern in
-            if let regex = try? NSRegularExpression(pattern: pattern) {
+            if let regex = cachedRegex(pattern) {
                 result = regex.stringByReplacingMatches(
                     in: result,
                     range: NSRange(result.startIndex..., in: result),
@@ -1681,14 +1714,14 @@ class ToolCallParser {
         }
 
         // Collapse leftover whitespace from removals
-        if let re = try? NSRegularExpression(pattern: #"[ \t]+\n"#) {
+        if let re = cachedRegexOpt(pattern: #"[ \t]+\n"#) {
             result = re.stringByReplacingMatches(
                 in: result,
                 range: NSRange(result.startIndex..., in: result),
                 withTemplate: "\n"
             )
         }
-        if let re = try? NSRegularExpression(pattern: #"\n{3,}"#) {
+        if let re = cachedRegexOpt(pattern: #"\n{3,}"#) {
             result = re.stringByReplacingMatches(
                 in: result,
                 range: NSRange(result.startIndex..., in: result),
@@ -1833,7 +1866,7 @@ class ToolCallParser {
 
         // Split by [End Tool Result] / [End Tool Error] boundaries to handle multiple results
         let resultPattern = "\\[Tool (?:Result|Error) - ([^\\]]+)\\]\\n([\\s\\S]*?)\\[End Tool (?:Result|Error)\\]"
-        guard let regex = try? NSRegularExpression(pattern: resultPattern) else {
+        guard let regex = cachedRegexOpt(pattern: resultPattern) else {
             return content
         }
 
