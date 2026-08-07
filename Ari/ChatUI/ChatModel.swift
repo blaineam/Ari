@@ -400,12 +400,17 @@ class ChatModel: ObservableObject {
                 // loadConversationsAsync is bypassed here ON PURPOSE.
                 let forceClobber = ProcessInfo.processInfo.arguments.contains("-AriNavJumpForceClobber")
                 for delay in [3.0, 7.0, 11.0] {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    // Strong capture, matching the enclosing Task: Swift 6
+                    // rejects an inner `weak self` inside a scope that already
+                    // holds self strongly. Holding it is harmless here — this
+                    // whole block is DEBUG-only, gated on -AriNavJumpTest, and
+                    // the longest delay is 11 seconds.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                         chatNavLog.notice("NavJumpTest: firing simulated iCloud reload (clobber trigger) at +\(delay, privacy: .public)s")
-                        self?.reloadFromiCloudIfNeeded()
-                        if forceClobber, let other = self?.conversations.last {
+                        self.reloadFromiCloudIfNeeded()
+                        if forceClobber, let other = self.conversations.last {
                             chatNavLog.notice("NavJumpTest: FORCE-CLOBBER current -> \(other.id, privacy: .public)")
-                            self?.current = other
+                            self.current = other
                         }
                     }
                 }

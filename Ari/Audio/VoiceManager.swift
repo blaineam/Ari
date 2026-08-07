@@ -119,15 +119,21 @@ class VoiceManager: NSObject, ObservableObject {
         }
         #else
         if #available(iOS 17.0, *) {
-            AVAudioApplication.requestRecordPermission { granted in
-                Task { @MainActor [weak self] in
+            // `weak self` moves to the OUTER closure: a permission callback can
+            // fire long after this object is gone, and Swift 6 rejects an inner
+            // weak capture inside a scope that holds self strongly.
+            AVAudioApplication.requestRecordPermission { [weak self] granted in
+                Task { @MainActor in
                     print("Microphone permission: \(granted ? "granted" : "denied")")
                     self?.hasMicrophonePermission = granted
                 }
             }
         } else {
-            AVAudioSession.sharedInstance().requestRecordPermission { granted in
-                Task { @MainActor [weak self] in
+            // `weak self` moves to the OUTER closure: a permission callback can
+            // fire long after this object is gone, and Swift 6 rejects an inner
+            // weak capture inside a scope that holds self strongly.
+            AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
+                Task { @MainActor in
                     print("Microphone permission: \(granted ? "granted" : "denied")")
                     self?.hasMicrophonePermission = granted
                 }

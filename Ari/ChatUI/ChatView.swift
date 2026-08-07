@@ -1054,7 +1054,13 @@ struct ChatView: View {
         return chatModel.current?.messages.count == 1 && inputText.isEmpty && selectedImages.isEmpty && !hasUserMessages
     }
 
-    var body: some View {
+    /// The view's own content plus the first half of its modifier chain.
+    /// Split from `body` purely for the type checker: inline, the full chain
+    /// is more than the constraint solver will attempt, and it fails with
+    /// "unable to type-check this expression in reasonable time".
+    /// First third of the chain. Three-way split, not two: the constraint
+    /// solver gave up again on the halved version.
+    private var bodyBase: some View {
         GeometryReader { geometry in
             ZStack(alignment: .bottomLeading) {
                 #if os(macOS)
@@ -1258,10 +1264,13 @@ struct ChatView: View {
                 forName: .cloudKitCodeSessionSignal,
                 object: nil,
                 queue: .main
-            ) { [weak remoteCodeSessionMonitor] notification in
+            ) { notification in
+                // `[weak remoteCodeSessionMonitor]` was never weak: ChatView is a
+                // struct, so this closure captures a copy that already holds the
+                // monitor strongly. Swift 6 flags the contradiction.
                 let payloadData = notification.userInfo?["payloadData"] as? Data
                 MainActor.assumeIsolated {
-                    remoteCodeSessionMonitor?.handleCodeSessionSignal(payloadData: payloadData)
+                    remoteCodeSessionMonitor.handleCodeSessionSignal(payloadData: payloadData)
                 }
             }
 
@@ -1272,7 +1281,9 @@ struct ChatView: View {
                 forName: .cloudKitConversationSyncSignal,
                 object: nil,
                 queue: .main
-            ) { [weak chatModel] notification in
+            ) { notification in
+                // Same as above — chatModel is ChatModel.shared, a singleton held
+                // strongly by the captured struct regardless.
                 guard let contextID = notification.userInfo?["contextID"] as? String,
                       let conversationID = UUID(uuidString: contextID) else { return }
                 MainActor.assumeIsolated {
@@ -1326,7 +1337,7 @@ struct ChatView: View {
 
             // Wire up remote completion callback — reload conversation when a prompt
             // this device sent finishes on a remote device
-            dispatchProcessor.onRemotePromptCompleted = { [weak chatModel] completedPrompt in
+            dispatchProcessor.onRemotePromptCompleted = { completedPrompt in
                 guard let conversationID = completedPrompt.conversationID else { return }
                 print("📥 Remote prompt completed for conversation \(conversationID)")
 
@@ -1339,20 +1350,20 @@ struct ChatView: View {
                     var conversationIndex: Int?
                     var isPrivate = completedPrompt.isPrivateConversation
                     if isPrivate {
-                        if let idx = chatModel?.privateConversations.firstIndex(where: { $0.id == conversationID }) {
+                        if let idx = chatModel.privateConversations.firstIndex(where: { $0.id == conversationID }) {
                             conversationIndex = idx
                         }
                     } else {
-                        if let idx = chatModel?.conversations.firstIndex(where: { $0.id == conversationID }) {
+                        if let idx = chatModel.conversations.firstIndex(where: { $0.id == conversationID }) {
                             conversationIndex = idx
                         }
                     }
                     // Fallback: check the other array in case it ended up there
                     if conversationIndex == nil {
-                        if let idx = chatModel?.conversations.firstIndex(where: { $0.id == conversationID }) {
+                        if let idx = chatModel.conversations.firstIndex(where: { $0.id == conversationID }) {
                             conversationIndex = idx
                             isPrivate = false
-                        } else if let idx = chatModel?.privateConversations.firstIndex(where: { $0.id == conversationID }) {
+                        } else if let idx = chatModel.privateConversations.firstIndex(where: { $0.id == conversationID }) {
                             conversationIndex = idx
                             isPrivate = true
                         }
@@ -1384,9 +1395,9 @@ struct ChatView: View {
                         // Get a reference to the messages array
                         let messages: [Message]
                         if isPrivate {
-                            messages = chatModel?.privateConversations[idx].messages ?? []
+                            messages = chatModel.privateConversations[idx].messages
                         } else {
-                            messages = chatModel?.conversations[idx].messages ?? []
+                            messages = chatModel.conversations[idx].messages
                         }
 
                         // Check if real-time sync already brought in these messages
@@ -1405,26 +1416,26 @@ struct ChatView: View {
                                         // AI response exists — update it with final result + image data
                                         let aiIndex = absoluteIndex + 1
                                         if isPrivate {
-                                            chatModel?.privateConversations[idx].messages[aiIndex].content = resultText
+                                            chatModel.privateConversations[idx].messages[aiIndex].content = resultText
                                             if let fn = aiMessage.imageFilename {
-                                                chatModel?.privateConversations[idx].messages[aiIndex].imageFilename = fn
+                                                chatModel.privateConversations[idx].messages[aiIndex].imageFilename = fn
                                             }
                                             if let url = aiMessage.remoteImageURL {
-                                                chatModel?.privateConversations[idx].messages[aiIndex].remoteImageURL = url
+                                                chatModel.privateConversations[idx].messages[aiIndex].remoteImageURL = url
                                             }
                                             if let vfn = aiMessage.videoFilename {
-                                                chatModel?.privateConversations[idx].messages[aiIndex].videoFilename = vfn
+                                                chatModel.privateConversations[idx].messages[aiIndex].videoFilename = vfn
                                             }
                                         } else {
-                                            chatModel?.conversations[idx].messages[aiIndex].content = resultText
+                                            chatModel.conversations[idx].messages[aiIndex].content = resultText
                                             if let fn = aiMessage.imageFilename {
-                                                chatModel?.conversations[idx].messages[aiIndex].imageFilename = fn
+                                                chatModel.conversations[idx].messages[aiIndex].imageFilename = fn
                                             }
                                             if let url = aiMessage.remoteImageURL {
-                                                chatModel?.conversations[idx].messages[aiIndex].remoteImageURL = url
+                                                chatModel.conversations[idx].messages[aiIndex].remoteImageURL = url
                                             }
                                             if let vfn = aiMessage.videoFilename {
-                                                chatModel?.conversations[idx].messages[aiIndex].videoFilename = vfn
+                                                chatModel.conversations[idx].messages[aiIndex].videoFilename = vfn
                                             }
                                         }
                                         alreadySynced = true
@@ -1444,39 +1455,39 @@ struct ChatView: View {
                                 // User message was pre-appended (e.g. by remote dispatch sender)
                                 // Only append the AI response
                                 if isPrivate {
-                                    chatModel?.privateConversations[idx].messages.append(aiMessage)
+                                    chatModel.privateConversations[idx].messages.append(aiMessage)
                                 } else {
-                                    chatModel?.conversations[idx].messages.append(aiMessage)
+                                    chatModel.conversations[idx].messages.append(aiMessage)
                                 }
                             } else {
                             // Messages haven't been synced yet — append both user + AI
                             let userMessage = Message(content: promptText, isCurrentUser: true)
                             if isPrivate {
-                                chatModel?.privateConversations[idx].messages.append(userMessage)
-                                chatModel?.privateConversations[idx].messages.append(aiMessage)
+                                chatModel.privateConversations[idx].messages.append(userMessage)
+                                chatModel.privateConversations[idx].messages.append(aiMessage)
                             } else {
-                                chatModel?.conversations[idx].messages.append(userMessage)
-                                chatModel?.conversations[idx].messages.append(aiMessage)
+                                chatModel.conversations[idx].messages.append(userMessage)
+                                chatModel.conversations[idx].messages.append(aiMessage)
                             }
                             }
                         }
 
                         // Update metadata
                         if isPrivate {
-                            chatModel?.privateConversations[idx].lastModified = Date()
-                            chatModel?.privateConversations[idx].hasUnreadMessages = true
-                            if chatModel?.current?.id == conversationID {
-                                chatModel?.current = chatModel?.privateConversations[idx]
+                            chatModel.privateConversations[idx].lastModified = Date()
+                            chatModel.privateConversations[idx].hasUnreadMessages = true
+                            if chatModel.current?.id == conversationID {
+                                chatModel.current = chatModel.privateConversations[idx]
                             }
                         } else {
-                            chatModel?.conversations[idx].lastModified = Date()
-                            chatModel?.conversations[idx].hasUnreadMessages = true
-                            if chatModel?.current?.id == conversationID {
-                                chatModel?.current = chatModel?.conversations[idx]
+                            chatModel.conversations[idx].lastModified = Date()
+                            chatModel.conversations[idx].hasUnreadMessages = true
+                            if chatModel.current?.id == conversationID {
+                                chatModel.current = chatModel.conversations[idx]
                             }
                         }
 
-                        chatModel?.save()
+                        chatModel.save()
                         print("📥 ✅ Locally reconstructed (synced=\(alreadySynced)) \(promptText.prefix(40))... → \(resultText.prefix(40))... (imageFile: \(completedPrompt.resultImageFilename ?? "nil"), imageURL: \(completedPrompt.resultImageURL ?? "nil"), video: \(completedPrompt.resultVideoURL != nil))")
                         return
                     }
@@ -1485,8 +1496,8 @@ struct ChatView: View {
                 // FALLBACK: If QueuedPrompt has no result data, fall back to sync file approach
                 print("📥 No result in QueuedPrompt, falling back to sync file approach...")
 
-                let currentMessageCount = chatModel?.conversations.first(where: { $0.id == conversationID })?.messages.count
-                    ?? chatModel?.privateConversations.first(where: { $0.id == conversationID })?.messages.count
+                let currentMessageCount = chatModel.conversations.first(where: { $0.id == conversationID })?.messages.count
+                    ?? chatModel.privateConversations.first(where: { $0.id == conversationID })?.messages.count
                     ?? 0
 
                 Task { @MainActor in
@@ -1502,7 +1513,7 @@ struct ChatView: View {
                             chatModel: chatModel
                         ) {
                             print("📥 Conversation \(conversationID) synced via sync file after \(attempt) attempts")
-                            chatModel?.save()
+                            chatModel.save()
                             self.cleanupConversationSyncFile(conversationID: conversationID)
                             return
                         }
@@ -1524,16 +1535,16 @@ struct ChatView: View {
                                 }
                             } catch {}
 
-                            await chatModel?.loadConversationsAsync()
+                            await chatModel.loadConversationsAsync()
 
-                            let updatedConversation = chatModel?.conversations.first(where: { $0.id == conversationID })
-                                ?? chatModel?.privateConversations.first(where: { $0.id == conversationID })
+                            let updatedConversation = chatModel.conversations.first(where: { $0.id == conversationID })
+                                ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
 
                             if let updated = updatedConversation,
                                updated.messages.count > currentMessageCount {
                                 print("📥 Conversation \(conversationID) synced via conversations.json after \(attempt) attempts")
-                                if chatModel?.current?.id == conversationID {
-                                    chatModel?.current = updated
+                                if chatModel.current?.id == conversationID {
+                                    chatModel.current = updated
                                 }
                                 return
                             }
@@ -1544,11 +1555,11 @@ struct ChatView: View {
                     }
 
                     print("⚠️ Timed out waiting for conversation \(conversationID) to sync")
-                    await chatModel?.loadConversationsAsync()
-                    if let updated = chatModel?.conversations.first(where: { $0.id == conversationID })
-                        ?? chatModel?.privateConversations.first(where: { $0.id == conversationID }) {
-                        if chatModel?.current?.id == conversationID {
-                            chatModel?.current = updated
+                    await chatModel.loadConversationsAsync()
+                    if let updated = chatModel.conversations.first(where: { $0.id == conversationID })
+                        ?? chatModel.privateConversations.first(where: { $0.id == conversationID }) {
+                        if chatModel.current?.id == conversationID {
+                            chatModel.current = updated
                         }
                     }
                 }
@@ -1556,7 +1567,7 @@ struct ChatView: View {
 
             // Wire up remote processing callback — reload conversations periodically
             // while a remote device is actively processing, so we can see AI responses in real-time
-            dispatchProcessor.onRemotePromptProcessing = { [weak chatModel] in
+            dispatchProcessor.onRemotePromptProcessing = {
 
                 // Check sync files for any actively processing conversations
                 let activePrompts = self.dispatchProcessor.queueItems.filter {
@@ -1604,6 +1615,10 @@ struct ChatView: View {
                 }
             }
         }
+    }
+
+    private var bodyCore: some View {
+        bodyBase
         .onDisappear {
             // Clean up timer
             modelRefreshTimer?.invalidate()
@@ -1893,6 +1908,10 @@ struct ChatView: View {
             }
         }
         #endif
+    }
+
+    var body: some View {
+        bodyCore
         .sheet(isPresented: $showingModelDownload) {
             PrivacyBlurWrapper {
                 ModelManagementView(selectedLocalModel: $selectedLocalModel)
@@ -2066,23 +2085,7 @@ struct ChatView: View {
             CodeSessionView()
         }
         #if os(macOS)
-        .onChange(of: showingExportFolderPicker) { _, newValue in
-            if newValue {
-                selectExportFolderOnMacOS()
-            }
-        }
-        .onChange(of: shareItemURL) { oldValue, newValue in
-            if let url = newValue {
-                // If switching between different files, clear helper
-                if oldValue != nil {
-                    imageGenerationHelper = nil
-                }
-                presentShareSheetMacOS(url: url)
-            } else {
-                // Share sheet dismissed, clear helper
-                imageGenerationHelper = nil
-            }
-        }
+        .background(ShareSheetPresenter(item: $shareItemURL))
         #else
         .sheet(item: $shareItemURL) { url in
             PrivacyBlurWrapper {
@@ -2143,54 +2146,7 @@ struct ChatView: View {
         .alert("Privacy Notice", isPresented: $showingPrivacyWarning) {
             Button("Cancel", role: .cancel) {}
             Button("I Understand", role: .destructive) {
-                switch pendingCloudProvider {
-                case .openai:
-                    if pendingCloudModel == "auto" {
-                        autoSelectOpenAI = true
-                    } else {
-                        autoSelectOpenAI = false
-                        selectedOpenAIModel = pendingCloudModel
-                    }
-                case .grok:
-                    if pendingCloudModel == "auto" {
-                        autoSelectGrok = true
-                    } else {
-                        autoSelectGrok = false
-                        selectedGrokModel = pendingCloudModel
-                    }
-                case .anthropic:
-                    if pendingCloudModel == "auto" {
-                        autoSelectAnthropic = true
-                    } else {
-                        autoSelectAnthropic = false
-                        selectedAnthropicModel = pendingCloudModel
-                    }
-                case .claudeAgent:
-                    if pendingCloudModel == "auto" {
-                        autoSelectClaudeAgent = true
-                    } else {
-                        autoSelectClaudeAgent = false
-                        selectedClaudeAgentModel = pendingCloudModel
-                    }
-                case .gemini:
-                    if pendingCloudModel == "auto" {
-                        autoSelectGemini = true
-                    } else {
-                        autoSelectGemini = false
-                        selectedGeminiModel = pendingCloudModel
-                    }
-                case .ollama:
-                    selectedOllamaModel = pendingCloudModel
-                case .local, .appleIntelligence:
-                    break
-                case .drawThings:
-                    // Draw Things doesn't have model selection in the same way
-                    break
-                case .bedrock:
-                    break
-                }
-                selectedCloudProvider = pendingCloudProvider
-                useSelectedModel = true
+                applyPendingCloudSelection()
             }
         } message: {
             Text("By using cloud models, your messages will be sent to \(pendingCloudProvider.rawValue)'s servers and are subject to their Terms of Service and Privacy Policy. Your data may be used for model training unless you've opted out through the provider's settings.")
@@ -15564,7 +15520,7 @@ struct ChatView: View {
         }
 
         nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            Task { @MainActor in
+            Task { @MainActor [weak self] in   // weak here too: this Task sleeps ~4s holding self
                 // Wait for JavaScript (marked.js) to fully execute and render markdown
                 try? await Task.sleep(nanoseconds: 3_000_000_000) // 3 seconds
 
@@ -15578,8 +15534,8 @@ struct ChatView: View {
                 try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 second
 
                 // Capture the image - use takeSnapshot on both platforms
-                webView.takeSnapshot(with: nil) { [weak self] image, error in
-                    guard let self = self else { return }
+                webView.takeSnapshot(with: nil) { image, error in
+                    guard let self else { return }
 
                     self.continuation?.resume(returning: image)
                     self.continuation = nil
@@ -17679,3 +17635,61 @@ struct CodeSessionElapsedLabel: View {
 }
 
 // MARK: - Extensions
+
+extension ChatView {
+
+    /// Extracted from the privacy-notice alert's action closure: inline, the
+    /// provider switch pushed this view body past what the type checker can
+    /// solve in reasonable time. Same code, just somewhere it can be checked
+    /// on its own.
+    private func applyPendingCloudSelection() {
+        switch pendingCloudProvider {
+        case .openai:
+            if pendingCloudModel == "auto" {
+                autoSelectOpenAI = true
+            } else {
+                autoSelectOpenAI = false
+                selectedOpenAIModel = pendingCloudModel
+            }
+        case .grok:
+            if pendingCloudModel == "auto" {
+                autoSelectGrok = true
+            } else {
+                autoSelectGrok = false
+                selectedGrokModel = pendingCloudModel
+            }
+        case .anthropic:
+            if pendingCloudModel == "auto" {
+                autoSelectAnthropic = true
+            } else {
+                autoSelectAnthropic = false
+                selectedAnthropicModel = pendingCloudModel
+            }
+        case .claudeAgent:
+            if pendingCloudModel == "auto" {
+                autoSelectClaudeAgent = true
+            } else {
+                autoSelectClaudeAgent = false
+                selectedClaudeAgentModel = pendingCloudModel
+            }
+        case .gemini:
+            if pendingCloudModel == "auto" {
+                autoSelectGemini = true
+            } else {
+                autoSelectGemini = false
+                selectedGeminiModel = pendingCloudModel
+            }
+        case .ollama:
+            selectedOllamaModel = pendingCloudModel
+        case .local, .appleIntelligence:
+            break
+        case .drawThings:
+            // Draw Things doesn't have model selection in the same way
+            break
+        case .bedrock:
+            break
+        }
+        selectedCloudProvider = pendingCloudProvider
+        useSelectedModel = true
+    }
+}
