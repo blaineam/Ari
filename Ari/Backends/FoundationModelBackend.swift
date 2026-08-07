@@ -224,7 +224,16 @@ final class FoundationModelBackend: ChatModelBackend {
                 entries.append(.response(Transcript.Response(assetIDs: [], segments: segments)))
             }
         }
-        return LanguageModelSession(transcript: Transcript(entries: entries))
+        // Tools MUST be passed here too. Building the session from a transcript
+        // without them meant Apple Intelligence had its full toolset on the
+        // first turn of a conversation and none on every turn after, so it began
+        // refusing things it had just offered to do. Each refusal is then stored
+        // as an assistant turn and replayed into the next transcript, which
+        // teaches it to keep refusing — the "everything becomes I cannot once
+        // one message is refused" behaviour.
+        return tools.isEmpty
+            ? LanguageModelSession(transcript: Transcript(entries: entries))
+            : LanguageModelSession(tools: tools, transcript: Transcript(entries: entries))
     }
 
     // MARK: - Error mapping
