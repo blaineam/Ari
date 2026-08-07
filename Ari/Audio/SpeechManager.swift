@@ -96,6 +96,11 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func speak(_ text: String, completion: (() -> Void)? = nil) {
         guard !text.isEmpty else { return }
+        #if DEBUG
+        // Diagnostic: a duplicated reply read aloud means either this is called
+        // twice or the synthesizer still has a queued utterance. Log both facts.
+        print("🔊 [Speak] len=\(text.count) alreadySpeaking=\(synthesizer.isSpeaking) prefix=\(text.prefix(40))")
+        #endif
         completionHandler = completion
         isSpeaking = true
         let utterance = AVSpeechUtterance(string: text)

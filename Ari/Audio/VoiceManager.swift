@@ -291,16 +291,41 @@ class VoiceManager: NSObject, ObservableObject {
         }
     }
     
+    /// Throttle for the published meter level. The audio tap fires ~43x/second
+    /// (1024 frames at 44.1kHz); the UI cannot use anything like that rate.
+    nonisolated(unsafe) private var lastLevelPublish = Date.distantPast
+
     private func updateAudioLevel(buffer: AVAudioPCMBuffer) {
         guard let channelData = buffer.floatChannelData else { return }
-        
-        let channelDataValue = channelData.pointee
-        let channelDataValueArray = stride(from: 0, to: Int(buffer.frameLength), by: buffer.stride).map {
-            channelDataValue[$0]
+
+        // Sum in place. The previous version built TWO arrays per buffer — one
+        // from stride().map and another from .map { $0 * $0 } — and then spawned
+        // a main-actor Task per buffer to republish the level. At tap rate that
+        // is ~86 heap allocations and ~43 SwiftUI invalidations every second,
+        // competing with speech recognition for exactly the moments the user is
+        // talking.
+        let samples = channelData.pointee
+        let frames = Int(buffer.frameLength)
+        guard frames > 0 else { return }
+        let step = max(1, buffer.stride)
+        var sumOfSquares: Float = 0
+        var counted = 0
+        var index = 0
+        while index < frames {
+            let sample = samples[index]
+            sumOfSquares += sample * sample
+            counted += 1
+            index += step
         }
-        
-        let rms = sqrt(channelDataValueArray.map { $0 * $0 }.reduce(0, +) / Float(buffer.frameLength))
-        let avgPower = 20 * log10(rms)
+        guard counted > 0 else { return }
+        let rms = sqrt(sumOfSquares / Float(counted))
+        // log10(0) is -inf; clamp so the meter never publishes a NaN/-inf.
+        let avgPower = rms > 0 ? 20 * log10(rms) : -160
+
+        // ~12 updates/second is smooth to the eye and 3-4x less main-actor work.
+        let now = Date()
+        guard now.timeIntervalSince(lastLevelPublish) >= 0.08 else { return }
+        lastLevelPublish = now
 
         Task { @MainActor [weak self] in
             self?.currentAudioLevel = avgPower
