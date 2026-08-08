@@ -1,0 +1,3582 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "" : {
+
+    },
+    " " : {
+
+    },
+    "  %@ · iter %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "  %1$@ · iter %2$lld"
+          }
+        }
+      }
+    },
+    "  %@ %@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "  %1$@ %2$@ %3$@"
+          }
+        }
+      }
+    },
+    "-" : {
+
+    },
+    "---\nname: My Skill\ndescription: Short description of what this skill does\n---\n\n# My Skill\n\nInstructions and context for the agent..." : {
+
+    },
+    "-%lld" : {
+
+    },
+    "-1 = random" : {
+
+    },
+    ":%u" : {
+
+    },
+    "... and 8 more" : {
+
+    },
+    "...and %lld more" : {
+
+    },
+    "· %@ · %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "· %1$@ · %2$lld"
+          }
+        }
+      }
+    },
+    "· %lld conversations sharing" : {
+
+    },
+    "· iter %lld" : {
+
+    },
+    "(%lld tools)" : {
+
+    },
+    "(Bool)" : {
+
+    },
+    "(missing SKILL.md)" : {
+
+    },
+    "(no output)" : {
+
+    },
+    "%@" : {
+
+    },
+    "%@ (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "%@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
+    "%@ <%@>" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ <%2$@>"
+          }
+        }
+      }
+    },
+    "%@ <%@> • %lld token%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ <%2$@> • %3$lld token%4$@"
+          }
+        }
+      }
+    },
+    "%@ steps" : {
+
+    },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%@|%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@|%2$@"
+          }
+        }
+      }
+    },
+    "%lld" : {
+
+    },
+    "%lld %@ currently using the local model. Only one local model can run at a time.\n\nWould you like to stop the current local model processing and switch to the new model?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld %2$@ currently using the local model. Only one local model can run at a time.\n\nWould you like to stop the current local model processing and switch to the new model?"
+          }
+        }
+      }
+    },
+    "%lld calls" : {
+
+    },
+    "%lld chars" : {
+
+    },
+    "%lld documents attached" : {
+
+    },
+    "%lld edit(s) · newest first" : {
+
+    },
+    "%lld edit%@ to apply atomically:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld edit%2$@ to apply atomically:"
+          }
+        }
+      }
+    },
+    "%lld file%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld file%2$@"
+          }
+        }
+      }
+    },
+    "%lld image%@ attached" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld image%2$@ attached"
+          }
+        }
+      }
+    },
+    "%lld image%@ selected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld image%2$@ selected"
+          }
+        }
+      }
+    },
+    "%lld lines" : {
+
+    },
+    "%lld permutations" : {
+
+    },
+    "%lld permutations × %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld permutations × %2$lld"
+          }
+        }
+      }
+    },
+    "%lld permutations will be expanded" : {
+
+    },
+    "%lld prompt%@ queued" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld prompt%2$@ queued"
+          }
+        }
+      }
+    },
+    "%lld runs" : {
+
+    },
+    "%lld steps" : {
+
+    },
+    "%lld times" : {
+
+    },
+    "%lld tok" : {
+
+    },
+    "%lld token%@ stored" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld token%2$@ stored"
+          }
+        }
+      }
+    },
+    "%lld tools available" : {
+
+    },
+    "%lld total" : {
+
+    },
+    "%lld version(s)" : {
+
+    },
+    "%lld." : {
+
+    },
+    "%lld.%lldk tok" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld.%2$lldk tok"
+          }
+        }
+      }
+    },
+    "%lld%%" : {
+
+    },
+    "•" : {
+
+    },
+    "• %@" : {
+
+    },
+    "• Auto-escape: Wraps each line in brackets as a templated prompt" : {
+
+    },
+    "• Keep as-is: Use the text exactly as pasted" : {
+
+    },
+    "• modified" : {
+
+    },
+    "+" : {
+
+    },
+    "+%lld" : {
+
+    },
+    "~%@" : {
+
+    },
+    "~%@ left" : {
+
+    },
+    "~%@ tok" : {
+
+    },
+    "▶ Start live shell, or one-shot zsh -c · 2>/dev/null OK" : {
+
+    },
+    "⚠️ Warning: Changing the passphrase will re-encrypt all private conversations. Make sure to back up your current passphrase before changing it." : {
+
+    },
+    "$ %@" : {
+
+    },
+    "0" : {
+
+    },
+    "1" : {
+
+    },
+    "1:1 (Square)" : {
+
+    },
+    "1:2" : {
+
+    },
+    "1. Create a folder inside the Skills directory (e.g. \"my-skill/\")" : {
+
+    },
+    "1K" : {
+
+    },
+    "2:1" : {
+
+    },
+    "2:3" : {
+
+    },
+    "2:3 (Portrait)" : {
+
+    },
+    "2. Add a SKILL.md file with a YAML frontmatter header:" : {
+
+    },
+    "2K" : {
+
+    },
+    "3:2" : {
+
+    },
+    "3:2 (Landscape)" : {
+
+    },
+    "3:4" : {
+
+    },
+    "3. The agent loads skills with: {\"tool\": \"skill\", \"action\": \"load\", \"id\": \"my-skill\"}" : {
+
+    },
+    "4 seconds" : {
+
+    },
+    "4:3" : {
+
+    },
+    "4:5" : {
+
+    },
+    "4. You can also include helper files (scripts, templates) in the skill folder" : {
+
+    },
+    "4K" : {
+
+    },
+    "5 seconds" : {
+
+    },
+    "5:4" : {
+
+    },
+    "6 seconds" : {
+
+    },
+    "8 fps" : {
+
+    },
+    "8 seconds" : {
+
+    },
+    "9:16 (Portrait)" : {
+
+    },
+    "9:16 (Tall)" : {
+
+    },
+    "10" : {
+
+    },
+    "10 seconds" : {
+
+    },
+    "12 seconds" : {
+
+    },
+    "15" : {
+
+    },
+    "16 fps" : {
+
+    },
+    "16:9 (Landscape)" : {
+
+    },
+    "16:9 (Wide)" : {
+
+    },
+    "17 frames" : {
+
+    },
+    "20" : {
+
+    },
+    "21:9 (Ultra-wide)" : {
+
+    },
+    "24 fps" : {
+
+    },
+    "25" : {
+
+    },
+    "30" : {
+
+    },
+    "33 frames" : {
+
+    },
+    "40" : {
+
+    },
+    "42" : {
+
+    },
+    "49 frames" : {
+
+    },
+    "50" : {
+
+    },
+    "75" : {
+
+    },
+    "81 frames" : {
+
+    },
+    "100" : {
+
+    },
+    "123" : {
+
+    },
+    "150" : {
+
+    },
+    "256" : {
+
+    },
+    "384" : {
+
+    },
+    "480p" : {
+
+    },
+    "512" : {
+
+    },
+    "512px" : {
+
+    },
+    "640" : {
+
+    },
+    "720p" : {
+
+    },
+    "720p (1280x720)" : {
+
+    },
+    "768" : {
+
+    },
+    "1000" : {
+
+    },
+    "1024" : {
+
+    },
+    "1080p" : {
+
+    },
+    "1080p (1920x1080)" : {
+
+    },
+    "About %@ • one-time download" : {
+
+    },
+    "Access AI models through your own AWS account. Supports commercial and GovCloud regions for data compliance." : {
+
+    },
+    "Access AI models through your own AWS account. Supports GovCloud regions for data compliance requirements." : {
+
+    },
+    "Access Claude 4 Opus, Claude 4 Sonnet, Claude 3.5, and other models" : {
+
+    },
+    "Access Claude models for thoughtful conversations" : {
+
+    },
+    "Access Gemini models with multimodal capabilities" : {
+
+    },
+    "Access GPT-5, GPT Image, and Sora models" : {
+
+    },
+    "Access Grok models with SuperGrok (subscription) or a console API key" : {
+
+    },
+    "Access token" : {
+
+    },
+    "Accessing Private Conversations" : {
+
+    },
+    "Activate" : {
+
+    },
+    "Activate Session" : {
+
+    },
+    "Active" : {
+
+    },
+    "Active Conversation" : {
+
+    },
+    "Add" : {
+
+    },
+    "Add an MCP server so the agent can control external apps (Xcode, browsers, issue trackers, …)." : {
+
+    },
+    "Add command..." : {
+
+    },
+    "Add MCP Server" : {
+
+    },
+    "Add On-Device Vision" : {
+
+    },
+    "Add Workspace" : {
+
+    },
+    "Add workspace folder" : {
+
+    },
+    "Add Workspace Folder..." : {
+
+    },
+    "Add Xcode MCP" : {
+
+    },
+    "Adding a Server" : {
+
+    },
+    "Additional Settings" : {
+
+    },
+    "Adults & Children" : {
+
+    },
+    "Adults Only" : {
+
+    },
+    "Advanced Use Cases" : {
+
+    },
+    "AFTER:" : {
+
+    },
+    "Age Verification" : {
+
+    },
+    "Agent" : {
+
+    },
+    "Agent Question" : {
+
+    },
+    "Agent worktrees" : {
+
+    },
+    "Agents (%lld running)" : {
+
+    },
+    "AI disclosure: Ari is an AI assistant. Responses are AI-generated and may contain mistakes." : {
+
+    },
+    "AI Model" : {
+
+    },
+    "AI Models" : {
+
+    },
+    "AI pinned %lld × %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "AI pinned %1$lld × %2$lld"
+          }
+        }
+      }
+    },
+    "AI Provider" : {
+
+    },
+    "Allow public HTTPS sites (LAN/private hosts stay blocked)." : {
+
+    },
+    "Allow repeats" : {
+
+    },
+    "Allowed providers: Local, Ollama, Draw Things, AWS Bedrock" : {
+
+    },
+    "Also use global memory in normal chat" : {
+
+    },
+    "Always" : {
+
+    },
+    "Always-Ask Commands" : {
+
+    },
+    "Analyze ${files}: ${task}" : {
+
+    },
+    "Analyze Documents" : {
+
+    },
+    "Analyzes one or more documents (PDF, text, source code) with Ari and returns the analysis." : {
+
+    },
+    "Anthropic" : {
+
+    },
+    "Anthropic (Claude)" : {
+
+    },
+    "Anthropic Model" : {
+
+    },
+    "API Key (Bearer Token)" : {
+
+    },
+    "API key entered - tap to validate" : {
+
+    },
+    "API key invalid" : {
+
+    },
+    "API key valid" : {
+
+    },
+    "API requests are sent to cloud providers" : {
+
+    },
+    "API requests are sent to cloud providers and are subject to their terms of service and privacy policies. Local models (Ollama, Draw Things) keep your data on your device." : {
+
+    },
+    "API Settings" : {
+
+    },
+    "App Intents allow Ari to integrate with Apple's Shortcuts app and Siri, enabling you to:" : {
+
+    },
+    "Apple Intelligence" : {
+
+    },
+    "Apple Intelligence (Unavailable)" : {
+
+    },
+    "Apple's on-device foundation model (FoundationModels framework). Private by design: prompts never leave this device and no API key is required." : {
+
+    },
+    "Approval Needed" : {
+
+    },
+    "Approval Workflow" : {
+
+    },
+    "Approve" : {
+
+    },
+    "Approve & Always Allow" : {
+
+    },
+    "Approve All" : {
+
+    },
+    "Arguments" : {
+
+    },
+    "Arguments (space-separated)" : {
+
+    },
+    "Ari automatically detects the correct chat template for downloaded models. Templates define how messages are formatted for the model. Supported templates include:" : {
+
+    },
+    "Ari automatically detects when you paste or type text containing unescaped template characters and offers to help:" : {
+
+    },
+    "Ari automatically detects when you're requesting an image and can suggest switching to an image model. Keywords that trigger detection:" : {
+
+    },
+    "Ari Documentation" : {
+
+    },
+    "Ari intelligently detects when you've finished speaking:" : {
+
+    },
+    "Ari is a powerful AI chat application that supports multiple AI providers, on-device local models via llama.cpp, agentic code editing, MCP server integration, and privacy-focused conversation management across iOS, macOS, and visionOS." : {
+
+    },
+    "Ari is an AI assistant. Responses are AI-generated and may contain mistakes." : {
+
+    },
+    "Ari provides password-protected private conversations that sync securely via iCloud." : {
+
+    },
+    "Ari Setting" : {
+
+    },
+    "Ari supports AI video generation using OpenAI's Sora 2 model, allowing you to create videos from text descriptions." : {
+
+    },
+    "Ari supports multiple image generation models, allowing you to create images from text descriptions." : {
+
+    },
+    "Ari supports running multiple AI conversations simultaneously, allowing you to work on different tasks in parallel." : {
+
+    },
+    "Ari supports six AI providers plus on-device local models, giving you maximum flexibility to choose the right model for every task." : {
+
+    },
+    "Ari uses Apple Intelligence for private, on-device text. To also send **photos and images** to a fully on-device model, download Gemma 4." : {
+
+    },
+    "Ari will offer to convert it to:" : {
+
+    },
+    "Ask ${question}" : {
+
+    },
+    "Ask Ari" : {
+
+    },
+    "Ask Ari a question and get a response. Pick any available model and optionally continue an existing conversation." : {
+
+    },
+    "Ask Ari:" : {
+
+    },
+    "Aspect Ratio" : {
+
+    },
+    "Assistant Template" : {
+
+    },
+    "Attach Document" : {
+
+    },
+    "Attach files and images to your prompts to provide additional context to the AI. Supports a wide range of code and text file formats." : {
+
+    },
+    "Attach Image" : {
+
+    },
+    "Authentication" : {
+
+    },
+    "Authentication (Optional)" : {
+
+    },
+    "Auto" : {
+
+    },
+    "Auto Mode" : {
+
+    },
+    "Auto-approve file reads & directory listings" : {
+
+    },
+    "Auto-approve file writes & edits within workspace" : {
+
+    },
+    "Auto-approve safe read-only shell commands" : {
+
+    },
+    "Auto-Approved Commands" : {
+
+    },
+    "Auto-Escape" : {
+
+    },
+    "Auto-format after edits (gofmt, prettier, rustfmt, etc.)" : {
+
+    },
+    "Auto-select (Optimal)" : {
+
+    },
+    "Automatic Escape Detection" : {
+
+    },
+    "Automatic Image Detection" : {
+
+    },
+    "Automatic Pause Detection" : {
+
+    },
+    "Available Actions" : {
+
+    },
+    "Available Models" : {
+
+    },
+    "Available Tools" : {
+
+    },
+    "AWS Access Key ID" : {
+
+    },
+    "AWS Bedrock" : {
+
+    },
+    "AWS Bedrock (your own account)" : {
+
+    },
+    "AWS credentials invalid" : {
+
+    },
+    "AWS credentials valid" : {
+
+    },
+    "AWS Secret Access Key" : {
+
+    },
+    "Base URL" : {
+
+    },
+    "Bearer Token" : {
+
+    },
+    "Bedrock API Key" : {
+
+    },
+    "Before snapshot only (after content not recorded for this op)." : {
+
+    },
+    "BEFORE:" : {
+
+    },
+    "Behavior" : {
+
+    },
+    "Best Practices" : {
+
+    },
+    "Blocked: %@ — %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Blocked: %1$@ — %2$@"
+          }
+        }
+      }
+    },
+    "Blocked: %@ — only loopback URLs allowed." : {
+
+    },
+    "Bot Prefix" : {
+
+    },
+    "Bot Suffix" : {
+
+    },
+    "Both speech recognition and text-to-speech happen entirely on your device:" : {
+
+    },
+    "Broad" : {
+
+    },
+    "Built-in" : {
+
+    },
+    "By using cloud models, your messages will be sent to %@'s servers and are subject to their Terms of Service and Privacy Policy. Your data may be used for model training unless you've opted out through the provider's settings." : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Cancel download and remove partial files" : {
+
+    },
+    "Capabilities" : {
+
+    },
+    "Change" : {
+
+    },
+    "Change Passphrase" : {
+
+    },
+    "Change Passphrase?" : {
+
+    },
+    "Changes apply next time this model is loaded. The model will use its built-in defaults for any parameter you haven't customized." : {
+
+    },
+    "Changes one of Ari's settings. Values are validated; admin-locked Fortress Mode settings can't be changed." : {
+
+    },
+    "Changes Since Your Message" : {
+
+    },
+    "Changing the passphrase will re-encrypt all private conversations. This may take a moment. Continue?" : {
+
+    },
+    "Chat Templates" : {
+
+    },
+    "Chat with Vision" : {
+
+    },
+    "Check Again" : {
+
+    },
+    "Checking connection..." : {
+
+    },
+    "Choose Photo" : {
+
+    },
+    "Choose Share Format" : {
+
+    },
+    "Claude Agent" : {
+
+    },
+    "Claude Fable 5" : {
+
+    },
+    "Claude Haiku 4.5" : {
+
+    },
+    "Claude Opus 4.5" : {
+
+    },
+    "Claude Opus 4.6" : {
+
+    },
+    "Claude Opus 4.7" : {
+
+    },
+    "Claude Opus 4.8" : {
+
+    },
+    "Claude Sonnet 4.5" : {
+
+    },
+    "Claude Sonnet 4.6" : {
+
+    },
+    "Claude Sonnet 5" : {
+
+    },
+    "Clear" : {
+
+    },
+    "Clear global" : {
+
+    },
+    "Clear terminal" : {
+
+    },
+    "Clear workspace" : {
+
+    },
+    "Close session" : {
+
+    },
+    "Close tab" : {
+
+    },
+    "Cloud Providers" : {
+
+    },
+    "Code" : {
+
+    },
+    "Code Session" : {
+
+    },
+    "Code Session (Active)" : {
+
+    },
+    "Code Session Sidebar" : {
+
+    },
+    "Code session will activate on the Mac with this workspace" : {
+
+    },
+    "Code Session..." : {
+
+    },
+    "Code Sessions give the AI direct access to your project files, enabling agentic code editing with an approval-based workflow. The AI can read, write, search, and edit files within your selected workspace folder." : {
+
+    },
+    "Code Sessions run on this device. macOS App Sandbox blocks normal shell — for reliable `echo`, `git`, `npm`, etc. install the optional Shell Helper (runs outside the App Sandbox)." : {
+
+    },
+    "Collapse all" : {
+
+    },
+    "Command" : {
+
+    },
+    "Command running… (Stop to cancel)" : {
+
+    },
+    "Configuration Keys" : {
+
+    },
+    "Configuring API Keys & SuperGrok" : {
+
+    },
+    "Connect" : {
+
+    },
+    "Connect directly over the local network" : {
+
+    },
+    "Connect to local Draw Things server for image generation" : {
+
+    },
+    "Connect to self-hosted models running locally" : {
+
+    },
+    "Connect Xcode MCP" : {
+
+    },
+    "Connected - %lld models available" : {
+
+    },
+    "Connected — no models found. Add models in Draw Things to use them here." : {
+
+    },
+    "Connected — no models found. Run `ollama pull <model>` on your server to add one." : {
+
+    },
+    "Connected, but the server listed no models. Start gRPCServerCLI with --model-browser, and if its models live in another app's container, give it Full Disk Access (re-add it after a Draw Things update — the grant is tied to the binary)." : {
+
+    },
+    "Connection Status" : {
+
+    },
+    "Console API key (optional fallback)" : {
+
+    },
+    "Continue with Text" : {
+
+    },
+    "Controls" : {
+
+    },
+    "Controls randomness" : {
+
+    },
+    "Conversation" : {
+
+    },
+    "Conversation Mode" : {
+
+    },
+    "Conversation Type" : {
+
+    },
+    "Conversations" : {
+
+    },
+    "Conversations with unread messages show a small blue dot next to their title in the conversation list." : {
+
+    },
+    "Copied" : {
+
+    },
+    "Copy" : {
+
+    },
+    "Copy Command" : {
+
+    },
+    "Copy MDM Profile" : {
+
+    },
+    "Copy Message" : {
+
+    },
+    "Copy transcript" : {
+
+    },
+    "Could not open this file" : {
+
+    },
+    "Count" : {
+
+    },
+    "Creating Your First Shortcut" : {
+
+    },
+    "Creative" : {
+
+    },
+    "Credentials entered - tap to validate" : {
+
+    },
+    "Cross-session Memory" : {
+
+    },
+    "Cumulative probability threshold" : {
+
+    },
+    "Current model doesn't support images" : {
+
+    },
+    "Current Passphrase" : {
+
+    },
+    "Custom Model" : {
+
+    },
+    "Custom Model Download" : {
+
+    },
+    "Customize Template" : {
+
+    },
+    "Deactivate" : {
+
+    },
+    "Deactivate code session" : {
+
+    },
+    "Deactivate Session" : {
+
+    },
+    "Decrease" : {
+
+    },
+    "Default implement=2, research=4. Use − / + or type a number." : {
+
+    },
+    "Delete" : {
+
+    },
+    "Delete All" : {
+
+    },
+    "Delete All Conversations" : {
+
+    },
+    "Delete All Conversations?" : {
+
+    },
+    "Delete All Private" : {
+
+    },
+    "Delete All Private Conversations?" : {
+
+    },
+    "Delete Failed" : {
+
+    },
+    "Delete memory" : {
+
+    },
+    "Delete Message" : {
+
+    },
+    "Deploy this configuration via com.apple.configuration.managed in your MDM solution (Jamf, Intune, Mosyle, etc.)." : {
+
+    },
+    "Diagnostics run a type-check or build after each file edit. Auto-format runs the language's formatter after each write or edit." : {
+
+    },
+    "Diff since here" : {
+
+    },
+    "Diffs (%lld)" : {
+
+    },
+    "Direct Device Link" : {
+
+    },
+    "Disable Auto-Scroll" : {
+
+    },
+    "Disable Text-to-Speech" : {
+
+    },
+    "Discard Changes" : {
+
+    },
+    "Discard unsaved changes?" : {
+
+    },
+    "Disconnect" : {
+
+    },
+    "Dismiss" : {
+
+    },
+    "Dismiss and clean up partial files" : {
+
+    },
+    "Dispatch ${task} to ${device}" : {
+
+    },
+    "Dispatch Task to Mac" : {
+
+    },
+    "Diverse" : {
+
+    },
+    "Documentation" : {
+
+    },
+    "Documents" : {
+
+    },
+    "Done" : {
+
+    },
+    "Done, close media gallery" : {
+
+    },
+    "Download" : {
+
+    },
+    "Download %@? This may take several minutes and use significant storage space." : {
+
+    },
+    "Download a Recommended Model…" : {
+
+    },
+    "Download a VLM model like Qwen2.5-VL or SmolVLM from the Available Models section to use image understanding." : {
+
+    },
+    "Download an mmproj for vision" : {
+
+    },
+    "Download from Custom URL" : {
+
+    },
+    "Download Gemma 4 (%@)" : {
+
+    },
+    "Download Gemma 4 to chat with a fully on-device model that understands **photos and images** — private and working offline, no account or API key needed." : {
+
+    },
+    "Download Model" : {
+
+    },
+    "Download Progress" : {
+
+    },
+    "Downloaded" : {
+
+    },
+    "Downloaded Models" : {
+
+    },
+    "Downloading %@..." : {
+
+    },
+    "Drag & Drop" : {
+
+    },
+    "Dragging a folder onto the chat input creates a Code Session workspace:" : {
+
+    },
+    "Draw Things" : {
+
+    },
+    "Draw Things (Image Generation)" : {
+
+    },
+    "Draw Things (Images)" : {
+
+    },
+    "Draw Things (local)" : {
+
+    },
+    "Draw Things (Local)" : {
+
+    },
+    "Draw Things (Self-Hosted)" : {
+
+    },
+    "Draw Things generates images locally on your device using SDXL models:" : {
+
+    },
+    "Draw Things Settings" : {
+
+    },
+    "Dropping Files" : {
+
+    },
+    "Dropping Folders" : {
+
+    },
+    "Durable notes the agent (or you) save across conversations and app restarts. Workspace memories only apply when that project is open. Never store secrets." : {
+
+    },
+    "Duration" : {
+
+    },
+    "Each permutation will be executed in series, one after another, in the same conversation." : {
+
+    },
+    "Edit" : {
+
+    },
+    "Edit %lld: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Edit %1$lld: %2$@"
+          }
+        }
+      }
+    },
+    "Edit ${image} with ${instruction}" : {
+
+    },
+    "Edit a file in this workspace manually" : {
+
+    },
+    "Edit Image" : {
+
+    },
+    "Edit Server" : {
+
+    },
+    "Edit Strength: %@" : {
+
+    },
+    "Edit this queued prompt" : {
+
+    },
+    "Edit timeline + GitHub-style working tree diffs" : {
+
+    },
+    "Edit…" : {
+
+    },
+    "Edits an image with Ari using GPT Image, Grok Imagine, or Gemini image models. Returns the edited image file." : {
+
+    },
+    "Email IT" : {
+
+    },
+    "Enable Auto-Scroll" : {
+
+    },
+    "Enable Fortress Mode" : {
+
+    },
+    "Enable local inference API" : {
+
+    },
+    "Enable memory" : {
+
+    },
+    "Enable Smart Auto" : {
+
+    },
+    "Enable Text-to-Speech" : {
+
+    },
+    "Enabled" : {
+
+    },
+    "Enables Fortress Mode, restricting to privacy-safe providers only." : {
+
+    },
+    "Encrypted in device keychain" : {
+
+    },
+    "Encryption Passphrase" : {
+
+    },
+    "Endpoint URL" : {
+
+    },
+    "Enter a HuggingFace repo ID (e.g., mlx-community/model-name) or a direct download URL. MLX models from mlx-community are recommended for best performance on Apple Silicon." : {
+
+    },
+    "Enter a new token to replace the saved one" : {
+
+    },
+    "Enter custom passphrase" : {
+
+    },
+    "Enter this code in your browser:" : {
+
+    },
+    "Enter your API key" : {
+
+    },
+    "Error: %@" : {
+
+    },
+    "Escape special characters using backslash (\\):" : {
+
+    },
+    "Every request must send `Authorization: Bearer <token>`. The API is reachable only from this device (127.0.0.1) and never from the network." : {
+
+    },
+    "Exact folder (macOS will open here):" : {
+
+    },
+    "Example 1: Single Words" : {
+
+    },
+    "Example 2: Multi-Word Options" : {
+
+    },
+    "Example 3: Nested Templates (Recursive)" : {
+
+    },
+    "Example 4: Special Character Escaping" : {
+
+    },
+    "Example Auto-Escape:" : {
+
+    },
+    "Example Prompts" : {
+
+    },
+    "Example Shortcuts" : {
+
+    },
+    "Example Use Cases" : {
+
+    },
+    "Example with brace escaping:" : {
+
+    },
+    "Example with comma escaping:" : {
+
+    },
+    "Execute All" : {
+
+    },
+    "Execution" : {
+
+    },
+    "Expand all" : {
+
+    },
+    "Expand template" : {
+
+    },
+    "Export Formats" : {
+
+    },
+    "Export Generated Images" : {
+
+    },
+    "Export your conversations as HTML files or images to share with others or save for reference." : {
+
+    },
+    "Failed" : {
+
+    },
+    "File & Image Attachments" : {
+
+    },
+    "File contents are automatically included in your prompt with clear markers:" : {
+
+    },
+    "Files to patch:" : {
+
+    },
+    "Files versioned this session (undo stack)" : {
+
+    },
+    "Fill Xcode preset" : {
+
+    },
+    "FIND:" : {
+
+    },
+    "Focused" : {
+
+    },
+    "Fortress Mode" : {
+
+    },
+    "Fortress Mode prevents data from being sent to third-party cloud AI providers. When enabled, only privacy-safe providers are allowed:" : {
+
+    },
+    "FortressMode_AdminLocked" : {
+
+    },
+    "FortressMode_Enabled" : {
+
+    },
+    "FortressMode_GovCloudOnly" : {
+
+    },
+    "Frame Rate" : {
+
+    },
+    "Frames" : {
+
+    },
+    "Frames (video models)" : {
+
+    },
+    "Full agentic coding with native tools: files, git (in-process), browser, web, documents, images, and memory. There is no terminal — models must use built-in tools instead of shell/LSP." : {
+
+    },
+    "Full Auto is active. Force/destructive ops and MCP still ask." : {
+
+    },
+    "Gated model downloads will stop working until you save another token." : {
+
+    },
+    "Gemini Image Settings" : {
+
+    },
+    "Gemma 4 vision models support 896x896 images" : {
+
+    },
+    "Generate a token →" : {
+
+    },
+    "Generate a token at huggingface.co/settings/tokens →" : {
+
+    },
+    "Generate an image of ${prompt}" : {
+
+    },
+    "Generate Image" : {
+
+    },
+    "Generate Image?" : {
+
+    },
+    "Generate images locally with Draw Things" : {
+
+    },
+    "Generate New Passphrase" : {
+
+    },
+    "Generated by: %@" : {
+
+    },
+    "Generates 2 permutations:" : {
+
+    },
+    "Generates 5 permutations:" : {
+
+    },
+    "Generates an image with Ari using Draw Things, Grok Imagine, GPT Image, or Gemini. Returns the image file." : {
+
+    },
+    "Generating video..." : {
+
+    },
+    "Get ${setting}" : {
+
+    },
+    "Get API Key" : {
+
+    },
+    "Get Ari Setting" : {
+
+    },
+    "Get Draw Things" : {
+
+    },
+    "Get Ollama" : {
+
+    },
+    "Getting Started" : {
+
+    },
+    "Git" : {
+
+    },
+    "Git Diff" : {
+
+    },
+    "Git Settings" : {
+
+    },
+    "Global" : {
+
+    },
+    "Global Prefix" : {
+
+    },
+    "Go" : {
+
+    },
+    "Google Gemini" : {
+
+    },
+    "GovCloud regions only" : {
+
+    },
+    "GovCloud regions only (Bedrock)" : {
+
+    },
+    "GPT Image 2" : {
+
+    },
+    "GPT-5.1" : {
+
+    },
+    "GPT-5.2" : {
+
+    },
+    "GPT-5.2 Pro" : {
+
+    },
+    "GPT-5.4" : {
+
+    },
+    "GPT-5.4 Mini" : {
+
+    },
+    "GPT-5.4 Nano" : {
+
+    },
+    "GPT-5.4 Pro" : {
+
+    },
+    "GPT-5.5" : {
+
+    },
+    "GPT-5.5 Pro" : {
+
+    },
+    "GPT-5.6 Luna" : {
+
+    },
+    "GPT-5.6 Sol" : {
+
+    },
+    "GPT-5.6 Terra" : {
+
+    },
+    "Grant Project Access..." : {
+
+    },
+    "Grok" : {
+
+    },
+    "Grok (X.AI)" : {
+
+    },
+    "Grok (xAI)" : {
+
+    },
+    "Grok 4.3" : {
+
+    },
+    "Grok 4.5" : {
+
+    },
+    "Grok 4.20 (Non-Reasoning)" : {
+
+    },
+    "Grok 4.20 (Reasoning)" : {
+
+    },
+    "Grok 4.20 Multi-Agent" : {
+
+    },
+    "Grok Build 0.1 (Coding)" : {
+
+    },
+    "Grok Image Settings" : {
+
+    },
+    "grok login" : {
+
+    },
+    "Grok Model" : {
+
+    },
+    "Grok Video Settings" : {
+
+    },
+    "Guidance Scale" : {
+
+    },
+    "Guidance Scale: %@" : {
+
+    },
+    "Has unread messages" : {
+
+    },
+    "Have natural, hands-free voice conversations with AI using on-device speech recognition and text-to-speech." : {
+
+    },
+    "HD" : {
+
+    },
+    "Height" : {
+
+    },
+    "Helper ready. ▶ live shell for multi-command, or type a one-shot (echo hello)." : {
+
+    },
+    "Helper: not installed" : {
+
+    },
+    "Helper: outdated — update required" : {
+
+    },
+    "Helper: ready (v2)" : {
+
+    },
+    "hf_..." : {
+
+    },
+    "Hide" : {
+
+    },
+    "host (e.g. cdn.example.com)" : {
+
+    },
+    "Host (e.g. github.com)" : {
+
+    },
+    "How Attachments Work" : {
+
+    },
+    "How It Works" : {
+
+    },
+    "How many times do you want to repeat this prompt?" : {
+
+    },
+    "How many tool calls the agentic loop can make per message before pausing and asking you to continue. Increase for large refactors; lower to keep sessions shorter. (−/+ steps by 10, or type a number.)" : {
+
+    },
+    "How to Attach Files" : {
+
+    },
+    "How to create a skill:" : {
+
+    },
+    "How to Generate Images" : {
+
+    },
+    "How to Generate Videos" : {
+
+    },
+    "How to set up Shell Helper (one-time)" : {
+
+    },
+    "How to Share a Conversation" : {
+
+    },
+    "How to Use" : {
+
+    },
+    "HTML Export Features" : {
+
+    },
+    "HTML File" : {
+
+    },
+    "HTML is better for copying text. Images are more compatible for sharing through various apps." : {
+
+    },
+    "HTTP MCP servers must support Streamable HTTP transport. Works on iOS and macOS." : {
+
+    },
+    "http://127.0.0.1:…" : {
+
+    },
+    "http://127.0.0.1:7888" : {
+
+    },
+    "http://localhost:11434" : {
+
+    },
+    "HTTPS public sites when ON. Private/LAN hosts stay blocked. Clicks, typing, and JS still need Smart Auto / approval." : {
+
+    },
+    "https://… or loopback / workspace path" : {
+
+    },
+    "https://example.com or http://127.0.0.1:…" : {
+
+    },
+    "Hugging Face Access Token" : {
+
+    },
+    "HuggingFace Repo ID or URL" : {
+
+    },
+    "I Understand" : {
+
+    },
+    "IAM Credentials" : {
+
+    },
+    "Identity" : {
+
+    },
+    "identity not set" : {
+
+    },
+    "Identity ready" : {
+
+    },
+    "Idle Timeout" : {
+
+    },
+    "If the picker is empty or wrong: Go → Go to Folder… in Finder and paste the path above, then select that Ari folder and click Open." : {
+
+    },
+    "If you paste:" : {
+
+    },
+    "Image" : {
+
+    },
+    "Image attachments: supported via on-device analysis. This model can't see images directly, so attached images are read with Apple's Vision framework — text, tables, lists, barcodes and subject matter — and described to the model. Nothing leaves your device." : {
+
+    },
+    "Image Edit Model" : {
+
+    },
+    "Image Export Features" : {
+
+    },
+    "Image Generation" : {
+
+    },
+    "Image Marker" : {
+
+    },
+    "Image Model" : {
+
+    },
+    "Image Settings" : {
+
+    },
+    "Image Size" : {
+
+    },
+    "Image-to-Video" : {
+
+    },
+    "Images & Search" : {
+
+    },
+    "Images and videos shared here will appear in this gallery." : {
+
+    },
+    "Images are sent directly to vision-capable models for analysis. Supported vision models include GPT-4o, Claude 3.5 Sonnet, Grok Vision, Gemini, and local models with multimodal support (e.g., Qwen 3.5 with mmproj)." : {
+
+    },
+    "Images:" : {
+
+    },
+    "Implement uses .ari/worktrees/. Research is read-only on the main tree. Use − / + or type a number." : {
+
+    },
+    "Import Grok Build" : {
+
+    },
+    "Inactive" : {
+
+    },
+    "Increase" : {
+
+    },
+    "Index Image Contents" : {
+
+    },
+    "Initial Prompt" : {
+
+    },
+    "Input:" : {
+
+    },
+    "Install Ollama" : {
+
+    },
+    "Installed skills (%lld):" : {
+
+    },
+    "Instruction" : {
+
+    },
+    "Isolation: App Sandbox · workspace bookmarks · path-confined files/git · Shell Helper for host CLI (when installed)." : {
+
+    },
+    "IT Admin: MDM Configuration" : {
+
+    },
+    "iter %lld" : {
+
+    },
+    "Iter %lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Iter %1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "Jump to latest message" : {
+
+    },
+    "Keep As-Is" : {
+
+    },
+    "Keep Editing" : {
+
+    },
+    "Key Features" : {
+
+    },
+    "Landscape (1792×1024)" : {
+
+    },
+    "Landscape (1792x1024)" : {
+
+    },
+    "Last used: %@" : {
+
+    },
+    "Leave empty to speak Ari's last response" : {
+
+    },
+    "Lets developer tools on this device run prompts through any model Ari can reach." : {
+
+    },
+    "Lets Spotlight find conversations by the text and objects in their images. Analysis happens on-device. Private conversations and Fortress Mode sessions are never indexed; turning this off removes all image-derived data from search." : {
+
+    },
+    "Listening on 127.0.0.1:%@" : {
+
+    },
+    "live" : {
+
+    },
+    "Live Activity" : {
+
+    },
+    "live shell · cd persists · ↑/↓ history" : {
+
+    },
+    "Live shell + Helper ready. cd/exports persist; host CLIs via helper." : {
+
+    },
+    "Loading session diffs…" : {
+
+    },
+    "Loading..." : {
+
+    },
+    "Local" : {
+
+    },
+    "Local HTTP Server" : {
+
+    },
+    "Local Inference API" : {
+
+    },
+    "Local inference disabled" : {
+
+    },
+    "Local Model Currently In Use" : {
+
+    },
+    "Local Models" : {
+
+    },
+    "Local on-device models" : {
+
+    },
+    "Local Sandbox & Shell Helper" : {
+
+    },
+    "Local server:" : {
+
+    },
+    "Local vision models support images" : {
+
+    },
+    "Lock" : {
+
+    },
+    "Locked" : {
+
+    },
+    "Locked by system administrator" : {
+
+    },
+    "loopback URL" : {
+
+    },
+    "loopback URL or workspace path (enable Open Web for https://)" : {
+
+    },
+    "Low" : {
+
+    },
+    "Mac" : {
+
+    },
+    "Manage Encryption Passphrase" : {
+
+    },
+    "Manage Local Models" : {
+
+    },
+    "Manage Passphrase" : {
+
+    },
+    "Manage the passphrase used to encrypt private conversations" : {
+
+    },
+    "Max concurrent implement agents" : {
+
+    },
+    "Max concurrent research agents" : {
+
+    },
+    "Max implement agents" : {
+
+    },
+    "Max research agents" : {
+
+    },
+    "Max tool-call iterations" : {
+
+    },
+    "MCP is an open protocol that standardizes how AI applications communicate with external tool providers. When you connect an MCP server, its tools become available to the AI alongside built-in code session tools." : {
+
+    },
+    "MCP Servers" : {
+
+    },
+    "MLX Vision Models" : {
+
+    },
+    "MLX VLM (Vision Language Model) models have built-in vision support — no separate mmproj file is needed!" : {
+
+    },
+    "MLX VLM (Vision Language Model) models have built-in vision support. No separate mmproj file is needed." : {
+
+    },
+    "mmproj files are not needed with MLX models" : {
+
+    },
+    "Mobile Code Session" : {
+
+    },
+    "Mode" : {
+
+    },
+    "Model" : {
+
+    },
+    "Model & Provider Overrides" : {
+
+    },
+    "Model Information" : {
+
+    },
+    "Model Management" : {
+
+    },
+    "Model Name" : {
+
+    },
+    "Model:" : {
+
+    },
+    "Models with 'VL' or 'VLM' in the name support image understanding natively." : {
+
+    },
+    "Models: %@" : {
+
+    },
+    "Move to Private" : {
+
+    },
+    "Multiple Workspaces" : {
+
+    },
+    "Name" : {
+
+    },
+    "Narrow" : {
+
+    },
+    "New browser tab" : {
+
+    },
+    "New Conversation" : {
+
+    },
+    "New Private Conversation" : {
+
+    },
+    "New terminal session" : {
+
+    },
+    "Next command" : {
+
+    },
+    "Next up on %@" : {
+
+    },
+    "No additional models downloaded" : {
+
+    },
+    "No agent edits yet this session." : {
+
+    },
+    "No camera available" : {
+
+    },
+    "No changes detected." : {
+
+    },
+    "No conversations yet" : {
+
+    },
+    "No history available" : {
+
+    },
+    "No HTTPS tokens stored" : {
+
+    },
+    "No MCP Servers" : {
+
+    },
+    "No Media in This Conversation" : {
+
+    },
+    "No memories yet." : {
+
+    },
+    "No models downloaded yet" : {
+
+    },
+    "No People" : {
+
+    },
+    "No private conversations yet" : {
+
+    },
+    "No project directories available on the remote device.\n\nUse \"Grant Project Access\" on the Mac to add directories." : {
+
+    },
+    "No remote devices found" : {
+
+    },
+    "No skills installed yet. Click \"Open Skills Folder\" to get started." : {
+
+    },
+    "No terminal sessions" : {
+
+    },
+    "No token configured" : {
+
+    },
+    "No tokens stored yet." : {
+
+    },
+    "No tool calls have run yet." : {
+
+    },
+    "No tool calls yet — the agent will appear here as it works" : {
+
+    },
+    "No tools have run yet. They'll appear here as the AI uses them. Tap a row to expand full output." : {
+
+    },
+    "No uncommitted git changes in the workspace. Edit files (or stage changes) to see a visual diff here." : {
+
+    },
+    "No unread messages" : {
+
+    },
+    "No workspace selected. Add a project folder to begin." : {
+
+    },
+    "No workspace selected. Tap Add to pick a folder you've granted Ari access to." : {
+
+    },
+    "None (chat only)" : {
+
+    },
+    "None under .ari/worktrees/" : {
+
+    },
+    "Not supported by this version of the operating system." : {
+
+    },
+    "Number of tool-call round-trips so far (max %lld)" : {
+
+    },
+    "Number of top tokens to consider" : {
+
+    },
+    "OK" : {
+
+    },
+    "Ollama" : {
+
+    },
+    "Ollama (Local Server)" : {
+
+    },
+    "Ollama (self-hosted)" : {
+
+    },
+    "Ollama (Self-hosted)" : {
+
+    },
+    "Ollama Model (enter name)" : {
+
+    },
+    "on %@" : {
+
+    },
+    "On macOS, you can drag and drop files and folders directly onto the chat input field to attach them or start a code session." : {
+
+    },
+    "On the same Wi-Fi, remote dispatch reaches your other devices directly instead of routing through iCloud — responses stream in milliseconds rather than seconds. Encrypted with a key only your own devices hold." : {
+
+    },
+    "On-Device Processing" : {
+
+    },
+    "Online" : {
+
+    },
+    "Open ${conversation}" : {
+
+    },
+    "Open AWS Bedrock Console" : {
+
+    },
+    "Open Conversation" : {
+
+    },
+    "Open in browser" : {
+
+    },
+    "Open in Media Gallery" : {
+
+    },
+    "Open server in browser" : {
+
+    },
+    "Open Shortcuts App" : {
+
+    },
+    "Open Skills Folder" : {
+
+    },
+    "Open verification page" : {
+
+    },
+    "Open Web is OFF — only loopback / workspace / trusted CDNs. Flip the switch to load https:// sites." : {
+
+    },
+    "Open Web OFF" : {
+
+    },
+    "Open Web OFF — loopback/CDN only" : {
+
+    },
+    "Open Web off: only loopback (127.0.0.1 / localhost) and the trusted-CDN allow-list below. Enable Open Web above to browse public HTTPS sites safely." : {
+
+    },
+    "Open Web ON" : {
+
+    },
+    "Open Web ON — public HTTPS allowed" : {
+
+    },
+    "Open Web on: public HTTPS sites, loopback, and trusted CDNs. Private/LAN (192.168.x, 10.x, …) and non-HTTPS public URLs stay blocked. Session cookies are non-persistent and cleared when Open Web is turned off." : {
+
+    },
+    "OpenAI" : {
+
+    },
+    "OpenAI Model" : {
+
+    },
+    "Opens a conversation in Ari" : {
+
+    },
+    "Parallel Execution" : {
+
+    },
+    "Partial" : {
+
+    },
+    "Passphrase Copied" : {
+
+    },
+    "Passphrase History" : {
+
+    },
+    "Path: %@" : {
+
+    },
+    "Pause Repeat" : {
+
+    },
+    "Pause Template" : {
+
+    },
+    "Penalize repeats" : {
+
+    },
+    "Penalizes repeated tokens" : {
+
+    },
+    "Pending Approvals (%lld)" : {
+
+    },
+    "Pending Custom Downloads" : {
+
+    },
+    "People in Images" : {
+
+    },
+    "Per-Conversation Model Selection" : {
+
+    },
+    "Performance Tips" : {
+
+    },
+    "Persistent shell: cd/env survive between commands" : {
+
+    },
+    "Personal access token" : {
+
+    },
+    "Personal Access Tokens" : {
+
+    },
+    "Plan" : {
+
+    },
+    "Plan Mode: write/edit/run operations are blocked. The agent will write a plan to '.ari/plan.md' and submit it for your review before implementing." : {
+
+    },
+    "Plan Session" : {
+
+    },
+    "port (0 = auto)" : {
+
+    },
+    "port (0=auto)" : {
+
+    },
+    "Portrait (720x1280)" : {
+
+    },
+    "Portrait (1024×1792)" : {
+
+    },
+    "Portrait (1024x1792)" : {
+
+    },
+    "Precise" : {
+
+    },
+    "Prefer SuperGrok session over API key" : {
+
+    },
+    "Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, and AWS Bedrock (your own account) are allowed." : {
+
+    },
+    "Prevents users from disabling Fortress Mode. Set to true for enforced compliance." : {
+
+    },
+    "Preview" : {
+
+    },
+    "Preview of pasted text:" : {
+
+    },
+    "Preview Template" : {
+
+    },
+    "Previous Chats" : {
+
+    },
+    "Previous command" : {
+
+    },
+    "Previous passphrases are kept to decrypt old conversations. Only the active passphrase is used for new encryptions." : {
+
+    },
+    "Privacy & Background Execution" : {
+
+    },
+    "Privacy & Security" : {
+
+    },
+    "Privacy Features" : {
+
+    },
+    "Privacy Notice" : {
+
+    },
+    "Private" : {
+
+    },
+    "Private Conversation - End-to-end encrypted" : {
+
+    },
+    "Private Conversations" : {
+
+    },
+    "Private Conversations Locked" : {
+
+    },
+    "Project" : {
+
+    },
+    "Prompt" : {
+
+    },
+    "Prune" : {
+
+    },
+    "Prune agent worktrees when session deactivates" : {
+
+    },
+    "Prune worktrees on deactivate" : {
+
+    },
+    "Quality" : {
+
+    },
+    "Query: %@" : {
+
+    },
+    "Question" : {
+
+    },
+    "Queue Running in Current Conversation" : {
+
+    },
+    "Quick Start" : {
+
+    },
+    "Random (-1)" : {
+
+    },
+    "Re-authenticate" : {
+
+    },
+    "Re-enable local inference" : {
+
+    },
+    "Re-scan the on-disk model directories" : {
+
+    },
+    "Read scope is enough. Stored in the iCloud Keychain." : {
+
+    },
+    "Reads one of Ari's settings. Secrets (API keys, tokens) are never readable." : {
+
+    },
+    "Ready — select \"Apple Intelligence\" from the model menu in chat." : {
+
+    },
+    "Refresh" : {
+
+    },
+    "Refresh git working tree" : {
+
+    },
+    "Regenerate token" : {
+
+    },
+    "Region" : {
+
+    },
+    "Regular Conversation" : {
+
+    },
+    "Reinstall / update Shell Helper" : {
+
+    },
+    "Reinstall Helper" : {
+
+    },
+    "Reject" : {
+
+    },
+    "Reloading model..." : {
+
+    },
+    "Remember…" : {
+
+    },
+    "Remote Session — %@" : {
+
+    },
+    "Remote: %lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remote: %1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "Remote: processing..." : {
+
+    },
+    "Remove" : {
+
+    },
+    "Remove from Private" : {
+
+    },
+    "Remove split" : {
+
+    },
+    "Remove the saved Hugging Face token?" : {
+
+    },
+    "Remove this queued prompt" : {
+
+    },
+    "Remove this workspace" : {
+
+    },
+    "Remove token" : {
+
+    },
+    "Remove Token" : {
+
+    },
+    "Remove token for %@?" : {
+
+    },
+    "Remove Vision" : {
+
+    },
+    "Repeat" : {
+
+    },
+    "Repeat as" : {
+
+    },
+    "Repeat Penalty" : {
+
+    },
+    "Repeat Prompt" : {
+
+    },
+    "Repeat Prompt..." : {
+
+    },
+    "Repeat Prompts" : {
+
+    },
+    "Repeat Template…" : {
+
+    },
+    "Repeat: %lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Repeat: %1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "Repeat: %lld/%lld%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Repeat: %1$lld/%2$lld%3$@"
+          }
+        }
+      }
+    },
+    "Repeat…" : {
+
+    },
+    "REPLACE:" : {
+
+    },
+    "Required for gated repos like Gemma." : {
+
+    },
+    "Required for gated repos like Gemma. Read scope is enough. Stored in the iCloud Keychain." : {
+
+    },
+    "Required for some compliance frameworks" : {
+
+    },
+    "Reset" : {
+
+    },
+    "Reset Defaults" : {
+
+    },
+    "Reset size" : {
+
+    },
+    "Reset to Default" : {
+
+    },
+    "Reset to Defaults" : {
+
+    },
+    "Resolution" : {
+
+    },
+    "Restore" : {
+
+    },
+    "Restore before-state" : {
+
+    },
+    "Restore Passphrase?" : {
+
+    },
+    "Restricts AWS Bedrock to GovCloud regions only (us-gov-west-1, us-gov-east-1)." : {
+
+    },
+    "Resume" : {
+
+    },
+    "Resume Repeat" : {
+
+    },
+    "Resume Template" : {
+
+    },
+    "Retry" : {
+
+    },
+    "Retry download" : {
+
+    },
+    "Retry Query" : {
+
+    },
+    "Retry This Query" : {
+
+    },
+    "Run %lld" : {
+
+    },
+    "Run `claude auth login` in Terminal to sign in." : {
+
+    },
+    "Run AI models directly on your device with complete privacy. Ari uses llama.cpp for high-performance local inference, supporting GGUF model format with Metal GPU acceleration." : {
+
+    },
+    "Run Code Session Task" : {
+
+    },
+    "Run code session task ${task}" : {
+
+    },
+    "Run command" : {
+
+    },
+    "Run diagnostics after edits (type-check/build)" : {
+
+    },
+    "Run open-source models locally with Ollama" : {
+
+    },
+    "running" : {
+
+    },
+    "Running" : {
+
+    },
+    "running :%u" : {
+
+    },
+    "Runs `grok login --oauth` then imports ~/.grok/auth.json" : {
+
+    },
+    "Runs a coding task in Ari's code session using the active workspace (macOS)." : {
+
+    },
+    "Runs chat through Claude Code, the command line tool, so an existing Claude subscription pays for turns instead of a metered API key. Needs Claude Code installed and signed in on this Mac — Ari won't install it for you." : {
+
+    },
+    "Safety verifier is active. Dangerous patterns always ask." : {
+
+    },
+    "Sampler" : {
+
+    },
+    "Sandboxed Browser" : {
+
+    },
+    "Save" : {
+
+    },
+    "Save Token" : {
+
+    },
+    "Saved" : {
+
+    },
+    "Saving…" : {
+
+    },
+    "Section: Activity" : {
+
+    },
+    "Section: Browser" : {
+
+    },
+    "Section: Terminal" : {
+
+    },
+    "Security" : {
+
+    },
+    "Security Features" : {
+
+    },
+    "Seed" : {
+
+    },
+    "Seed: %@" : {
+
+    },
+    "Select Model" : {
+
+    },
+    "Send" : {
+
+    },
+    "Send a prompt to any AI model Ari can access and receive the response." : {
+
+    },
+    "Send To" : {
+
+    },
+    "Send to Remote Ari" : {
+
+    },
+    "Sender's model (%@)" : {
+
+    },
+    "Sends a prompt or coding task to one of your Macs running Ari via the remote dispatch queue." : {
+
+    },
+    "Sensitive content cover shown" : {
+
+    },
+    "Sensitive images are blurred until you choose to view them." : {
+
+    },
+    "Serve" : {
+
+    },
+    "Serve :%u" : {
+
+    },
+    "Serve the active workspace over loopback" : {
+
+    },
+    "server :%u" : {
+
+    },
+    "Server Details" : {
+
+    },
+    "Server URL" : {
+
+    },
+    "Serves a loopback-only HTTP API so developer tools on this Mac can run prompts through any model Ari can reach. Off by default; every request needs the access token below." : {
+
+    },
+    "Serves the first workspace at the bound port over loopback. AI tools (browser_open, browser_screenshot, etc.) use this view automatically." : {
+
+    },
+    "Session" : {
+
+    },
+    "Session Changes" : {
+
+    },
+    "Session diffs" : {
+
+    },
+    "Session Mode" : {
+
+    },
+    "Session Token (optional, for temp credentials)" : {
+
+    },
+    "Set ${setting} to ${value}" : {
+
+    },
+    "Set Ari Setting" : {
+
+    },
+    "Set Custom Passphrase" : {
+
+    },
+    "Set name + email to enable `git_commit`" : {
+
+    },
+    "Set Up…" : {
+
+    },
+    "Set Vision Model" : {
+
+    },
+    "Setting" : {
+
+    },
+    "Setting Up Private Conversations" : {
+
+    },
+    "Setup OpenCode CLI..." : {
+
+    },
+    "Setup Shell Helper (instructions in settings)…" : {
+
+    },
+    "Setup Shell Helper now" : {
+
+    },
+    "Share" : {
+
+    },
+    "Share Conversation" : {
+
+    },
+    "Share Video" : {
+
+    },
+    "Shell can run host CLIs" : {
+
+    },
+    "Shell Helper is installed. Terminal and agent `run_command` use it automatically. Re-run setup only if shell stops working." : {
+
+    },
+    "Shell Helper not installed → Code Session gear → Local Sandbox → “Setup Shell Helper now” (grant Application Scripts once). Without it, App Sandbox breaks most CLIs." : {
+
+    },
+    "Shortcuts & Siri Integration" : {
+
+    },
+    "Show" : {
+
+    },
+    "Show %@ section" : {
+
+    },
+    "Show diff preview" : {
+
+    },
+    "Show every workspace change since this message was sent" : {
+
+    },
+    "Show in Finder" : {
+
+    },
+    "Sign in with SuperGrok" : {
+
+    },
+    "Sign in with SuperGrok / X Premium+ to use Grok on your subscription. Session tokens stay in iCloud Keychain and refresh automatically. A console API key is optional." : {
+
+    },
+    "Sign out" : {
+
+    },
+    "Single" : {
+
+    },
+    "Size" : {
+
+    },
+    "Skills" : {
+
+    },
+    "Skip" : {
+
+    },
+    "Skip for Now" : {
+
+    },
+    "Skip Sensitive Content Warnings (18+)" : {
+
+    },
+    "snapshot only" : {
+
+    },
+    "Some local models support image understanding when paired with a vision projector (mmproj):" : {
+
+    },
+    "Sora Video Settings" : {
+
+    },
+    "Speak ${text}" : {
+
+    },
+    "Speak Response" : {
+
+    },
+    "Speaking." : {
+
+    },
+    "Speaks text aloud with Ari's text-to-speech. With no text, speaks Ari's latest response in the current conversation." : {
+
+    },
+    "Split below" : {
+
+    },
+    "Square (1024×1024)" : {
+
+    },
+    "Square (1024x1024)" : {
+
+    },
+    "Square (1080x1080)" : {
+
+    },
+    "Standard" : {
+
+    },
+    "Start" : {
+
+    },
+    "Start a conversation" : {
+
+    },
+    "Start Conversation" : {
+
+    },
+    "Start in Conversation Mode" : {
+
+    },
+    "Start persistent interactive shell (cd/env persist)" : {
+
+    },
+    "Start your prompt with the magic prefix:" : {
+
+    },
+    "Starting…" : {
+
+    },
+    "Starts a new Ari conversation, optionally with a chosen model and an initial prompt. Returns the conversation for chaining." : {
+
+    },
+    "stdio launches a local MCP process (macOS). For Xcode: enable Intelligence → MCP in Xcode Settings, then use command `/usr/bin/xcrun` with args `mcpbridge`. The agent can then call Xcode tools (build, test, project structure) via mcp:… in a Code Session." : {
+
+    },
+    "Steps" : {
+
+    },
+    "Still" : {
+
+    },
+    "Still image" : {
+
+    },
+    "Stop" : {
+
+    },
+    "Stop & Switch" : {
+
+    },
+    "Stop code session" : {
+
+    },
+    "Stop interactive shell session" : {
+
+    },
+    "Stop loopback server" : {
+
+    },
+    "Stop Other Conversation" : {
+
+    },
+    "Stop Queue" : {
+
+    },
+    "Stop Remote Session" : {
+
+    },
+    "Stop Repeat" : {
+
+    },
+    "Stop running command" : {
+
+    },
+    "Stop Sequence" : {
+
+    },
+    "Stop Template" : {
+
+    },
+    "stopped" : {
+
+    },
+    "Stored per host in the device-local Keychain. Used for HTTPS push / pull / fetch. SSH keys on iOS need an HTTPS alternative — no agent." : {
+
+    },
+    "Stored per host in the device-local Keychain. Used to authenticate HTTPS push / pull / fetch. SSH key support comes from libgit2's default credential discovery — the ssh-agent or `~/.ssh/id_*` keys on macOS." : {
+
+    },
+    "Subagents & Worktree Isolation" : {
+
+    },
+    "Subagents & Worktrees" : {
+
+    },
+    "Submit Answer" : {
+
+    },
+    "SuperGrok (subscription)" : {
+
+    },
+    "SuperGrok only (never use console API key)" : {
+
+    },
+    "Supported Drop Types" : {
+
+    },
+    "Supported File Types" : {
+
+    },
+    "Supported Image Models" : {
+
+    },
+    "Switch between Code and Plan mode" : {
+
+    },
+    "Switch to %@" : {
+
+    },
+    "Syntax" : {
+
+    },
+    "System administrators can force-enable Fortress Mode using a managed app configuration profile (MDM). When admin-locked, users cannot disable Fortress Mode." : {
+
+    },
+    "System Prefix" : {
+
+    },
+    "System Prompt" : {
+
+    },
+    "System Suffix" : {
+
+    },
+    "System Template" : {
+
+    },
+    "Take Photo" : {
+
+    },
+    "Tap to set identity" : {
+
+    },
+    "Task" : {
+
+    },
+    "Technical Details" : {
+
+    },
+    "Temperature" : {
+
+    },
+    "Template" : {
+
+    },
+    "Template Customization" : {
+
+    },
+    "Template Preset" : {
+
+    },
+    "Template Preview" : {
+
+    },
+    "Template Prompt" : {
+
+    },
+    "Template Prompts" : {
+
+    },
+    "Template prompts allow you to automatically generate and execute all permutations of a prompt with variable options." : {
+
+    },
+    "Template syntax will be sent as-is" : {
+
+    },
+    "Template: %@%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Template: %1$@%2$@"
+          }
+        }
+      }
+    },
+    "Template: %lld/%lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Template: %1$lld/%2$lld"
+          }
+        }
+      }
+    },
+    "Template: %lld/∞" : {
+
+    },
+    "Templates support nesting for complex permutations:" : {
+
+    },
+    "Text" : {
+
+    },
+    "Text & Code Files:" : {
+
+    },
+    "The agent can list available skills with {\"tool\": \"skill\", \"action\": \"list\"} and load one with {\"tool\": \"skill\", \"action\": \"load\", \"id\": \"skill-name\"}" : {
+
+    },
+    "The agent needs your input to continue:" : {
+
+    },
+    "The Model Context Protocol (MCP) lets you connect Ari to external tool servers, extending the AI's capabilities beyond built-in tools. MCP servers provide specialized tools that the AI can call during code sessions." : {
+
+    },
+    "The nested {fluffy, hairless} {cat, dog} creates all combinations (Cartesian product), which are then options alongside \"scaled fish\"." : {
+
+    },
+    "The parent agent can spawn focused sub-agents so large research or risky multi-file work stays isolated." : {
+
+    },
+    "The passphrase has been copied to your clipboard. Store it in a secure location." : {
+
+    },
+    "The previous run crashed inside MLX (an uncatchable C++ trap). To prevent the same crash on every send, local inference is paused. Try picking a different model — Qwen3-4B-4bit or Phi-4-mini-reasoning-4bit are the most stable on Apple Silicon — then tap the button below." : {
+
+    },
+    "The repeat feature allows you to run the same prompt multiple times in the same conversation, useful for exploring response variations." : {
+
+    },
+    "These commands always require per-use approval, even if whitelisted." : {
+
+    },
+    "These commands run without asking. Click ✕ to remove." : {
+
+    },
+    "This allows you to include literal braces, commas, and backslashes in your prompts when needed." : {
+
+    },
+    "This conversation is currently running a template or repeat prompt queue. You must stop the queue before switching models.\n\nWould you like to stop the queue now?" : {
+
+    },
+    "This is how your conversation will be formatted:" : {
+
+    },
+    "This looks like an image request. Use Ari's \"Generate Image\" shortcut action instead — it returns the image as a file." : {
+
+    },
+    "This passphrase is used to encrypt all private conversations and images. Keep it safe and never share it." : {
+
+    },
+    "This template will generate %lld different prompts, repeated %lld times." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This template will generate %1$lld different prompts, repeated %2$lld times."
+          }
+        }
+      }
+    },
+    "This template will generate %lld different prompts." : {
+
+    },
+    "This will generate 6 permutations (3 × 2):" : {
+
+    },
+    "This will generate 12 permutations (3 × 2 × 2):" : {
+
+    },
+    "This will restore a previous passphrase and re-encrypt all conversations. Continue?" : {
+
+    },
+    "Tip: if you already use Grok Build, “Import Grok Build” reuses ~/.grok/auth.json." : {
+
+    },
+    "Tip: sign in once on Mac with iCloud Keychain sync, or use device-code sign-in here." : {
+
+    },
+    "To add vision support, download a VLM model from Available Models." : {
+
+    },
+    "To preserve battery and resources:" : {
+
+    },
+    "Token saved" : {
+
+    },
+    "Tool %@ Awaiting Approval" : {
+
+    },
+    "Tool activity" : {
+
+    },
+    "Tool calling is prompt-based: Ari has no native function-calling, so tool schemas are rendered into the prompt and calls parsed from the model's text. Reliability varies by model — small on-device models often cannot follow it." : {
+
+    },
+    "Tool Calls" : {
+
+    },
+    "Tool calls go through an approval system to keep you in control:" : {
+
+    },
+    "Top-K" : {
+
+    },
+    "Top-P (Nucleus Sampling)" : {
+
+    },
+    "Total: %lld executions (%lld x %lld)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Total: %1$lld executions (%2$lld x %3$lld)"
+          }
+        }
+      }
+    },
+    "Transport" : {
+
+    },
+    "Transport: %@" : {
+
+    },
+    "Trusted CDN hosts" : {
+
+    },
+    "Tune Parameters" : {
+
+    },
+    "Turn on Sensitive Content Warning in Settings › Privacy & Security to blur sensitive images before they appear in chats." : {
+
+    },
+    "Turns run in Claude Code's own session store on this Mac (~/.claude), and Ari never sees your Claude credentials. Nothing is installed for you — if Claude Code is missing, install it yourself and check again." : {
+
+    },
+    "Type" : {
+
+    },
+    "Unescaped Template Characters Detected" : {
+
+    },
+    "Unlock" : {
+
+    },
+    "Unlock with %@" : {
+
+    },
+    "Unread Message Badges" : {
+
+    },
+    "Unsaved changes" : {
+
+    },
+    "Update Shell Helper (see setup steps)…" : {
+
+    },
+    "Update Shell Helper now" : {
+
+    },
+    "URL: %@" : {
+
+    },
+    "Use {prompt} as placeholder for user input. Example: <image>\\n{prompt}" : {
+
+    },
+    "Use a long-term Bedrock API key. No separate AWS credentials needed." : {
+
+    },
+    "Use Ari's AI models through the Shortcuts app and Siri voice commands, enabling powerful automation and hands-free access." : {
+
+    },
+    "Use Cases" : {
+
+    },
+    "Use curly braces with comma-separated options to define variations:" : {
+
+    },
+    "Use FIPS endpoints" : {
+
+    },
+    "Use for Siri & Shortcuts" : {
+
+    },
+    "Use the agent’s undo_edit tool, or open Edit timeline for per-change diffs." : {
+
+    },
+    "Use this page to enter your own API Credentials for your own AI Provider Accounts. Ari Helper does not collect any data from you. Using cloud and networked models makes connections to these services directly. Using this feature does not unlock any additional functionality that cannot be achieved with free and open source models through local, Ollama, or Draw Things models." : {
+
+    },
+    "Used as the author + committer on every `git_commit` Ari makes." : {
+
+    },
+    "User Prefix" : {
+
+    },
+    "User Suffix" : {
+
+    },
+    "User Template" : {
+
+    },
+    "Users can toggle Fortress Mode in API Settings. When GovCloud-only is also enabled, Bedrock is restricted to GovCloud regions (us-gov-west-1, us-gov-east-1) with optional FIPS 140-3 endpoints." : {
+
+    },
+    "Using for Siri & Shortcuts" : {
+
+    },
+    "Using with Siri" : {
+
+    },
+    "Validate Connection" : {
+
+    },
+    "Validating..." : {
+
+    },
+    "Validating…" : {
+
+    },
+    "Value" : {
+
+    },
+    "Veo Video Settings" : {
+
+    },
+    "Verified 18+. Images are shown without warnings while this is on." : {
+
+    },
+    "Verify Age (18+)…" : {
+
+    },
+    "Verifying 18+ via your Apple Account's age range lets you reveal blurred images (\"Show Anyway\") and optionally skip warnings entirely. You can re-request sharing any time." : {
+
+    },
+    "Video generation uses significantly more API credits than text or image generation. Check OpenAI's pricing for current Sora 2 rates." : {
+
+    },
+    "Video Generation with Sora 2" : {
+
+    },
+    "Video Pricing Note" : {
+
+    },
+    "Video Settings" : {
+
+    },
+    "Video Size" : {
+
+    },
+    "Video unavailable" : {
+
+    },
+    "View" : {
+
+    },
+    "View Media Gallery" : {
+
+    },
+    "View, update, or backup your passphrase" : {
+
+    },
+    "Vision / Multimodal" : {
+
+    },
+    "Vision Support" : {
+
+    },
+    "Vision: %@" : {
+
+    },
+    "Vision/Image Settings" : {
+
+    },
+    "Visual Indicator" : {
+
+    },
+    "Voice" : {
+
+    },
+    "Waiting for %@ — %@ in line" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Waiting for %1$@ — %2$@ in line"
+          }
+        }
+      }
+    },
+    "Waiting for tool call details…" : {
+
+    },
+    "Waiting..." : {
+
+    },
+    "We download the version that best fits this device, so it runs well without bloating your install." : {
+
+    },
+    "Welcome to Ari" : {
+
+    },
+    "What Are App Intents?" : {
+
+    },
+    "What is MCP?" : {
+
+    },
+    "What to do with the documents, e.g. \"Summarize the key obligations\"" : {
+
+    },
+    "What would you like to do?" : {
+
+    },
+    "When running multiple conversations in parallel, unread badges help you track which conversations have received new AI responses." : {
+
+    },
+    "When the agent write_file / edit_file / multiedit / patch runs, each change appears here with a GitHub-style before/after diff you can expand." : {
+
+    },
+    "When your devices are on the same Wi-Fi, remote dispatch talks to them directly instead of routing through iCloud — responses stream in milliseconds rather than seconds. Connections are encrypted with a key only your own devices hold. Turn this off to use iCloud exclusively." : {
+
+    },
+    "Why: App Sandbox blocks most shells. The helper is a tiny script Apple allows via Application Scripts so git/swift/npm work on your Mac." : {
+
+    },
+    "Width" : {
+
+    },
+    "Will execute %lld times" : {
+
+    },
+    "With Auto Mode Off, only these toggles apply. Switch to Smart Auto for Claude-style safety-checked approval of workspace edits, local git, builds/tests, and reads — without auto-running force push, sudo, rm, network installs, browser scripts, or MCP." : {
+
+    },
+    "With MLX, vision models include their own image encoder. No separate mmproj files needed!" : {
+
+    },
+    "Working Directory" : {
+
+    },
+    "Works With" : {
+
+    },
+    "Workspace" : {
+
+    },
+    "Workspaces" : {
+
+    },
+    "Write the pre-edit snapshot back to disk (creates a new timeline entry)" : {
+
+    },
+    "You can attach an image to your prompt to use it as the starting frame for your video. The AI will animate from your image based on your text description." : {
+
+    },
+    "You can choose to:" : {
+
+    },
+    "You can override the default model and provider for each shortcut:" : {
+
+    },
+    "You can set a custom passphrase or generate a new one automatically." : {
+
+    },
+    "you@example.com" : {
+
+    },
+    "Your additions" : {
+
+    },
+    "Your answer…" : {
+
+    },
+    "Your API keys are stored securely" : {
+
+    },
+    "Your edits to %@ won't be saved." : {
+
+    },
+    "Your message looks like an image request. Switch to %@ to generate an image, or continue with the current text model?" : {
+
+    },
+    "Your Name" : {
+
+    },
+    "Your text contains {, }, or , characters" : {
+
+    },
+    "Zoom %@" : {
+
+    }
+  },
+  "version" : "1.0"
+}

@@ -14,6 +14,14 @@
 		0D0ED0B02BB2894F009D69C2 /* AriApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */; };
 		0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B12BB2894F009D69C2 /* ContentView.swift */; };
 		0D0ED0B42BB28950009D69C2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B32BB28950009D69C2 /* Assets.xcassets */; };
+		0DA110C22BB28950009D69B2 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C12BB28950009D69B1 /* Localizable.xcstrings */; };
+		0DA110C32BB28950009D69B3 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */; };
+		0DA110C42BB28950009D69B4 /* AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */; };
+		0DA110C52BB28950009D69B5 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C12BB28950009D69B1 /* Localizable.xcstrings */; };
+		0DA110C82BB28950009D69B8 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */; };
+		0DA110C92BB28950009D69B9 /* AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */; };
+		0DA110CA2BB28950009D69BA /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110CC2BB28950009D69BC /* Localizable.xcstrings */; };
+		0DA110CB2BB28950009D69BB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110CD2BB28950009D69BD /* Localizable.xcstrings */; };
 		0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B72BB28950009D69C2 /* Preview Assets.xcassets */; };
 		0D0ED0C52BB28A7F009D69C2 /* Message.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C42BB28A7F009D69C2 /* Message.swift */; };
 		0D0ED0C72BB290DF009D69C2 /* MessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */; };
@@ -233,6 +241,7 @@
 		0DTESSERA0050000000000001 /* AriLicenseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DTESSERA0010000000000001 /* AriLicenseConfig.swift */; };
 		0DTESSERA0050000000000002 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
 		3F19D4E9B6BD52CD9CF4776A /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = B69ABEA7A0B55D7F127CB486 /* MillerKit */; };
+		3F19D4E9B6BD52CD9CF4776B /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = B69ABEA7A0B55D7F127CB487 /* MillerKit */; };
 		8A0346B5E2C44AD7A081CA6C /* DocumentationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009D4406B24F43FE8E37350C /* DocumentationView.swift */; };
 		A1B2C3D4E5F60001AAAA0001 /* iCloudRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60001AAAA0002 /* iCloudRetry.swift */; };
 		AA00000100000004BEDROCK2 /* AWSSignatureV4.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */; };
@@ -374,6 +383,11 @@
 		0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriApp.swift; sourceTree = "<group>"; };
 		0D0ED0B12BB2894F009D69C2 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		0D0ED0B32BB28950009D69C2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		0DA110C12BB28950009D69B1 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = AppShortcuts.xcstrings; sourceTree = "<group>"; };
+		0DA110CC2BB28950009D69BC /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		0DA110CD2BB28950009D69BD /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		0D0ED0B52BB28950009D69C2 /* Ari.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Ari.entitlements; sourceTree = "<group>"; };
 		0D0ED0B72BB28950009D69C2 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		0D0ED0C42BB28A7F009D69C2 /* Message.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Message.swift; sourceTree = "<group>"; };
@@ -567,6 +581,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				3F19D4E9B6BD52CD9CF4776B /* MillerKit in Frameworks */,
 				0DTESSERA0050000000000002 /* Tessera in Frameworks */,
 				0DFFAA3A2FD006BE00286A0D /* GRPCCodeGen in Frameworks */,
 				0DFFAA3B2FD006BE00286A0D /* GRPCCore in Frameworks */,
@@ -669,6 +684,9 @@
 				0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */,
 				0D0ED0B12BB2894F009D69C2 /* ContentView.swift */,
 				0D0ED0B32BB28950009D69C2 /* Assets.xcassets */,
+				0DA110C12BB28950009D69B1 /* Localizable.xcstrings */,
+				0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */,
+				0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */,
 				0D0ED0B52BB28950009D69C2 /* Ari.entitlements */,
 				0D0ED0B62BB28950009D69C2 /* Preview Content */,
 				0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */,
@@ -866,6 +884,7 @@
 				WA00000300000001WSESS001 /* WatchSessionClient.swift */,
 				WA00000400000001WSPKR001 /* WatchSpeaker.swift */,
 				WA00000500000001WASSET01 /* Assets.xcassets */,
+				0DA110CC2BB28950009D69BC /* Localizable.xcstrings */,
 			);
 			path = AriWatch;
 			sourceTree = "<group>";
@@ -875,6 +894,7 @@
 			children = (
 				WG00000100000001WWIDG001 /* AriWatchWidget.swift */,
 				WG00000200000001WINFO001 /* Info.plist */,
+				0DA110CD2BB28950009D69BD /* Localizable.xcstrings */,
 			);
 			path = AriWatchWidget;
 			sourceTree = "<group>";
@@ -1013,6 +1033,7 @@
 				0DFFA9E42FD006BE00286A0D /* Tokenizers */,
 				0DFFA9E62FD006BE00286A0D /* Hub */,
 				0DFFA9E72FD006BE00286A0D /* HuggingFace */,
+				B69ABEA7A0B55D7F127CB487 /* MillerKit */,
 			);
 			productName = Ari;
 			productReference = 0DFFAA5F2FD006BE00286A0D /* AriScreenshots.app */;
@@ -1083,6 +1104,14 @@
 			knownRegions = (
 				en,
 				Base,
+				"zh-Hans",
+				ja,
+				de,
+				fr,
+				es,
+				ko,
+				"pt-BR",
+				it,
 			);
 			mainGroup = 0D0ED0A32BB2894F009D69C2;
 			packageReferences = (
@@ -1126,6 +1155,9 @@
 				0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */,
 				0D85A6792EA020EB004AD636 /* template.html in Resources */,
 				0D0ED0B42BB28950009D69C2 /* Assets.xcassets in Resources */,
+				0DA110C22BB28950009D69B2 /* Localizable.xcstrings in Resources */,
+				0DA110C32BB28950009D69B3 /* InfoPlist.xcstrings in Resources */,
+				0DA110C42BB28950009D69B4 /* AppShortcuts.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1152,6 +1184,9 @@
 				0DFFAA572FD006BE00286A0D /* PrivacyInfo.xcprivacy in Resources */,
 				0DFFAA582FD006BE00286A0D /* template.html in Resources */,
 				0DFFAA592FD006BE00286A0D /* Assets.xcassets in Resources */,
+				0DA110C52BB28950009D69B5 /* Localizable.xcstrings in Resources */,
+				0DA110C82BB28950009D69B8 /* InfoPlist.xcstrings in Resources */,
+				0DA110C92BB28950009D69B9 /* AppShortcuts.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1161,6 +1196,7 @@
 			files = (
 				WA00000500000011WASSET02 /* Assets.xcassets in Resources */,
 				WA00000600000011WICON002 /* Ari.icon in Resources */,
+				0DA110CA2BB28950009D69BA /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1168,6 +1204,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0DA110CB2BB28950009D69BB /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2946,6 +2983,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */;
 			productName = Tessera;
+		};
+		B69ABEA7A0B55D7F127CB487 /* MillerKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = EA94223082A7F09739E3010C /* XCLocalSwiftPackageReference "MillerKit" */;
+			productName = MillerKit;
 		};
 		B69ABEA7A0B55D7F127CB486 /* MillerKit */ = {
 			isa = XCSwiftPackageProductDependency;

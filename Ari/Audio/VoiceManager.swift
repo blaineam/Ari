@@ -98,14 +98,18 @@ class VoiceManager: NSObject, ObservableObject {
         #if os(macOS)
         // On macOS, request microphone permission using AVCaptureDevice
         // Defer permission updates to avoid publishing changes during view updates
-        Task { @MainActor in
+        // Explicit `[self]` on the outer Task + `weak self` on the OUTER
+        // permission callback: a permission callback can fire long after this
+        // object is gone, and Swift 6 rejects a weak capture nested inside a
+        // scope that IMPLICITLY holds self strongly (#ImplicitStrongCapture).
+        Task { @MainActor [self] in
             switch AVCaptureDevice.authorizationStatus(for: .audio) {
             case .authorized:
                 print("Microphone permission already granted")
                 self.hasMicrophonePermission = true
             case .notDetermined:
-                AVCaptureDevice.requestAccess(for: .audio) { granted in
-                    Task { @MainActor [weak self] in
+                AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+                    Task { @MainActor in
                         print("Microphone permission: \(granted ? "granted" : "denied")")
                         self?.hasMicrophonePermission = granted
                     }
@@ -150,9 +154,12 @@ class VoiceManager: NSObject, ObservableObject {
         let authStatus = AVCaptureDevice.authorizationStatus(for: .audio)
         if authStatus == .notDetermined {
             // Request permission first
-            AVCaptureDevice.requestAccess(for: .audio) { granted in
+            // `weak self` moves to the OUTER closure: a permission callback can
+            // fire long after this object is gone, and Swift 6 rejects an inner
+            // weak capture inside a scope that holds self strongly.
+            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
                 if granted {
-                    Task { @MainActor [weak self] in
+                    Task { @MainActor in
                         self?.startConversationMode()
                     }
                 } else {

@@ -15677,6 +15677,41 @@ struct ShareSheet: UIViewControllerRepresentable {
 #endif
 
 #if os(macOS)
+// MARK: - macOS Share Sheet Presenter
+// Invisible anchor view that pops NSSharingServicePicker whenever `item`
+// becomes non-nil, then clears the binding so the next share re-triggers.
+// (AppKit has no share *sheet*; the picker is its native equivalent.)
+struct ShareSheetPresenter: NSViewRepresentable {
+    @Binding var item: URL?
+
+    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let url = item, !context.coordinator.isPresenting else { return }
+        context.coordinator.isPresenting = true
+        DispatchQueue.main.async {
+            let picker = NSSharingServicePicker(items: [url])
+            picker.delegate = context.coordinator
+            picker.show(relativeTo: nsView.bounds, of: nsView, preferredEdge: .minY)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, NSSharingServicePickerDelegate {
+        var parent: ShareSheetPresenter
+        var isPresenting = false
+        init(_ parent: ShareSheetPresenter) { self.parent = parent }
+
+        func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+            isPresenting = false
+            parent.item = nil
+        }
+    }
+}
+#endif
+
+#if os(macOS)
 // MARK: - Camera Capture View for macOS
 
 class CameraManager: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {

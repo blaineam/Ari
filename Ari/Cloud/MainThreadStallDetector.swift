@@ -128,6 +128,11 @@ final class MainThreadStallDetector: @unchecked Sendable {
 
     /// Raw return addresses of the main thread, symbolicated after resume.
     private func captureMainStack(maxFrames: Int = 32) -> [String] {
+        #if !arch(arm64)
+        // The frame-pointer walk below is written against ARM_THREAD_STATE64;
+        // on x86_64 report rather than read the wrong thread-state layout.
+        return ["<main-thread stack capture is arm64-only>"]
+        #else
         guard mainThread != 0 else { return ["<no main thread port>"] }
 
         var addresses: [UInt] = []
@@ -185,6 +190,7 @@ final class MainThreadStallDetector: @unchecked Sendable {
             let offset = address &- UInt(bitPattern: info.dli_saddr)
             return "\(index)  \(image)  \(symbol) + \(offset)"
         }
+        #endif
     }
 }
 
