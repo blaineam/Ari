@@ -1,7 +1,470 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-
+    "CFBundleDisplayName" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        }
+      }
+    },
+    "CFBundleName" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari uses the camera to capture images for visual analysis and conversation with the AI assistant."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari 使用相机拍摄图像，以便进行视觉分析并与 AI 助手对话。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari はカメラを使用して画像を撮影し、視覚的な分析や AI アシスタントとの会話に利用します。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari verwendet die Kamera, um Bilder für die visuelle Analyse und die Unterhaltung mit dem KI-Assistenten aufzunehmen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari utilise l'appareil photo pour capturer des images à des fins d'analyse visuelle et de conversation avec l'assistant IA."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari usa la cámara para capturar imágenes y poder analizarlas visualmente y conversar con el asistente de IA."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari는 카메라를 사용하여 이미지를 촬영하고 시각적 분석 및 AI 어시스턴트와의 대화에 활용합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ari usa a câmera para capturar imagens para análise visual e conversa com o assistente de IA."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari usa la fotocamera per acquisire immagini da usare nell'analisi visiva e nella conversazione con l'assistente IA."
+          }
+        }
+      }
+    },
+    "NSFaceIDUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari uses Face ID to securely access and protect your private conversations with end-to-end encryption."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari 使用 Face ID 通过端到端加密安全地访问和保护你的私密对话。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari は Face ID を使用して、エンドツーエンド暗号化によりプライベートな会話に安全にアクセスし、保護します。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari verwendet Face ID, um mit Ende-zu-Ende-Verschlüsselung sicher auf deine privaten Unterhaltungen zuzugreifen und sie zu schützen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari utilise Face ID pour accéder à vos conversations privées en toute sécurité et les protéger avec un chiffrement de bout en bout."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari usa Face ID para acceder de forma segura a tus conversaciones privadas y protegerlas con cifrado de extremo a extremo."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari는 Face ID를 사용하여 종단간 암호화로 비공개 대화에 안전하게 접근하고 이를 보호합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ari usa o Face ID para acessar com segurança e proteger suas conversas privadas com criptografia de ponta a ponta."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari usa Face ID per accedere in modo sicuro alle tue conversazioni private e proteggerle con la crittografia end-to-end."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari 需要本地网络访问权限，以连接到你的 Wi-Fi 网络中运行的 Ollama、LM Studio 及其他 AI 服务器。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari は、Wi-Fi ネットワーク上で実行されている Ollama、LM Studio、その他の AI サーバーに接続するためにローカルネットワークへのアクセスが必要です。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari benötigt Zugriff auf das lokale Netzwerk, um sich mit Ollama, LM Studio und anderen KI-Servern in deinem WLAN zu verbinden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari a besoin d'accéder au réseau local pour se connecter à Ollama, LM Studio et à d'autres serveurs d'IA de votre réseau Wi-Fi."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari necesita acceso a la red local para conectarse a Ollama, LM Studio y otros servidores de IA de tu red Wi-Fi."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari는 Wi-Fi 네트워크에서 실행 중인 Ollama, LM Studio 및 기타 AI 서버에 연결하기 위해 로컬 네트워크 접근 권한이 필요합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ari precisa de acesso à rede local para se conectar ao Ollama, ao LM Studio e a outros servidores de IA na sua rede Wi-Fi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari ha bisogno dell'accesso alla rete locale per connettersi a Ollama, LM Studio e altri server IA presenti nella tua rete Wi-Fi."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari uses the microphone for voice conversations and speech-to-text input."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari 使用麦克风进行语音对话和语音转文字输入。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari は音声会話と音声入力にマイクを使用します。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari verwendet das Mikrofon für Sprachunterhaltungen und die Spracheingabe."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari utilise le micro pour les conversations vocales et la dictée vocale."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari usa el micrófono para conversaciones por voz y para el dictado de voz a texto."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari는 음성 대화와 음성 받아쓰기 입력에 마이크를 사용합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ari usa o microfone para conversas por voz e para ditado de voz em texto."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari usa il microfono per le conversazioni vocali e la dettatura vocale."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari accesses your photo library to select images for visual analysis and conversation with the AI assistant."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari 访问你的照片图库，以选择图像进行视觉分析并与 AI 助手对话。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari は写真ライブラリにアクセスし、視覚的な分析や AI アシスタントとの会話に使う画像を選択します。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari greift auf deine Fotomediathek zu, um Bilder für die visuelle Analyse und die Unterhaltung mit dem KI-Assistenten auszuwählen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari accède à votre photothèque pour sélectionner des images à des fins d'analyse visuelle et de conversation avec l'assistant IA."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari accede a tu fototeca para seleccionar imágenes y poder analizarlas visualmente y conversar con el asistente de IA."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari는 사진 보관함에 접근하여 시각적 분석 및 AI 어시스턴트와의 대화에 사용할 이미지를 선택합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ari acessa sua fototeca para selecionar imagens para análise visual e conversa com o assistente de IA."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari accede alla tua libreria foto per selezionare immagini da usare nell'analisi visiva e nella conversazione con l'assistente IA."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari uses speech recognition to convert your voice into text for conversations with the AI assistant."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari 使用语音识别将你的语音转换为文字，以便与 AI 助手对话。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari は音声認識を使用して、あなたの音声をテキストに変換し、AI アシスタントとの会話に利用します。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari verwendet Spracherkennung, um deine Stimme für Unterhaltungen mit dem KI-Assistenten in Text umzuwandeln."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari utilise la reconnaissance vocale pour convertir votre voix en texte lors des conversations avec l'assistant IA."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari usa el reconocimiento de voz para convertir tu voz en texto en las conversaciones con el asistente de IA."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari는 음성 인식을 사용하여 사용자의 음성을 텍스트로 변환해 AI 어시스턴트와의 대화에 활용합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Ari usa o reconhecimento de fala para converter sua voz em texto nas conversas com o assistente de IA."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ari usa il riconoscimento vocale per convertire la tua voce in testo nelle conversazioni con l'assistente IA."
+          }
+        }
+      }
+    }
   },
   "version" : "1.0"
 }
