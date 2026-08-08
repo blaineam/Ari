@@ -1,5 +1,5 @@
 {
-  "originHash" : "50a5399a2997ef3e6091a1f5acd1de40472668e09c7ec3589ad9e157328bf49a",
+  "originHash" : "57d41677d23d718eaed72e52c6cb3136422210524bfcd7e069fbebe64ab798a3",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -98,6 +98,15 @@
       "state" : {
         "revision" : "238a196e2ff4945d040f5f3e832ed0b872f9cf8d",
         "version" : "2.7.4"
+      }
+    },
+    {
+      "identity" : "millerkit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/blaineam/MillerKit",
+      "state" : {
+        "revision" : "43ee15c6f95fd5f72527d2d7a6520b98c12b0050",
+        "version" : "1.0.0"
       }
     },
     {
