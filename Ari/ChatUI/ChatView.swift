@@ -10,6 +10,7 @@ import Combine
 import SwiftUI
 import WebKit
 import MediaStream
+import MillerKit
 import UniformTypeIdentifiers
 #if os(iOS)
 import Speech
@@ -783,6 +784,10 @@ struct ChatView: View {
     @State private var showingModelDownload = false
     @State private var showingAPISettings = false
     @State private var showingDocumentation = false
+    // Support/rating lives on its own sheet rather than only at the bottom of
+    // the API-key form: a user looking for "how do I contact the developer"
+    // never thinks to scroll a thousand points of provider credentials.
+    @State private var showingSupport = false
     @State private var showingPrivacyWarning = false
     @State private var pendingCloudProvider: ModelProvider = .openai
     @State private var pendingCloudModel = ""
@@ -1931,6 +1936,11 @@ struct ChatView: View {
                 DocumentationView()
             }
         }
+        .sheet(isPresented: $showingSupport) {
+            PrivacyBlurWrapper {
+                SupportSheetContent(app: .ari)
+            }
+        }
         .sheet(isPresented: $showRepeatPromptDialog) {
             PrivacyBlurWrapper {
                 RepeatPromptDialogView(
@@ -2417,6 +2427,10 @@ struct ChatView: View {
 
             Button(action: { showingDocumentation = true }) {
                 Label("Documentation", systemImage: "book.fill")
+            }
+
+            Button(action: { showingSupport = true }) {
+                Label("Support & Feedback", systemImage: "lifepreserver")
             }
 
             // Video generation settings (for Veo)
@@ -6661,58 +6675,67 @@ struct ChatView: View {
     
     // MARK: - Drawer View
     private func drawerView(geometry: GeometryProxy) -> some View {
-        VStack(spacing: 0) {
-            Text("Previous Chats")
-                .font(.headline)
-                .padding(10)
-                .padding(.top, 5)
-                // ari.guards.convo-cover-navigation: stable marker so the
-                // XCUITest can assert the drawer/switcher ACTUALLY opened after
-                // tapping the header drawer button over the sensitive cover —
-                // a real state change, not isHittable.
-                .accessibilityIdentifier("chat.drawer.title")
+        // One grouped glass surface, not two stacked ones. A `.glassEffect`
+        // nested inside another compounds the translucency and the specular
+        // highlight, which is what bleached the drawer and turned its red
+        // button pink. `GlassEffectContainer` blends the effects in the subtree
+        // into a single sampling pass instead of layering them.
+        GlassEffectContainer {
+            VStack(spacing: 0) {
+                Text("Previous Chats")
+                    .font(.headline)
+                    .padding(10)
+                    .padding(.top, 5)
+                    // ari.guards.convo-cover-navigation: stable marker so the
+                    // XCUITest can assert the drawer/switcher ACTUALLY opened after
+                    // tapping the header drawer button over the sensitive cover —
+                    // a real state change, not isHittable.
+                    .accessibilityIdentifier("chat.drawer.title")
 
-            // Tab Picker
-            Picker("Conversation Type", selection: $selectedConversationTab) {
-                Text("Conversations").tag(ConversationTab.regular)
-                Text("Private").tag(ConversationTab.private_)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
-
-            // Tab Content
-            if selectedConversationTab == .regular {
-                conversationListView(conversations: chatModel.conversations, isPrivate: false)
-            } else {
-                privateConversationListView()
-            }
-
-            // Delete All Button (tab-specific)
-            Button(action: {
-                confirmDelete = true
-            }) {
-                HStack {
-                    Image(systemName: "trash")
-                        .font(.system(size: 20))
-                    Text(selectedConversationTab == .regular ? "Delete All Conversations" : "Delete All Private")
+                // Tab Picker
+                Picker("Conversation Type", selection: $selectedConversationTab) {
+                    Text("Conversations").tag(ConversationTab.regular)
+                    Text("Private").tag(ConversationTab.private_)
                 }
-                .padding(10)
-                .foregroundColor(.white)
-                .background(Color.red)
-                .cornerRadius(30)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+
+                // Tab Content
+                if selectedConversationTab == .regular {
+                    conversationListView(conversations: chatModel.conversations, isPrivate: false)
+                } else {
+                    privateConversationListView()
+                }
+
+                // Delete All Button (tab-specific)
+                Button(action: {
+                    confirmDelete = true
+                }) {
+                    HStack {
+                        Image(systemName: "trash")
+                            .font(.system(size: 20))
+                        Text(selectedConversationTab == .regular ? "Delete All Conversations" : "Delete All Private")
+                    }
+                    .padding(10)
+                    .foregroundColor(.white)
+                }
+                // Tint the glass rather than painting an opaque fill under it:
+                // glass over an opaque colour has nothing to refract, so it only
+                // adds a bright wash — red became pale pink.
+                .glassEffect(.regular.tint(.red), in: .rect(cornerRadius: 30))
+                .buttonStyle(PlainButtonStyle())
+                .padding(.bottom, 10)
+                .padding(.top, 5)
             }
-            .glassEffect(.regular, in: .rect(cornerRadius: 30))
-            .buttonStyle(PlainButtonStyle())
-            .padding(.bottom, 10)
-            .padding(.top, 5)
+            .frame(width: 250, height: geometry.size.height - 68)
+            // The glass shape *is* the drawer's shape — a second `.roundedCorners`
+            // clip on top of it fought the effect's own geometry.
+            .glassEffect(in: UnevenRoundedRectangle(cornerRadii: .init(
+                bottomTrailing: 30, topTrailing: 30
+            )))
         }
-        .frame(width: 250, height: geometry.size.height - 68)
-        .glassEffect(in: UnevenRoundedRectangle(cornerRadii: .init(
-            bottomTrailing: 30, topTrailing: 30
-        )))
-        .roundedCorners(30, corners: [.topRight, .bottomRight])
         .edgesIgnoringSafeArea(.all)
         .offset(x: isDrawerOpen ? 0 : -250)
         .animation(.easeInOut(duration: 0.3), value: isDrawerOpen)

@@ -46,34 +46,16 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-Now fully localized in 8 languages: Simplified Chinese, Japanese, German, French, Spanish, Korean, Brazilian Portuguese, and Italian. The entire app, from settings to system prompts, now reads naturally in your language.
+Fixed: a crash on opening.
 
-New Feedback & Support:
-- Contact the developer directly from the app to ask a question or report an issue.
-- Spotted an awkward translation? Send translation feedback in one tap and help make Ari better in your language.
+Some installs quit the moment you tapped the icon — an iCloud check ran before the app had drawn anything, and when iCloud wasn't available on that device it took the whole app down. That check now happens after the app is on screen, and it fails quietly instead of fatally. If Ari wouldn't open for you, it will now.
 
-Rating improvements:
-- The rate-Ari prompt now appears at a sensible moment and no longer disables itself forever after one dismissal.
-
-Chat on your Claude subscription (Mac):
-- The new Claude Agent provider sends messages through Claude Code, so an existing Claude subscription pays for replies instead of a metered API key. Ari never sees your Claude credentials, and the provider stays hidden until you set it up yourself.
-
-Remote dispatch, live:
-- Dispatch a prompt to another device and watch the answer arrive as it is written, end-to-end encrypted. A locked device simply waits rather than showing a fragment.
-
-Local models, shared fairly:
-- Run several conversations against the same local model at once. Ollama, Draw Things, and on-device models take turns fairly, and the queue shows your place in line.
-
-Draw Things, upgraded:
-- Live previews and per-step progress, image-to-image and inpainting from an attached photo, video generation, LoRA and ControlNet support, and cancellation.
-
-Apple Intelligence:
-- Keeps its tools across conversation turns, and can use Ari's own tools: reading and writing files, searching, running commands, and inspecting git, on device or through Private Cloud Compute.
+Feedback & Support, where you can find it:
+- "Support & Feedback" is now its own item in the main menu. Report an issue, suggest a feature, ask a question, rate Ari, or browse my other apps — one tap from the chat screen instead of buried at the bottom of API Settings.
+- On Mac, the same buttons are in Settings, which previously had none of them at all.
 
 Also fixed:
-- Text-to-speech no longer repeats itself, and the audio meter no longer competes with speech recognition.
-- Tailscale connections are supported, and long runs can be cancelled cleanly.
-- iCloud and XPC work moved off the main thread, so the app stays responsive during heavy syncs.
+- The Previous Chats drawer no longer looks washed out, and the delete button is red again rather than pale pink.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

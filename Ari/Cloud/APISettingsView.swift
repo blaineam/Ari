@@ -1323,6 +1323,7 @@ struct APISettingsViewMacOS: View {
                     localInferenceAPISection
                     directDeviceLinkSection
                     privacyNotice
+                    supportAndFeedbackSection
                 }
                 .padding(20)
             }
@@ -2399,7 +2400,31 @@ struct APISettingsViewMacOS: View {
         .background(Color(NSColor.controlBackgroundColor))
         .cornerRadius(8)
     }
-    
+
+    // MARK: - Support & Feedback
+    // The Mac settings screen is a ScrollView of hand-rolled cards, not a Form,
+    // so the `Section`-based MillerKit API would collapse to nothing here. The
+    // row-based variants are the container-agnostic ones.
+    private var supportAndFeedbackSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Image(systemName: "lifepreserver")
+                    .foregroundColor(.accentColor)
+                Text("Feedback & Support")
+                    .font(.headline)
+            }
+
+            SupportRows(app: .ari)
+
+            Divider()
+
+            LoveThisAppRows(app: .ari)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+
     // MARK: - Helper Functions
     private func loadAvailableModels() async {
         await fetchOllamaModels()

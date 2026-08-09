@@ -36,11 +36,41 @@ class CloudKitSignalService: ObservableObject {
     /// CloudKit container identifier — must match the iCloud entitlement.
     private static let containerIdentifier = "iCloud.Ari"
 
+    /// How this instance gets its container. `.injected` is the test seam;
+    /// `.lazyResolve` is production, and it deliberately does NOT resolve until
+    /// something actually needs CloudKit.
+    private enum ContainerSource {
+        case lazyResolve
+        case injected(CKContainer?)
+    }
+    private let containerSource: ContainerSource
+    private var resolvedContainer: CKContainer?
+    private var didResolveContainer = false
+
     /// The CloudKit container. NIL when the container could not be acquired
-    /// (missing/unprovisioned iCloud entitlement). The whole service degrades
-    /// to a disabled, no-op state in that case so launch never crashes.
-    private let container: CKContainer?
-    private let privateDB: CKDatabase?
+    /// (missing/unprovisioned iCloud entitlement, no signed-in iCloud account,
+    /// simulator). The whole service degrades to a disabled, no-op state in that
+    /// case so launch never crashes.
+    ///
+    /// Resolved lazily on first access, NEVER in `init` — `static let shared`'s
+    /// one-time initializer must be incapable of trapping, because a trap there
+    /// is an unrecoverable launch crash (build 602, EXC_BREAKPOINT in
+    /// `CKContainer.__allocating_init`).
+    private var container: CKContainer? {
+        if didResolveContainer { return resolvedContainer }
+        didResolveContainer = true
+        switch containerSource {
+        case .injected(let injected):
+            resolvedContainer = injected
+        case .lazyResolve:
+            resolvedContainer = Self.acquireContainer()
+        }
+        if resolvedContainer == nil {
+            Self.log.notice("CloudKit container unavailable (no iCloud-container entitlement / unprovisioned / no iCloud account) — CloudKit signals DISABLED, falling back to file polling. App launch unaffected.")
+        }
+        return resolvedContainer
+    }
+    private var privateDB: CKDatabase? { container?.privateCloudDatabase }
     private let zoneID = CKRecordZone.ID(zoneName: "DispatchSignals", ownerName: CKCurrentUserDefaultName)
     private let signalRecordType = "DispatchSignal"
     private let subscriptionID = "dispatch-signal-changes"
@@ -110,33 +140,28 @@ class CloudKitSignalService: ObservableObject {
 
     // MARK: - Init
 
-    private convenience init() {
-        // RESILIENT ACQUISITION — never let CloudKit unavailability crash launch.
-        //
-        // CRASH HISTORY (build 567, crash log Ari-2026-06-13-104249): on Debug
-        // DEVICE builds (automatic signing) the iCloud/CloudKit container is not
-        // always provisioned the way the App Store profile is. When the
-        // entitlement is absent or the container can't be created,
-        // `CKContainer(identifier:)` SIGTRAPs (EXC_BREAKPOINT) — an uncatchable
-        // trap that took down `AriApp.init()` at launch, intermittently.
-        //
-        // We first verify the app actually carries the matching iCloud-container
-        // entitlement. Only if it's present do we touch `CKContainer(identifier:)`.
-        // If it's absent — or container acquisition yields nil — we store nil and
-        // every CloudKit path below no-ops. The app always launches.
-        self.init(container: Self.acquireContainer())
+    /// RESILIENT ACQUISITION — never let CloudKit unavailability crash launch.
+    ///
+    /// CRASH HISTORY: build 567 (Ari-2026-06-13-104249) and again build 602 —
+    /// `CKContainer(identifier:)` SIGTRAPs (EXC_BREAKPOINT) when the container
+    /// isn't provisioned for the running build. The trap is uncatchable, and it
+    /// used to fire inside this type's `static let shared` one-time initializer,
+    /// which `AriApp.init()` reached on the launch path: an unrecoverable
+    /// crash-on-open.
+    ///
+    /// So this initializer touches nothing CloudKit-shaped at all. The container
+    /// is resolved lazily by the `container` accessor, and only ever from a
+    /// post-launch code path.
+    private init() {
+        self.containerSource = .lazyResolve
     }
 
-    /// Designated initializer. `container == nil` puts the service in the
-    /// disabled, no-op state (every CloudKit path short-circuits, `isAvailable`
-    /// stays false). Exposed `internal` so unit tests can construct the disabled
-    /// case directly without needing a provisioned container.
+    /// Test seam. `container == nil` puts the service in the disabled, no-op
+    /// state (every CloudKit path short-circuits, `isAvailable` stays false), so
+    /// unit tests can construct the disabled case without a provisioned
+    /// container.
     init(container: CKContainer?) {
-        self.container = container
-        self.privateDB = container?.privateCloudDatabase
-        if container == nil {
-            Self.log.notice("CloudKit container unavailable (no iCloud-container entitlement / unprovisioned) — CloudKit signals DISABLED, falling back to file polling. App launch unaffected.")
-        }
+        self.containerSource = .injected(container)
     }
 
     /// Acquire the CloudKit container without ever trapping launch.
@@ -146,12 +171,25 @@ class CloudKitSignalService: ObservableObject {
     /// so we cannot catch it. Instead we pre-check the embedded entitlements for
     /// the container identifier and only construct the container when it's present.
     private static func acquireContainer() -> CKContainer? {
+        // The Simulator never has a provisioned CloudKit container, and the
+        // entitlement check below can't see one (no embedded profile), so it
+        // would wave the trap through. Bail outright.
+        #if targetEnvironment(simulator)
+        return nil
+        #else
         guard hasICloudContainerEntitlement(containerIdentifier) else {
             return nil
         }
-        // Entitlement present — safe to construct. Still defensive about the
-        // optional database below; any later CloudKit operation is guarded too.
+        // The entitlement being present in the FILE is necessary but NOT
+        // sufficient — build 602 shipped with `iCloud.Ari` listed and still
+        // trapped. An actual iCloud identity is the second half of the gate: no
+        // signed-in account means nothing to provision the container against.
+        guard FileManager.default.ubiquityIdentityToken != nil else {
+            log.notice("No iCloud identity token — skipping CKContainer creation; CloudKit signals disabled.")
+            return nil
+        }
         return CKContainer(identifier: containerIdentifier)
+        #endif
     }
 
     /// Returns true when the running build carries

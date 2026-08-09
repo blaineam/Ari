@@ -349,68 +349,86 @@ struct AriApp: App {
         RemoteApprovalManager.shared.startMonitoring()
         #endif
 
-        // Initialize CloudKit signal service for near-instant cross-device sync
-        // This replaces aggressive polling with push-based notifications
-        Task { @MainActor in
-            let signalService = CloudKitSignalService.shared
+        // CloudKit signal wiring deliberately does NOT happen here — see
+        // `startRemoteSignalServices()`, which the root view kicks off after the
+        // first frame. Touching `CloudKitSignalService.shared` from `init()` put
+        // an uncatchable CloudKit trap directly on the launch path (build 602).
+    }
 
-            // Wire signal callbacks BEFORE setup so no signals are missed
-            // Payloads are embedded directly in CloudKit records for instant delivery
-            // (fast path — avoids waiting for iCloud Drive file sync)
-            signalService.onQueueSignal = { payloadData in
-                Task { @MainActor in
-                    await DispatchQueueProcessor.shared.handleSignalWithPayload(payloadData)
-                }
-            }
-            signalService.onImageProgressSignal = { payloadData in
-                Task { @MainActor in
-                    ImageProgressSync.shared.applyRemote(payloadData)
-                }
-            }
-            signalService.onApprovalSignal = { payloadData in
-                Task { @MainActor in
-                    await RemoteApprovalManager.shared.handleApprovalSignal(payloadData)
-                }
-            }
-            signalService.onCodeSessionSignal = { contextID, payloadData in
-                // Trigger immediate poll of code session sync file
-                // (RemoteCodeSessionMonitor is not a singleton — it's owned by ChatView,
-                // so we post a notification that ChatView can observe)
-                var userInfo: [String: Any] = [:]
-                if let data = payloadData { userInfo["payloadData"] = data }
-                if let ctx = contextID { userInfo["contextID"] = ctx }
-                NotificationCenter.default.post(name: .cloudKitCodeSessionSignal, object: nil, userInfo: userInfo.isEmpty ? nil : userInfo)
-            }
-            signalService.onHeartbeatSignal = { payloadData in
-                Task { @MainActor in
-                    await AriHelpersRegistry.shared.handleHeartbeatSignal(payloadData)
-                }
-            }
-            // Live assistant text from the executing device. Applied straight to
-            // ChatModel rather than routed through ChatView, so a dispatch keeps
-            // streaming into the conversation even when that view isn't on screen.
-            signalService.onAssistantDeltaSignal = { payloadData in
-                Task { @MainActor in
-                    AssistantStreamSync.shared.applyRemote(payloadData)
-                }
-            }
-            signalService.onConversationSyncSignal = { contextID in
-                var userInfo: [String: Any] = [:]
-                if let ctx = contextID { userInfo["contextID"] = ctx }
-                NotificationCenter.default.post(
-                    name: .cloudKitConversationSyncSignal,
-                    object: nil,
-                    userInfo: userInfo.isEmpty ? nil : userInfo
-                )
-            }
+    /// Near-instant cross-device sync: CloudKit push signals plus the LAN
+    /// transport. Runs once, after the UI is on screen, off the launch path, so
+    /// any CloudKit failure degrades the feature instead of killing the app.
+    @MainActor
+    private static var didStartRemoteSignalServices = false
 
-            // Direct LAN transport — same payloads, no round trip through
-            // Apple's servers when both devices are on the same network.
-            LANPeerTransport.shared.start()
+    @MainActor
+    static func startRemoteSignalServices() async {
+        guard !didStartRemoteSignalServices else { return }
+        didStartRemoteSignalServices = true
+        if AriScreenshotMode.skipsLaunchServices { return }
 
-            // Setup after callbacks are wired so no signals are missed
-            await signalService.setup()
+        // Resolving the container can touch the file system and the CloudKit
+        // daemon; keep it off the first-frame critical path.
+        await Task.yield()
+
+        let signalService = CloudKitSignalService.shared
+
+        // Wire signal callbacks BEFORE setup so no signals are missed
+        // Payloads are embedded directly in CloudKit records for instant delivery
+        // (fast path — avoids waiting for iCloud Drive file sync)
+        signalService.onQueueSignal = { payloadData in
+            Task { @MainActor in
+                await DispatchQueueProcessor.shared.handleSignalWithPayload(payloadData)
+            }
         }
+        signalService.onImageProgressSignal = { payloadData in
+            Task { @MainActor in
+                ImageProgressSync.shared.applyRemote(payloadData)
+            }
+        }
+        signalService.onApprovalSignal = { payloadData in
+            Task { @MainActor in
+                await RemoteApprovalManager.shared.handleApprovalSignal(payloadData)
+            }
+        }
+        signalService.onCodeSessionSignal = { contextID, payloadData in
+            // Trigger immediate poll of code session sync file
+            // (RemoteCodeSessionMonitor is not a singleton — it's owned by ChatView,
+            // so we post a notification that ChatView can observe)
+            var userInfo: [String: Any] = [:]
+            if let data = payloadData { userInfo["payloadData"] = data }
+            if let ctx = contextID { userInfo["contextID"] = ctx }
+            NotificationCenter.default.post(name: .cloudKitCodeSessionSignal, object: nil, userInfo: userInfo.isEmpty ? nil : userInfo)
+        }
+        signalService.onHeartbeatSignal = { payloadData in
+            Task { @MainActor in
+                await AriHelpersRegistry.shared.handleHeartbeatSignal(payloadData)
+            }
+        }
+        // Live assistant text from the executing device. Applied straight to
+        // ChatModel rather than routed through ChatView, so a dispatch keeps
+        // streaming into the conversation even when that view isn't on screen.
+        signalService.onAssistantDeltaSignal = { payloadData in
+            Task { @MainActor in
+                AssistantStreamSync.shared.applyRemote(payloadData)
+            }
+        }
+        signalService.onConversationSyncSignal = { contextID in
+            var userInfo: [String: Any] = [:]
+            if let ctx = contextID { userInfo["contextID"] = ctx }
+            NotificationCenter.default.post(
+                name: .cloudKitConversationSyncSignal,
+                object: nil,
+                userInfo: userInfo.isEmpty ? nil : userInfo
+            )
+        }
+
+        // Direct LAN transport — same payloads, no round trip through
+        // Apple's servers when both devices are on the same network.
+        LANPeerTransport.shared.start()
+
+        // Setup after callbacks are wired so no signals are missed
+        await signalService.setup()
     }
 
     var body: some Scene {
@@ -419,6 +437,12 @@ struct AriApp: App {
                 #if DIRECT_DISTRIBUTION
                 .tesseraGateIfNeeded(AriLicense.shared)
                 #endif
+                // CloudKit + LAN signal wiring, deliberately after the first
+                // frame rather than in `init()`: CKContainer creation traps
+                // rather than throws when the container isn't provisioned for
+                // the running build, and on the launch path that trap is a
+                // crash-on-open with no UI ever shown (build 602).
+                .task { await AriApp.startRemoteSignalServices() }
                 // Spotlight result tapped → deep-link into that conversation.
                 // Only regular conversations are ever indexed (see
                 // ConversationSpotlightIndexer.shouldIndex), so this can never
