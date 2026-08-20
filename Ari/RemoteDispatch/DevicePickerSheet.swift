@@ -129,6 +129,16 @@ struct DevicePickerSheet: View {
         selectedDevice?.capabilities.availableOllamaModels ?? []
     }
 
+    /// Models on the selected remote device's OpenAI-compatible endpoint
+    private var remoteAvailableCustomEndpointModels: [String] {
+        selectedDevice?.capabilities.availableCustomEndpointModels ?? []
+    }
+
+    /// That endpoint's friendly name, for the submenu label
+    private var remoteCustomEndpointLabel: String {
+        selectedDevice?.capabilities.customEndpointLabel ?? "Custom Endpoint"
+    }
+
     /// Available Draw Things models on the selected remote device
     private var remoteAvailableDrawThingsModels: [String] {
         selectedDevice?.capabilities.availableDrawThingsModels ?? []
@@ -158,7 +168,7 @@ struct DevicePickerSheet: View {
             if overrideProv == .local {
                 return overrideModel.replacingOccurrences(of: ".gguf", with: "")
             }
-            if overrideProv == .ollama || overrideProv == .drawThings {
+            if overrideProv == .ollama || overrideProv == .openAICompatible || overrideProv == .drawThings {
                 return overrideModel
             }
             return ModelSelectionHelper.getDisplayName(for: overrideModel, provider: overrideProv)
@@ -301,7 +311,7 @@ struct DevicePickerSheet: View {
                                 .foregroundColor(.secondary)
 
                             // Show model picker when a specific device is selected and has models
-                            if selectedDeviceID != nil && (!remoteAvailableModels.isEmpty || !remoteAvailableCloudProviders.isEmpty || !remoteAvailableOllamaModels.isEmpty || !remoteAvailableDrawThingsModels.isEmpty) {
+                            if selectedDeviceID != nil && (!remoteAvailableModels.isEmpty || !remoteAvailableCloudProviders.isEmpty || !remoteAvailableOllamaModels.isEmpty || !remoteAvailableCustomEndpointModels.isEmpty || !remoteAvailableDrawThingsModels.isEmpty) {
                                 Menu {
                                     // Default: use sender's model
                                     Button(action: { clearOverride() }) {
@@ -358,6 +368,29 @@ struct DevicePickerSheet: View {
                                             HStack {
                                                 Label("Ollama", systemImage: "server.rack")
                                                 if overrideProvider == .ollama {
+                                                    Image(systemName: "checkmark.circle.fill")
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // OpenAI-compatible endpoint submenu
+                                    if !remoteAvailableCustomEndpointModels.isEmpty {
+                                        Menu {
+                                            ForEach(remoteAvailableCustomEndpointModels, id: \.self) { model in
+                                                Button(action: { selectOverride(provider: .openAICompatible, model: model) }) {
+                                                    HStack {
+                                                        Text(model)
+                                                        if isSelected(provider: .openAICompatible, model: model) {
+                                                            Image(systemName: "checkmark")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } label: {
+                                            HStack {
+                                                Label(remoteCustomEndpointLabel, systemImage: "server.rack")
+                                                if overrideProvider == .openAICompatible {
                                                     Image(systemName: "checkmark.circle.fill")
                                                 }
                                             }

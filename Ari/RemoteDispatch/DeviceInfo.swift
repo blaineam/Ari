@@ -46,6 +46,8 @@ struct DeviceInfo: Codable, Identifiable, Equatable {
         var availableLocalModels: [String]? = nil  // List of downloaded .gguf model filenames
         var availableCloudProviders: [String]? = nil  // ModelProvider raw values where API keys exist
         var availableOllamaModels: [String]? = nil  // Model names from Ollama /api/tags
+        var availableCustomEndpointModels: [String]? = nil  // Model ids from the device's OpenAI-compatible endpoint (/v1/models)
+        var customEndpointLabel: String? = nil  // Friendly name for that endpoint, shown in the remote model picker
         var availableDrawThingsModels: [String]? = nil  // Model display names from Draw Things
         var availableProjectPaths: [String]? = nil  // Discovered project directories on macOS (for remote dispatch workspace browsing)
     }

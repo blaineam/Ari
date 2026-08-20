@@ -1935,6 +1935,13 @@ enum CodeSessionNativeTools {
         switch provider {
         case .grok, .openai:
             return true
+        case .openAICompatible:
+            // Servers wearing the OpenAI API vary: LM Studio and vLLM handle
+            // native tool calls, some smaller runtimes 400 on the `tools`
+            // field. The client retries without it on a 4xx, and this toggle
+            // lets a user switch it off outright for a server that accepts
+            // `tools` but answers badly. Text-parsed tool calls still work.
+            return CustomEndpointSettings.nativeToolsEnabled
         default:
             return false
         }

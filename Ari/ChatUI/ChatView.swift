@@ -967,6 +967,8 @@ struct ChatView: View {
     private let synthesizer: AVSpeechSynthesizer = .init()
     
     @State private var availableOllamaModels: [String] = []
+    /// Model ids last advertised by the user's OpenAI-compatible endpoint.
+    @State private var availableCustomEndpointModels: [String] = []
     /// Draw Things models keyed by the file name the server expects; the display
     /// name is only for the menu.
     @State private var availableDrawThingsModels: [DrawThingsModel] = []
@@ -1007,6 +1009,7 @@ struct ChatView: View {
     @AppStorage("AutoSelectClaudeAgent") private var autoSelectClaudeAgent = false
     @AppStorage("SelectedGeminiModel") private var selectedGeminiModel = "gemini-3.5-flash"
     @AppStorage("SelectedOllamaModel") private var selectedOllamaModel = "llama3.2"
+    @AppStorage(CustomEndpointSettings.selectedModelKey) private var selectedCustomEndpointModel = ""
     @AppStorage("SelectedBedrockModel") private var selectedBedrockModel = "anthropic.claude-sonnet-4-6-v1:0"
     @AppStorage("AutoSelectOpenAI") private var autoSelectOpenAI = false
     @AppStorage("AutoSelectGrok") private var autoSelectGrok = false
@@ -3281,6 +3284,33 @@ struct ChatView: View {
                     HStack {
                         Label("Ollama (Self-hosted)", systemImage: "server.rack")
                         if useSelectedModel && selectedCloudProvider == .ollama {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                    }
+                }
+            }
+
+            // OpenAI-compatible endpoint (LM Studio, vLLM, llama.cpp, …)
+            if CustomEndpointSettings.isConfigured && !availableCustomEndpointModels.isEmpty {
+                Menu {
+                    ForEach(availableCustomEndpointModels, id: \.self) { model in
+                        Button(action: {
+                            switchToModel(provider: .openAICompatible, model: model)
+                        }) {
+                            HStack {
+                                Text(model)
+                                if useSelectedModel && selectedCloudProvider == .openAICompatible && selectedCustomEndpointModel == model {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Label(CustomEndpointSettings.displayLabel, systemImage: "server.rack")
+                        if useSelectedModel && selectedCloudProvider == .openAICompatible {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -7565,6 +7595,10 @@ struct ChatView: View {
             return true // All Gemini 2.x models support vision
         case .ollama:
             return true // Ollama supports vision with multimodal models like llava, llava-phi3, bakllava, etc.
+        case .openAICompatible:
+            // Can't know the server's model catalogue — offer vision and let
+            // the endpoint reject an image it can't take. Same stance as Ollama.
+            return true
         case .local:
             // Check if this MLX model is a VLM (has built-in vision support)
             let mn = selectedLocalModel.lowercased()
@@ -7698,6 +7732,8 @@ struct ChatView: View {
                 return (.gemini, selectedGeminiModel)
             case .ollama:
                 return (.ollama, selectedOllamaModel)
+            case .openAICompatible:
+                return (.openAICompatible, selectedCustomEndpointModel)
             case .drawThings:
                 return (.drawThings, selectedDrawThingsModel)
             case .bedrock:
@@ -9584,8 +9620,8 @@ struct ChatView: View {
                 if currentConv.selectedModel.isEmpty {
                     currentConv.selectedModel = selectedDrawThingsModel.isEmpty ? "draw-things" : selectedDrawThingsModel
                 }
-            } else if provider == .local || provider == .ollama {
-                // For local/Ollama, use Draw Things for image generation
+            } else if provider == .local || provider == .ollama || provider == .openAICompatible {
+                // For local/Ollama/self-hosted endpoints, use Draw Things for image generation
                 currentConv.selectedProvider = .drawThings
                 currentConv.selectedModel = selectedDrawThingsModel.isEmpty ? "draw-things" : selectedDrawThingsModel
                 useSelectedModel = true
@@ -10750,6 +10786,8 @@ struct ChatView: View {
             return "Gemini \(model)"
         case .ollama:
             return "Ollama \(model)"
+        case .openAICompatible:
+            return "\(CustomEndpointSettings.displayLabel) \(model)"
         case .drawThings:
             return "Draw Things \(model)"
         case .bedrock:
@@ -10840,6 +10878,8 @@ struct ChatView: View {
             selectedGeminiModel = model
         case .ollama:
             selectedOllamaModel = model
+        case .openAICompatible:
+            selectedCustomEndpointModel = model
         case .drawThings:
             selectedDrawThingsModel = model
         case .bedrock:
@@ -11020,6 +11060,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedGeminiModel
                 case .ollama:
                     targetConversation.selectedModel = self.selectedOllamaModel
+                case .openAICompatible:
+                    targetConversation.selectedModel = self.selectedCustomEndpointModel
                 case .drawThings:
                     targetConversation.selectedModel = self.selectedDrawThingsModel
                 case .bedrock:
@@ -11280,6 +11322,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedGeminiModel
                 case .ollama:
                     targetConversation.selectedModel = self.selectedOllamaModel
+                case .openAICompatible:
+                    targetConversation.selectedModel = self.selectedCustomEndpointModel
                 case .drawThings:
                     targetConversation.selectedModel = self.selectedDrawThingsModel
                 case .bedrock:
@@ -11456,6 +11500,8 @@ struct ChatView: View {
                     targetConversation.selectedModel = self.selectedGeminiModel
                 case .ollama:
                     targetConversation.selectedModel = self.selectedOllamaModel
+                case .openAICompatible:
+                    targetConversation.selectedModel = self.selectedCustomEndpointModel
                 case .drawThings:
                     targetConversation.selectedModel = self.selectedDrawThingsModel
                 case .bedrock:
@@ -11950,6 +11996,7 @@ struct ChatView: View {
         case .claudeAgent: currentConv.selectedModel = selectedClaudeAgentModel
         case .gemini: currentConv.selectedModel = selectedGeminiModel
         case .ollama: currentConv.selectedModel = selectedOllamaModel
+        case .openAICompatible: currentConv.selectedModel = selectedCustomEndpointModel
         case .drawThings: currentConv.selectedModel = selectedDrawThingsModel
         case .bedrock: currentConv.selectedModel = selectedBedrockModel
         case .appleIntelligence: currentConv.selectedModel = "Apple Intelligence"
@@ -11999,7 +12046,7 @@ struct ChatView: View {
             pendingImageGenerationText = inputText
             // Calculate target image model based on current provider
             let provider = currentConv.selectedProvider
-            if provider == .local || provider == .ollama || provider == .drawThings {
+            if provider == .local || provider == .ollama || provider == .openAICompatible || provider == .drawThings {
                 pendingImageGenerationTargetModel = "Draw Things"
             } else if provider == .grok {
                 pendingImageGenerationTargetModel = "Grok Imagine (grok-imagine-image)"
@@ -12062,8 +12109,11 @@ struct ChatView: View {
         }
 
         // Check if using cloud model and show privacy warning only on first use after local/self-hosted
-        // Exclude Ollama and Draw Things as they are self-hosted like local models
-        if useSelectedModel && selectedCloudProvider != .ollama && selectedCloudProvider != .drawThings {
+        // Exclude Ollama and Draw Things as they are self-hosted like local models.
+        // A custom OpenAI-compatible endpoint counts as self-hosted only while
+        // it points at the user's own network — the same test Fortress Mode uses.
+        let selfHostedEndpoint = selectedCloudProvider == .openAICompatible && CustomEndpointSettings.isPrivateEndpoint
+        if useSelectedModel && selectedCloudProvider != .ollama && selectedCloudProvider != .drawThings && !selfHostedEndpoint {
             // Only show warning if we haven't shown it since using a non-cloud model
             if hasUsedNonCloudModel && !hasShownPrivacyWarningThisSession {
                 pendingUserMessage = inputText
@@ -12278,6 +12328,8 @@ struct ChatView: View {
                         currentConversation.selectedModel = self.selectedGeminiModel
                     case .ollama:
                         currentConversation.selectedModel = self.selectedOllamaModel
+                    case .openAICompatible:
+                        currentConversation.selectedModel = self.selectedCustomEndpointModel
                     case .drawThings:
                         currentConversation.selectedModel = self.selectedDrawThingsModel
                     case .bedrock:
@@ -12479,9 +12531,12 @@ struct ChatView: View {
                 return
             }
 
-            // Only apply content filter for cloud APIs (not for local, Ollama, or Draw Things)
+            // Only apply content filter for cloud APIs (not for local, Ollama,
+            // Draw Things, or an endpoint on the user's own network — none of
+            // those have third-party terms of use to violate)
             // CRITICAL: Use conversation-specific settings
-            if conversationProvider != .local && conversationProvider != .ollama && conversationProvider != .drawThings {
+            let selfHostedConversationEndpoint = conversationProvider == .openAICompatible && CustomEndpointSettings.isPrivateEndpoint
+            if conversationProvider != .local && conversationProvider != .ollama && conversationProvider != .drawThings && !selfHostedConversationEndpoint {
                 if containsInappropriateContent(messageToProcess) {
                     await MainActor.run {
                         let warningMessage = Message(content: "⚠️ Your request appears to contain content that may violate API terms of use.", isCurrentUser: false)
@@ -12626,6 +12681,8 @@ struct ChatView: View {
                         currentConversation.lastUsedModel = selectedGeminiModel
                     case .ollama:
                         currentConversation.lastUsedModel = selectedOllamaModel
+                    case .openAICompatible:
+                        currentConversation.lastUsedModel = selectedCustomEndpointModel
                     case .local:
                         currentConversation.lastUsedModel = selectedLocalModel
                     case .drawThings:
@@ -13937,6 +13994,38 @@ struct ChatView: View {
         return false
     }
 
+    /// Refresh the model list from the user's OpenAI-compatible endpoint.
+    /// Caches the result so Shortcuts, the watch catalog and remote dispatch
+    /// see the same list without each having to hit the server.
+    private func fetchCustomEndpointModels() async {
+        guard CustomEndpointSettings.isConfigured else {
+            await MainActor.run {
+                if !availableCustomEndpointModels.isEmpty { availableCustomEndpointModels = [] }
+            }
+            return
+        }
+
+        let client = CloudModelClient()
+        let models = await client.fetchOpenAICompatibleModels(
+            baseURL: CustomEndpointSettings.baseURL,
+            apiKey: CustomEndpointSettings.apiKey
+        )
+
+        await MainActor.run {
+            if availableCustomEndpointModels != models {
+                availableCustomEndpointModels = models
+            }
+            if !models.isEmpty {
+                CustomEndpointSettings.cachedModels = models
+                // Adopt a model when none is chosen, or when the chosen one is
+                // no longer served (LM Studio users swap loaded models often).
+                if selectedCustomEndpointModel.isEmpty || !models.contains(selectedCustomEndpointModel) {
+                    selectedCustomEndpointModel = models[0]
+                }
+            }
+        }
+    }
+
     private func fetchOllamaModels() async {
         let baseURL = UserDefaults.standard.string(forKey: "Ollama_Base_URL") ?? ""
         guard !baseURL.isEmpty else { return }
@@ -14234,6 +14323,7 @@ struct ChatView: View {
 
         // Refresh all model lists concurrently
         async let ollamaTask: () = fetchOllamaModels()
+        async let customEndpointTask: () = fetchCustomEndpointModels()
         async let drawThingsTask: () = fetchDrawThingsModels()
         async let bedrockTask: () = fetchBedrockModels()
 
@@ -14247,6 +14337,7 @@ struct ChatView: View {
 
         // Wait for all tasks to complete
         await ollamaTask
+        await customEndpointTask
         await drawThingsTask
         await bedrockTask
     }
@@ -14304,6 +14395,7 @@ struct ChatView: View {
             case .claudeAgent: selectedClaudeAgentModel
             case .gemini: selectedGeminiModel
             case .ollama: selectedOllamaModel
+            case .openAICompatible: selectedCustomEndpointModel
             case .drawThings: selectedDrawThingsModel
             case .bedrock: selectedBedrockModel
             case .appleIntelligence: "Apple Intelligence"
@@ -14375,6 +14467,8 @@ struct ChatView: View {
             return "Apple Intelligence"
         case .ollama:
             return "Ollama: \(model)"
+        case .openAICompatible:
+            return "\(CustomEndpointSettings.displayLabel): \(model)"
         case .local:
             return "Local: \(getLocalModelDisplayName(model))"
         case .drawThings:
@@ -14423,7 +14517,7 @@ struct ChatView: View {
             return "terminal.fill"
         case .gemini:
             return "sparkles"
-        case .ollama:
+        case .ollama, .openAICompatible:
             return "server.rack"
         case .appleIntelligence:
             return "apple.intelligence"
@@ -14469,6 +14563,8 @@ struct ChatView: View {
             return .blue
         case .ollama:
             return .cyan
+        case .openAICompatible:
+            return .purple
         case .appleIntelligence:
             return .indigo
         case .local:
@@ -17739,6 +17835,8 @@ extension ChatView {
             }
         case .ollama:
             selectedOllamaModel = pendingCloudModel
+        case .openAICompatible:
+            selectedCustomEndpointModel = pendingCloudModel
         case .local, .appleIntelligence:
             break
         case .drawThings:

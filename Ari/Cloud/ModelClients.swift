@@ -15,6 +15,10 @@ enum ModelProvider: String, CaseIterable, Codable {
     case grok = "Grok"
     case gemini = "Gemini"
     case ollama = "Ollama"
+    /// Any server speaking the OpenAI HTTP dialect at a user-supplied base URL:
+    /// LM Studio, vLLM, llama.cpp, LiteLLM, LocalAI, Jan, or a private gateway.
+    /// See CustomOpenAIEndpoint.swift.
+    case openAICompatible = "OpenAI-Compatible"
     case drawThings = "Draw Things"
     case bedrock = "AWS Bedrock"
 
@@ -25,6 +29,13 @@ enum ModelProvider: String, CaseIterable, Codable {
         switch self {
         case .local, .appleIntelligence, .ollama, .drawThings, .bedrock:
             return true
+        case .openAICompatible:
+            // Unlike every other case here, privacy is not a property of the
+            // provider — it is a property of the URL the user typed. A LAN or
+            // loopback endpoint (LM Studio, vLLM, llama.cpp) is self-hosted and
+            // qualifies; https://api.some-vendor.com/v1 is a third party
+            // wearing the same API and must stay blocked under Fortress Mode.
+            return CustomEndpointSettings.isPrivateEndpoint
         case .openai, .anthropic, .grok, .gemini:
             return false
         case .claudeAgent:
@@ -104,28 +115,64 @@ enum EndpointValidator {
         return url
     }
 
-    /// True for: localhost, *.local (Bonjour), RFC1918 IPv4 (10/8, 172.16/12,
-    /// 192.168/16), link-local IPv4 (169.254/16), IPv6 loopback (::1),
-    /// IPv6 link-local (fe80::/10), and IPv6 unique-local (fc00::/7).
+    /// Suffixes reserved for, or conventionally used by, private networks.
+    /// A router handing out `.lan` (UniFi, OpenWrt) or `.home.arpa` (RFC 8375)
+    /// names is describing hardware on the user's own LAN.
+    private static let privateNetworkSuffixes = [
+        ".local",        // mDNS / Bonjour
+        ".home.arpa",    // RFC 8375, the standards-blessed home network name
+        ".lan",
+        ".home",
+        ".internal",
+        ".intranet",
+        ".private",
+        ".localdomain",  // UniFi / dnsmasq default search domain
+        ".ts.net"        // Tailscale MagicDNS — a private authenticated overlay
+    ]
+
+    /// True for hosts that can only be on the user's own network:
+    /// `localhost`, single-label LAN hostnames, the private-name suffixes
+    /// above, RFC1918 IPv4 (10/8, 172.16/12, 192.168/16), loopback (127/8),
+    /// CGNAT/Tailscale (100.64/10), link-local IPv4 (169.254/16), IPv6
+    /// loopback (::1), IPv6 link-local (fe80::/10) and unique-local (fc00::/7).
     static func isLocalOrPrivateHost(_ host: String) -> Bool {
-        // Hostnames
-        if host == "localhost" || host.hasSuffix(".local") {
+        // Normalize what URL.host can hand back: case, a fully-qualified
+        // trailing dot ("nas.local."), IPv6 brackets, and an IPv6 zone id
+        // ("fe80::1%en0"). Any of these used to fail an otherwise-valid
+        // local address and push the user to a confusing "invalid URL".
+        var host = host.lowercased()
+        while host.hasSuffix(".") { host.removeLast() }
+        if host.hasPrefix("[") && host.hasSuffix("]") {
+            host = String(host.dropFirst().dropLast())
+        }
+        if let percent = host.firstIndex(of: "%") {
+            host = String(host[..<percent])
+        }
+        guard !host.isEmpty else { return false }
+
+        if host == "localhost" { return true }
+
+        // Private-network name suffixes.
+        for suffix in privateNetworkSuffixes where host.hasSuffix(suffix) {
             return true
         }
-        // Tailscale MagicDNS. A tailnet is a private, authenticated overlay —
-        // reaching a self-hosted Ollama / Draw Things there is the same trust
-        // model as reaching it on the LAN, and MagicDNS names are stabler than
-        // the addresses behind them.
-        if host.hasSuffix(".ts.net") {
-            return true
-        }
+
+        // A single-label hostname ("mac-studio", "nas") can only be resolved by
+        // the local resolver — LAN DNS, mDNS, or the hosts file. Public DNS has
+        // no addresses at that level, so this cannot reach the open internet,
+        // and it is exactly what people type for a machine on their own desk.
+        if !host.contains(".") && !host.contains(":") { return true }
+
         // IPv6 — URL.host typically returns the address without brackets,
         // but tolerate either form just in case.
         if host.contains(":") {
-            let h = host.hasPrefix("[") && host.hasSuffix("]")
-                ? String(host.dropFirst().dropLast())
-                : host
+            let h = host
             if h == "::1" { return true }
+            // IPv4-mapped ("::ffff:192.168.1.42") — judge the embedded address.
+            if let lastColon = h.lastIndex(of: ":"), h.contains(".") {
+                let tail = String(h[h.index(after: lastColon)...])
+                if tail.contains(".") { return isLocalOrPrivateHost(tail) }
+            }
             // fe80::/10 — first 10 bits are 1111 1110 10, i.e. fe80–febf
             if h.hasPrefix("fe8") || h.hasPrefix("fe9")
                 || h.hasPrefix("fea") || h.hasPrefix("feb") {
@@ -245,6 +292,12 @@ class CloudModelClient: ObservableObject {
     /// 0 means "not yet reported" (fall back to estimation at call sites).
     var lastInputTokens: Int = 0
     var lastOutputTokens: Int = 0
+
+    /// The model id the server says it actually used, when it reports one.
+    /// LM Studio answers an unknown or stale model id with whatever it has
+    /// loaded rather than erroring, so the requested id is not evidence of
+    /// what replied. nil when the provider doesn't report it.
+    var lastServedModel: String?
     var lastImageGenerationError: String?
 
     /// Called as Draw Things reports sampling progress, so the chat UI can show
@@ -1435,7 +1488,7 @@ extension CloudModelClient {
     }
 
     /// Combine assistant text with native tool_calls rendered as Ari JSON tool lines.
-    fileprivate static func mergeContentWithNativeToolCalls(content: String, toolCalls: [[String: Any]]) -> String {
+    static func mergeContentWithNativeToolCalls(content: String, toolCalls: [[String: Any]]) -> String {
         let toolJSON = CodeSessionNativeTools.ariJSON(fromNativeToolCalls: toolCalls)
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         if toolJSON.isEmpty {

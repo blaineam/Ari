@@ -7,6 +7,10 @@
 //  - Local (on-device MLX models)
 //  - Apple Intelligence (on-device system foundation model)
 //  - Ollama (self-hosted)
+//  - A custom OpenAI-compatible endpoint, but ONLY while it points at the
+//    user's own network (LM Studio / vLLM / llama.cpp on loopback, the LAN,
+//    or a tailnet). The same provider aimed at a public host is a third party
+//    and stays blocked.
 //  - Draw Things (self-hosted)
 //  - AWS Bedrock (user's own AWS account, including GovCloud)
 //
@@ -103,16 +107,32 @@ final class FortressMode: ObservableObject {
         return region.isGovCloud
     }
 
+    /// Plain-English list of what survives Fortress Mode, including the reason
+    /// a custom endpoint may or may not be on it right now.
+    static var allowedSummary: String {
+        var allowed = "Only local models, Apple Intelligence, Ollama, Draw Things, and AWS Bedrock are allowed"
+        if CustomEndpointSettings.isConfigured {
+            allowed += CustomEndpointSettings.isPrivateEndpoint
+                ? ", plus your OpenAI-compatible endpoint (it is on your own network)"
+                : ". Your OpenAI-compatible endpoint is blocked too, because \(CustomEndpointSettings.displayLabel) is not on your own network"
+        }
+        return allowed + "."
+    }
+
     /// Get a user-facing message explaining why a provider is blocked
     func blockedMessage(for provider: ModelProvider) -> String {
         if isAdminLocked {
-            return "**Fortress Mode is active (admin-enforced).**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. Only local models, Apple Intelligence, Ollama, Draw Things, and AWS Bedrock are allowed.\n\nContact your system administrator to change this setting."
+            return "**Fortress Mode is active (admin-enforced).**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. \(Self.allowedSummary)\n\nContact your system administrator to change this setting."
         }
-        return "**Fortress Mode is active.**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. Only local models, Apple Intelligence, Ollama, Draw Things, and AWS Bedrock are allowed.\n\nYou can disable Fortress Mode in Settings → API Settings."
+        return "**Fortress Mode is active.**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. \(Self.allowedSummary)\n\nYou can disable Fortress Mode in Settings → API Settings."
     }
 
-    /// Get the list of allowed providers in fortress mode
-    static let allowedProviders: [ModelProvider] = [.local, .appleIntelligence, .ollama, .drawThings, .bedrock]
+    /// Get the list of allowed providers in fortress mode.
+    /// Computed rather than constant: the custom OpenAI-compatible provider
+    /// earns its place only while its configured URL is local.
+    static var allowedProviders: [ModelProvider] {
+        ModelProvider.allCases.filter { $0.isPrivateProvider }
+    }
 
     /// Filters available Bedrock regions based on fortress mode settings
     func allowedBedrockRegions() -> [AWSBedrockRegion] {

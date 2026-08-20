@@ -167,6 +167,7 @@ enum ModelDisplayName {
         case .drawThings: return "Draw Things (\(modelID))"
         case .claudeAgent: return "Claude Agent (\(modelID))"
         case .local, .ollama: return modelID
+        case .openAICompatible: return "\(modelID) (\(CustomEndpointSettings.displayLabel))"
         }
     }
 }
@@ -184,6 +185,11 @@ protocol ModelCatalogDataSource {
     /// Fully-downloaded MLX model directory names (bundled model first).
     func downloadedLocalModelNames() -> [String]
     var configuredOllamaModel: String { get }
+    /// Models last seen on the user's OpenAI-compatible endpoint. Empty when
+    /// no endpoint is configured, or when it has never validated.
+    var customEndpointModels: [String] { get }
+    var customEndpointConfigured: Bool { get }
+    var configuredCustomEndpointModel: String { get }
     var drawThingsServerConfigured: Bool { get }
     var selectedDrawThingsModel: String { get }
     /// Current in-app selection (used for the default model).
@@ -235,6 +241,12 @@ struct LiveModelCatalogDataSource: ModelCatalogDataSource {
         UserDefaults.standard.string(forKey: "SelectedOllamaModel") ?? "llama3.2"
     }
 
+    var customEndpointModels: [String] { CustomEndpointSettings.cachedModels }
+
+    var customEndpointConfigured: Bool { CustomEndpointSettings.isConfigured }
+
+    var configuredCustomEndpointModel: String { CustomEndpointSettings.selectedModel }
+
     var drawThingsServerConfigured: Bool {
         !(UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "").isEmpty
     }
@@ -267,6 +279,8 @@ struct LiveModelCatalogDataSource: ModelCatalogDataSource {
             return defaults.string(forKey: "SelectedGeminiModel") ?? "gemini-3.5-flash"
         case .ollama:
             return configuredOllamaModel
+        case .openAICompatible:
+            return configuredCustomEndpointModel
         case .bedrock:
             return defaults.string(forKey: "SelectedBedrockModel") ?? "anthropic.claude-sonnet-4-6-v1:0"
         case .drawThings:
@@ -395,6 +409,15 @@ enum ModelCatalog {
         }
         if allowed(.ollama) {
             append(.ollama, source.configuredOllamaModel)
+        }
+        if allowed(.openAICompatible), source.customEndpointConfigured {
+            // Every model the endpoint last advertised, so Shortcuts and the
+            // watch offer the same list the chat picker does. Fall back to the
+            // stored selection when /v1/models has never been fetched.
+            let models = source.customEndpointModels.isEmpty
+                ? [source.configuredCustomEndpointModel].filter { !$0.isEmpty }
+                : source.customEndpointModels
+            for model in models { append(.openAICompatible, model) }
         }
         if allowed(.bedrock), source.bedrockConfigured {
             for model in BedrockModelInfo.availableModels { append(.bedrock, model.modelID) }
@@ -782,6 +805,19 @@ enum IntentModelRouter {
                 imageDataArray: imageDataArray
             )
 
+        case .openAICompatible:
+            guard CustomEndpointSettings.isConfigured else {
+                throw AriIntentError.message("Please set your OpenAI-compatible server URL in Ari's settings.")
+            }
+            return try await client.makeCustomOpenAIRequestStreaming(
+                prompt: prompt,
+                model: model.modelID,
+                baseURL: CustomEndpointSettings.baseURL,
+                apiKey: CustomEndpointSettings.apiKey,
+                history: history,
+                imageDataArray: imageDataArray
+            )
+
         case .bedrock:
             guard BedrockAuth.hasCredentials else {
                 throw AriIntentError.message("Please configure your AWS Bedrock credentials in Ari's settings.")
@@ -937,6 +973,7 @@ enum AIProviderEnum: String, AppEnum {
     case anthropic = "Anthropic"
     case grok = "Grok"
     case ollama = "Ollama"
+    case openAICompatible = "OpenAI-Compatible"
     case local = "Local"
     case bedrock = "AWS Bedrock"
 
@@ -947,6 +984,7 @@ enum AIProviderEnum: String, AppEnum {
         .anthropic: "Anthropic",
         .grok: "Grok",
         .ollama: "Ollama",
+        .openAICompatible: "Custom (OpenAI-Compatible)",
         .local: "Local",
         .bedrock: "AWS Bedrock"
     ]
@@ -958,6 +996,7 @@ enum AIProviderEnum: String, AppEnum {
         case .anthropic: return .anthropic
         case .grok: return .grok
         case .ollama: return .ollama
+        case .openAICompatible: return .openAICompatible
         case .local: return .local
         case .bedrock: return .bedrock
         }
@@ -1173,6 +1212,9 @@ struct AskAri: AppIntent {
     @Parameter(title: "Ollama Model (enter name)", default: nil)
     var ollamaModel: String?
 
+    @Parameter(title: "Custom Endpoint Model (enter name)", default: nil)
+    var customEndpointModel: String?
+
     static var parameterSummary: some ParameterSummary {
         Summary("Ask \(\.$question)") {
             \.$model
@@ -1182,6 +1224,7 @@ struct AskAri: AppIntent {
             \.$anthropicModel
             \.$grokModel
             \.$ollamaModel
+            \.$customEndpointModel
         }
     }
 
@@ -1265,6 +1308,11 @@ struct AskAri: AppIntent {
                 let name = (ollamaModel?.isEmpty == false ? ollamaModel : nil)
                     ?? UserDefaults.standard.string(forKey: "SelectedOllamaModel") ?? "llama3.2"
                 return make(.ollama, name)
+            case .openAICompatible:
+                let name = (customEndpointModel?.isEmpty == false ? customEndpointModel : nil)
+                    ?? CustomEndpointSettings.selectedModel
+                guard !name.isEmpty else { return nil }
+                return make(.openAICompatible, name)
             case .appleIntelligence:
                 return make(.appleIntelligence, ModelCatalog.appleIntelligenceModelID)
             case .local:
@@ -1283,6 +1331,7 @@ struct AskAri: AppIntent {
         if let m = anthropicModel { return make(.anthropic, m.rawValue) }
         if let m = grokModel { return make(.grok, m.rawValue) }
         if let m = ollamaModel, !m.isEmpty { return make(.ollama, m) }
+        if let m = customEndpointModel, !m.isEmpty { return make(.openAICompatible, m) }
         return nil
     }
 
@@ -2199,6 +2248,18 @@ enum AriSettingsCatalog {
             displayName: "Ollama Server URL",
             kind: .url,
             defaultValue: "http://localhost:11434"
+        ),
+        AriSettingDefinition(
+            id: CustomEndpointSettings.baseURLKey,
+            displayName: "OpenAI-Compatible Server URL",
+            kind: .url,
+            defaultValue: ""
+        ),
+        AriSettingDefinition(
+            id: CustomEndpointSettings.selectedModelKey,
+            displayName: "OpenAI-Compatible Model",
+            kind: .text,
+            defaultValue: ""
         ),
         AriSettingDefinition(
             id: "DrawThings_Server_URL",

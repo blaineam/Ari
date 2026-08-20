@@ -24,6 +24,9 @@ struct MockModelCatalogDataSource: ModelCatalogDataSource {
     var fortressModeEnabled = false
     var localModels: [String] = ["gemma-4-e2b-it-4bit"]
     var configuredOllamaModel = "llama3.2"
+    var customEndpointModels: [String] = []
+    var customEndpointConfigured = false
+    var configuredCustomEndpointModel = ""
     var drawThingsServerConfigured = false
     var selectedDrawThingsModel = "draw-things"
     var useSelectedModel = false
@@ -42,6 +45,7 @@ struct MockModelCatalogDataSource: ModelCatalogDataSource {
         case .grok: return "grok-4.3"
         case .gemini: return "gemini-2.5-flash"
         case .ollama: return configuredOllamaModel
+        case .openAICompatible: return configuredCustomEndpointModel
         case .bedrock: return "anthropic.claude-sonnet-4-6-v1:0"
         case .drawThings: return selectedDrawThingsModel
         case .claudeAgent: return "sonnet"

@@ -190,6 +190,21 @@ class AriHelpersRegistry: ObservableObject {
             }
         }
 
+        // Fetch the models on this device's OpenAI-compatible endpoint, so a
+        // phone can dispatch to the Mac's LM Studio without knowing its URL.
+        var customEndpointModels: [String]? = nil
+        if CustomEndpointSettings.isConfigured {
+            let client = CloudModelClient()
+            let models = await client.fetchOpenAICompatibleModels(
+                baseURL: CustomEndpointSettings.baseURL,
+                apiKey: CustomEndpointSettings.apiKey
+            )
+            if !models.isEmpty {
+                customEndpointModels = models
+                CustomEndpointSettings.cachedModels = models
+            }
+        }
+
         // Fetch available Draw Things models if server is configured
         var drawThingsModels: [String]? = nil
         let drawThingsURL = UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? ""
@@ -213,6 +228,8 @@ class AriHelpersRegistry: ObservableObject {
             availableLocalModels: localModels.isEmpty ? nil : localModels,
             availableCloudProviders: cloudProviders.isEmpty ? nil : cloudProviders,
             availableOllamaModels: ollamaModels,
+            availableCustomEndpointModels: customEndpointModels,
+            customEndpointLabel: customEndpointModels == nil ? nil : CustomEndpointSettings.displayLabel,
             availableDrawThingsModels: drawThingsModels,
             availableProjectPaths: projectPaths
         )

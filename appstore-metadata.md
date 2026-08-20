@@ -27,7 +27,7 @@ More to love: Text-to-Speech (device voice or Ava); long-press to copy or retry 
 
 On Apple Intelligence (iOS 26 / macOS 26), Ari uses the on-device foundation model by default — private, no API key, no network. Attach images: the model can't see pixels directly, so Ari describes them on-device with the Vision framework (text, tables, barcodes, subjects). Prefer full vision models? Pick one from the menu.
 
-Download on-device models with a tap. First launch can install Google's Gemma 4 vision model sized to your device. Or paste a model URL. Self-host with Ollama, or generate images with DrawThings over gRPC.
+Download on-device models with a tap. First launch can install Google's Gemma 4 vision model sized to your device. Or paste a model URL. Self-host with Ollama or any OpenAI-compatible server — LM Studio, vLLM, llama.cpp, LiteLLM — by entering its address, or generate images with DrawThings over gRPC.
 
 Cloud providers with your own keys: OpenAI (GPT-5 family and GPT Image), xAI Grok (4.5 plus Grok Imagine), Anthropic Claude, Google Gemini (plus Imagen and Veo), and AWS Bedrock. Image-capable models accept photos; import text and source files. Cloud use reminds you each provider's privacy policy applies.
 
@@ -46,16 +46,14 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-Fixed: a crash on opening.
+Bring your own server.
 
-Some installs quit the moment you tapped the icon — an iCloud check ran before the app had drawn anything, and when iCloud wasn't available on that device it took the whole app down. That check now happens after the app is on screen, and it fails quietly instead of fatally. If Ari wouldn't open for you, it will now.
+Ari now talks to any local or self-hosted server that speaks the OpenAI API — LM Studio, vLLM, llama.cpp, LiteLLM, LocalAI, Jan, or your own gateway.
 
-Feedback & Support, where you can find it:
-- "Support & Feedback" is now its own item in the main menu. Report an issue, suggest a feature, ask a question, rate Ari, or browse my other apps — one tap from the chat screen instead of buried at the bottom of API Settings.
-- On Mac, the same buttons are in Settings, which previously had none of them at all.
-
-Also fixed:
-- The Previous Chats drawer no longer looks washed out, and the delete button is red again rather than pale pink.
+- Add the address, tap Validate Connection, and the models your server is serving fill the picker. An API key is optional and stays in the Keychain.
+- Paste it however your server prints it. A LAN address, a bare hostname, a Bonjour ".local" name, a ".lan" or ".home.arpa" name from your router, or Tailscale all work over plain HTTP; anything off your own network needs HTTPS.
+- Fortress Mode judges it by where you pointed it: a server on your own network counts as self-hosted, so it stays available with no cloud warning. The same setting aimed at a public host is treated as a third party and blocked.
+- It shows up everywhere the other providers do — Shortcuts, Siri, the Apple Watch model list, and device-to-device dispatch, so your iPhone can send a prompt to LM Studio on your Mac without knowing its address.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

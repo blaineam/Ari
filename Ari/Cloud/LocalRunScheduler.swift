@@ -86,7 +86,7 @@ final class LocalRunScheduler: ObservableObject {
     /// Backends that can only service one prompt at a time.
     static func isSerialized(_ provider: ModelProvider) -> Bool {
         switch provider {
-        case .local, .ollama, .drawThings:
+        case .local, .ollama, .openAICompatible, .drawThings:
             return true
         case .claudeAgent:
             // Every turn is a subprocess, and two turns resuming the same CLI

@@ -462,7 +462,7 @@ func getAvailablePrompts(useCloudModel: Bool, cloudProvider: ModelProvider?, has
             availablePrompts.append(contentsOf: dataPrompts.shuffled().prefix(2))
             
             // Add vision prompts if the model supports it
-            if hasVisionSupport && (cloudProvider == .openai || cloudProvider == .anthropic || cloudProvider == .grok || cloudProvider == .ollama || cloudProvider == .local) {
+            if hasVisionSupport && (cloudProvider == .openai || cloudProvider == .anthropic || cloudProvider == .grok || cloudProvider == .ollama || cloudProvider == .openAICompatible || cloudProvider == .local) {
                 availablePrompts.append(contentsOf: visionPrompts.shuffled().prefix(3))
             }
             

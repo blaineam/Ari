@@ -163,8 +163,10 @@ class Bot: LLM {
         switch provider {
         case .openai, .anthropic, .grok, .gemini, .bedrock, .appleIntelligence:
             return true
-        case .local, .ollama, .drawThings, .claudeAgent:
+        case .local, .ollama, .openAICompatible, .drawThings, .claudeAgent:
             // Resource-limited providers: only allow one at a time.
+            // A custom OpenAI-compatible endpoint is usually one machine with
+            // one model resident (LM Studio, llama.cpp), so it queues too.
             // Claude Agent spawns a CLI process per turn and resumes a shared
             // session, so it belongs here rather than with the HTTP providers.
             return busyProviders[provider] == nil
@@ -183,7 +185,7 @@ class Bot: LLM {
 
         // Only track resource-limited providers
         switch provider {
-        case .local, .ollama, .drawThings, .claudeAgent:
+        case .local, .ollama, .openAICompatible, .drawThings, .claudeAgent:
             busyProviders[provider] = conversationID
         case .openai, .anthropic, .grok, .gemini, .bedrock, .appleIntelligence:
             break // Cloud + system-managed providers don't need tracking
@@ -206,6 +208,7 @@ class Bot: LLM {
     @Published private var instanceSelectedAnthropicModel: String?
     @Published private var instanceSelectedClaudeAgentModel: String?
     @Published private var instanceSelectedOllamaModel: String?
+    @Published private var instanceSelectedCustomEndpointModel: String?
     @Published private var instanceAutoSelectOpenAI: Bool?
     @Published private var instanceAutoSelectGrok: Bool?
     @Published private var instanceAutoSelectAnthropic: Bool?
@@ -224,6 +227,7 @@ class Bot: LLM {
     @AppStorage("SelectedClaudeAgentModel") private var appStorageSelectedClaudeAgentModel: String = "sonnet"
     @AppStorage("SelectedGeminiModel") private var appStorageSelectedGeminiModel: String = "gemini-3.5-flash"
     @AppStorage("SelectedOllamaModel") private var appStorageSelectedOllamaModel: String = "llama3.2"
+    @AppStorage(CustomEndpointSettings.selectedModelKey) private var appStorageSelectedCustomEndpointModel: String = ""
     @AppStorage("AutoSelectOpenAI") private var appStorageAutoSelectOpenAI: Bool = false
     @AppStorage("AutoSelectGrok") private var appStorageAutoSelectGrok: Bool = false
     @AppStorage("AutoSelectAnthropic") private var appStorageAutoSelectAnthropic: Bool = false
@@ -306,6 +310,17 @@ class Bot: LLM {
                 instanceSelectedOllamaModel = newValue
             } else {
                 appStorageSelectedOllamaModel = newValue
+            }
+        }
+    }
+
+    var selectedCustomEndpointModel: String {
+        get { instanceSelectedCustomEndpointModel ?? appStorageSelectedCustomEndpointModel }
+        set {
+            if instanceSelectedCustomEndpointModel != nil {
+                instanceSelectedCustomEndpointModel = newValue
+            } else {
+                appStorageSelectedCustomEndpointModel = newValue
             }
         }
     }
@@ -458,6 +473,7 @@ class Bot: LLM {
         self.instanceSelectedClaudeAgentModel = self.appStorageSelectedClaudeAgentModel
         self.instanceSelectedGeminiModel = self.appStorageSelectedGeminiModel
         self.instanceSelectedOllamaModel = self.appStorageSelectedOllamaModel
+        self.instanceSelectedCustomEndpointModel = self.appStorageSelectedCustomEndpointModel
         self.instanceAutoSelectOpenAI = self.appStorageAutoSelectOpenAI
         self.instanceAutoSelectGrok = self.appStorageAutoSelectGrok
         self.instanceAutoSelectAnthropic = self.appStorageAutoSelectAnthropic
@@ -501,6 +517,7 @@ class Bot: LLM {
             case .anthropic: self.instanceSelectedAnthropicModel = model
             case .gemini: self.instanceSelectedGeminiModel = model
             case .ollama: self.instanceSelectedOllamaModel = model
+            case .openAICompatible: self.instanceSelectedCustomEndpointModel = model
             case .bedrock: self.instanceSelectedBedrockModel = model
             case .claudeAgent: self.instanceSelectedClaudeAgentModel = model
             case .local, .appleIntelligence, .drawThings: break
@@ -694,6 +711,29 @@ class Bot: LLM {
                         history: history,
                         systemPrompt: codeSessionSystemPrompt
                     )
+
+                case .openAICompatible:
+                    guard CustomEndpointSettings.isConfigured else {
+                        await selectedModelClient.setOutput(to: "Add your OpenAI-compatible server URL in API Settings (for example http://192.168.1.42:1234/v1 for LM Studio).")
+                        working = false
+                        return
+                    }
+                    lastUsedProvider = .openAICompatible
+                    lastUsedModel = selectedCustomEndpointModel
+                    response = try await selectedModelClient.makeCustomOpenAIRequestStreaming(
+                        prompt: input,
+                        model: selectedCustomEndpointModel,
+                        baseURL: CustomEndpointSettings.baseURL,
+                        apiKey: CustomEndpointSettings.apiKey,
+                        history: history,
+                        systemPrompt: codeSessionSystemPrompt,
+                        tools: nativeCodeSessionTools
+                    )
+                    // LM Studio answers an unknown or stale model id with whatever
+                    // it has loaded instead of erroring, so record what actually replied.
+                    if let served = selectedModelClient.lastServedModel, !served.isEmpty {
+                        lastUsedModel = served
+                    }
 
                 case .bedrock:
                     guard BedrockAuth.hasCredentials else {
@@ -989,6 +1029,30 @@ class Bot: LLM {
                         systemPrompt: imageCodeSessionPrompt
                     )
 
+                case .openAICompatible:
+                    guard CustomEndpointSettings.isConfigured else {
+                        await selectedModelClient.setOutput(to: "Add your OpenAI-compatible server URL in API Settings (for example http://192.168.1.42:1234/v1 for LM Studio).")
+                        working = false
+                        return
+                    }
+                    lastUsedProvider = .openAICompatible
+                    lastUsedModel = selectedCustomEndpointModel
+                    response = try await selectedModelClient.makeCustomOpenAIRequestStreaming(
+                        prompt: input,
+                        model: selectedCustomEndpointModel,
+                        baseURL: CustomEndpointSettings.baseURL,
+                        apiKey: CustomEndpointSettings.apiKey,
+                        history: history,
+                        imageDataArray: imageDataArray,
+                        systemPrompt: imageCodeSessionPrompt,
+                        tools: imageNativeTools
+                    )
+                    // LM Studio answers an unknown or stale model id with whatever
+                    // it has loaded instead of erroring, so record what actually replied.
+                    if let served = selectedModelClient.lastServedModel, !served.isEmpty {
+                        lastUsedModel = served
+                    }
+
                 case .bedrock:
                     guard BedrockAuth.hasCredentials else {
                         await selectedModelClient.setOutput(to: "Please configure your AWS Bedrock credentials in API Settings")
@@ -1281,6 +1345,30 @@ class Bot: LLM {
                         systemPrompt: macCodeSessionPrompt
                     )
 
+                case .openAICompatible:
+                    guard CustomEndpointSettings.isConfigured else {
+                        await selectedModelClient.setOutput(to: "Add your OpenAI-compatible server URL in API Settings (for example http://192.168.1.42:1234/v1 for LM Studio).")
+                        working = false
+                        return
+                    }
+                    lastUsedProvider = .openAICompatible
+                    lastUsedModel = selectedCustomEndpointModel
+                    response = try await selectedModelClient.makeCustomOpenAIRequestStreaming(
+                        prompt: input,
+                        model: selectedCustomEndpointModel,
+                        baseURL: CustomEndpointSettings.baseURL,
+                        apiKey: CustomEndpointSettings.apiKey,
+                        history: history,
+                        imageDataArray: imageDataArray,
+                        systemPrompt: macCodeSessionPrompt,
+                        tools: macNativeTools
+                    )
+                    // LM Studio answers an unknown or stale model id with whatever
+                    // it has loaded instead of erroring, so record what actually replied.
+                    if let served = selectedModelClient.lastServedModel, !served.isEmpty {
+                        lastUsedModel = served
+                    }
+
                 case .bedrock:
                     guard BedrockAuth.hasCredentials else {
                         await selectedModelClient.setOutput(to: "Please configure your AWS Bedrock credentials in API Settings")
@@ -1533,6 +1621,8 @@ class Bot: LLM {
             message += " with Gemini"
         case .ollama:
             message += " with Ollama"
+        case .openAICompatible:
+            message += " with \(CustomEndpointSettings.displayLabel)"
         case .drawThings:
             message += " with Draw Things"
         case .bedrock:

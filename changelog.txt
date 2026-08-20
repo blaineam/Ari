@@ -1,6 +1,45 @@
 Ari Changelog
 =============
 
+5.12.0
+--------------------
+Any server that speaks OpenAI, at any address you own.
+* CUSTOM OPENAI-COMPATIBLE ENDPOINT: a new provider that points Ari at any
+  server speaking the OpenAI HTTP dialect — LM Studio, vLLM, llama.cpp's
+  llama-server, LiteLLM, LocalAI, Jan, Ollama's own /v1 shim, or a private
+  gateway. Give it a base URL, tap Validate Connection, and the models it
+  advertises on /v1/models fill the picker. Optional bearer token (LM Studio
+  needs none; vLLM and LiteLLM usually do) lives in the Keychain, never in
+  preferences.
+  Paste whatever your server prints. "http://192.168.1.42:1234/v1", a bare
+  "192.168.1.42:1234", a root URL with no version segment, or the full
+  ".../v1/chat/completions" copied out of somebody's docs all resolve to the
+  same endpoint.
+* IT REACHES YOUR NETWORK PROPERLY: plaintext HTTP is allowed to your own
+  network and refused to the open internet, and "your own network" now covers
+  what people actually type — LAN IPs, a bare hostname like "mac-studio",
+  ".local", ".lan", ".home.arpa", ".internal", ".localdomain" (what UniFi and
+  dnsmasq hand out), Tailscale, IPv6 link-local and unique-local, and addresses
+  written with a trailing dot, brackets or a zone id.
+* FORTRESS MODE UNDERSTANDS THE DIFFERENCE: this is the first provider whose
+  privacy depends on where you pointed it, so it is judged per-URL rather than
+  per-provider. An endpoint on your own network is treated as self-hosted —
+  allowed under Fortress Mode, no cloud privacy prompt, no content filter. The
+  same provider aimed at a public host is a third party and stays blocked.
+* EVERYWHERE THE OTHERS ARE: Shortcuts and Siri (every model the endpoint
+  advertises, plus a field for typing an id directly), the Apple Watch model
+  catalog, and remote dispatch — a device now advertises its endpoint's models,
+  so your iPhone can dispatch a prompt to the Mac's LM Studio without knowing
+  its URL.
+* TOOLS, WITHOUT THE BRITTLENESS: tool schemas go in the request's native
+  "tools" field by default. A server that rejects the field gets one automatic
+  retry without it instead of a failed turn, and a toggle turns it off outright
+  for a server that accepts tools but answers badly.
+* HONEST ABOUT WHAT REPLIED: LM Studio answers a request for a model it doesn't
+  have with whatever it currently has loaded, and returns 200. Ari reads the
+  model the server names in its reply and records that one, so a chat is never
+  labelled with a model that didn't write it.
+
 5.9.0
 --------------------
 Remote dispatch streams. The words now travel as fast as the numbers beside them.

@@ -409,7 +409,10 @@ final class LocalInferenceServer: ObservableObject {
                 "ari_provider": e.providerRawValue,
                 "ari_model_id": e.modelID,
                 "ari_private": e.provider?.isPrivateProvider ?? false,
-                // Uniform across every model: Ari has no native tool-calling.
+                // Uniform across every model: this server dispatches through
+                // IntentModelRouter, which never advertises native `tools` —
+                // schemas go in the prompt and calls are parsed from text,
+                // whatever the underlying provider supports in-app.
                 "tool_mode": "prompted",
             ]
         }

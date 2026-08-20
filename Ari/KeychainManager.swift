@@ -217,6 +217,9 @@ extension KeychainManager {
     public static let anthropicAPIKey = "ari-anthropic-api-key"
     public static let geminiAPIKey = "ari-gemini-api-key"
     public static let drawThingsSharedSecret = "ari-drawthings-secret"
+    /// Optional bearer token for the user's own OpenAI-compatible endpoint.
+    /// LM Studio needs none; vLLM, LiteLLM and hosted gateways usually do.
+    public static let openAICompatibleAPIKey = "ari-openai-compatible-api-key"
 
     // AWS Bedrock
     public static let bedrockAccessKeyID = "ari-bedrock-access-key-id"

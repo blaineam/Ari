@@ -46,6 +46,18 @@ struct APISettingsViewiOS: View {
     @State private var drawThingsCheckError: String? = nil
     @State private var drawThingsCheckSucceeded: Bool = false
 
+    // Custom OpenAI-compatible endpoint (LM Studio, vLLM, llama.cpp, LiteLLM, …)
+    @AppStorage(CustomEndpointSettings.baseURLKey) private var customEndpointURL = ""
+    @AppStorage(CustomEndpointSettings.selectedModelKey) private var selectedCustomEndpointModel = ""
+    @AppStorage(CustomEndpointSettings.labelKey) private var customEndpointLabel = ""
+    @AppStorage(CustomEndpointSettings.nativeToolsKey) private var customEndpointNativeTools = true
+    @State private var customEndpointKey = ""
+    @State private var showCustomEndpointKey = false
+    @State private var availableCustomEndpointModels: [String] = []
+    @State private var isLoadingCustomEndpointModels = false
+    @State private var customEndpointCheckError: String? = nil
+    @State private var customEndpointCheckSucceeded: Bool = false
+
     // AWS Bedrock
     @State private var bedrockAccessKeyID = ""
     @State private var bedrockSecretAccessKey = ""
@@ -542,6 +554,190 @@ struct APISettingsViewiOS: View {
                 
                 Section(header:
                     HStack {
+                        Image(systemName: "point.3.connected.trianglepath.dotted")
+                            .foregroundColor(.purple)
+                        Text("Custom Endpoint (OpenAI-Compatible)")
+                            .font(.headline)
+                    }
+                ) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Point Ari at any server that speaks the OpenAI API — LM Studio, vLLM, llama.cpp, LiteLLM, LocalAI, Jan, or your own gateway.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+
+                        HStack {
+                            Image(systemName: "network")
+                                .foregroundColor(.purple)
+                                .frame(width: 20)
+
+                            TextField("http://192.168.1.42:1234/v1", text: $customEndpointURL)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                                #if os(iOS)
+                                .autocapitalization(.none)
+                                .keyboardType(.URL)
+                                #endif
+                                .disableAutocorrection(true)
+                        }
+
+                        Text("A LAN address, a `.local` name or a plain hostname all work over http. Anything outside your own network needs https.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+
+                        HStack {
+                            Image(systemName: "tag")
+                                .foregroundColor(.purple)
+                                .frame(width: 20)
+
+                            TextField("Name (optional, e.g. Mac Studio)", text: $customEndpointLabel)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                                #if os(iOS)
+                                .autocapitalization(.none)
+                                #endif
+                                .disableAutocorrection(true)
+                        }
+
+                        HStack {
+                            Image(systemName: "key.fill")
+                                .foregroundColor(.purple)
+                                .frame(width: 20)
+
+                            if showCustomEndpointKey {
+                                TextField("API key (optional)", text: $customEndpointKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                                    #if os(iOS)
+                                    .autocapitalization(.none)
+                                    #endif
+                                    .disableAutocorrection(true)
+                            } else {
+                                SecureField("API key (optional)", text: $customEndpointKey)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                            }
+
+                            Button(action: { showCustomEndpointKey.toggle() }) {
+                                Image(systemName: showCustomEndpointKey ? "eye.slash" : "eye")
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(PlainButtonStyle())
+                        }
+
+                        Text("LM Studio needs no key. vLLM, LiteLLM and hosted gateways usually do.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+
+                        if isLoadingCustomEndpointModels {
+                            HStack {
+                                ProgressView()
+                                    .scaleEffect(0.8)
+                                Text("Checking connection...")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        } else if !availableCustomEndpointModels.isEmpty {
+                            HStack {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("Connected - \(availableCustomEndpointModels.count) models available")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
+                            }
+                        } else if customEndpointCheckSucceeded {
+                            HStack(alignment: .top) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.green)
+                                Text("Connected — no models loaded. Load a model on the server, then validate again.")
+                                    .font(.caption)
+                                    .foregroundColor(.green)
+                            }
+                        } else if let err = customEndpointCheckError {
+                            HStack(alignment: .top) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundColor(.red)
+                                Text(err)
+                                    .font(.caption)
+                                    .foregroundColor(.red)
+                            }
+                        }
+
+                        Button(action: {
+                            Task { await fetchCustomEndpointModels() }
+                        }) {
+                            HStack {
+                                Image(systemName: "arrow.clockwise")
+                                Text("Validate Connection")
+                                Spacer()
+                            }
+                            .foregroundColor(.accentColor)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+
+                        if !availableCustomEndpointModels.isEmpty {
+                            Picker("Model", selection: $selectedCustomEndpointModel) {
+                                ForEach(availableCustomEndpointModels, id: \.self) { model in
+                                    Text(model).tag(model)
+                                }
+                            }
+                            #if os(iOS)
+                            .pickerStyle(.menu)
+                            #endif
+                        } else {
+                            HStack {
+                                Image(systemName: "cpu")
+                                    .foregroundColor(.purple)
+                                    .frame(width: 20)
+                                TextField("Model id (e.g. qwen3-4b-mlx)", text: $selectedCustomEndpointModel)
+                                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                                    #if os(iOS)
+                                    .autocapitalization(.none)
+                                    #endif
+                                    .disableAutocorrection(true)
+                            }
+                        }
+
+                        Toggle("Native tool calling", isOn: $customEndpointNativeTools)
+                            .font(.subheadline)
+                        Text("Sends tool schemas in the request's `tools` field. Turn this off for a server that accepts tools but answers badly — Ari falls back to parsing tool calls out of the model's text.")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+
+                        if !customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            HStack(alignment: .top) {
+                                Image(systemName: OpenAICompatibleURL.isPrivate(customEndpointURL) ? "lock.shield.fill" : "exclamationmark.shield.fill")
+                                    .foregroundColor(OpenAICompatibleURL.isPrivate(customEndpointURL) ? .green : .orange)
+                                Text(OpenAICompatibleURL.isPrivate(customEndpointURL)
+                                     ? "On your own network — allowed under Fortress Mode."
+                                     : "Off your own network — treated as a third-party service and blocked under Fortress Mode.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+
+                        Button(action: {
+                            if let url = URL(string: "https://lmstudio.ai") {
+                                #if os(iOS)
+                                UIApplication.shared.open(url)
+                                #else
+                                NSWorkspace.shared.open(url)
+                                #endif
+                            }
+                        }) {
+                            HStack {
+                                Image(systemName: "arrow.up.right.square.fill")
+                                    .foregroundColor(.purple)
+                                Text("Get LM Studio")
+                                    .foregroundColor(.accentColor)
+                                Spacer()
+                            }
+                            .font(.caption)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    .padding(.vertical, 4)
+                }
+                
+                Section(header:
+                    HStack {
                         Image(systemName: "paintbrush.fill")
                             .foregroundColor(.pink)
                         Text("Draw Things (Self-Hosted)")
@@ -657,7 +853,7 @@ struct APISettingsViewiOS: View {
                     }
                 ) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, and AWS Bedrock (your own account) are allowed.")
+                        Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, AWS Bedrock (your own account), and a custom OpenAI-compatible endpoint on your own network are allowed.")
                             .font(.caption)
                             .foregroundColor(.secondary)
 
@@ -1073,6 +1269,11 @@ struct APISettingsViewiOS: View {
             saveToKeychain(KeychainManager.geminiAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
             geminiKeyValid = nil
         }
+        .onChange(of: customEndpointKey) { _, newValue in
+            saveToKeychain(KeychainManager.openAICompatibleAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            customEndpointCheckSucceeded = false
+            customEndpointCheckError = nil
+        }
         .onChange(of: bedrockAccessKeyID) { _, newValue in
             saveToKeychain(KeychainManager.bedrockAccessKeyID, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
             bedrockCredsValid = nil
@@ -1124,6 +1325,10 @@ struct APISettingsViewiOS: View {
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockAPIKey) {
             bedrockAPIKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.openAICompatibleAPIKey) {
+            customEndpointKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
     private func saveToKeychain(_ key: String, _ value: String) {
@@ -1165,6 +1370,53 @@ struct APISettingsViewiOS: View {
                 ollamaCheckSucceeded = false
                 ollamaCheckError = error.localizedDescription
                 isLoadingOllamaModels = false
+            }
+        }
+    }
+
+
+    private func fetchCustomEndpointModels() async {
+        if isLoadingCustomEndpointModels { return }
+        guard !customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            await MainActor.run {
+                availableCustomEndpointModels = []
+                customEndpointCheckSucceeded = false
+                customEndpointCheckError = nil
+            }
+            return
+        }
+
+        await MainActor.run {
+            isLoadingCustomEndpointModels = true
+            customEndpointCheckError = nil
+            customEndpointCheckSucceeded = false
+        }
+
+        let client = CloudModelClient()
+        do {
+            let models = try await client.fetchOpenAICompatibleModelsThrowing(
+                baseURL: customEndpointURL,
+                apiKey: customEndpointKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            await MainActor.run {
+                availableCustomEndpointModels = models
+                CustomEndpointSettings.cachedModels = models
+                customEndpointCheckSucceeded = true
+                customEndpointCheckError = nil
+                // Adopt a model when none is chosen, or when the chosen one is
+                // no longer served — LM Studio users swap loaded models often.
+                if !models.isEmpty,
+                   selectedCustomEndpointModel.isEmpty || !models.contains(selectedCustomEndpointModel) {
+                    selectedCustomEndpointModel = models[0]
+                }
+                isLoadingCustomEndpointModels = false
+            }
+        } catch {
+            await MainActor.run {
+                availableCustomEndpointModels = []
+                customEndpointCheckSucceeded = false
+                customEndpointCheckError = error.localizedDescription
+                isLoadingCustomEndpointModels = false
             }
         }
     }
@@ -1254,6 +1506,18 @@ struct APISettingsViewMacOS: View {
     @State private var drawThingsCheckError: String? = nil
     @State private var drawThingsCheckSucceeded: Bool = false
 
+    // Custom OpenAI-compatible endpoint (LM Studio, vLLM, llama.cpp, LiteLLM, …)
+    @AppStorage(CustomEndpointSettings.baseURLKey) private var customEndpointURL = ""
+    @AppStorage(CustomEndpointSettings.selectedModelKey) private var selectedCustomEndpointModel = ""
+    @AppStorage(CustomEndpointSettings.labelKey) private var customEndpointLabel = ""
+    @AppStorage(CustomEndpointSettings.nativeToolsKey) private var customEndpointNativeTools = true
+    @State private var customEndpointKey = ""
+    @State private var showCustomEndpointKey = false
+    @State private var availableCustomEndpointModels: [String] = []
+    @State private var isLoadingCustomEndpointModels = false
+    @State private var customEndpointCheckError: String? = nil
+    @State private var customEndpointCheckSucceeded: Bool = false
+
     // AWS Bedrock
     @State private var bedrockAccessKeyID = ""
     @State private var bedrockSecretAccessKey = ""
@@ -1318,6 +1582,7 @@ struct APISettingsViewMacOS: View {
                     geminiSection
                     bedrockSection
                     ollamaSection
+                    customEndpointSection
                     drawThingsSection
                     passphraseManagementSection
                     localInferenceAPISection
@@ -1350,6 +1615,11 @@ struct APISettingsViewMacOS: View {
         .onChange(of: geminiKey) { _, newValue in
             saveToKeychain(KeychainManager.geminiAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
             geminiKeyValid = nil
+        }
+        .onChange(of: customEndpointKey) { _, newValue in
+            saveToKeychain(KeychainManager.openAICompatibleAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            customEndpointCheckSucceeded = false
+            customEndpointCheckError = nil
         }
         .onChange(of: bedrockAccessKeyID) { _, newValue in
             saveToKeychain(KeychainManager.bedrockAccessKeyID, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -1401,6 +1671,10 @@ struct APISettingsViewMacOS: View {
 
         if let key = KeychainManager.shared.getString(forKey: KeychainManager.bedrockAPIKey) {
             bedrockAPIKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        if let key = KeychainManager.shared.getString(forKey: KeychainManager.openAICompatibleAPIKey) {
+            customEndpointKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 
@@ -1874,6 +2148,156 @@ struct APISettingsViewMacOS: View {
         .cornerRadius(8)
     }
     
+
+    // MARK: - Custom OpenAI-Compatible Endpoint Section
+    private var customEndpointSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: "point.3.connected.trianglepath.dotted")
+                    .foregroundColor(.purple)
+                    .font(.title3)
+                Text("Custom Endpoint (OpenAI-Compatible)")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Text("Point Ari at any server that speaks the OpenAI API — LM Studio, vLLM, llama.cpp, LiteLLM, LocalAI, Jan, or your own gateway.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            HStack {
+                Image(systemName: "link.circle.fill")
+                    .foregroundColor(.purple)
+                    .frame(width: 20)
+
+                TextField("http://192.168.1.42:1234/v1", text: $customEndpointURL)
+                    .textFieldStyle(.roundedBorder)
+
+                if isLoadingCustomEndpointModels {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                } else {
+                    Button("Validate Connection") {
+                        Task { await fetchCustomEndpointModels() }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+
+            Text("A LAN address, a .local name or a plain hostname all work over http. Anything outside your own network needs https.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            HStack {
+                Image(systemName: "tag")
+                    .foregroundColor(.purple)
+                    .frame(width: 20)
+                TextField("Name (optional, e.g. Mac Studio)", text: $customEndpointLabel)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            HStack {
+                Image(systemName: "key.fill")
+                    .foregroundColor(.purple)
+                    .frame(width: 20)
+                if showCustomEndpointKey {
+                    TextField("API key (optional)", text: $customEndpointKey)
+                        .textFieldStyle(.roundedBorder)
+                } else {
+                    SecureField("API key (optional)", text: $customEndpointKey)
+                        .textFieldStyle(.roundedBorder)
+                }
+                Button(action: { showCustomEndpointKey.toggle() }) {
+                    Image(systemName: showCustomEndpointKey ? "eye.slash" : "eye")
+                }
+                .buttonStyle(.plain)
+            }
+
+            Text("LM Studio needs no key. vLLM, LiteLLM and hosted gateways usually do.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            if !availableCustomEndpointModels.isEmpty {
+                HStack {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("Connected - \(availableCustomEndpointModels.count) models available")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+
+                Picker("Model", selection: $selectedCustomEndpointModel) {
+                    ForEach(availableCustomEndpointModels, id: \.self) { model in
+                        Text(model).tag(model)
+                    }
+                }
+                .pickerStyle(.menu)
+            } else if customEndpointCheckSucceeded {
+                HStack(alignment: .top) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                    Text("Connected — no models loaded. Load a model on the server, then validate again.")
+                        .font(.caption)
+                        .foregroundColor(.green)
+                }
+            } else if let err = customEndpointCheckError {
+                HStack(alignment: .top) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.red)
+                    Text(err)
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+            }
+
+            if availableCustomEndpointModels.isEmpty {
+                HStack {
+                    Image(systemName: "cpu")
+                        .foregroundColor(.purple)
+                        .frame(width: 20)
+                    TextField("Model id (e.g. qwen3-4b-mlx)", text: $selectedCustomEndpointModel)
+                        .textFieldStyle(.roundedBorder)
+                }
+            }
+
+            Toggle("Native tool calling", isOn: $customEndpointNativeTools)
+                .font(.subheadline)
+            Text("Sends tool schemas in the request's tools field. Turn this off for a server that accepts tools but answers badly — Ari falls back to parsing tool calls out of the model's text.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+
+            if !customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                HStack(alignment: .top) {
+                    Image(systemName: OpenAICompatibleURL.isPrivate(customEndpointURL) ? "lock.shield.fill" : "exclamationmark.shield.fill")
+                        .foregroundColor(OpenAICompatibleURL.isPrivate(customEndpointURL) ? .green : .orange)
+                    Text(OpenAICompatibleURL.isPrivate(customEndpointURL)
+                         ? "On your own network — allowed under Fortress Mode."
+                         : "Off your own network — treated as a third-party service and blocked under Fortress Mode.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            Button(action: {
+                if let url = URL(string: "https://lmstudio.ai") {
+                    NSWorkspace.shared.open(url)
+                }
+            }) {
+                HStack {
+                    Image(systemName: "arrow.up.right.square.fill")
+                        .foregroundColor(.purple)
+                    Text("Get LM Studio")
+                        .foregroundColor(.accentColor)
+                }
+                .font(.caption)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding()
+        .background(Color(NSColor.controlBackgroundColor))
+        .cornerRadius(8)
+    }
+    
     // MARK: - Draw Things Section
     private var drawThingsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -2054,7 +2478,7 @@ struct APISettingsViewMacOS: View {
                 Spacer()
             }
 
-            Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, and AWS Bedrock (your own account) are allowed.")
+            Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, AWS Bedrock (your own account), and a custom OpenAI-compatible endpoint on your own network are allowed.")
                 .font(.caption)
                 .foregroundColor(.secondary)
 
@@ -2428,6 +2852,7 @@ struct APISettingsViewMacOS: View {
     // MARK: - Helper Functions
     private func loadAvailableModels() async {
         await fetchOllamaModels()
+        await fetchCustomEndpointModels()
         await fetchDrawThingsModels()
     }
 
@@ -2462,6 +2887,53 @@ struct APISettingsViewMacOS: View {
         }
     }
     
+
+    private func fetchCustomEndpointModels() async {
+        if isLoadingCustomEndpointModels { return }
+        guard !customEndpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            await MainActor.run {
+                availableCustomEndpointModels = []
+                customEndpointCheckSucceeded = false
+                customEndpointCheckError = nil
+            }
+            return
+        }
+
+        await MainActor.run {
+            isLoadingCustomEndpointModels = true
+            customEndpointCheckError = nil
+            customEndpointCheckSucceeded = false
+        }
+
+        let client = CloudModelClient()
+        do {
+            let models = try await client.fetchOpenAICompatibleModelsThrowing(
+                baseURL: customEndpointURL,
+                apiKey: customEndpointKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+            await MainActor.run {
+                availableCustomEndpointModels = models
+                CustomEndpointSettings.cachedModels = models
+                customEndpointCheckSucceeded = true
+                customEndpointCheckError = nil
+                // Adopt a model when none is chosen, or when the chosen one is
+                // no longer served — LM Studio users swap loaded models often.
+                if !models.isEmpty,
+                   selectedCustomEndpointModel.isEmpty || !models.contains(selectedCustomEndpointModel) {
+                    selectedCustomEndpointModel = models[0]
+                }
+                isLoadingCustomEndpointModels = false
+            }
+        } catch {
+            await MainActor.run {
+                availableCustomEndpointModels = []
+                customEndpointCheckSucceeded = false
+                customEndpointCheckError = error.localizedDescription
+                isLoadingCustomEndpointModels = false
+            }
+        }
+    }
+
     private func fetchDrawThingsModels() async {
         guard !isLoadingDrawThingsModels else { return }
 
