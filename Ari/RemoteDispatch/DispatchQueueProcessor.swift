@@ -620,6 +620,26 @@ class DispatchQueueProcessor: ObservableObject {
         return targets.count
     }
 
+    /// Pause or resume everything live for a conversation, reading from disk.
+    /// Same reasoning as `cancelActivePrompts` — the banner's in-memory
+    /// snapshot is not a reliable basis for acting on a user's decision.
+    @discardableResult
+    func togglePauseActivePrompts(conversationID: UUID, pause: Bool) -> Int {
+        let live = loadQueue().filter { prompt in
+            prompt.status == .queued || prompt.status == .assigned || prompt.status == .processing
+        }
+        let mine = live.filter { $0.conversationID == conversationID }
+        guard !mine.isEmpty else { return 0 }
+        let batchIDs = Set(mine.compactMap(\.batchID))
+        let targets = live.filter { prompt in
+            prompt.conversationID == conversationID
+                || (prompt.batchID.map { batchIDs.contains($0) } ?? false)
+        }
+        DispatchDiagnosticLog.log("\(pause ? "pause" : "resume"): \(targets.count) prompt(s) for conversation \(conversationID.uuidString.prefix(8))")
+        togglePause(targets.map(\.id), pause: pause)
+        return targets.count
+    }
+
     func cancelPrompt(_ promptID: UUID) {
         cancelPrompts([promptID])
     }

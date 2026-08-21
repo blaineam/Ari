@@ -207,12 +207,7 @@ struct DispatchQueueBannerView: View {
                     Button(action: {
                         let newPause = !isPaused
                         // Pause/resume ALL prompts in this conversation (including batch siblings)
-                        let allConvPrompts = dispatchProcessor.queueItems.filter {
-                            $0.conversationID == conversationID &&
-                            ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
-                        }
-                        // One queue write for the whole batch, not one per prompt.
-                        dispatchProcessor.togglePause(allConvPrompts.map(\.id), pause: newPause)
+                        dispatchProcessor.togglePauseActivePrompts(conversationID: conversationID, pause: newPause)
                     }) {
                         Image(systemName: isPaused ? "play.fill" : "pause.fill")
                             .font(.system(size: 14))
@@ -221,11 +216,14 @@ struct DispatchQueueBannerView: View {
 
                     // Cancel/Stop button — cancels ALL prompts for this conversation
                     Button(action: {
-                        let allConvPrompts = dispatchProcessor.queueItems.filter {
-                            $0.conversationID == conversationID &&
-                            ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
-                        }
-                        dispatchProcessor.cancelPrompts(allConvPrompts.map(\.id))
+                        // Route through the same disk-reading path as every
+                        // other Stop. This used to filter `queueItems` — the
+                        // in-memory snapshot — and call cancelPrompts directly,
+                        // so it missed batch mates, missed anything the
+                        // snapshot was stale about, and logged nothing. On a
+                        // device holding a large backlog it cancelled a subset
+                        // and the banner came straight back.
+                        dispatchProcessor.cancelActivePrompts(conversationID: conversationID)
                     }) {
                         Image(systemName: "stop.fill")
                             .font(.system(size: 14))
