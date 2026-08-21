@@ -46,14 +46,24 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-Bring your own server.
+Bring your own server — and remote dispatch that works.
 
-Ari now talks to any local or self-hosted server that speaks the OpenAI API — LM Studio, vLLM, llama.cpp, LiteLLM, LocalAI, Jan, or your own gateway.
+Ari now talks to any local or self-hosted server that speaks the OpenAI API — LM Studio, vLLM, llama.cpp, LiteLLM, LocalAI, Jan, or your own gateway. Add as many as you like; each gets its own group in the model picker.
 
 - Add the address, tap Validate Connection, and the models your server is serving fill the picker. An API key is optional and stays in the Keychain.
 - Paste it however your server prints it. A LAN address, a bare hostname, a Bonjour ".local" name, a ".lan" or ".home.arpa" name from your router, or Tailscale all work over plain HTTP; anything off your own network needs HTTPS.
-- Fortress Mode judges it by where you pointed it: a server on your own network counts as self-hosted, so it stays available with no cloud warning. The same setting aimed at a public host is treated as a third party and blocked.
-- It shows up everywhere the other providers do — Shortcuts, Siri, the Apple Watch model list, and device-to-device dispatch, so your iPhone can send a prompt to LM Studio on your Mac without knowing its address.
+- Fortress Mode judges each endpoint by where you pointed it, so a server on your own network stays available while a public one beside it stays blocked.
+- It shows up everywhere the other providers do — Shortcuts, Siri, the Apple Watch model list, and device-to-device dispatch.
+
+Remote dispatch is fixed. It had stopped working entirely, and the cause left no error behind: each device was silently reading an empty queue. Along with it:
+
+- Several dispatch queues aimed at the same image server now share one line, a prompt at a time, in the order the work arrived, instead of one conversation running several before another gets a turn.
+- Stop actually stops, and cancelled work no longer reappears moments later.
+- A prompt that fails now tells the device that sent it why, instead of going quiet.
+
+Private conversations sync across your devices again. The encryption passphrase was being kept on each device rather than in your iCloud Keychain, so every device held a different key. Nothing already encrypted is lost — each device's key is merged in.
+
+Also fixed: a crash, a new private conversation opening as a plain one, a private conversation that could not be deleted, duplicated replies, and a media gallery that reloaded and lost its zoom mid-reply.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

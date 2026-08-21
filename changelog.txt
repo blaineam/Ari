@@ -39,6 +39,43 @@ Any server that speaks OpenAI, at any address you own.
   have with whatever it currently has loaded, and returns 200. Ari reads the
   model the server names in its reply and records that one, so a chat is never
   labelled with a model that didn't write it.
+* MULTIPLE ENDPOINTS: add as many OpenAI-compatible servers as you like — LM
+  Studio on the Mac, a vLLM box, a hosted gateway — each with its own address,
+  name, optional key and tool policy, and each its own group in the model
+  picker. Fortress Mode judges them one at a time, so a server on your own
+  network stays available while a public one beside it stays blocked. An
+  existing endpoint migrates across on first launch.
+* REMOTE DISPATCH, REBUILT: dispatch stopped working entirely in 5.11.0 and the
+  reason was invisible. The off-main queue reader used a JSON decoder that
+  disagreed with the writer about dates, so every prompt file silently failed to
+  decode and each device saw an empty queue forever — no error, no log, nothing
+  claimed. That is fixed, along with everything it was hiding:
+  - The shared queue directory was never pruned. One device reached 1009 files,
+    and since every poll asks iCloud for each file's status one at a time, a
+    three-second tick took far longer than three seconds.
+  - Two dispatch queues aimed at the same Draw Things server ran three prompts
+    each in turn instead of alternating. They now share one line, a prompt at a
+    time, in the order the work arrived.
+  - Stop cancelled nothing. It read a stale in-memory copy of the queue; it now
+    reads the real one and cancels the whole batch, not one item of it.
+  - Cancelled work came back a few seconds later, because another device's older
+    snapshot was allowed to overwrite a decision you had just made.
+  - A failed prompt returned nothing at all to the device that sent it. The
+    reason now comes back.
+  - The queue progress count could show another conversation's number.
+* PRIVATE CONVERSATIONS SYNC AGAIN: the encryption passphrase was being stored
+  as device-only, so it had never synced through the iCloud Keychain and every
+  device quietly held a different key. Private conversations and private
+  dispatch could not work across devices no matter how the passphrase was set by
+  hand. It syncs now, and every key each device has used is merged into the
+  shared history first, so nothing already encrypted becomes unreadable.
+* ALSO FIXED: a crash when the dispatch queue held two copies of one prompt; a
+  new private conversation opening as a plain one; a private conversation stuck
+  in the wrong section and refusing to be deleted; the reply from a remote
+  device appearing twice; generating text rendering on your side of the
+  conversation instead of the assistant's; the image preview flipping between
+  two runs; a disclosure arrow that expanded nothing; and a media gallery that
+  reloaded and lost its zoom while a reply streamed in.
 
 5.9.0
 --------------------
