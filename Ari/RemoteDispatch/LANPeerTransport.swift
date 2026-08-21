@@ -117,6 +117,17 @@ final class LANPeerTransport {
         }
     }
 
+    /// Restart only when there is nothing live. Coming back to the foreground
+    /// with a healthy listener and a connected peer needs no intervention, and
+    /// restarting anyway drops a working connection.
+    private func restartIfUnhealthy() {
+        queue.async { [self] in
+            guard isStarted else { return }
+            if listener != nil, browser != nil, !connections.isEmpty { return }
+            restart()
+        }
+    }
+
     /// Coalesced restart, so a burst of failures produces one attempt.
     private func scheduleRestart() {
         queue.async { [self] in
@@ -131,22 +142,18 @@ final class LANPeerTransport {
 
     /// Re-establish when the app comes back to the foreground.
     private func observeLifecycle() {
+        // ONE notification. Observing both didBecomeActive and
+        // willEnterForeground restarted the transport twice within seconds of
+        // each foreground, tearing down a working connection to rebuild it.
         #if os(iOS)
-        let names: [Notification.Name] = [
-            UIApplication.didBecomeActiveNotification,
-            UIApplication.willEnterForegroundNotification,
-        ]
+        let name = UIApplication.didBecomeActiveNotification
         #else
-        let names: [Notification.Name] = [
-            NSApplication.didBecomeActiveNotification,
-        ]
+        let name = NSApplication.didBecomeActiveNotification
         #endif
-        for name in names {
-            NotificationCenter.default.addObserver(
-                forName: name, object: nil, queue: .main
-            ) { [weak self] _ in
-                self?.restart()
-            }
+        NotificationCenter.default.addObserver(
+            forName: name, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.restartIfUnhealthy()
         }
     }
 

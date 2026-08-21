@@ -36,8 +36,19 @@ struct LiveGenerationPreview: View {
         return remoteProgress.remote[conversationID]?.previewJPEG
     }
 
-    /// Status line for a remotely-executing generation, so the dispatching
-    /// device sees the same detail the executing one does.
+    /// Status line, from whichever side is actually generating.
+    ///
+    /// This used to be written into the assistant message on every sampling
+    /// step, which republished the whole conversation. It is rendered here
+    /// instead, so a step costs one small view update.
+    private var statusLine: String? {
+        guard let conversationID else { return nil }
+        if let local = localProgress.progress(for: conversationID) {
+            return "Generating image with Draw Things… \(local.statusText)"
+        }
+        return remoteLine
+    }
+
     private var remoteLine: String? {
         guard let conversationID,
               localProgress.progress(for: conversationID) == nil,
@@ -82,8 +93,8 @@ struct LiveGenerationPreview: View {
                 .transition(.opacity)
             #endif
 
-            if let remoteLine {
-                Text(remoteLine)
+            if let statusLine {
+                Text(statusLine)
                     .font(.caption2)
                     .foregroundColor(.secondary)
                     .monospacedDigit()

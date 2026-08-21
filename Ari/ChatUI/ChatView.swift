@@ -11639,14 +11639,24 @@ struct ChatView: View {
             var templateMessage = Message(content: inputText, isCurrentUser: true)
             templateMessage.timestamp = Date()
             if let conv = chatModel.current {
+                // Update the array AND `current` together. `current` is a
+                // separate copy, and plenty of code paths write it back over
+                // the array — so appending to the array alone meant the next
+                // such write saved a copy that predated this message and the
+                // template silently disappeared on relaunch while every other
+                // message survived.
                 if conv.isPrivate {
                     if let idx = chatModel.privateConversations.firstIndex(where: { $0.id == conv.id }) {
                         chatModel.privateConversations[idx].messages.append(templateMessage)
-                        chatModel.update(chatModel.privateConversations[idx])
+                        let updated = chatModel.privateConversations[idx]
+                        chatModel.update(updated)
+                        if chatModel.current?.id == updated.id { chatModel.current = updated }
                     }
                 } else if let idx = chatModel.conversations.firstIndex(where: { $0.id == conv.id }) {
                     chatModel.conversations[idx].messages.append(templateMessage)
-                    chatModel.update(chatModel.conversations[idx])
+                    let updated = chatModel.conversations[idx]
+                    chatModel.update(updated)
+                    if chatModel.current?.id == updated.id { chatModel.current = updated }
                 }
             }
         }
@@ -14213,19 +14223,17 @@ struct ChatView: View {
             )
         }
 
-        guard let target = getTargetConversation(conversationID: conversationID) else { return }
-        var conversation = target.conversation
-        guard let last = conversation.messages.last, !last.isCurrentUser else { return }
-
-        let line = "Generating image with Draw Things… \(progress.statusText)"
-        let index = conversation.messages.count - 1
-        guard conversation.messages[index].content != line else { return }
-        conversation.messages[index].content = line
-
-        chatModel.update(conversation)
-        if target.isCurrentlyViewed {
-            chatModel.current = conversation
-        }
+        // The progress text is NOT written into the message any more.
+        //
+        // It used to rewrite the placeholder assistant message and reassign
+        // `chatModel.current` on every sampling step — twenty times an image —
+        // so the model itself republished continuously, ChatView rebuilt, and
+        // the media gallery was torn down and reloaded with it. Isolating the
+        // views could never fix that while the model changed underneath them.
+        //
+        // `DrawThingsProgressStore` already holds this, and only
+        // `LiveGenerationPreview` observes it, so the status renders next to
+        // the preview and nothing else in the conversation is touched.
     }
 
     private func fetchDrawThingsModels() async {
