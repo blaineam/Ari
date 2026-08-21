@@ -655,6 +655,16 @@ class DispatchQueueProcessor: ObservableObject {
         // device yet. Two paths that disagreed about who exists is precisely the
         // kind of thing that makes dispatch look random.
         if AriHelpersRegistry.shared.registeredDevices.contains(where: { $0.id == deviceID }) {
+            AriHelpersRegistry.rememberDevice(deviceID)
+            return true
+        }
+
+        // A device that has EVER registered under this iCloud account stays
+        // trusted. Heartbeat files are reaped after an hour offline, and a
+        // phone that dispatched a batch and then went to sleep would otherwise
+        // have all of its already-queued work rejected as "unregistered" —
+        // which is the ordinary way dispatch gets used, not an attack.
+        if AriHelpersRegistry.knownDeviceIDs.contains(deviceID) {
             return true
         }
 
@@ -670,6 +680,7 @@ class DispatchQueueProcessor: ObservableObject {
         // reports as absent, which is indistinguishable here from "no such device".
         ensureDownloaded(heartbeatFile)
         let exists = FileManager.default.fileExists(atPath: heartbeatFile.path)
+        if exists { AriHelpersRegistry.rememberDevice(deviceID) }
         if !exists {
             print("⚠️ [Queue] Rejected prompt from unregistered device: \(deviceID)")
         }
@@ -896,6 +907,7 @@ class DispatchQueueProcessor: ObservableObject {
             rejected.error = "Rejected: source device not authorized"
             rejected.completedAt = Date()
             updatePrompt(rejected)
+            DispatchDiagnosticLog.log("FAILED \(prompt.id): source device not authorized (\(prompt.sourceDeviceID ?? "nil"))")
             return
         }
 
@@ -979,6 +991,7 @@ class DispatchQueueProcessor: ObservableObject {
             prompt.error = "No execution handler available"
             prompt.completedAt = Date()
             updatePrompt(prompt)
+            DispatchDiagnosticLog.log("FAILED \(prompt.id): no execution handler (conversationID=\(prompt.conversationID?.uuidString ?? "nil"), handler=\(onExecutePrompt == nil ? "nil" : "set"))")
             return
         }
 
@@ -999,6 +1012,11 @@ class DispatchQueueProcessor: ObservableObject {
         if result == nil && prompt.error == nil {
             prompt.error = "Execution completed without a response"
         }
+        DispatchDiagnosticLog.log(
+            result != nil
+                ? "done \(prompt.id) index=\(prompt.batchIndex ?? -1): \(result?.count ?? 0) chars"
+                : "FAILED \(prompt.id) index=\(prompt.batchIndex ?? -1): executor returned nil — \(prompt.error ?? "no reason")"
+        )
         prompt.progress = 1.0
         prompt.completedAt = Date()
         // Feed the rolling average that drives the queue-wide ETA.
@@ -1016,6 +1034,7 @@ class DispatchQueueProcessor: ObservableObject {
             prompt.error = "No template variables/values"
             prompt.completedAt = Date()
             updatePrompt(prompt)
+            DispatchDiagnosticLog.log("FAILED \(prompt.id): no template variables/values")
             return
         }
 
@@ -1114,6 +1133,7 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.error = "All \(maxRetries) retries exhausted"
         prompt.completedAt = Date()
         updatePrompt(prompt)
+        DispatchDiagnosticLog.log("FAILED \(prompt.id): all \(maxRetries) retries exhausted")
     }
 
     private func processRepeat(_ prompt: inout QueuedPrompt) async {

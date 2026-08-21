@@ -20,6 +20,33 @@ class AriHelpersRegistry: ObservableObject {
     @Published var registeredDevices: [DeviceInfo] = []
     @Published var isRunning = false
 
+    /// Device ids this account has ever registered, persisted locally.
+    ///
+    /// Heartbeat FILES are deleted once a device has been quiet for an hour,
+    /// which is fine for "who is online" but wrong as the basis for trust: an
+    /// iPhone that dispatches a batch and then goes in your pocket is suspended
+    /// by iOS, stops heartbeating, gets its file reaped, and every prompt it
+    /// already queued is then rejected as coming from an unknown device. That
+    /// is the normal way people use dispatch, not an attack.
+    ///
+    /// Registration is the durable fact; being online is not. Membership here
+    /// still requires having published a heartbeat under this iCloud account at
+    /// some point, so the trust boundary is unchanged.
+    static let knownDeviceIDsKey = "AriHelpers_KnownDeviceIDs"
+
+    static var knownDeviceIDs: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: knownDeviceIDsKey) ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: knownDeviceIDsKey) }
+    }
+
+    static func rememberDevice(_ id: String) {
+        guard !id.isEmpty else { return }
+        var known = knownDeviceIDs
+        guard !known.contains(id) else { return }
+        known.insert(id)
+        knownDeviceIDs = known
+    }
+
     private let heartbeatPrefix = "AriHelper_"
     private let heartbeatExtension = ".json"
     private var heartbeatTimer: Timer?
@@ -280,6 +307,7 @@ class AriHelpersRegistry: ObservableObject {
         // Only update @Published if values actually changed to avoid unnecessary SwiftUI re-renders
         // (which would dismiss any open Menu/popover)
         if newDevices != registeredDevices {
+            for device in newDevices { Self.rememberDevice(device.id) }
             registeredDevices = newDevices
         }
 
@@ -329,6 +357,7 @@ class AriHelpersRegistry: ObservableObject {
                 var updated = registeredDevices.filter { $0.id != device.id }
                 updated.append(device)
                 if updated != registeredDevices {
+                    for device in updated { Self.rememberDevice(device.id) }
                     registeredDevices = updated
                     print("📡 [Heartbeat] Fast path: merged \(device.name) directly from CloudKit payload")
                 }
