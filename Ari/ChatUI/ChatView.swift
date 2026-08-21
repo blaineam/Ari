@@ -1483,6 +1483,21 @@ struct ChatView: View {
                             }
                         }
 
+                        // The streaming path may already have appended this
+                        // exact reply — its final delta and this completion
+                        // callback are two independent deliveries of the same
+                        // text, and with LAN and CloudKit both live they now
+                        // race routinely. Appending again is the doubled bot
+                        // response.
+                        let existingMessages = isPrivate
+                            ? chatModel.privateConversations[idx].messages
+                            : chatModel.conversations[idx].messages
+                        if let lastAssistant = existingMessages.last(where: { !$0.isCurrentUser }),
+                           lastAssistant.content == resultText {
+                            print("📥 Reply already present from the streaming path — not appending a duplicate")
+                            return
+                        }
+
                         if !alreadySynced {
                             if userMessagePreAppended {
                                 // User message was pre-appended (e.g. by remote dispatch sender)
@@ -5018,7 +5033,7 @@ struct ChatView: View {
 
         VStack(spacing: 0) {
             // Header row — always visible, tap to expand/collapse
-            remoteSessionBarHeader(deviceName: deviceName)
+            remoteSessionBarHeader(deviceName: deviceName, canExpand: hasWorkspace)
 
             // Expanded controls — Code/Plan toggle, workspace, tokens, stop button
             if remoteSessionBarExpanded && hasWorkspace {
@@ -5037,7 +5052,11 @@ struct ChatView: View {
     }
 
     @ViewBuilder
-    private func remoteSessionBarHeader(deviceName: String) -> some View {
+    /// `canExpand` gates BOTH the chevron and the tap. The expanded section
+    /// only exists when a workspace path is set, but the chevron used to be
+    /// drawn unconditionally — so on a plain dispatch it advertised a
+    /// disclosure that toggled state and revealed nothing.
+    private func remoteSessionBarHeader(deviceName: String, canExpand: Bool) -> some View {
         let monitor = remoteCodeSessionMonitor
         VStack(spacing: 4) {
             HStack(spacing: 6) {
@@ -5065,9 +5084,11 @@ struct ChatView: View {
                         .foregroundColor(.secondary)
                 }
 
-                Image(systemName: remoteSessionBarExpanded ? "chevron.up" : "chevron.down")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
+                if canExpand {
+                    Image(systemName: remoteSessionBarExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
 
                 // X button — stops remote bot and ends session immediately
                 Button(action: {
@@ -5095,6 +5116,7 @@ struct ChatView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
+            guard canExpand else { return }
             withAnimation(.easeInOut(duration: 0.2)) {
                 remoteSessionBarExpanded.toggle()
             }

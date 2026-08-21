@@ -111,6 +111,7 @@ final class LocalRunScheduler: ObservableObject {
         if !state.rotation.contains(conversationID) {
             state.rotation.append(conversationID)
         }
+        DispatchDiagnosticLog.log("slot REQUEST \(provider.rawValue) conv=\(conversationID.uuidString.prefix(8)) holder=\(state.holder?.uuidString.prefix(8).description ?? "-") waiters=\(state.waiters.count)")
 
         // Yield after your own turn. Taking the slot the instant it frees up
         // means the conversation that just ran wins the race against every
@@ -169,6 +170,7 @@ final class LocalRunScheduler: ObservableObject {
     /// `duration` feeds the ETA average; pass nil for runs that failed early.
     func release(provider: ModelProvider, conversationID: UUID, duration: TimeInterval? = nil) {
         guard Self.isSerialized(provider) else { return }
+        DispatchDiagnosticLog.log("slot RELEASE \(provider.rawValue) conv=\(conversationID.uuidString.prefix(8))")
         guard var state = states[provider] else {
             log.error("RELEASE \(provider.rawValue, privacy: .public) conv=\(self.tag(conversationID), privacy: .public) — no state for provider")
             return
@@ -516,6 +518,7 @@ final class ImageProgressSync: ObservableObject {
         )
 
         log.notice("PUBLISH conv=\(conversationID.uuidString.prefix(8), privacy: .public) stage=\(payload.stage, privacy: .public) step=\(payload.step, privacy: .public)/\(payload.totalSteps, privacy: .public) preview=\(previewJPEG?.count ?? 0, privacy: .public)B")
+        DispatchDiagnosticLog.log("image progress conv=\(conversationID.uuidString.prefix(8)) step=\(payload.step)/\(payload.totalSteps) preview=\(previewJPEG?.count ?? 0)B")
 
         // Push is the real transport. The iCloud Drive file stays as a fallback
         // for a device that missed a signal, but it is far too slow to drive a
