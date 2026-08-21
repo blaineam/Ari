@@ -557,6 +557,37 @@ class DispatchQueueProcessor: ObservableObject {
         savePrompt(prompt)
     }
 
+    /// Cancel everything still live for a conversation, reading the queue from
+    /// DISK rather than the in-memory snapshot.
+    ///
+    /// Every Stop button filtered `queueItems`, which on the SENDING device is
+    /// whatever the last signal merge happened to leave there — frequently
+    /// stale, and empty after a relaunch. The button then cancelled nothing and
+    /// felt dead while the batch kept running on the other machine. Reading the
+    /// files makes Stop mean stop.
+    ///
+    /// Batch mates are included: cancelling one item of a template run while
+    /// its siblings keep going is never what the button means.
+    @discardableResult
+    func cancelActivePrompts(conversationID: UUID) -> Int {
+        let live = loadQueue().filter { prompt in
+            prompt.status == .queued || prompt.status == .assigned || prompt.status == .processing
+        }
+        let mine = live.filter { $0.conversationID == conversationID }
+        guard !mine.isEmpty else {
+            DispatchDiagnosticLog.log("stop: nothing live for conversation \(conversationID.uuidString.prefix(8))")
+            return 0
+        }
+        let batchIDs = Set(mine.compactMap(\.batchID))
+        let targets = live.filter { prompt in
+            prompt.conversationID == conversationID
+                || (prompt.batchID.map { batchIDs.contains($0) } ?? false)
+        }
+        DispatchDiagnosticLog.log("stop: cancelling \(targets.count) prompt(s) for conversation \(conversationID.uuidString.prefix(8))")
+        cancelPrompts(targets.map(\.id))
+        return targets.count
+    }
+
     func cancelPrompt(_ promptID: UUID) {
         cancelPrompts([promptID])
     }

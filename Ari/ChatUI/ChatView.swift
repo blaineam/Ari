@@ -2874,13 +2874,7 @@ struct ChatView: View {
                         }
                         // Cancel any active queued prompts
                         if let conversationID = chatModel.current?.id {
-                            let activePrompts = dispatchProcessor.queueItems.filter {
-                                $0.conversationID == conversationID &&
-                                ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
-                            }
-                            for prompt in activePrompts {
-                                dispatchProcessor.cancelPrompt(prompt.id)
-                            }
+                            dispatchProcessor.cancelActivePrompts(conversationID: conversationID)
                         }
                         // Clear sticky mode
                         chatModel.current?.remoteDispatchIsSticky = false
@@ -5134,13 +5128,7 @@ struct ChatView: View {
             }
             // Cancel any active queued prompts
             if let conversationID = chatModel.current?.id {
-                let activePrompts = dispatchProcessor.queueItems.filter {
-                    $0.conversationID == conversationID &&
-                    ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
-                }
-                for prompt in activePrompts {
-                    dispatchProcessor.cancelPrompt(prompt.id)
-                }
+                dispatchProcessor.cancelActivePrompts(conversationID: conversationID)
             }
             // End sticky session
             chatModel.current?.remoteDispatchIsSticky = false
@@ -5253,13 +5241,7 @@ struct ChatView: View {
                         }
                         // Also cancel any active queued prompts for this conversation
                         if let conversationID = chatModel.current?.id {
-                            let activePrompts = dispatchProcessor.queueItems.filter {
-                                $0.conversationID == conversationID &&
-                                ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
-                            }
-                            for prompt in activePrompts {
-                                dispatchProcessor.cancelPrompt(prompt.id)
-                            }
+                            dispatchProcessor.cancelActivePrompts(conversationID: conversationID)
                         }
                     }) {
                         Image(systemName: "stop.fill")
