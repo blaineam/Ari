@@ -777,7 +777,11 @@ class DispatchQueueProcessor: ObservableObject {
         }
         // Only update @Published if values actually changed to avoid unnecessary SwiftUI re-renders
         // (which would dismiss any open Menu/popover)
-        if queue != queueItems {
+        // Only publish when the queue MEANINGFULLY changed. A peer's payload
+        // merge can differ from disk on every tick, and reassigning this
+        // @Published array re-renders the chat UI — which dismisses an open
+        // model Menu, the "blinking picker" symptom.
+        if !Self.queuesMatch(queue, queueItems) {
             queueItems = queue
         }
 
@@ -793,6 +797,21 @@ class DispatchQueueProcessor: ObservableObject {
         }
 
         await processWorkFromQueue(queue)
+    }
+
+    /// Compare on the fields the UI actually reflects. Full `Equatable` churns
+    /// on timestamps and progress jitter that no view renders.
+    nonisolated static func queuesMatch(_ a: [QueuedPrompt], _ b: [QueuedPrompt]) -> Bool {
+        guard a.count == b.count else { return false }
+        for (lhs, rhs) in zip(a, b) {
+            if lhs.id != rhs.id
+                || lhs.status != rhs.status
+                || lhs.cancelRequested != rhs.cancelRequested
+                || lhs.pauseRequested != rhs.pauseRequested {
+                return false
+            }
+        }
+        return true
     }
 
     /// Find and process the next eligible prompt from a queue
@@ -816,7 +835,15 @@ class DispatchQueueProcessor: ObservableObject {
                 // Prefer prompts with lower batchIndex for ordered execution
                 (a.batchIndex ?? 0) < (b.batchIndex ?? 0)
             })
-            .first
+            // A peer's signal payload is that device's snapshot and can still
+            // say `queued` for something already finished here. Taking only
+            // `.first` meant one stale entry — always lowest batchIndex, so
+            // always chosen — parked the picker permanently while real work
+            // waited behind it. Reconcile against each candidate's own file.
+            .first(where: { candidate in
+                guard let persisted = freshestCopy(of: candidate.id) else { return true }
+                return persisted.status == .queued
+            })
         else {
             let mine = queue.filter {
                 $0.status == .queued && ($0.targetDeviceID == nil || $0.targetDeviceID == currentDeviceID)
@@ -834,6 +861,20 @@ class DispatchQueueProcessor: ObservableObject {
     }
 
     private func processPrompt(_ prompt: QueuedPrompt) async {
+        // Trust this prompt's OWN file over the copy we were handed.
+        //
+        // The queue reaching `pickAndProcessNext` can come from a peer's
+        // CloudKit/LAN signal payload, which is that device's snapshot and can
+        // still say `queued` for something this device already finished. The
+        // batch check below reads DISK, so the two disagreed: pick claimed it,
+        // the batch check bailed out without ever setting `isProcessing`, and
+        // the next signal resurrected the same prompt — a claim loop that
+        // spun once a second and never advanced to any other work.
+        if let persisted = freshestCopy(of: prompt.id), persisted.status != .queued {
+            DispatchDiagnosticLog.log("skip \(prompt.id): stale payload said queued, disk says \(persisted.status.rawValue)")
+            return
+        }
+
         // Still encrypted means `decryptIfNeeded` could not open it — this
         // device does not hold the key the sender used. Running it would feed
         // base64 ciphertext to the model; leaving it queued would stall the
