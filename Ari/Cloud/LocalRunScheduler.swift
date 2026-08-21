@@ -555,6 +555,32 @@ final class ImageProgressSync: ObservableObject {
     func clear(conversationID: UUID) {
         remote.removeValue(forKey: conversationID)
         finishedAt[conversationID] = Date()
+        // Delete the on-disk payload too. Leaving it lets the poller resurrect
+        // a dead run's last frame minutes later.
+        let url = Self.fileURL(for: conversationID)
+        Task.detached(priority: .utility) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Apply a payload from ANY source — push or file poll — with the
+    /// staleness and finished guards that keep a dead run's last frame from
+    /// coming back.
+    func apply(_ payload: ImageProgressPayload) {
+        if let existing = remote[payload.conversationID],
+           payload.updatedAt < existing.updatedAt {
+            return
+        }
+        if payload.isFinished {
+            remote.removeValue(forKey: payload.conversationID)
+            finishedAt[payload.conversationID] = payload.updatedAt
+            return
+        }
+        if let finished = finishedAt[payload.conversationID],
+           payload.updatedAt <= finished {
+            return
+        }
+        remote[payload.conversationID] = payload
     }
 
     /// Applies a payload pushed from the executing device.
@@ -569,6 +595,7 @@ final class ImageProgressSync: ObservableObject {
         log.notice("SIGNAL conv=\(payload.conversationID.uuidString.prefix(8), privacy: .public) stage=\(payload.stage, privacy: .public) step=\(payload.step, privacy: .public)/\(payload.totalSteps, privacy: .public) finished=\(payload.isFinished, privacy: .public)")
 
         // Reject anything older than what we already show.
+        // (Shared with the file poller via `apply` below.)
         //
         // The same payload legitimately arrives more than once — LAN, CloudKit
         // and the iCloud Drive poller all carry it — and they do not arrive in
@@ -685,12 +712,16 @@ final class ImageProgressSync: ObservableObject {
                 decoder.dateDecodingStrategy = .iso8601
                 guard let payload = try? decoder.decode(ImageProgressPayload.self, from: data) else { return }
 
+                // Route through the SAME guarded path as a pushed payload.
+                //
+                // This used to assign `remote[...]` directly, bypassing the
+                // staleness and finished checks — so a leftover file from an
+                // interrupted run was re-read every few seconds and overwrote
+                // the live payload, flipping the preview between the current
+                // generation and a ghost of the dead one and making the step
+                // count oscillate between the two.
                 await MainActor.run {
-                    if payload.isFinished {
-                        ImageProgressSync.shared.remote.removeValue(forKey: conversationID)
-                    } else {
-                        ImageProgressSync.shared.remote[conversationID] = payload
-                    }
+                    ImageProgressSync.shared.apply(payload)
                 }
             }
         }

@@ -586,17 +586,18 @@ struct MessageView: View {
                     Spacer()
                 }
                 VStack(alignment: currentMessage.isCurrentUser ? .trailing : .leading, spacing: 4) {
-                    if !currentMessage.isCurrentUser && displayContent.isGitDiffResult {
-                        GitDiffView(result: displayContent)
-                            .frame(maxWidth: 700)
-                    } else {
-                        MessageCell(contentMessage: displayContent,
-                                    isCurrentUser: currentMessage.isCurrentUser,
-                                    timestamp: currentMessage.timestamp,
-                                    onRetry: currentMessage.isCurrentUser ? onRetry : nil,
-                                    onDelete: onDelete,
-                                    onRepeat: currentMessage.isCurrentUser ? onRepeat : nil)
-                    }
+                    // Streaming text is read inside this leaf, so an arriving
+                    // token redraws one bubble instead of republishing the
+                    // conversation and rebuilding the whole chat view.
+                    StreamingMessageCell(
+                        messageID: currentMessage.id,
+                        committedContent: displayContent,
+                        isCurrentUser: currentMessage.isCurrentUser,
+                        timestamp: currentMessage.timestamp,
+                        onRetry: onRetry,
+                        onDelete: onDelete,
+                        onRepeat: onRepeat
+                    )
 
                     #if os(macOS)
                     // "Diff since here" — only on user messages, only when we

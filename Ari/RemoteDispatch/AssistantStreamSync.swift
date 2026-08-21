@@ -204,6 +204,19 @@ final class AssistantStreamSync: ObservableObject {
 
     var isStreaming: Bool { !streaming.isEmpty }
 
+    /// Live assistant text for an in-flight message, keyed by message id.
+    ///
+    /// Deltas used to be written straight into the conversation, which
+    /// reassigned `chatModel.current` on every one — measured at 3-4 times a
+    /// second, matching the delta cadence — so the whole chat view and the
+    /// media gallery hosted in it were rebuilt continuously while a reply
+    /// streamed. Transient text does not belong in the persistent model. The
+    /// bubble reads it from here, and only the FINAL delta is committed to the
+    /// conversation.
+    @Published private(set) var liveText: [UUID: String] = [:]
+
+    func liveText(for messageID: UUID) -> String? { liveText[messageID] }
+
     /// Publish the current state of an assistant message.
     ///
     /// Safe to call on every token — throttled internally. `isFinal` bypasses
@@ -347,6 +360,18 @@ final class AssistantStreamSync: ObservableObject {
             return
         }
 
+        // Non-final deltas go to the live store ONLY. Committing each one to
+        // the conversation republished the model 3-4 times a second and
+        // rebuilt the chat view, and the media gallery with it, for the whole
+        // duration of a reply.
+        if !payload.isFinal,
+           conversation.messages.contains(where: { $0.id == payload.messageID }) {
+            if liveText[payload.messageID] != resolved {
+                liveText[payload.messageID] = resolved
+            }
+            return
+        }
+
         if let messageIndex = conversation.messages.firstIndex(where: { $0.id == payload.messageID }) {
             // A stream delta always describes an ASSISTANT message. If the id
             // lands on the user's own bubble — ids colliding across devices, or
@@ -398,6 +423,7 @@ final class AssistantStreamSync: ObservableObject {
         conversation.lastModified = payload.updatedAt
         if payload.isFinal {
             conversation.hasUnreadMessages = true
+            liveText.removeValue(forKey: payload.messageID)
         }
 
         if isPrivate {

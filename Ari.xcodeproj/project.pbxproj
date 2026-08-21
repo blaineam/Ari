@@ -165,6 +165,7 @@
 		AA00000100000011MULTIEP3 /* CustomEndpointsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000FMULTIEP1 /* CustomEndpointsSettingsView.swift */; };
 		AA00000100000014BANNER3 /* DispatchQueueBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000012BANNER1 /* DispatchQueueBannerView.swift */; };
 		AA00000100000017LIVEPRV3 /* LiveGenerationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000015LIVEPRV1 /* LiveGenerationPreview.swift */; };
+		AA0000010000001ASTREAM3 /* StreamingMessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000018STREAM1 /* StreamingMessageCell.swift */; };
 		0DFFAA1C2FD006BE00286A0D /* FortressMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000002FORTRES1 /* FortressMode.swift */; };
 		AA0000010000000BCUSTEP3 /* CustomOpenAIEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */; };
 		0DFFAA1D2FD006BE00286A0D /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8652E5E25E30029A9C6 /* VoiceManager.swift */; };
@@ -254,6 +255,7 @@
 		AA00000100000010MULTIEP2 /* CustomEndpointsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000FMULTIEP1 /* CustomEndpointsSettingsView.swift */; };
 		AA00000100000013BANNER2 /* DispatchQueueBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000012BANNER1 /* DispatchQueueBannerView.swift */; };
 		AA00000100000016LIVEPRV2 /* LiveGenerationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000015LIVEPRV1 /* LiveGenerationPreview.swift */; };
+		AA00000100000019STREAM2 /* StreamingMessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000018STREAM1 /* StreamingMessageCell.swift */; };
 		AA00000100000005FORTRES2 /* FortressMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000002FORTRES1 /* FortressMode.swift */; };
 		AA0000010000000ACUSTEP2 /* CustomOpenAIEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */; };
 		AA00000100000007GROKAUTH2 /* GrokAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000006GROKAUTH1 /* GrokAuthService.swift */; };
@@ -494,6 +496,7 @@
 		AA0000010000000FMULTIEP1 /* CustomEndpointsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomEndpointsSettingsView.swift; sourceTree = "<group>"; };
 		AA00000100000012BANNER1 /* DispatchQueueBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchQueueBannerView.swift; sourceTree = "<group>"; };
 		AA00000100000015LIVEPRV1 /* LiveGenerationPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGenerationPreview.swift; sourceTree = "<group>"; };
+		AA00000100000018STREAM1 /* StreamingMessageCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingMessageCell.swift; sourceTree = "<group>"; };
 		AA00000100000002FORTRES1 /* FortressMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FortressMode.swift; sourceTree = "<group>"; };
 		AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomOpenAIEndpoint.swift; sourceTree = "<group>"; };
 		AA00000100000006GROKAUTH1 /* GrokAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokAuthService.swift; sourceTree = "<group>"; };
@@ -789,6 +792,7 @@
 				0D0ED0C42BB28A7F009D69C2 /* Message.swift */,
 				AA00000100000012BANNER1 /* DispatchQueueBannerView.swift */,
 				AA00000100000015LIVEPRV1 /* LiveGenerationPreview.swift */,
+				AA00000100000018STREAM1 /* StreamingMessageCell.swift */,
 				0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */,
 				0D0ED0C82BB290FB009D69C2 /* MessageView.swift */,
 				0DAA005330110A0100D7E3F4 /* DataURLImageProvider.swift */,
@@ -1305,6 +1309,7 @@
 				0DAA10022F0000000000AA02 /* LocalRunScheduler.swift in Sources */,
 				AA00000100000004BEDROCK2 /* AWSSignatureV4.swift in Sources */,
 				AA00000100000005FORTRES2 /* FortressMode.swift in Sources */,
+				AA00000100000019STREAM2 /* StreamingMessageCell.swift in Sources */,
 				AA00000100000016LIVEPRV2 /* LiveGenerationPreview.swift in Sources */,
 				AA00000100000013BANNER2 /* DispatchQueueBannerView.swift in Sources */,
 				AA00000100000010MULTIEP2 /* CustomEndpointsSettingsView.swift in Sources */,
@@ -1443,6 +1448,7 @@
 				BA00000100000013VISCTX2 /* VisionImageContext.swift in Sources */,
 				BA00000100000013LOCALEN2 /* LocalEngineBackend.swift in Sources */,
 				0DFFAA1C2FD006BE00286A0D /* FortressMode.swift in Sources */,
+				AA0000010000001ASTREAM3 /* StreamingMessageCell.swift in Sources */,
 				AA00000100000017LIVEPRV3 /* LiveGenerationPreview.swift in Sources */,
 				AA00000100000014BANNER3 /* DispatchQueueBannerView.swift in Sources */,
 				AA00000100000011MULTIEP3 /* CustomEndpointsSettingsView.swift in Sources */,

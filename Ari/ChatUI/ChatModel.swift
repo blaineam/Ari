@@ -278,8 +278,42 @@ class ChatModel: ObservableObject {
     // Track deleted conversation IDs to prevent resurrection during merge
     private var deletedConversationIDs: Set<UUID> = []
     private var deletedPrivateConversationIDs: Set<UUID> = []
+    /// Counts why the model republished, summarised once a second.
+    ///
+    /// Every assignment to `current` or to the conversations arrays rebuilds
+    /// ChatView and everything hosted in it, including the media gallery. Three
+    /// separate causes have been found and fixed by reasoning about the source,
+    /// and the thrashing persisted each time — so this records WHICH writer is
+    /// firing and how often, rather than inferring it.
+    nonisolated(unsafe) private static var publishCounts: [String: Int] = [:]
+    nonisolated(unsafe) private static var lastPublishReport = Date.distantPast
+    private static let publishLock = NSLock()
+
+    static func notePublish(_ reason: String) {
+        publishLock.lock()
+        publishCounts[reason, default: 0] += 1
+        let now = Date()
+        let shouldReport = now.timeIntervalSince(lastPublishReport) >= 1.0
+        var snapshot: [String: Int] = [:]
+        if shouldReport {
+            lastPublishReport = now
+            snapshot = publishCounts
+            publishCounts.removeAll()
+        }
+        publishLock.unlock()
+
+        if shouldReport, !snapshot.isEmpty {
+            let total = snapshot.values.reduce(0, +)
+            let detail = snapshot.sorted { $0.value > $1.value }
+                .map { "\($0.key)=\($0.value)" }
+                .joined(separator: " ")
+            DispatchDiagnosticLog.log("chatModel published \(total)x in the last second: \(detail)")
+        }
+    }
+
     @Published var current: Conversation? {
         didSet {
+            ChatModel.notePublish("current")
             // Only run the heavy path when conversation actually changes (not during streaming updates)
             guard current?.id != oldValue?.id else { return }
             let newIDString = current?.id.uuidString ?? "nil"
@@ -2012,6 +2046,7 @@ if let contents = contents {
     
     public func update(_ conversation: Conversation?) {
         guard let inputConvo = conversation else { return }
+        ChatModel.notePublish("update")
 
         // Use a mutable copy of the input conversation
         var convo = inputConvo
