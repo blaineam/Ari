@@ -755,6 +755,22 @@ class DispatchQueueProcessor: ObservableObject {
     /// How long a prompt may sit unfinished before it is treated as abandoned.
     static let abandonedPromptRetention: TimeInterval = 24 * 3600
 
+    /// How long a prompt may sit IN FLIGHT before it is treated as dead.
+    ///
+    /// A prompt left in `processing` never completes — the run that owned it
+    /// was interrupted — and it keeps its whole batch counted as active
+    /// forever, which inflates the remote queue total and gives the banner a
+    /// dead batch to report on. Generous next to a Draw Things generation,
+    /// which is a minute or two.
+    static let inFlightPromptTimeout: TimeInterval = 10 * 60
+
+    /// True when a prompt claims to be running but has clearly been abandoned.
+    static func isStaleInFlight(_ prompt: QueuedPrompt, now: Date = Date()) -> Bool {
+        guard prompt.status == .processing || prompt.status == .assigned else { return false }
+        let started = prompt.startedAt ?? prompt.createdAt
+        return now.timeIntervalSince(started) > inFlightPromptTimeout
+    }
+
     /// Drop finished prompts from the shared directory.
     ///
     /// Reads OFF the main actor: the enumeration goes through FileProvider and
@@ -773,7 +789,23 @@ class DispatchQueueProcessor: ObservableObject {
         // stale banner alive on the sending device and inflates the directory
         // that every poll has to enumerate.
         let abandonedCutoff = now.addingTimeInterval(-Self.abandonedPromptRetention)
+        // Resolve prompts stuck in flight before deciding what to keep, so a
+        // dead run stops counting as active work.
+        var reapedInFlight = 0
+        for prompt in queue where Self.isStaleInFlight(prompt, now: now) {
+            var dead = prompt
+            dead.status = .failed
+            dead.completedAt = now
+            dead.error = "The device running this stopped before finishing it."
+            updatePrompt(dead)
+            reapedInFlight += 1
+        }
+        if reapedInFlight > 0 {
+            DispatchDiagnosticLog.log("prune: failed \(reapedInFlight) prompt(s) abandoned mid-flight")
+        }
+
         let kept = queue.filter { prompt in
+            if Self.isStaleInFlight(prompt, now: now) { return false }
             let isTerminal = prompt.status == .completed
                 || prompt.status == .cancelled
                 || prompt.status == .failed

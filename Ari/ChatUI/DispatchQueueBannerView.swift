@@ -75,6 +75,10 @@ struct DispatchQueueBannerView: View {
                 // gone as far as the banner is concerned, even if this device
                 // has not managed to read and cancel its file yet.
                 guard !dispatchProcessor.isSuppressedByStop(prompt) else { return false }
+                // A prompt stuck in flight from an interrupted run never
+                // finishes; counting it keeps a dead batch "active" and its
+                // stored total inflates the figure the user is reading.
+                guard !DispatchQueueProcessor.isStaleInFlight(prompt) else { return false }
                 return prompt.status == .queued
                     || prompt.status == .assigned
                     || prompt.status == .processing
