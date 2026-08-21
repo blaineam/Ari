@@ -801,8 +801,35 @@ class DispatchQueueProcessor: ObservableObject {
             var merged = queueItems
             for prompt in incoming {
                 if let index = merged.firstIndex(where: { $0.id == prompt.id }) {
+                    // A peer's payload is a SNAPSHOT, not authority. Letting it
+                    // overwrite unconditionally undid decisions already made
+                    // here: hit Stop, the banner clears, then the other
+                    // device's older copy arrives still saying queued and the
+                    // whole batch comes back a few seconds later.
+                    let local = merged[index]
+                    let localIsTerminal = local.status == .completed
+                        || local.status == .cancelled
+                        || local.status == .failed
+                    let incomingIsTerminal = prompt.status == .completed
+                        || prompt.status == .cancelled
+                        || prompt.status == .failed
+
+                    // Never resurrect something already finished here.
+                    if localIsTerminal && !incomingIsTerminal { continue }
+                    // A cancel is an instruction; a snapshot taken before it
+                    // must not erase it.
+                    if local.cancelRequested && !prompt.cancelRequested { continue }
+                    // Same for a pause.
+                    if local.pauseRequested && !prompt.pauseRequested { continue }
+
                     merged[index] = prompt
                 } else {
+                    // Don't let a stale payload re-add a prompt this device
+                    // already deleted or finished and pruned away.
+                    if let persisted = freshestCopy(of: prompt.id),
+                       persisted.status == .cancelled || persisted.status == .completed || persisted.status == .failed {
+                        continue
+                    }
                     merged.append(prompt)
                 }
             }

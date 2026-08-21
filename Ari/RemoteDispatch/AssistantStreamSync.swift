@@ -129,10 +129,14 @@ final class AssistantStreamSync: ObservableObject {
     private let publishInterval: TimeInterval = 0.45
 
     /// Cadence when a LAN peer is connected. A direct TCP connection delivers
-    /// in single-digit milliseconds, so pacing it for CloudKit's budget threw
-    /// away the entire point of the LAN transport and left live updates looking
-    /// sluggish on a link that was in fact healthy.
-    private let lanPublishInterval: TimeInterval = 0.08
+    /// in single-digit milliseconds, so pacing it for CloudKit's budget wastes
+    /// the LAN path — but this is NOT free on the receiver: every applied delta
+    /// mutates the conversation and fires `objectWillChange`, re-rendering the
+    /// chat view and everything hosted in it. At 0.08s that rebuilt the media
+    /// gallery ~12x a second, resetting zoom state and re-flashing its spinner
+    /// on every pass. Faster than CloudKit, slow enough that the receiving UI
+    /// is not the bottleneck.
+    private let lanPublishInterval: TimeInterval = 0.3
 
     /// Leave room for the JSON envelope, base64 expansion when encrypted, and
     /// CloudKit's own overhead.
@@ -366,8 +370,12 @@ final class AssistantStreamSync: ObservableObject {
             chatModel.conversations[index] = conversation
         }
         if chatModel.current?.id == conversationID {
+            // `current` is @Published, so assigning it already notifies. The
+            // extra explicit send() doubled the invalidations per delta, and
+            // every one of them rebuilds the whole chat view and anything
+            // hosted in it — which is how a media gallery ends up reloading and
+            // losing its zoom state while a reply streams in.
             chatModel.current = conversation
-            chatModel.objectWillChange.send()
         }
 
         // Persist only on the final delta. Saving on every token would rewrite
