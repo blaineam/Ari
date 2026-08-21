@@ -90,9 +90,32 @@ enum CustomEndpointSettings {
     /// LM Studio's out-of-the-box server address.
     static let defaultBaseURL = "http://localhost:1234/v1"
 
+    /// The endpoint serving the current selection. With several configured,
+    /// "the" URL/key/label always means the one the selected model lives on.
+    static var activeEndpoint: CustomEndpoint? {
+        CustomEndpointRegistry.resolve(selectedModel)?.endpoint
+            ?? CustomEndpointRegistry.endpoints.first
+    }
+
+    /// The model name to send, with the endpoint prefix stripped.
+    static var activeModelName: String {
+        CustomEndpointRegistry.resolve(selectedModel)?.model ?? selectedModel
+    }
+
     static var baseURL: String {
-        get { UserDefaults.standard.string(forKey: baseURLKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: baseURLKey) }
+        get { activeEndpoint?.baseURL ?? (UserDefaults.standard.string(forKey: baseURLKey) ?? "") }
+        set {
+            // Writing through updates the active endpoint, creating the first
+            // one if none exists — keeps the single-endpoint call sites honest.
+            if var endpoint = activeEndpoint {
+                endpoint.baseURL = newValue
+                CustomEndpointRegistry.upsert(endpoint)
+            } else {
+                let created = CustomEndpoint(baseURL: newValue)
+                CustomEndpointRegistry.upsert(created)
+            }
+            UserDefaults.standard.set(newValue, forKey: baseURLKey)
+        }
     }
 
     static var selectedModel: String {
@@ -102,9 +125,18 @@ enum CustomEndpointSettings {
 
     /// Last successful `/v1/models` result. Lets the chat picker, Shortcuts and
     /// the watch offer the full model list without a network round-trip.
+    /// Every model across every endpoint, as composed `endpointID::model` ids.
     static var cachedModels: [String] {
-        get { UserDefaults.standard.stringArray(forKey: cachedModelsKey) ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: cachedModelsKey) }
+        get { CustomEndpointRegistry.allComposedModelIDs() }
+        set {
+            // Legacy single-endpoint writers hand us bare model names for the
+            // active endpoint; store them there.
+            guard var endpoint = activeEndpoint else { return }
+            endpoint.cachedModels = newValue.map {
+                CustomEndpointRegistry.resolve($0)?.model ?? $0
+            }
+            CustomEndpointRegistry.upsert(endpoint)
+        }
     }
 
     /// Optional friendly name ("Mac Studio", "Work vLLM") shown in pickers.
@@ -123,54 +155,48 @@ enum CustomEndpointSettings {
     /// main-thread stall that has beachballed this app before. Written rarely
     /// (only from the settings pane), so cache it and invalidate on write.
     static var apiKey: String? {
-        keyCacheLock.lock()
-        defer { keyCacheLock.unlock() }
-        if let cached = cachedAPIKey { return cached }
-        let value = KeychainManager.shared.getString(forKey: KeychainManager.openAICompatibleAPIKey)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolved = (value?.isEmpty == false) ? value : nil
-        cachedAPIKey = .some(resolved)
-        return resolved
+        guard let endpoint = activeEndpoint else { return nil }
+        return CustomEndpointRegistry.apiKey(for: endpoint)
     }
 
-    /// Drop the cached token. Call after writing the key in settings.
+    /// Drop cached tokens. Call after writing a key in settings.
     static func invalidateAPIKeyCache() {
-        keyCacheLock.lock()
-        cachedAPIKey = nil
-        keyCacheLock.unlock()
+        for endpoint in CustomEndpointRegistry.endpoints {
+            CustomEndpointRegistry.invalidateAPIKeyCache(for: endpoint.id)
+        }
     }
-
-    /// `.none` = not yet read; `.some(nil)` = read, and there is no key.
-    private nonisolated(unsafe) static var cachedAPIKey: String??
-    private static let keyCacheLock = NSLock()
 
     /// Whether to advertise native `tools` to this endpoint. On by default —
     /// LM Studio and vLLM support it — with an off switch for servers that
     /// accept the field but answer badly.
     static var nativeToolsEnabled: Bool {
-        get {
-            UserDefaults.standard.object(forKey: nativeToolsKey) as? Bool ?? true
+        get { activeEndpoint?.nativeTools ?? (UserDefaults.standard.object(forKey: nativeToolsKey) as? Bool ?? true) }
+        set {
+            if var endpoint = activeEndpoint {
+                endpoint.nativeTools = newValue
+                CustomEndpointRegistry.upsert(endpoint)
+            }
+            UserDefaults.standard.set(newValue, forKey: nativeToolsKey)
         }
-        set { UserDefaults.standard.set(newValue, forKey: nativeToolsKey) }
     }
 
+    /// True when ANY endpoint is configured.
     static var isConfigured: Bool {
-        !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        CustomEndpointRegistry.endpoints.contains { $0.isConfigured }
     }
 
     /// Fortress Mode gate. Unlike Ollama, this provider is only as private as
     /// wherever the user pointed it: `http://192.168.1.42:1234` is self-hosted,
     /// `https://api.some-vendor.com/v1` is a third party wearing the same API.
+    /// Fortress Mode asks about the provider, but privacy belongs to whichever
+    /// endpoint is actually about to be used.
     static var isPrivateEndpoint: Bool {
-        isConfigured && OpenAICompatibleURL.isPrivate(baseURL)
+        activeEndpoint?.isPrivate ?? false
     }
 
     /// Provider label for pickers — the user's name for it, else the host.
     static var displayLabel: String {
-        let custom = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !custom.isEmpty { return custom }
-        if let host = OpenAICompatibleURL.apiRoot(from: baseURL)?.host { return host }
-        return "Custom Endpoint"
+        activeEndpoint?.displayName ?? "Custom Endpoint"
     }
 }
 

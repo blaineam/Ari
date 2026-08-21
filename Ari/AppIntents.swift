@@ -167,7 +167,11 @@ enum ModelDisplayName {
         case .drawThings: return "Draw Things (\(modelID))"
         case .claudeAgent: return "Claude Agent (\(modelID))"
         case .local, .ollama: return modelID
-        case .openAICompatible: return "\(modelID) (\(CustomEndpointSettings.displayLabel))"
+        case .openAICompatible:
+            if let resolved = CustomEndpointRegistry.resolve(modelID) {
+                return "\(resolved.model) (\(resolved.endpoint.displayName))"
+            }
+            return modelID
         }
     }
 }
@@ -241,7 +245,7 @@ struct LiveModelCatalogDataSource: ModelCatalogDataSource {
         UserDefaults.standard.string(forKey: "SelectedOllamaModel") ?? "llama3.2"
     }
 
-    var customEndpointModels: [String] { CustomEndpointSettings.cachedModels }
+    var customEndpointModels: [String] { CustomEndpointRegistry.allComposedModelIDs() }
 
     var customEndpointConfigured: Bool { CustomEndpointSettings.isConfigured }
 
@@ -811,9 +815,9 @@ enum IntentModelRouter {
             }
             return try await client.makeCustomOpenAIRequestStreaming(
                 prompt: prompt,
-                model: model.modelID,
-                baseURL: CustomEndpointSettings.baseURL,
-                apiKey: CustomEndpointSettings.apiKey,
+                model: CustomEndpointRegistry.resolve(model.modelID)?.model ?? model.modelID,
+                baseURL: CustomEndpointRegistry.resolve(model.modelID)?.endpoint.baseURL ?? CustomEndpointSettings.baseURL,
+                apiKey: CustomEndpointRegistry.resolve(model.modelID).map { CustomEndpointRegistry.apiKey(for: $0.endpoint) } ?? CustomEndpointSettings.apiKey,
                 history: history,
                 imageDataArray: imageDataArray
             )

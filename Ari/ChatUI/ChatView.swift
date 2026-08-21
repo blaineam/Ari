@@ -969,6 +969,8 @@ struct ChatView: View {
     @State private var availableOllamaModels: [String] = []
     /// Model ids last advertised by the user's OpenAI-compatible endpoint.
     @State private var availableCustomEndpointModels: [String] = []
+    /// Every configured OpenAI-compatible endpoint, for the per-endpoint menus.
+    @State private var customEndpoints: [CustomEndpoint] = []
     /// Draw Things models keyed by the file name the server expects; the display
     /// name is only for the menu.
     @State private var availableDrawThingsModels: [DrawThingsModel] = []
@@ -3293,27 +3295,33 @@ struct ChatView: View {
             }
 
             // OpenAI-compatible endpoint (LM Studio, vLLM, llama.cpp, …)
-            if CustomEndpointSettings.isConfigured && !availableCustomEndpointModels.isEmpty {
-                Menu {
-                    ForEach(availableCustomEndpointModels, id: \.self) { model in
-                        Button(action: {
-                            switchToModel(provider: .openAICompatible, model: model)
-                        }) {
-                            HStack {
-                                Text(model)
-                                if useSelectedModel && selectedCloudProvider == .openAICompatible && selectedCustomEndpointModel == model {
-                                    Image(systemName: "checkmark")
+            // One submenu per configured endpoint — LM Studio on the Mac, a
+            // vLLM box, a hosted gateway all appear side by side.
+            ForEach(customEndpoints) { endpoint in
+                if !endpoint.cachedModels.isEmpty {
+                    Menu {
+                        ForEach(endpoint.cachedModels, id: \.self) { model in
+                            let composed = CustomEndpointRegistry.composedID(endpointID: endpoint.id, model: model)
+                            Button(action: {
+                                switchToModel(provider: .openAICompatible, model: composed)
+                            }) {
+                                HStack {
+                                    Text(model)
+                                    if useSelectedModel && selectedCloudProvider == .openAICompatible && selectedCustomEndpointModel == composed {
+                                        Image(systemName: "checkmark")
+                                    }
                                 }
                             }
                         }
-                    }
-                } label: {
-                    HStack {
-                        Label(CustomEndpointSettings.displayLabel, systemImage: "server.rack")
-                        if useSelectedModel && selectedCloudProvider == .openAICompatible {
-                            Spacer()
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(.accentColor)
+                    } label: {
+                        HStack {
+                            Label(endpoint.displayName, systemImage: "server.rack")
+                            if useSelectedModel && selectedCloudProvider == .openAICompatible,
+                               CustomEndpointRegistry.resolve(selectedCustomEndpointModel)?.endpoint.id == endpoint.id {
+                                Spacer()
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundColor(.accentColor)
+                            }
                         }
                     }
                 }
@@ -13998,29 +14006,45 @@ struct ChatView: View {
     /// Caches the result so Shortcuts, the watch catalog and remote dispatch
     /// see the same list without each having to hit the server.
     private func fetchCustomEndpointModels() async {
+        CustomEndpointRegistry.migrateSingleEndpointIfNeeded()
         guard CustomEndpointSettings.isConfigured else {
             await MainActor.run {
                 if !availableCustomEndpointModels.isEmpty { availableCustomEndpointModels = [] }
+                if !customEndpoints.isEmpty { customEndpoints = [] }
             }
             return
         }
 
-        // Off the main actor: this is on a 60s refresh timer and touches the
-        // Keychain (synchronous XPC) plus the network.
-        let baseURL = CustomEndpointSettings.baseURL
-        let models = await Task.detached(priority: .utility) {
-            await CloudModelClient().fetchOpenAICompatibleModels(
-                baseURL: baseURL,
-                apiKey: CustomEndpointSettings.apiKey
-            )
+        // Probe EVERY configured endpoint, off the main actor: this is on a 60s
+        // refresh timer and touches the Keychain (synchronous XPC) plus the
+        // network for each one.
+        let configured = CustomEndpointRegistry.endpoints.filter(\.isConfigured)
+        let probed: [CustomEndpoint] = await Task.detached(priority: .utility) {
+            var updated: [CustomEndpoint] = []
+            for var endpoint in configured {
+                let found = await CloudModelClient().fetchOpenAICompatibleModels(
+                    baseURL: endpoint.baseURL,
+                    apiKey: CustomEndpointRegistry.apiKey(for: endpoint)
+                )
+                // Keep the last good list when a server is momentarily down,
+                // so its models don't vanish from the picker mid-session.
+                if !found.isEmpty { endpoint.cachedModels = found }
+                updated.append(endpoint)
+            }
+            return updated
         }.value
+
+        for endpoint in probed { CustomEndpointRegistry.upsert(endpoint) }
+        let models = CustomEndpointRegistry.allComposedModelIDs()
 
         await MainActor.run {
             if availableCustomEndpointModels != models {
                 availableCustomEndpointModels = models
             }
+            if customEndpoints != probed {
+                customEndpoints = probed
+            }
             if !models.isEmpty {
-                CustomEndpointSettings.cachedModels = models
                 // Adopt a model when none is chosen, or when the chosen one is
                 // no longer served (LM Studio users swap loaded models often).
                 if selectedCustomEndpointModel.isEmpty || !models.contains(selectedCustomEndpointModel) {

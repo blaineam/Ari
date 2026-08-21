@@ -722,9 +722,9 @@ class Bot: LLM {
                     lastUsedModel = selectedCustomEndpointModel
                     response = try await selectedModelClient.makeCustomOpenAIRequestStreaming(
                         prompt: input,
-                        model: selectedCustomEndpointModel,
-                        baseURL: CustomEndpointSettings.baseURL,
-                        apiKey: CustomEndpointSettings.apiKey,
+                        model: CustomEndpointRegistry.resolve(selectedCustomEndpointModel)?.model ?? selectedCustomEndpointModel,
+                        baseURL: CustomEndpointRegistry.resolve(selectedCustomEndpointModel)?.endpoint.baseURL ?? CustomEndpointSettings.baseURL,
+                        apiKey: CustomEndpointRegistry.resolve(selectedCustomEndpointModel).map { CustomEndpointRegistry.apiKey(for: $0.endpoint) } ?? CustomEndpointSettings.apiKey,
                         history: history,
                         systemPrompt: codeSessionSystemPrompt,
                         tools: nativeCodeSessionTools
@@ -1039,9 +1039,9 @@ class Bot: LLM {
                     lastUsedModel = selectedCustomEndpointModel
                     response = try await selectedModelClient.makeCustomOpenAIRequestStreaming(
                         prompt: input,
-                        model: selectedCustomEndpointModel,
-                        baseURL: CustomEndpointSettings.baseURL,
-                        apiKey: CustomEndpointSettings.apiKey,
+                        model: CustomEndpointRegistry.resolve(selectedCustomEndpointModel)?.model ?? selectedCustomEndpointModel,
+                        baseURL: CustomEndpointRegistry.resolve(selectedCustomEndpointModel)?.endpoint.baseURL ?? CustomEndpointSettings.baseURL,
+                        apiKey: CustomEndpointRegistry.resolve(selectedCustomEndpointModel).map { CustomEndpointRegistry.apiKey(for: $0.endpoint) } ?? CustomEndpointSettings.apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
                         systemPrompt: imageCodeSessionPrompt,
@@ -1355,9 +1355,9 @@ class Bot: LLM {
                     lastUsedModel = selectedCustomEndpointModel
                     response = try await selectedModelClient.makeCustomOpenAIRequestStreaming(
                         prompt: input,
-                        model: selectedCustomEndpointModel,
-                        baseURL: CustomEndpointSettings.baseURL,
-                        apiKey: CustomEndpointSettings.apiKey,
+                        model: CustomEndpointRegistry.resolve(selectedCustomEndpointModel)?.model ?? selectedCustomEndpointModel,
+                        baseURL: CustomEndpointRegistry.resolve(selectedCustomEndpointModel)?.endpoint.baseURL ?? CustomEndpointSettings.baseURL,
+                        apiKey: CustomEndpointRegistry.resolve(selectedCustomEndpointModel).map { CustomEndpointRegistry.apiKey(for: $0.endpoint) } ?? CustomEndpointSettings.apiKey,
                         history: history,
                         imageDataArray: imageDataArray,
                         systemPrompt: macCodeSessionPrompt,

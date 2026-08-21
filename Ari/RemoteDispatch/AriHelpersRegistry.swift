@@ -200,17 +200,25 @@ class AriHelpersRegistry: ObservableObject {
             // is down). Neither belongs on the actor that also drives the
             // dispatch-queue timer and the UI. Same reasoning as
             // `loadAllDevices` being nonisolated above.
-            let baseURL = CustomEndpointSettings.baseURL
-            let models = await Task.detached(priority: .utility) {
-                await CloudModelClient().fetchOpenAICompatibleModels(
-                    baseURL: baseURL,
-                    apiKey: CustomEndpointSettings.apiKey
-                )
+            let configured = CustomEndpointRegistry.endpoints.filter(\.isConfigured)
+            let probed: [CustomEndpoint] = await Task.detached(priority: .utility) {
+                var updated: [CustomEndpoint] = []
+                for var endpoint in configured {
+                    let found = await CloudModelClient().fetchOpenAICompatibleModels(
+                        baseURL: endpoint.baseURL,
+                        apiKey: CustomEndpointRegistry.apiKey(for: endpoint)
+                    )
+                    if !found.isEmpty { endpoint.cachedModels = found }
+                    updated.append(endpoint)
+                }
+                return updated
             }.value
-            if !models.isEmpty {
-                customEndpointModels = models
-                CustomEndpointSettings.cachedModels = models
-            }
+            for endpoint in probed { CustomEndpointRegistry.upsert(endpoint) }
+
+            // Advertise every endpoint's models so a peer can dispatch to any
+            // of them, labelled so the picker can tell them apart.
+            let all = CustomEndpointRegistry.allComposedModelIDs()
+            if !all.isEmpty { customEndpointModels = all }
         }
 
         // Fetch available Draw Things models if server is configured
@@ -237,7 +245,9 @@ class AriHelpersRegistry: ObservableObject {
             availableCloudProviders: cloudProviders.isEmpty ? nil : cloudProviders,
             availableOllamaModels: ollamaModels,
             availableCustomEndpointModels: customEndpointModels,
-            customEndpointLabel: customEndpointModels == nil ? nil : CustomEndpointSettings.displayLabel,
+            customEndpointLabel: customEndpointModels == nil
+                ? nil
+                : CustomEndpointRegistry.endpoints.map(\.displayName).joined(separator: ", "),
             availableDrawThingsModels: drawThingsModels,
             availableProjectPaths: projectPaths
         )

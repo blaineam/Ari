@@ -380,7 +380,9 @@ struct DevicePickerSheet: View {
                                             ForEach(remoteAvailableCustomEndpointModels, id: \.self) { model in
                                                 Button(action: { selectOverride(provider: .openAICompatible, model: model) }) {
                                                     HStack {
-                                                        Text(model)
+                                                        // Advertised ids are "<endpointID>::<model>";
+                                                        // show only the model half.
+                                                        Text(model.components(separatedBy: "::").last ?? model)
                                                         if isSelected(provider: .openAICompatible, model: model) {
                                                             Image(systemName: "checkmark")
                                                         }
