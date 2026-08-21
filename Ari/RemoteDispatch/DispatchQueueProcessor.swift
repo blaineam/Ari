@@ -374,7 +374,18 @@ class DispatchQueueProcessor: ObservableObject {
     func saveQueue(_ queue: [QueuedPrompt]) {
         guard queueDirectory() != nil else { return }
 
-        let previous = Dictionary(uniqueKeysWithValues: queueItems.map { ($0.id, $0) })
+        // Collapse any duplicate ids before writing, so a duplicate can't
+        // survive a round trip and reappear on the next merge.
+        let queue = Self.deduplicated(queue)
+
+        // `uniqueKeysWithValues` TRAPS on a duplicate key, and `queueItems` can
+        // legitimately hold two entries with the same id: the signal fast path
+        // merges pushed prompts into what we already have, and any slip there
+        // produces a duplicate rather than an overwrite. That made this line a
+        // latent crash — one that only started firing regularly once
+        // `pruneTerminalPrompts()` began calling saveQueue on a timer.
+        // Last one wins, which matches the merge's own intent.
+        let previous = Dictionary(queueItems.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         var changed: [QueuedPrompt] = []
 
         for prompt in queue {
@@ -721,7 +732,7 @@ class DispatchQueueProcessor: ObservableObject {
             // correct while the payload was the entire queue. Now that a push
             // carries just the prompts that changed, replacing would wipe every
             // prompt not mentioned in this particular signal.
-            let incoming = raw.map { decryptIfNeeded($0) }
+            let incoming = Self.deduplicated(raw.map { decryptIfNeeded($0) })
             var merged = queueItems
             for prompt in incoming {
                 if let index = merged.firstIndex(where: { $0.id == prompt.id }) {
@@ -808,6 +819,24 @@ class DispatchQueueProcessor: ObservableObject {
         }
 
         await processWorkFromQueue(queue)
+    }
+
+    /// Last-writer-wins collapse of duplicate prompt ids, preserving order.
+    /// One prompt is one file, so two entries sharing an id is always a merge
+    /// slip rather than real state.
+    nonisolated static func deduplicated(_ prompts: [QueuedPrompt]) -> [QueuedPrompt] {
+        var indexByID: [UUID: Int] = [:]
+        var result: [QueuedPrompt] = []
+        result.reserveCapacity(prompts.count)
+        for prompt in prompts {
+            if let existing = indexByID[prompt.id] {
+                result[existing] = prompt
+            } else {
+                indexByID[prompt.id] = result.count
+                result.append(prompt)
+            }
+        }
+        return result
     }
 
     /// Compare on the fields the UI actually reflects. Full `Equatable` churns
