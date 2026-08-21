@@ -100,26 +100,36 @@ struct DispatchQueueBannerView: View {
                 // never is. Pick the batch of the oldest still-active prompt —
                 // the one this banner is actually reporting on — and count only
                 // within this conversation.
-                let activeBatchID: UUID? = active
-                    .sorted { ($0.batchIndex ?? 0) < ($1.batchIndex ?? 0) }
-                    .compactMap(\.batchID)
-                    .first
+                // Count across EVERY batch still running for this conversation,
+                // not one chosen batch.
+                //
+                // Picking a single batch — the one owning the lowest-index
+                // active prompt — latched onto whichever batch happened to sort
+                // first. With several alive at once for the same conversation
+                // that was often a nearly-empty one, so the counter sat at 0
+                // while a sibling batch was 14 of 25 done, and the total still
+                // read 24 because it comes from that batch's stored
+                // `batchTotal`. Progress the user is watching is the progress of
+                // everything queued for this conversation.
+                let liveBatchIDs = Set(active.compactMap(\.batchID))
                 let batchTotal: Int = {
-                    if isBatch, let activeBatchID {
-                        let batchPrompts = prompts.filter { $0.batchID == activeBatchID }
-                        return batchPrompts.first?.batchTotal ?? batchPrompts.count
+                    guard isBatch, !liveBatchIDs.isEmpty else {
+                        return active.count + completed.count
                     }
-                    return active.count + completed.count
+                    return liveBatchIDs.reduce(0) { runningTotal, batchID in
+                        let members = prompts.filter { $0.batchID == batchID }
+                        // The stored total is authoritative — members this
+                        // device has not read yet still count toward it.
+                        return runningTotal + (members.first?.batchTotal ?? members.count)
+                    }
                 }()
                 let batchCompleted: Int = {
-                    if isBatch, let activeBatchID {
-                        return prompts.filter {
-                            $0.batchID == activeBatchID
-                                && $0.conversationID == conversationID
-                                && $0.status == .completed
-                        }.count
-                    }
-                    return completed.count
+                    guard isBatch, !liveBatchIDs.isEmpty else { return completed.count }
+                    return prompts.filter { prompt in
+                        guard prompt.status == .completed else { return false }
+                        guard let batchID = prompt.batchID else { return false }
+                        return liveBatchIDs.contains(batchID)
+                    }.count
                 }()
 
                 // Check if paused (any active prompt has pauseRequested)
