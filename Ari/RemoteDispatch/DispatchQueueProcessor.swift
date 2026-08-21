@@ -578,6 +578,9 @@ class DispatchQueueProcessor: ObservableObject {
     func enqueue(_ prompt: QueuedPrompt) {
         var newPrompt = prompt
         newPrompt.sourceDeviceID = DeviceIdentification.deviceID
+        if let conversationID = prompt.conversationID {
+            clearStopMarker(conversationID: conversationID)
+        }
         savePrompt(newPrompt)  // savePrompt handles encryption for private conversations
         print("📤 Enqueued prompt: \(prompt.prompt.prefix(50))... (encrypted: \(prompt.isPrivateConversation))")
     }
@@ -600,8 +603,58 @@ class DispatchQueueProcessor: ObservableObject {
     ///
     /// Batch mates are included: cancelling one item of a template run while
     /// its siblings keep going is never what the button means.
+    /// When the user last stopped each conversation.
+    ///
+    /// Cancelling only the prompts currently VISIBLE is not enough: reads of
+    /// the queue directory return different subsets from one tick to the next,
+    /// because a file iCloud has not materialised yet is skipped. A device
+    /// holding a backlog therefore surfaces stale active prompts one at a time
+    /// — cancel one, the next read reveals another, and the banner returns no
+    /// matter how many times Stop is pressed. Recording the moment of the stop
+    /// makes it apply to everything queued before it, including prompts this
+    /// device cannot see yet.
+    static let stoppedConversationsKey = "DispatchQueue_StoppedAt"
+
+    private var stoppedAt: [UUID: Date] {
+        get {
+            guard let raw = UserDefaults.standard.dictionary(forKey: Self.stoppedConversationsKey) as? [String: Double] else { return [:] }
+            return raw.reduce(into: [:]) { result, pair in
+                if let id = UUID(uuidString: pair.key) {
+                    result[id] = Date(timeIntervalSince1970: pair.value)
+                }
+            }
+        }
+        set {
+            let raw = newValue.reduce(into: [String: Double]()) { result, pair in
+                result[pair.key.uuidString] = pair.value.timeIntervalSince1970
+            }
+            UserDefaults.standard.set(raw, forKey: Self.stoppedConversationsKey)
+        }
+    }
+
+    /// True when this prompt was queued before the user stopped its
+    /// conversation, and so should be treated as cancelled on sight.
+    func isSuppressedByStop(_ prompt: QueuedPrompt) -> Bool {
+        guard let conversationID = prompt.conversationID,
+              let stopped = stoppedAt[conversationID] else { return false }
+        return prompt.createdAt <= stopped
+    }
+
+    /// Clear the stop marker — the user has deliberately queued new work.
+    func clearStopMarker(conversationID: UUID) {
+        guard stoppedAt[conversationID] != nil else { return }
+        var map = stoppedAt
+        map.removeValue(forKey: conversationID)
+        stoppedAt = map
+    }
+
     @discardableResult
     func cancelActivePrompts(conversationID: UUID) -> Int {
+        // Record the stop FIRST, so prompts that surface later are covered.
+        var map = stoppedAt
+        map[conversationID] = Date()
+        stoppedAt = map
+
         let live = loadQueue().filter { prompt in
             prompt.status == .queued || prompt.status == .assigned || prompt.status == .processing
         }
@@ -1117,6 +1170,16 @@ class DispatchQueueProcessor: ObservableObject {
         // the batch check bailed out without ever setting `isProcessing`, and
         // the next signal resurrected the same prompt — a claim loop that
         // spun once a second and never advanced to any other work.
+        if isSuppressedByStop(prompt) {
+            var stopped = prompt
+            stopped.cancelRequested = true
+            stopped.status = .cancelled
+            stopped.completedAt = Date()
+            updatePrompt(stopped)
+            DispatchDiagnosticLog.log("skip \(prompt.id): queued before the user stopped this conversation")
+            return
+        }
+
         if let persisted = freshestCopy(of: prompt.id), persisted.status != .queued {
             DispatchDiagnosticLog.log("skip \(prompt.id): stale payload said queued, disk says \(persisted.status.rawValue)")
             return

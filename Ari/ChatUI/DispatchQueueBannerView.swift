@@ -71,6 +71,10 @@ struct DispatchQueueBannerView: View {
             // decision and takes effect here immediately.
             let active = prompts.filter { prompt in
                 guard !prompt.cancelRequested else { return false }
+                // Anything queued before the user stopped this conversation is
+                // gone as far as the banner is concerned, even if this device
+                // has not managed to read and cancel its file yet.
+                guard !dispatchProcessor.isSuppressedByStop(prompt) else { return false }
                 return prompt.status == .queued
                     || prompt.status == .assigned
                     || prompt.status == .processing
