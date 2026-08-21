@@ -9439,8 +9439,19 @@ struct ChatView: View {
         let local = chatModel.conversations.first(where: { $0.id == conversationID })
             ?? chatModel.privateConversations.first(where: { $0.id == conversationID })
 
-        guard let merged = ConversationMerge.merged(incoming: synced, into: local) else {
+        guard let outcome = ConversationMerge.mergedWithSignificance(incoming: synced, into: local) else {
             return false // nothing new — don't churn SwiftUI
+        }
+        let merged = outcome.conversation
+
+        // A content-only difference is two devices rewriting the same in-flight
+        // message. Applying it republishes the conversation and rebuilds the
+        // chat view — and it landed several times a second during a dispatch,
+        // which is what flashed the media gallery and made the status line
+        // oscillate. Live assistant text arrives through its own
+        // sequence-numbered path, so nothing is lost by declining it here.
+        if outcome.significance == .contentOnly {
+            return false
         }
 
         print("📥 Sync file merged for \(conversationID) (\(local?.messages.count ?? 0) → \(merged.messages.count) messages)")

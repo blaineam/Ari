@@ -95,19 +95,55 @@ enum ConversationMerge {
         return changed(from: local, to: result) ? result : nil
     }
 
+    /// Merge, reporting how significant the difference was.
+    static func mergedWithSignificance(
+        incoming: Conversation,
+        into local: Conversation?
+    ) -> (conversation: Conversation, significance: Significance)? {
+        guard let local else { return (incoming, .structural) }
+        guard let merged = merged(incoming: incoming, into: local) else { return nil }
+        return (merged, significance(from: local, to: merged))
+    }
+
     /// Content-level comparison. `Conversation`'s own `==` is id-only, so it
     /// reports every snapshot as equal and would suppress all updates.
     static func changed(from old: Conversation, to new: Conversation) -> Bool {
-        if old.messages.count != new.messages.count { return true }
+        significance(from: old, to: new) != .none
+    }
+
+    /// How much a snapshot differs, so a caller can decide whether it is worth
+    /// republishing the conversation.
+    enum Significance {
+        /// Identical in every way this app renders.
+        case none
+        /// Only the TEXT of existing messages differs. Two devices rewriting
+        /// the same in-flight assistant message produce this on every poll, and
+        /// applying it republishes the conversation and rebuilds the chat view —
+        /// observed as merges landing several times a second, always
+        /// "97 → 97 messages", flashing the media gallery and oscillating the
+        /// status line as each side overwrote the other's text. Live assistant
+        /// text has its own sequence-numbered delivery path; this one does not
+        /// need to carry it.
+        case contentOnly
+        /// Messages added or removed, or attachments/model/title changed —
+        /// something the user would notice missing.
+        case structural
+    }
+
+    static func significance(from old: Conversation, to new: Conversation) -> Significance {
+        if old.messages.count != new.messages.count { return .structural }
+        if old.title != new.title { return .structural }
+
+        var sawContentDifference = false
         for (a, b) in zip(old.messages, new.messages) {
-            if a.id != b.id { return true }
-            if a.content != b.content { return true }
-            if a.imageFilename != b.imageFilename { return true }
-            if a.videoFilename != b.videoFilename { return true }
-            if a.remoteImageURL != b.remoteImageURL { return true }
-            if a.generatedByModel != b.generatedByModel { return true }
+            if a.id != b.id { return .structural }
+            if a.imageFilename != b.imageFilename { return .structural }
+            if a.videoFilename != b.videoFilename { return .structural }
+            if a.remoteImageURL != b.remoteImageURL { return .structural }
+            if a.generatedByModel != b.generatedByModel { return .structural }
+            if a.content != b.content { sawContentDifference = true }
         }
-        return old.title != new.title
+        return sawContentDifference ? .contentOnly : .none
     }
 }
 
