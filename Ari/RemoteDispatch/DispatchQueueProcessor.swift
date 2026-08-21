@@ -97,6 +97,14 @@ class DispatchQueueProcessor: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.attachDirectoryWatcher()
+                // Prune HERE too. `startMonitoring()` runs before the container
+                // resolves, so the startup prune ran against the temporary
+                // local directory, found nothing, and said nothing — on iOS,
+                // where the app is relaunched or suspended long before the
+                // 30-minute timer, it therefore never ran at all. One device
+                // reached 1756 files that way, which is enough enumeration to
+                // trip the scene-update watchdog.
+                await self?.pruneTerminalPrompts()
                 await self?.checkForWork()
             }
         }
@@ -451,10 +459,19 @@ class DispatchQueueProcessor: ObservableObject {
             // exactly one item alive and the Stop button looking like it would
             // not stick. These two flags are requests FROM the dispatcher; a
             // writer that did not intend to change them must never clear them.
+            // Read the flags from the IN-MEMORY queue, never from the file.
+            //
+            // `writePrompt` is @MainActor, and `freshestCopy` does a
+            // synchronous `Data(contentsOf:)` against an iCloud file — a
+            // blocking FileProvider XPC round trip. Doing that on every write
+            // is precisely what parks the main thread past the 10s
+            // scene-update watchdog (0x8BADF00D), which this app has already
+            // been killed for. `queueItems` is refreshed every 3s and on every
+            // signal, so it learns a peer's cancel promptly and costs nothing.
             var outgoing = prompt
-            if let persisted = freshestCopy(of: prompt.id) {
-                if persisted.cancelRequested { outgoing.cancelRequested = true }
-                if persisted.pauseRequested { outgoing.pauseRequested = true }
+            if let known = queueItems.first(where: { $0.id == prompt.id }) {
+                if known.cancelRequested { outgoing.cancelRequested = true }
+                if known.pauseRequested { outgoing.pauseRequested = true }
             }
             let data = try encoder.encode(encryptIfPrivate(outgoing))
             try data.write(to: url, options: [.atomic, .completeFileProtection])
@@ -662,6 +679,9 @@ class DispatchQueueProcessor: ObservableObject {
     /// the directory stays small — see `pruneTerminalPrompts`.
     static let terminalPromptRetention: TimeInterval = 3600
 
+    /// How long a prompt may sit unfinished before it is treated as abandoned.
+    static let abandonedPromptRetention: TimeInterval = 24 * 3600
+
     /// Drop finished prompts from the shared directory.
     ///
     /// Reads OFF the main actor: the enumeration goes through FileProvider and
@@ -669,16 +689,30 @@ class DispatchQueueProcessor: ObservableObject {
     /// thing that fixes the backlog must not itself run on the actor that
     /// drives the UI and the work timer.
     func pruneTerminalPrompts() async {
-        guard let queue = await loadQueueOffMain() else { return }
-        let cutoff = Date().addingTimeInterval(-Self.terminalPromptRetention)
+        guard let queue = await loadQueueOffMain() else {
+            DispatchDiagnosticLog.log("prune: queue unreadable, skipped")
+            return
+        }
+        let now = Date()
+        let terminalCutoff = now.addingTimeInterval(-Self.terminalPromptRetention)
+        // Abandoned work: a prompt still `queued` a day later is never going to
+        // run — the batch it belonged to is long gone. Left alone it keeps a
+        // stale banner alive on the sending device and inflates the directory
+        // that every poll has to enumerate.
+        let abandonedCutoff = now.addingTimeInterval(-Self.abandonedPromptRetention)
         let kept = queue.filter { prompt in
             let isTerminal = prompt.status == .completed
                 || prompt.status == .cancelled
                 || prompt.status == .failed
-            guard isTerminal else { return true }
-            return (prompt.completedAt ?? prompt.createdAt) >= cutoff
+            if isTerminal {
+                return (prompt.completedAt ?? prompt.createdAt) >= terminalCutoff
+            }
+            return prompt.createdAt >= abandonedCutoff
         }
-        guard kept.count != queue.count else { return }
+        guard kept.count != queue.count else {
+            DispatchDiagnosticLog.log("prune: \(queue.count) prompts, none removable")
+            return
+        }
 
         // Delete ONLY the files this pass decided are finished and old.
         //
@@ -693,9 +727,11 @@ class DispatchQueueProcessor: ObservableObject {
         let removable = queue.filter { !keptIDs.contains($0.id) }
         var removed = 0
         for prompt in removable {
-            guard prompt.status == .completed
-                    || prompt.status == .cancelled
-                    || prompt.status == .failed else { continue }
+            let isTerminal = prompt.status == .completed
+                || prompt.status == .cancelled
+                || prompt.status == .failed
+            let isAbandoned = !isTerminal && prompt.createdAt < abandonedCutoff
+            guard isTerminal || isAbandoned else { continue }
             if let url = promptURL(for: prompt.id) {
                 try? FileManager.default.removeItem(at: url)
                 removed += 1
@@ -839,10 +875,13 @@ class DispatchQueueProcessor: ObservableObject {
 
                     merged[index] = prompt
                 } else {
-                    // Don't let a stale payload re-add a prompt this device
-                    // already deleted or finished and pruned away.
-                    if let persisted = freshestCopy(of: prompt.id),
-                       persisted.status == .cancelled || persisted.status == .completed || persisted.status == .failed {
+                    // Don't re-add something already finished here. Checked
+                    // against memory, not disk: a `freshestCopy` per incoming
+                    // prompt is a synchronous iCloud read per item on the main
+                    // actor, which is exactly the main-thread stall that trips
+                    // the scene-update watchdog.
+                    if let known = queueItems.first(where: { $0.id == prompt.id }),
+                       known.status == .cancelled || known.status == .completed || known.status == .failed {
                         continue
                     }
                     merged.append(prompt)
@@ -1023,10 +1062,14 @@ class DispatchQueueProcessor: ObservableObject {
             // `.first` meant one stale entry — always lowest batchIndex, so
             // always chosen — parked the picker permanently while real work
             // waited behind it. Reconcile against each candidate's own file.
-            .first(where: { candidate in
-                guard let persisted = freshestCopy(of: candidate.id) else { return true }
-                return persisted.status == .queued
-            })
+            // Deliberately NO per-candidate disk read here. `freshestCopy` is a
+            // synchronous iCloud read, and doing one per candidate on the main
+            // actor meant dozens of blocking FileProvider round trips per tick
+            // on a large batch — the way this app gets killed by the 10s
+            // scene-update watchdog. `processPrompt` makes ONE authoritative
+            // disk check for the single prompt it is about to run and skips a
+            // stale one, which is all that is actually needed.
+            .first
         else {
             let mine = queue.filter {
                 $0.status == .queued && ($0.targetDeviceID == nil || $0.targetDeviceID == currentDeviceID)
