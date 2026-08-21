@@ -28,6 +28,27 @@ enum DispatchDiagnosticLog {
         return dir.appendingPathComponent("dispatch.log")
     }()
 
+    /// Version, build and compile time of the binary actually running.
+    ///
+    /// Stale binaries have repeatedly made a fix look like it did not work: a
+    /// deploy that did not take, or a launch that failed while the device was
+    /// locked, is indistinguishable from a bad fix unless the log says which
+    /// code is speaking.
+    static var buildStamp: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        var compiled = "unknown"
+        if let executable = Bundle.main.executableURL,
+           let attrs = try? FileManager.default.attributesOfItem(atPath: executable.path),
+           let modified = attrs[.modificationDate] as? Date {
+            let formatter = DateFormatter()
+            formatter.dateFormat = "MMM d HH:mm:ss"
+            compiled = formatter.string(from: modified)
+        }
+        return "\(version) (\(build)) compiled \(compiled)"
+    }
+
     /// Log a dispatch decision. Also mirrored to stdout so an Xcode run shows it.
     static func log(_ message: String) {
         print("📮 [Dispatch] \(message)")

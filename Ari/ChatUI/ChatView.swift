@@ -9444,6 +9444,10 @@ struct ChatView: View {
         }
 
         print("📥 Sync file merged for \(conversationID) (\(local?.messages.count ?? 0) → \(merged.messages.count) messages)")
+        // Every applied merge republishes the conversation and rebuilds the
+        // chat view, so a merge firing on each 3s poll is a redraw source.
+        // Record what actually changed rather than inferring it.
+        DispatchDiagnosticLog.log("sync merge applied conv=\(conversationID.uuidString.prefix(8)): \(local?.messages.count ?? 0) → \(merged.messages.count) messages")
 
         if let index = chatModel.conversations.firstIndex(where: { $0.id == conversationID }) {
             chatModel.conversations[index] = merged

@@ -109,7 +109,7 @@ class DispatchQueueProcessor: ObservableObject {
             }
         }
 
-        DispatchDiagnosticLog.log("processor started (device \(DeviceIdentification.deviceID), passphrase \(PassphraseManager.shared.passphraseFingerprint()))")
+        DispatchDiagnosticLog.log("processor started — binary \(DispatchDiagnosticLog.buildStamp), device \(DeviceIdentification.deviceID), passphrase \(PassphraseManager.shared.passphraseFingerprint())")
     }
 
     /// (Re)point the ubiquitous watcher at the current queue directory.
