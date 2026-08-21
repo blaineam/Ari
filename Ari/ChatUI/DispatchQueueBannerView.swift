@@ -223,7 +223,14 @@ struct DispatchQueueBannerView: View {
                         // snapshot was stale about, and logged nothing. On a
                         // device holding a large backlog it cancelled a subset
                         // and the banner came straight back.
-                        dispatchProcessor.cancelActivePrompts(conversationID: conversationID)
+                        // Stop the PRODUCER first. A template or repeat loop
+                        // submits the next prompt whenever the previous one
+                        // finishes, and a cancellation counts as finishing —
+                        // so cancelling alone removed one item and the loop
+                        // queued another straight away.
+                        let stoppedProducer = ChatModel.shared.stopLocalExecution(for: conversationID)
+                        let cancelled = dispatchProcessor.cancelActivePrompts(conversationID: conversationID)
+                        DispatchDiagnosticLog.log("banner stop: producer \(stoppedProducer ? "stopped" : "idle"), \(cancelled) prompt(s) cancelled")
                     }) {
                         Image(systemName: "stop.fill")
                             .font(.system(size: 14))

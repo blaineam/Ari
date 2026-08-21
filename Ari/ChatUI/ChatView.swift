@@ -2885,6 +2885,7 @@ struct ChatView: View {
                         }
                         // Cancel any active queued prompts
                         if let conversationID = chatModel.current?.id {
+                            chatModel.stopLocalExecution(for: conversationID)
                             dispatchProcessor.cancelActivePrompts(conversationID: conversationID)
                         }
                         // Clear sticky mode
@@ -5139,6 +5140,7 @@ struct ChatView: View {
             }
             // Cancel any active queued prompts
             if let conversationID = chatModel.current?.id {
+                chatModel.stopLocalExecution(for: conversationID)
                 dispatchProcessor.cancelActivePrompts(conversationID: conversationID)
             }
             // End sticky session
@@ -5252,6 +5254,7 @@ struct ChatView: View {
                         }
                         // Also cancel any active queued prompts for this conversation
                         if let conversationID = chatModel.current?.id {
+                            chatModel.stopLocalExecution(for: conversationID)
                             dispatchProcessor.cancelActivePrompts(conversationID: conversationID)
                         }
                     }) {

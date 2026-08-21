@@ -2554,6 +2554,37 @@ if let contents = contents {
         return moved
     }
 
+    /// Stop whatever is still FEEDING a conversation's queue: its template and
+    /// repeat loops.
+    ///
+    /// Cancelling a queued prompt only removes one item. A template or repeat
+    /// loop submits the next prompt whenever the previous one finishes — and a
+    /// cancellation counts as finishing — so pressing Stop cancelled one item
+    /// and the producer immediately queued another. Observed as
+    /// "stop: cancelling 1 prompt(s)" repeating every few seconds while the
+    /// banner never went away. Stopping the queue has to stop the producer too.
+    @discardableResult
+    public func stopLocalExecution(for conversationID: UUID) -> Bool {
+        var stoppedSomething = false
+
+        if let templateTask = templateExecutionTasks[conversationID] {
+            templateTask.cancel()
+            templateExecutionTasks.removeValue(forKey: conversationID)
+            stoppedSomething = true
+        }
+        if let repeatTask = repeatExecutionTasks[conversationID] {
+            repeatTask.cancel()
+            repeatExecutionTasks.removeValue(forKey: conversationID)
+            stoppedSomething = true
+        }
+        if templateExecutionProgress.removeValue(forKey: conversationID) != nil { stoppedSomething = true }
+        if repeatExecutionProgress.removeValue(forKey: conversationID) != nil { stoppedSomething = true }
+        pausedTemplateExecutions.remove(conversationID)
+        pausedRepeatExecutions.remove(conversationID)
+
+        return stoppedSomething
+    }
+
     public func addPrivateConversation() {
         var newConversation = Conversation()
         newConversation.isPrivate = true
