@@ -35,6 +35,11 @@ import Foundation
 import Network
 import CryptoKit
 import os
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 // MARK: - Wire format
 
@@ -71,6 +76,7 @@ final class LANPeerTransport {
     private let queue = DispatchQueue(label: "com.ari.lan-transport")
 
     private var lastBroadcastHadPeers: Bool?
+    private var restartPending = false
     private var listener: NWListener?
     private var browser: NWBrowser?
     /// Established outbound + inbound connections, keyed by an opaque local id.
@@ -88,6 +94,61 @@ final class LANPeerTransport {
     private init() {}
 
     // MARK: Lifecycle
+
+    /// Tear down and re-establish the listener and browser.
+    ///
+    /// There was no lifecycle handling here at all. iOS tears down NWBrowser
+    /// and NWListener when the app backgrounds — which surfaces as
+    /// `DefunctConnection` and a reset socket — and because `start()` returns
+    /// early on `isStarted`, which stays true, nothing ever re-established
+    /// them. The LAN path worked immediately after launch and then died at the
+    /// first backgrounding, permanently, silently falling back to CloudKit.
+    func restart() {
+        queue.async { [self] in
+            guard isStarted else { return }
+            listener?.cancel(); listener = nil
+            browser?.cancel(); browser = nil
+            for connection in connections.values { connection.cancel() }
+            connections.removeAll()
+            lastBroadcastHadPeers = nil
+            startListener()
+            startBrowser()
+            DispatchDiagnosticLog.log("LAN restarted")
+        }
+    }
+
+    /// Coalesced restart, so a burst of failures produces one attempt.
+    private func scheduleRestart() {
+        queue.async { [self] in
+            guard !restartPending else { return }
+            restartPending = true
+            queue.asyncAfter(deadline: .now() + 2) { [self] in
+                restartPending = false
+                restart()
+            }
+        }
+    }
+
+    /// Re-establish when the app comes back to the foreground.
+    private func observeLifecycle() {
+        #if os(iOS)
+        let names: [Notification.Name] = [
+            UIApplication.didBecomeActiveNotification,
+            UIApplication.willEnterForegroundNotification,
+        ]
+        #else
+        let names: [Notification.Name] = [
+            NSApplication.didBecomeActiveNotification,
+        ]
+        #endif
+        for name in names {
+            NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.restart()
+            }
+        }
+    }
 
     func start() {
         queue.async { [self] in
@@ -107,6 +168,7 @@ final class LANPeerTransport {
             }
             psk = key
             isStarted = true
+            DispatchQueue.main.async { [weak self] in self?.observeLifecycle() }
 
             // Route into the same handlers the CloudKit signals feed.
             onMessage = { type, payload in
@@ -261,7 +323,8 @@ final class LANPeerTransport {
         browser.stateUpdateHandler = { [weak self] state in
             if case .failed(let error) = state {
                 self?.log.error("BROWSER-FAILED: \(error.localizedDescription, privacy: .public)")
-                DispatchDiagnosticLog.log("LAN browser FAILED: \(error.localizedDescription) — Local Network permission?")
+                DispatchDiagnosticLog.log("LAN browser FAILED: \(error.localizedDescription) — restarting")
+                self?.scheduleRestart()
             }
         }
         browser.start(queue: queue)

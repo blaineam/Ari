@@ -2582,6 +2582,11 @@ if let contents = contents {
         pausedTemplateExecutions.remove(conversationID)
         pausedRepeatExecutions.remove(conversationID)
 
+        // A cancelled generation emits no `.finished`, so its last latent would
+        // otherwise linger as the "live" preview forever.
+        DrawThingsProgressStore.shared.clear(for: conversationID)
+        ImageProgressSync.shared.clear(conversationID: conversationID)
+
         return stoppedSomething
     }
 

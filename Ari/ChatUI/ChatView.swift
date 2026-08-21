@@ -12737,6 +12737,15 @@ struct ChatView: View {
     }
     
     private func handleImageGeneration(_ prompt: String, conversationID: UUID, inputImageDataArray: [Data] = []) async {
+        // Start from a clean preview. A run that was interrupted or cancelled
+        // never emits `.finished`, so its last latent frame would otherwise
+        // stay on screen and the new generation would appear to be showing the
+        // previous one's picture.
+        await MainActor.run {
+            DrawThingsProgressStore.shared.clear(for: conversationID)
+            ImageProgressSync.shared.clear(conversationID: conversationID)
+        }
+
         // CRITICAL: Get the target conversation and use ITS settings, NEVER modify global state
         guard let targetResult = getTargetConversation(conversationID: conversationID) else {
             print("⚠️ Cannot find target conversation for image generation")

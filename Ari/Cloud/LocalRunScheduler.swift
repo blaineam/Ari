@@ -407,6 +407,18 @@ final class DrawThingsProgressStore: ObservableObject {
 
     @Published private(set) var byConversation: [UUID: DrawThingsProgress] = [:]
 
+    /// Drop any retained frame for a conversation.
+    ///
+    /// The store was only ever cleared on a `.finished` event, which an
+    /// interrupted or cancelled run never sends — so the last latent of a dead
+    /// generation stayed on screen indefinitely, and the next run appeared to
+    /// be showing someone else's picture. Call this when a generation starts
+    /// and when one is cancelled.
+    func clear(for conversationID: UUID) {
+        guard byConversation[conversationID] != nil else { return }
+        byConversation.removeValue(forKey: conversationID)
+    }
+
     func update(_ progress: DrawThingsProgress?, for conversationID: UUID) {
         if let progress {
             byConversation[conversationID] = progress
@@ -536,6 +548,13 @@ final class ImageProgressSync: ObservableObject {
         Task.detached(priority: .utility) {
             await ImageProgressSync.write(payload, isPrivate: isPrivate)
         }
+    }
+
+    /// Drop a conversation's retained remote progress — used when a run is
+    /// cancelled, which produces no `isFinished` payload of its own.
+    func clear(conversationID: UUID) {
+        remote.removeValue(forKey: conversationID)
+        finishedAt[conversationID] = Date()
     }
 
     /// Applies a payload pushed from the executing device.
