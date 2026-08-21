@@ -929,7 +929,13 @@ struct ChatView: View {
     @State private var codeSessionFeedbackIsError = false
     #endif
     @ObservedObject private var dispatchRegistry = AriHelpersRegistry.shared
-    @ObservedObject private var dispatchProcessor = DispatchQueueProcessor.shared
+    /// NOT observed on purpose. SwiftUI invalidates a view whenever an
+    /// ObservableObject it observes publishes — even if the body never reads
+    /// it. Observing the dispatch processor here rebuilt the entire chat
+    /// screen on every queue tick, which is what made the message list, the
+    /// ellipsis menu and the MediaStream gallery flash and reset while a queue
+    /// ran. The banner owns that observation now; see DispatchQueueBannerView.
+    private let dispatchProcessor = DispatchQueueProcessor.shared
     @State private var attachedDocumentURLs: [URL] = []
     @State private var attachedDocumentContents: [(name: String, content: String)] = []
     @State private var showingExportFolderPicker = false
@@ -986,9 +992,11 @@ struct ChatView: View {
     @State private var templateRunStartedAt: [UUID: Date] = [:]
     /// Rotation state for single-slot backends, so the UI can show whose turn
     /// it is and how long this conversation has to wait.
-    @ObservedObject private var runScheduler = LocalRunScheduler.shared
+    /// Not observed — see `dispatchProcessor`.
+    private let runScheduler = LocalRunScheduler.shared
     /// Progress reported by whichever device is executing a dispatched prompt.
-    @ObservedObject private var imageProgressSync = ImageProgressSync.shared
+    /// Not observed — see `dispatchProcessor`.
+    private let imageProgressSync = ImageProgressSync.shared
     @State private var downloadedModels: [String] = []
     @State private var isMainMenuOpen = false
     @State private var lastModelRefreshTime = Date()
@@ -5543,182 +5551,14 @@ struct ChatView: View {
 
     @ViewBuilder
     private var dispatchQueueStatusBar: some View {
-        if let conversationID = chatModel.current?.id, !isRemoteCodeSessionBarVisible {
-            let prompts = dispatchProcessor.queueItems.filter { $0.conversationID == conversationID }
-            let active = prompts.filter { $0.status == .queued || $0.status == .assigned || $0.status == .processing }
-            let completed = prompts.filter { $0.status == .completed }
-
-            if !active.isEmpty {
-                // Group by batch for batch progress display
-                let batchIDs = Set(active.compactMap(\.batchID))
-                let isBatch = !batchIDs.isEmpty
-                let processing = prompts.first(where: { $0.status == .processing })
-
-                // Batch progress, scoped to THIS conversation and to one
-                // deterministic batch.
-                //
-                // `batchIDs` is a Set, so `.first` returned an arbitrary
-                // element — every banner evaluating the same underlying
-                // queueItems could land on the same batch, which is why the
-                // completed count appeared shared across conversations while
-                // the total looked right: the total is read from the stored
-                // `batchTotal` field, but the completed count is a COUNT, and a
-                // count over the wrong set is wrong in a way a stored field
-                // never is. Pick the batch of the oldest still-active prompt —
-                // the one this banner is actually reporting on — and count only
-                // within this conversation.
-                let activeBatchID: UUID? = active
-                    .sorted { ($0.batchIndex ?? 0) < ($1.batchIndex ?? 0) }
-                    .compactMap(\.batchID)
-                    .first
-                let batchTotal: Int = {
-                    if isBatch, let activeBatchID {
-                        let batchPrompts = prompts.filter { $0.batchID == activeBatchID }
-                        return batchPrompts.first?.batchTotal ?? batchPrompts.count
-                    }
-                    return active.count + completed.count
-                }()
-                let batchCompleted: Int = {
-                    if isBatch, let activeBatchID {
-                        return prompts.filter {
-                            $0.batchID == activeBatchID
-                                && $0.conversationID == conversationID
-                                && $0.status == .completed
-                        }.count
-                    }
-                    return completed.count
-                }()
-
-                // Check if paused (any active prompt has pauseRequested)
-                let isPaused = active.contains(where: { $0.pauseRequested })
-
-                HStack(spacing: 8) {
-                    if processing != nil {
-                        // Show processing status with spinner
-                        ProgressView()
-                            .scaleEffect(0.7)
-                        #if os(iOS)
-                            .progressViewStyle(CircularProgressViewStyle(tint: .purple))
-                        #endif
-                    } else if isPaused {
-                        Image(systemName: "pause.circle.fill")
-                            .foregroundColor(.purple)
-                            .font(.caption)
-                    } else {
-                        Image(systemName: "antenna.radiowaves.left.and.right")
-                            .foregroundColor(.purple)
-                            .font(.caption)
-                    }
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        if isBatch {
-                            Text("Remote: \(batchCompleted)/\(batchTotal)")
-                                .font(.caption)
-                                .fontWeight(.medium)
-                                .foregroundColor(.primary)
-                        } else if processing != nil {
-                            Text("Remote: processing...")
-                                .font(.caption)
-                                .fontWeight(.medium)
-                                .foregroundColor(.primary)
-                        } else {
-                            Text("\(active.count) prompt\(active.count == 1 ? "" : "s") queued")
-                                .font(.caption)
-                                .foregroundColor(.primary)
-                        }
-
-                        // The preview itself renders in the message bubble; the
-                        // bar only carries the one-line status.
-                        if let remote = imageProgressSync.remote[conversationID] {
-                            Text(remoteProgressLabel(remote))
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                                .monospacedDigit()
-                        }
-
-                        HStack(spacing: 4) {
-                            if let proc = processing, let deviceID = proc.assignedDeviceID {
-                                let deviceName = deviceID == DeviceIdentification.deviceID
-                                    ? DeviceIdentification.deviceName
-                                    : (dispatchRegistry.registeredDevices.first(where: { $0.id == deviceID })?.name ?? deviceID)
-                                Text("on \(deviceName)")
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                            }
-
-                            // Whole-queue ETA: the running generation's own
-                            // estimate plus the average of finished runs for
-                            // everything still waiting.
-                            //
-                            // The per-second tick lives in a TimelineView so it
-                            // only invalidates this label. Driving it from view
-                            // state re-rendered the whole chat once a second,
-                            // which slammed shut any menu the user had open.
-                            if !isPaused, processing != nil || batchTotal > 1 {
-                                TimelineView(.periodic(from: .now, by: 1)) { context in
-                                    if let eta = QueuedPrompt.QueueETA.estimate(
-                                        prompts: prompts,
-                                        liveRemaining: DrawThingsProgressStore.shared.progress(for: conversationID)?.estimatedTimeRemaining,
-                                        now: context.date
-                                    ) {
-                                        Text("~\(QueuedPrompt.QueueETA.format(eta)) left")
-                                            .font(.caption2)
-                                            .foregroundColor(.secondary)
-                                            .monospacedDigit()
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer()
-
-                    // Pause/Resume button
-                    Button(action: {
-                        let newPause = !isPaused
-                        // Pause/resume ALL prompts in this conversation (including batch siblings)
-                        let allConvPrompts = dispatchProcessor.queueItems.filter {
-                            $0.conversationID == conversationID &&
-                            ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
-                        }
-                        // One queue write for the whole batch, not one per prompt.
-                        dispatchProcessor.togglePause(allConvPrompts.map(\.id), pause: newPause)
-                    }) {
-                        Image(systemName: isPaused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 14))
-                    }
-                    .buttonStyle(.plain)
-
-                    // Cancel/Stop button — cancels ALL prompts for this conversation
-                    Button(action: {
-                        let allConvPrompts = dispatchProcessor.queueItems.filter {
-                            $0.conversationID == conversationID &&
-                            ($0.status == .queued || $0.status == .assigned || $0.status == .processing)
-                        }
-                        dispatchProcessor.cancelPrompts(allConvPrompts.map(\.id))
-                    }) {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 14))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.purple.opacity(0.1))
-                .cornerRadius(8)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 4)
-                // Poll for progress from whichever device is executing.
-                .onAppear { refreshImageProgressWatch() }
-                .onChange(of: dispatchProcessor.queueItems.count) { _, _ in
-                    refreshImageProgressWatch()
-                }
-                .onDisappear { ImageProgressSync.shared.watch([]) }
-            }
-        }
+        // Isolated so queue activity redraws only the banner — see
+        // DispatchQueueBannerView. ChatView must NOT observe the dispatch
+        // processor, or every tick rebuilds the whole chat screen.
+        DispatchQueueBannerView(
+            conversationID: chatModel.current?.id,
+            isRemoteCodeSessionBarVisible: isRemoteCodeSessionBarVisible
+        )
     }
-
     // MARK: - Input Section
     private var inputSection: some View {
         VStack(spacing: 0) {
@@ -14325,18 +14165,6 @@ struct ChatView: View {
         availableDrawThingsModels.first { $0.file == selectedDrawThingsModel }?.isVideo ?? false
     }
 
-    /// "Generating 6/20 · 34s left", from whatever the executing device last
-    /// reported.
-    private func remoteProgressLabel(_ payload: ImageProgressPayload) -> String {
-        var text = DrawThingsStage(rawValue: payload.stage)?.label ?? payload.stage.capitalized
-        if payload.totalSteps > 0, payload.step > 0 {
-            text += " \(min(payload.step, payload.totalSteps))/\(payload.totalSteps)"
-        }
-        if let eta = payload.estimatedTimeRemaining, eta > 0.5 {
-            text += " · \(DrawThingsProgress.format(eta)) left"
-        }
-        return text
-    }
 
     /// Conversations whose prompts are being executed on another device, so we
     /// poll for their progress rather than showing a bare queue position.
