@@ -38,7 +38,48 @@ public final class TempFileManager {
     private let maxTempFileAge: TimeInterval = 3600
 
     private let fileManager = FileManager.default
-    private let tempDirectory = FileManager.default.temporaryDirectory
+
+    /// A temp directory this process can actually WRITE to.
+    ///
+    /// `FileManager.temporaryDirectory` is normally right, but it is not
+    /// guaranteed writable — observed in the field as
+    /// "You don't have permission to save the file … in the folder tmp" when
+    /// generating a Draw Things image, which surfaced to the user as a bare
+    /// "Failed to generate image." Resolving it once at init and never checking
+    /// meant one unwritable directory broke every temp-file feature for the
+    /// whole session, with an error that named none of that.
+    ///
+    /// Probe, and fall back to the app's own Caches directory, which is always
+    /// writable inside the container.
+    private lazy var tempDirectory: URL = {
+        let candidates: [URL] = [
+            FileManager.default.temporaryDirectory,
+            (try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
+                                          appropriateFor: nil, create: true))?
+                .appendingPathComponent("AriTemp", isDirectory: true),
+            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("AriTemp", isDirectory: true),
+        ].compactMap { $0 }
+
+        for candidate in candidates where isWritable(candidate) {
+            return candidate
+        }
+        // Nothing probed clean; return the system temp dir so behaviour is no
+        // worse than before, and the write error still names a real path.
+        return FileManager.default.temporaryDirectory
+    }()
+
+    private func isWritable(_ directory: URL) -> Bool {
+        if !fileManager.fileExists(atPath: directory.path) {
+            guard (try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else {
+                return false
+            }
+        }
+        let probe = directory.appendingPathComponent(".ari-write-probe-\(UUID().uuidString)")
+        guard (try? Data().write(to: probe)) != nil else { return false }
+        try? fileManager.removeItem(at: probe)
+        return true
+    }
 
     private init() {}
 

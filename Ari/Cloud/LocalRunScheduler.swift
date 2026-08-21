@@ -465,6 +465,9 @@ final class ImageProgressSync: ObservableObject {
     @Published private(set) var remote: [UUID: ImageProgressPayload] = [:]
 
     private var lastWrite: [UUID: Date] = [:]
+    /// When each conversation's last generation finished, so a straggler frame
+    /// from it cannot repopulate the preview after the fact.
+    private var finishedAt: [UUID: Date] = [:]
     private var pollTimer: Timer?
     private var watched: Set<UUID> = []
 
@@ -543,9 +546,30 @@ final class ImageProgressSync: ObservableObject {
         }
         log.notice("SIGNAL conv=\(payload.conversationID.uuidString.prefix(8), privacy: .public) stage=\(payload.stage, privacy: .public) step=\(payload.step, privacy: .public)/\(payload.totalSteps, privacy: .public) finished=\(payload.isFinished, privacy: .public)")
 
+        // Reject anything older than what we already show.
+        //
+        // The same payload legitimately arrives more than once — LAN, CloudKit
+        // and the iCloud Drive poller all carry it — and they do not arrive in
+        // order. Without this, an older frame overwrote a newer one and the
+        // preview flipped back and forth between a previous run's last image
+        // and the current run's progress. The transport notes call for
+        // idempotent receivers; this one wasn't, and it only started showing
+        // once the LAN path actually connected and delivery genuinely doubled.
+        if let existing = remote[payload.conversationID],
+           payload.updatedAt < existing.updatedAt {
+            return
+        }
+
         if payload.isFinished {
             remote.removeValue(forKey: payload.conversationID)
+            // Remember when this conversation finished so a late in-flight
+            // frame from the run that just ended can't resurrect a preview.
+            finishedAt[payload.conversationID] = payload.updatedAt
         } else {
+            if let finished = finishedAt[payload.conversationID],
+               payload.updatedAt <= finished {
+                return
+            }
             remote[payload.conversationID] = payload
         }
     }

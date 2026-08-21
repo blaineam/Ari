@@ -70,6 +70,7 @@ final class LANPeerTransport {
     private let log = Logger(subsystem: "com.blaineam.Ari", category: "lan-transport")
     private let queue = DispatchQueue(label: "com.ari.lan-transport")
 
+    private var lastBroadcastHadPeers: Bool?
     private var listener: NWListener?
     private var browser: NWBrowser?
     /// Established outbound + inbound connections, keyed by an opaque local id.
@@ -94,12 +95,14 @@ final class LANPeerTransport {
             guard UserDefaults.standard.object(forKey: Self.enabledDefaultsKey) == nil
                     || UserDefaults.standard.bool(forKey: Self.enabledDefaultsKey) else {
                 log.notice("DISABLED by user preference")
+                DispatchDiagnosticLog.log("LAN NOT started: disabled by user preference")
                 return
             }
             guard let key = Self.loadOrCreatePSK() else {
                 // No iCloud Keychain access (locked device, no account). The
                 // cloud paths still work; try again on the next launch.
                 log.notice("NO-PSK — LAN transport not started, using CloudKit only")
+                DispatchDiagnosticLog.log("LAN NOT started: no pre-shared key (iCloud Keychain unavailable) — CloudKit only")
                 return
             }
             psk = key
@@ -142,6 +145,7 @@ final class LANPeerTransport {
             startListener()
             startBrowser()
             log.notice("STARTED device=\(DeviceIdentification.deviceID, privacy: .public)")
+            DispatchDiagnosticLog.log("LAN started, device=\(DeviceIdentification.deviceID)")
         }
     }
 
@@ -191,6 +195,16 @@ final class LANPeerTransport {
                 })
             }
             log.debug("BROADCAST type=\(type, privacy: .public) peers=\(self.connections.count, privacy: .public) bytes=\(frame.count, privacy: .public)")
+            // The failure mode that looks like "LAN is on but nothing is fast":
+            // started, listening, connected to nobody, so every payload quietly
+            // falls back to the cloud. Say so, once per transition.
+            let hasPeers = self.connections.count > 0
+            if hasPeers != self.lastBroadcastHadPeers {
+                self.lastBroadcastHadPeers = hasPeers
+                DispatchDiagnosticLog.log(hasPeers
+                    ? "LAN broadcasting to \(self.connections.count) peer(s)"
+                    : "LAN has NO peers — every message is going over CloudKit instead")
+            }
         }
     }
 
@@ -213,6 +227,7 @@ final class LANPeerTransport {
                     self?.log.error("LISTENER-FAILED: \(error.localizedDescription, privacy: .public)")
                 case .ready:
                     self?.log.notice("LISTENER-READY")
+                    DispatchDiagnosticLog.log("LAN listener ready")
                 default:
                     break
                 }
@@ -234,11 +249,13 @@ final class LANPeerTransport {
             using: parameters
         )
         browser.browseResultsChangedHandler = { [weak self] results, _ in
+            DispatchDiagnosticLog.log("LAN browser sees \(results.count) peer service(s)")
             self?.handleBrowse(results)
         }
         browser.stateUpdateHandler = { [weak self] state in
             if case .failed(let error) = state {
                 self?.log.error("BROWSER-FAILED: \(error.localizedDescription, privacy: .public)")
+                DispatchDiagnosticLog.log("LAN browser FAILED: \(error.localizedDescription) — Local Network permission?")
             }
         }
         browser.start(queue: queue)
@@ -279,10 +296,12 @@ final class LANPeerTransport {
             switch state {
             case .ready:
                 self.log.notice("PEER-READY outbound=\(outbound, privacy: .public) name=\(peerName ?? "inbound", privacy: .public)")
+                DispatchDiagnosticLog.log("LAN peer CONNECTED (\(outbound ? "outbound" : "inbound")) \(peerName ?? "-") — peers now \(self.connections.count)")
                 self.connections[id] = connection
                 self.receiveFrame(on: connection, id: id)
             case .failed(let error):
                 self.log.error("PEER-FAILED: \(error.localizedDescription, privacy: .public)")
+                DispatchDiagnosticLog.log("LAN peer FAILED: \(error.localizedDescription)")
                 self.drop(id, peerName: peerName)
             case .cancelled:
                 self.drop(id, peerName: peerName)
