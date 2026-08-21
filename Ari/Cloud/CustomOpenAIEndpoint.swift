@@ -115,11 +115,34 @@ enum CustomEndpointSettings {
 
     /// Optional bearer token. LM Studio ignores it; vLLM, LiteLLM and hosted
     /// gateways usually require one.
+    ///
+    /// **Cached deliberately.** A Keychain read is a synchronous XPC round-trip
+    /// to securityd, and this is read from timer-driven paths — the 10s device
+    /// heartbeat and the 60s model refresh, both of which run on the main
+    /// actor. Reading through to the Keychain on every tick is the same
+    /// main-thread stall that has beachballed this app before. Written rarely
+    /// (only from the settings pane), so cache it and invalidate on write.
     static var apiKey: String? {
+        keyCacheLock.lock()
+        defer { keyCacheLock.unlock() }
+        if let cached = cachedAPIKey { return cached }
         let value = KeychainManager.shared.getString(forKey: KeychainManager.openAICompatibleAPIKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return (value?.isEmpty == false) ? value : nil
+        let resolved = (value?.isEmpty == false) ? value : nil
+        cachedAPIKey = .some(resolved)
+        return resolved
     }
+
+    /// Drop the cached token. Call after writing the key in settings.
+    static func invalidateAPIKeyCache() {
+        keyCacheLock.lock()
+        cachedAPIKey = nil
+        keyCacheLock.unlock()
+    }
+
+    /// `.none` = not yet read; `.some(nil)` = read, and there is no key.
+    private nonisolated(unsafe) static var cachedAPIKey: String??
+    private static let keyCacheLock = NSLock()
 
     /// Whether to advertise native `tools` to this endpoint. On by default —
     /// LM Studio and vLLM support it — with an off switch for servers that
@@ -607,5 +630,195 @@ extension CloudModelClient {
             ])
         }
         return blocks
+    }
+}
+
+// MARK: - Multiple endpoints
+
+/// One configured OpenAI-compatible server. Ari supports several at once —
+/// LM Studio on the Mac, a vLLM box, a hosted gateway — so each carries its own
+/// URL, credentials, tool policy and model list.
+struct CustomEndpoint: Codable, Identifiable, Equatable {
+    let id: String
+    var label: String
+    var baseURL: String
+    var nativeTools: Bool
+    var cachedModels: [String]
+
+    init(id: String = UUID().uuidString, label: String = "", baseURL: String = "",
+         nativeTools: Bool = true, cachedModels: [String] = []) {
+        self.id = id
+        self.label = label
+        self.baseURL = baseURL
+        self.nativeTools = nativeTools
+        self.cachedModels = cachedModels
+    }
+
+    /// Keychain account for this endpoint's optional bearer token.
+    var keychainKey: String { "ari-openai-compatible-api-key-\(id)" }
+
+    /// Name for pickers: the user's label, else the host, else a placeholder.
+    var displayName: String {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        if let host = OpenAICompatibleURL.apiRoot(from: baseURL)?.host { return host }
+        return "Custom Endpoint"
+    }
+
+    var isConfigured: Bool {
+        !baseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Fortress Mode gate, per endpoint.
+    var isPrivate: Bool { isConfigured && OpenAICompatibleURL.isPrivate(baseURL) }
+}
+
+/// The set of configured endpoints, and the encoding that lets one
+/// `ModelProvider` case address all of them.
+///
+/// A selected model is stored as `"<endpointID>::<model>"`. `ModelCatalog`
+/// already splits its entity ids on the FIRST `"::"`, so a catalog id of
+/// `"OpenAI-Compatible::<endpointID>::<model>"` round-trips without changing
+/// that parser. A bare model id with no separator is treated as belonging to
+/// the first endpoint, which is what every selection saved by 5.12.0 looks like.
+enum CustomEndpointRegistry {
+    static let endpointsKey = "OpenAICompatible_Endpoints"
+    static let separator = "::"
+
+    private static let lock = NSLock()
+
+    static var endpoints: [CustomEndpoint] {
+        get {
+            lock.lock(); defer { lock.unlock() }
+            guard let data = UserDefaults.standard.data(forKey: endpointsKey),
+                  let decoded = try? JSONDecoder().decode([CustomEndpoint].self, from: data) else {
+                return []
+            }
+            return decoded
+        }
+        set {
+            lock.lock(); defer { lock.unlock() }
+            if let data = try? JSONEncoder().encode(newValue) {
+                UserDefaults.standard.set(data, forKey: endpointsKey)
+            }
+        }
+    }
+
+    static func endpoint(withID id: String) -> CustomEndpoint? {
+        endpoints.first { $0.id == id }
+    }
+
+    static func upsert(_ endpoint: CustomEndpoint) {
+        var all = endpoints
+        if let index = all.firstIndex(where: { $0.id == endpoint.id }) {
+            all[index] = endpoint
+        } else {
+            all.append(endpoint)
+        }
+        endpoints = all
+    }
+
+    static func remove(id: String) {
+        endpoints = endpoints.filter { $0.id != id }
+        KeychainManager.shared.delete(forKey: "ari-openai-compatible-api-key-\(id)")
+        invalidateAPIKeyCache(for: id)
+        // Drop the selection if it pointed at the endpoint that just went away.
+        if resolve(CustomEndpointSettings.selectedModel)?.endpoint.id == id {
+            CustomEndpointSettings.selectedModel = ""
+        }
+    }
+
+    /// Compose the stored id for a model on a given endpoint.
+    static func composedID(endpointID: String, model: String) -> String {
+        "\(endpointID)\(separator)\(model)"
+    }
+
+    /// Split a stored selection back into the endpoint that serves it and the
+    /// model name to send. Returns nil when nothing is configured.
+    static func resolve(_ storedID: String) -> (endpoint: CustomEndpoint, model: String)? {
+        let all = endpoints
+        guard !all.isEmpty else { return nil }
+        if let range = storedID.range(of: separator) {
+            let id = String(storedID[..<range.lowerBound])
+            let model = String(storedID[range.upperBound...])
+            if let match = all.first(where: { $0.id == id }), !model.isEmpty {
+                return (match, model)
+            }
+        }
+        // No separator (or an endpoint that no longer exists): a 5.12.0-era
+        // selection. Attribute it to the first endpoint rather than losing it.
+        guard !storedID.isEmpty, let first = all.first else { return nil }
+        return (first, storedID)
+    }
+
+    /// Every model across every configured endpoint, as stored ids.
+    static func allComposedModelIDs() -> [String] {
+        endpoints.flatMap { endpoint in
+            endpoint.cachedModels.map { composedID(endpointID: endpoint.id, model: $0) }
+        }
+    }
+
+    // MARK: Per-endpoint API keys
+
+    static func apiKey(for endpoint: CustomEndpoint) -> String? {
+        keyCacheLock.lock(); defer { keyCacheLock.unlock() }
+        if let cached = keyCache[endpoint.id] { return cached }
+        let value = KeychainManager.shared.getString(forKey: endpoint.keychainKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved = (value?.isEmpty == false) ? value : nil
+        // updateValue, not subscript assignment: storing a nil through the
+        // subscript would REMOVE the entry and defeat the cache for endpoints
+        // that legitimately have no key.
+        keyCache.updateValue(resolved, forKey: endpoint.id)
+        return resolved
+    }
+
+    static func setAPIKey(_ key: String, for endpoint: CustomEndpoint) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            KeychainManager.shared.delete(forKey: endpoint.keychainKey)
+        } else {
+            KeychainManager.shared.setString(trimmed, forKey: endpoint.keychainKey)
+        }
+        invalidateAPIKeyCache(for: endpoint.id)
+    }
+
+    static func invalidateAPIKeyCache(for id: String) {
+        keyCacheLock.lock(); keyCache.removeValue(forKey: id); keyCacheLock.unlock()
+    }
+
+    /// Cached for the same reason the single-endpoint accessor is: this is read
+    /// from the 10s heartbeat and the 60s model refresh, and a Keychain read is
+    /// a synchronous XPC round-trip.
+    private nonisolated(unsafe) static var keyCache: [String: String?] = [:]
+    private static let keyCacheLock = NSLock()
+
+    // MARK: Migration
+
+    /// Fold a 5.12.0 single-endpoint configuration into the array, once.
+    static func migrateSingleEndpointIfNeeded() {
+        guard endpoints.isEmpty else { return }
+        let legacyURL = UserDefaults.standard.string(forKey: CustomEndpointSettings.baseURLKey) ?? ""
+        guard !legacyURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+
+        let migrated = CustomEndpoint(
+            label: UserDefaults.standard.string(forKey: CustomEndpointSettings.labelKey) ?? "",
+            baseURL: legacyURL,
+            nativeTools: UserDefaults.standard.object(forKey: CustomEndpointSettings.nativeToolsKey) as? Bool ?? true,
+            cachedModels: UserDefaults.standard.stringArray(forKey: CustomEndpointSettings.cachedModelsKey) ?? []
+        )
+        // Carry the old single Keychain item over to the per-endpoint account.
+        if let legacyKey = KeychainManager.shared.getString(forKey: KeychainManager.openAICompatibleAPIKey),
+           !legacyKey.isEmpty {
+            KeychainManager.shared.setString(legacyKey, forKey: migrated.keychainKey)
+        }
+        endpoints = [migrated]
+
+        // Re-point an existing selection at the migrated endpoint.
+        let selected = CustomEndpointSettings.selectedModel
+        if !selected.isEmpty, !selected.contains(separator) {
+            CustomEndpointSettings.selectedModel = composedID(endpointID: migrated.id, model: selected)
+        }
+        print("🔀 [Endpoints] migrated single custom endpoint → registry (\(migrated.displayName))")
     }
 }

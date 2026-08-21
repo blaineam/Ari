@@ -194,11 +194,19 @@ class AriHelpersRegistry: ObservableObject {
         // phone can dispatch to the Mac's LM Studio without knowing its URL.
         var customEndpointModels: [String]? = nil
         if CustomEndpointSettings.isConfigured {
-            let client = CloudModelClient()
-            let models = await client.fetchOpenAICompatibleModels(
-                baseURL: CustomEndpointSettings.baseURL,
-                apiKey: CustomEndpointSettings.apiKey
-            )
+            // Off the main actor on purpose. This runs on the 10s heartbeat
+            // timer and reaches BOTH the Keychain (a synchronous XPC hop to
+            // securityd) and the network (up to a 20s timeout when the server
+            // is down). Neither belongs on the actor that also drives the
+            // dispatch-queue timer and the UI. Same reasoning as
+            // `loadAllDevices` being nonisolated above.
+            let baseURL = CustomEndpointSettings.baseURL
+            let models = await Task.detached(priority: .utility) {
+                await CloudModelClient().fetchOpenAICompatibleModels(
+                    baseURL: baseURL,
+                    apiKey: CustomEndpointSettings.apiKey
+                )
+            }.value
             if !models.isEmpty {
                 customEndpointModels = models
                 CustomEndpointSettings.cachedModels = models

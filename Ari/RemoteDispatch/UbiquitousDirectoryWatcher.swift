@@ -24,7 +24,7 @@ final class UbiquitousDirectoryWatcher {
     /// Coalesced — a burst of file changes produces one call.
     var onChange: (() -> Void)?
 
-    private let directory: URL
+    let directory: URL
     private let filePattern: String
     private var query: NSMetadataQuery?
     private var observers: [NSObjectProtocol] = []

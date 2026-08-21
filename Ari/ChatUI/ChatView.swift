@@ -14005,11 +14005,15 @@ struct ChatView: View {
             return
         }
 
-        let client = CloudModelClient()
-        let models = await client.fetchOpenAICompatibleModels(
-            baseURL: CustomEndpointSettings.baseURL,
-            apiKey: CustomEndpointSettings.apiKey
-        )
+        // Off the main actor: this is on a 60s refresh timer and touches the
+        // Keychain (synchronous XPC) plus the network.
+        let baseURL = CustomEndpointSettings.baseURL
+        let models = await Task.detached(priority: .utility) {
+            await CloudModelClient().fetchOpenAICompatibleModels(
+                baseURL: baseURL,
+                apiKey: CustomEndpointSettings.apiKey
+            )
+        }.value
 
         await MainActor.run {
             if availableCustomEndpointModels != models {

@@ -1271,6 +1271,7 @@ struct APISettingsViewiOS: View {
         }
         .onChange(of: customEndpointKey) { _, newValue in
             saveToKeychain(KeychainManager.openAICompatibleAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            CustomEndpointSettings.invalidateAPIKeyCache()
             customEndpointCheckSucceeded = false
             customEndpointCheckError = nil
         }
@@ -1618,6 +1619,7 @@ struct APISettingsViewMacOS: View {
         }
         .onChange(of: customEndpointKey) { _, newValue in
             saveToKeychain(KeychainManager.openAICompatibleAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
+            CustomEndpointSettings.invalidateAPIKeyCache()
             customEndpointCheckSucceeded = false
             customEndpointCheckError = nil
         }

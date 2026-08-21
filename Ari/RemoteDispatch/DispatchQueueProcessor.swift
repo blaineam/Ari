@@ -34,6 +34,9 @@ class DispatchQueueProcessor: ObservableObject {
     private var handledCompletionKeys: Set<String> = []
 
     private var checkTimer: Timer?
+    private var pruneTimer: Timer?
+    private var iCloudResolvedObserver: NSObjectProtocol?
+    private var lastLoggedQueueSignature: String?
     /// Legacy single-file store, migrated away from on first run. See
     /// `migrateFromSharedQueueFile()`.
     private let legacyQueueFilename = "DispatchQueue.json"
@@ -57,6 +60,17 @@ class DispatchQueueProcessor: ObservableObject {
 
         Task { await migrateFromSharedQueueFile() }
 
+        // Prune terminal prompts. Nothing called `cleanup()` before, so this
+        // directory grew without bound — one device reached 1009 files, and
+        // because every poll enumerates it through FileProvider (a SYNCHRONOUS
+        // XPC round-trip per file for the ubiquitous-download status), each
+        // 3-second tick took far longer than 3 seconds. Remote dispatch stopped
+        // dead with a queue full of prompts that were never even claimed.
+        Task { await pruneTerminalPrompts() }
+        pruneTimer = Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.pruneTerminalPrompts() }
+        }
+
         // Check for work every 3 seconds (CloudKit push accelerates when available)
         checkTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -68,21 +82,52 @@ class DispatchQueueProcessor: ObservableObject {
         // changes. Enumerating the directory on a timer — what this used to rely
         // on exclusively — never asks the sync daemon for anything, so a peer's
         // write could sit unnoticed for as long as iCloud felt like taking.
-        if let directory = queueDirectory() {
-            let watcher = UbiquitousDirectoryWatcher(directory: directory, filePattern: "*.json")
-            watcher.onChange = { [weak self] in
-                Task { @MainActor in await self?.checkForWork() }
+        attachDirectoryWatcher()
+
+        // `startMonitoring()` runs from ChatView's onAppear, which happens
+        // BEFORE the iCloud container URL resolves — the log shows several
+        // "iCloud URL not yet resolved, using local storage temporarily" lines
+        // ahead of "container URL resolved". The watcher therefore attached to
+        // the temporary LOCAL directory and never saw a single peer write for
+        // the rest of the session. Re-attach once the real container appears.
+        iCloudResolvedObserver = NotificationCenter.default.addObserver(
+            forName: iCloudManager.iCloudURLResolvedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.attachDirectoryWatcher()
+                await self?.checkForWork()
             }
-            watcher.start()
-            directoryWatcher = watcher
         }
 
-        print("🔄 DispatchQueueProcessor started monitoring")
+        DispatchDiagnosticLog.log("processor started (device \(DeviceIdentification.deviceID))")
+    }
+
+    /// (Re)point the ubiquitous watcher at the current queue directory.
+    /// Safe to call repeatedly — the previous watcher is torn down first.
+    private func attachDirectoryWatcher() {
+        guard let directory = queueDirectory() else { return }
+        if let existing = directoryWatcher, existing.directory == directory { return }
+        directoryWatcher?.stop()
+        let watcher = UbiquitousDirectoryWatcher(directory: directory, filePattern: "*.json")
+        watcher.onChange = { [weak self] in
+            Task { @MainActor in await self?.checkForWork() }
+        }
+        watcher.start()
+        directoryWatcher = watcher
+        DispatchDiagnosticLog.log("watching \(directory.path)")
     }
 
     func stopMonitoring() {
         checkTimer?.invalidate()
         checkTimer = nil
+        pruneTimer?.invalidate()
+        pruneTimer = nil
+        if let observer = iCloudResolvedObserver {
+            NotificationCenter.default.removeObserver(observer)
+            iCloudResolvedObserver = nil
+        }
         directoryWatcher?.stop()
         directoryWatcher = nil
         isRunning = false
@@ -226,7 +271,15 @@ class DispatchQueueProcessor: ObservableObject {
             return nil
         }
 
+        // MUST match the encoder, which writes `.iso8601`. This used to be a
+        // bare `JSONDecoder()`, whose default date strategy expects a NUMERIC
+        // timestamp — so every prompt file failed to decode, each was silently
+        // `continue`d, and this returned an EMPTY array instead of an error.
+        // `loadQueueOffMain` is the only path `checkForWork` uses, so the device
+        // saw an empty queue on every tick and never claimed anything. Remote
+        // dispatch looked completely dead with no error logged anywhere.
         let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
         var prompts: [QueuedPrompt] = []
         for file in files where file.pathExtension == "json" {
             Self.ensureDownloadedNonisolated(file)
@@ -427,23 +480,40 @@ class DispatchQueueProcessor: ObservableObject {
     nonisolated private func decryptIfNeeded(_ prompt: QueuedPrompt) -> QueuedPrompt {
         guard prompt.isEncrypted else { return prompt }
         var decrypted = prompt
-        // Decrypt prompt text
-        if let data = Data(base64Encoded: prompt.prompt),
-           let plaintext = try? EncryptionManager.shared.decryptToString(data) {
-            decrypted.prompt = plaintext
+
+        // The prompt text is the one field that MUST decrypt. This used to
+        // assign only on success but clear `isEncrypted` unconditionally, so a
+        // failed decrypt left base64 ciphertext in the field and marked it
+        // plaintext — the ciphertext then went to the model as the prompt, got
+        // rendered in the conversation, and produced a garbage image. A key
+        // mismatch between devices has to surface as a failure, not as output.
+        guard let data = Data(base64Encoded: prompt.prompt),
+              let plaintext = try? EncryptionManager.shared.decryptToString(data) else {
+            print("🔐 [Queue] Could not decrypt prompt \(prompt.id) — leaving it encrypted for a device that holds the key")
+            return prompt   // stays isEncrypted = true; callers must not run it
         }
-        // Decrypt result text if present
-        if let result = prompt.result,
-           let data = Data(base64Encoded: result),
-           let plaintext = try? EncryptionManager.shared.decryptToString(data) {
-            decrypted.result = plaintext
+        decrypted.prompt = plaintext
+
+        // Result and error are best-effort: a prompt that decrypts but whose
+        // result doesn't is still a usable record, and blanking is safer than
+        // showing ciphertext.
+        if let result = prompt.result {
+            if let data = Data(base64Encoded: result),
+               let text = try? EncryptionManager.shared.decryptToString(data) {
+                decrypted.result = text
+            } else {
+                decrypted.result = nil
+            }
         }
-        // Decrypt error text if present
-        if let error = prompt.error,
-           let data = Data(base64Encoded: error),
-           let plaintext = try? EncryptionManager.shared.decryptToString(data) {
-            decrypted.error = plaintext
+        if let error = prompt.error {
+            if let data = Data(base64Encoded: error),
+               let text = try? EncryptionManager.shared.decryptToString(data) {
+                decrypted.error = text
+            } else {
+                decrypted.error = nil
+            }
         }
+
         decrypted.isEncrypted = false
         return decrypted
     }
@@ -516,6 +586,32 @@ class DispatchQueueProcessor: ObservableObject {
         getPrompts(for: conversationID).filter {
             $0.status == .queued || $0.status == .assigned || $0.status == .processing
         }.count
+    }
+
+    /// How long a finished prompt stays in the shared queue directory. Long
+    /// enough for the sending device to notice the result, short enough that
+    /// the directory stays small — see `pruneTerminalPrompts`.
+    static let terminalPromptRetention: TimeInterval = 3600
+
+    /// Drop finished prompts from the shared directory.
+    ///
+    /// Reads OFF the main actor: the enumeration goes through FileProvider and
+    /// is exactly what wedged the queue when the directory grew large, so the
+    /// thing that fixes the backlog must not itself run on the actor that
+    /// drives the UI and the work timer.
+    func pruneTerminalPrompts() async {
+        guard let queue = await loadQueueOffMain() else { return }
+        let cutoff = Date().addingTimeInterval(-Self.terminalPromptRetention)
+        let kept = queue.filter { prompt in
+            let isTerminal = prompt.status == .completed
+                || prompt.status == .cancelled
+                || prompt.status == .failed
+            guard isTerminal else { return true }
+            return (prompt.completedAt ?? prompt.createdAt) >= cutoff
+        }
+        guard kept.count != queue.count else { return }
+        DispatchDiagnosticLog.log("prune: \(queue.count - kept.count) finished removed, \(kept.count) remain")
+        saveQueue(kept)
     }
 
     /// Clean up completed/cancelled prompts older than 1 hour
@@ -663,7 +759,10 @@ class DispatchQueueProcessor: ObservableObject {
             onRemotePromptProcessing?()
         }
 
-        guard !isProcessing else { return }
+        guard !isProcessing else {
+            DispatchDiagnosticLog.log("busy: already processing \(currentPrompt?.id.uuidString ?? "?") — \(queue.filter { $0.status == .queued }.count) queued waiting")
+            return
+        }
         await pickAndProcessNext(from: queue, currentDeviceID: currentDeviceID)
     }
 
@@ -673,13 +772,24 @@ class DispatchQueueProcessor: ObservableObject {
         // this runs on a 3-second timer and a single un-materialized iCloud file
         // is enough to park the main thread past the 10s scene-update watchdog.
         guard let queue = await loadQueueOffMain() else {
-            // File read failed (iCloud sync in progress) — keep last-known queueItems
+            DispatchDiagnosticLog.log("checkForWork: queue read returned nil (iCloud unreadable) — keeping last known")
             return
         }
         // Only update @Published if values actually changed to avoid unnecessary SwiftUI re-renders
         // (which would dismiss any open Menu/popover)
         if queue != queueItems {
             queueItems = queue
+        }
+
+        // Log only when the shape changes, so a 3-second timer can't spam the
+        // file — but a stalled queue still leaves a record of what it saw.
+        let mineQueued = queue.filter {
+            $0.status == .queued && ($0.targetDeviceID == nil || $0.targetDeviceID == DeviceIdentification.deviceID)
+        }.count
+        let signature = "\(queue.count)/\(mineQueued)"
+        if signature != lastLoggedQueueSignature {
+            lastLoggedQueueSignature = signature
+            DispatchDiagnosticLog.log("checkForWork: loaded \(queue.count) prompts, \(mineQueued) queued for this device")
         }
 
         await processWorkFromQueue(queue)
@@ -708,13 +818,36 @@ class DispatchQueueProcessor: ObservableObject {
             })
             .first
         else {
+            let mine = queue.filter {
+                $0.status == .queued && ($0.targetDeviceID == nil || $0.targetDeviceID == currentDeviceID)
+            }
+            if !mine.isEmpty {
+                let cancelled = mine.filter { $0.cancelRequested }.count
+                let paused = mine.filter { $0.pauseRequested }.count
+                DispatchDiagnosticLog.log("pick: \(mine.count) queued for this device but none eligible (cancelRequested=\(cancelled), pauseRequested=\(paused), rest blocked by batch state)")
+            }
             return
         }
 
+        DispatchDiagnosticLog.log("pick: claiming \(prompt.id) index=\(prompt.batchIndex ?? -1) encrypted=\(prompt.isEncrypted)")
         await processPrompt(prompt)
     }
 
     private func processPrompt(_ prompt: QueuedPrompt) async {
+        // Still encrypted means `decryptIfNeeded` could not open it — this
+        // device does not hold the key the sender used. Running it would feed
+        // base64 ciphertext to the model; leaving it queued would stall the
+        // whole queue silently. Fail it with a reason the user can act on.
+        if prompt.isEncrypted {
+            var failed = prompt
+            failed.status = .failed
+            failed.completedAt = Date()
+            failed.error = "This Mac couldn't decrypt the prompt. Its private-conversation passphrase differs from the sending device's — open Settings → Passphrase on both and make sure they match."
+            updatePrompt(failed)
+            DispatchDiagnosticLog.log("FAILED \(prompt.id): could not decrypt — passphrase differs from sender")
+            return
+        }
+
         // Verify the prompt comes from an authorized (registered) device
         guard isAuthorizedDevice(prompt.sourceDeviceID) else {
             var rejected = prompt
