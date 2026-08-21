@@ -2501,6 +2501,15 @@ if let contents = contents {
         var newConversation = Conversation()
         newConversation.isPrivate = true
         privateConversations.insert(newConversation, at: 0)
+
+        // Creating one requires authenticating first, so the section must be
+        // unlocked to show it. Without this the new conversation was created
+        // correctly but could not be displayed — the private view renders a
+        // "Locked" placeholder while the section is locked — so the user was
+        // left looking at a regular conversation and it appeared that the
+        // button had simply made a plain one.
+        isPrivateSectionUnlocked = true
+
         current = newConversation
         privateConversationsNeedSave = true
         dirtyConversationIDs.insert(newConversation.id)

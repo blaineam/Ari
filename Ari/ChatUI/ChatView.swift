@@ -2361,6 +2361,9 @@ struct ChatView: View {
                                                 isDrawerOpen = false
                                                 stop()
                                                 chatModel.addPrivateConversation()
+                                                // Show the section the new
+                                                // conversation actually lives in.
+                                                selectedConversationTab = .private_
                                                 bot.history = chatModel.current?.history ?? []
                                                 updateSuggestedPrompts()
                                             }

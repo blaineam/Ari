@@ -913,6 +913,29 @@ class DispatchQueueProcessor: ObservableObject {
         await processWorkFromQueue(queue)
     }
 
+    /// Conversations this device has run prompts for, most recent LAST. A
+    /// conversation that has not run yet sorts ahead of every one that has, so
+    /// a newly arrived queue gets a turn immediately rather than waiting for an
+    /// in-flight batch to drain.
+    private var servedConversationOrder: [UUID] = []
+
+    private func lastServedConversationOrder(_ conversationID: UUID?) -> Int {
+        guard let conversationID else { return -1 }
+        guard let index = servedConversationOrder.firstIndex(of: conversationID) else { return -1 }
+        return index
+    }
+
+    private func noteServed(_ conversationID: UUID?) {
+        guard let conversationID else { return }
+        servedConversationOrder.removeAll { $0 == conversationID }
+        servedConversationOrder.append(conversationID)
+        // Bounded: this only exists to order the conversations currently
+        // contending, not to keep history.
+        if servedConversationOrder.count > 32 {
+            servedConversationOrder.removeFirst(servedConversationOrder.count - 32)
+        }
+    }
+
     /// Last-writer-wins collapse of duplicate prompt ids, preserving order.
     /// One prompt is one file, so two entries sharing an id is always a merge
     /// slip rather than real state.
@@ -963,9 +986,22 @@ class DispatchQueueProcessor: ObservableObject {
                 let batchMates = queue.filter { $0.batchID == batchID }
                 return !batchMates.contains { $0.cancelRequested || $0.status == .cancelled || $0.pauseRequested }
             })
+            // Round-robin across conversations, THEN by batch order within one.
+            //
+            // Sorting globally by batchIndex drained one conversation's batch
+            // completely before touching another's, so two dispatch queues
+            // aimed at the same Draw Things endpoint ran three prompts each in
+            // turn instead of alternating. LocalRunScheduler already rotates
+            // fairly, but it never saw the contention: this device runs one
+            // prompt at a time, so by the time a conversation asked for the
+            // provider slot the other had not submitted yet — `waiters=0` on
+            // every single request. The queue that decides what runs next is
+            // where the fairness has to be.
             .sorted(by: { a, b in
-                // Prefer prompts with lower batchIndex for ordered execution
-                (a.batchIndex ?? 0) < (b.batchIndex ?? 0)
+                let aRecent = lastServedConversationOrder(a.conversationID)
+                let bRecent = lastServedConversationOrder(b.conversationID)
+                if aRecent != bRecent { return aRecent < bRecent }
+                return (a.batchIndex ?? 0) < (b.batchIndex ?? 0)
             })
             // A peer's signal payload is that device's snapshot and can still
             // say `queued` for something already finished here. Taking only
@@ -988,7 +1024,8 @@ class DispatchQueueProcessor: ObservableObject {
             return
         }
 
-        DispatchDiagnosticLog.log("pick: claiming \(prompt.id) index=\(prompt.batchIndex ?? -1) encrypted=\(prompt.isEncrypted)")
+        DispatchDiagnosticLog.log("pick: claiming \(prompt.id) conv=\(prompt.conversationID?.uuidString.prefix(8) ?? "-") index=\(prompt.batchIndex ?? -1) encrypted=\(prompt.isEncrypted)")
+        noteServed(prompt.conversationID)
         await processPrompt(prompt)
     }
 
