@@ -5554,17 +5554,37 @@ struct ChatView: View {
                 let isBatch = !batchIDs.isEmpty
                 let processing = prompts.first(where: { $0.status == .processing })
 
-                // Calculate batch progress (use closures to avoid if/else let in @ViewBuilder)
+                // Batch progress, scoped to THIS conversation and to one
+                // deterministic batch.
+                //
+                // `batchIDs` is a Set, so `.first` returned an arbitrary
+                // element — every banner evaluating the same underlying
+                // queueItems could land on the same batch, which is why the
+                // completed count appeared shared across conversations while
+                // the total looked right: the total is read from the stored
+                // `batchTotal` field, but the completed count is a COUNT, and a
+                // count over the wrong set is wrong in a way a stored field
+                // never is. Pick the batch of the oldest still-active prompt —
+                // the one this banner is actually reporting on — and count only
+                // within this conversation.
+                let activeBatchID: UUID? = active
+                    .sorted { ($0.batchIndex ?? 0) < ($1.batchIndex ?? 0) }
+                    .compactMap(\.batchID)
+                    .first
                 let batchTotal: Int = {
-                    if isBatch, let firstBatchID = batchIDs.first {
-                        let batchPrompts = prompts.filter { $0.batchID == firstBatchID }
+                    if isBatch, let activeBatchID {
+                        let batchPrompts = prompts.filter { $0.batchID == activeBatchID }
                         return batchPrompts.first?.batchTotal ?? batchPrompts.count
                     }
                     return active.count + completed.count
                 }()
                 let batchCompleted: Int = {
-                    if isBatch, let firstBatchID = batchIDs.first {
-                        return prompts.filter { $0.batchID == firstBatchID && $0.status == .completed }.count
+                    if isBatch, let activeBatchID {
+                        return prompts.filter {
+                            $0.batchID == activeBatchID
+                                && $0.conversationID == conversationID
+                                && $0.status == .completed
+                        }.count
                     }
                     return completed.count
                 }()

@@ -705,6 +705,9 @@ class ChatModel: ObservableObject {
                 current = first
             }
             print("✅ Loaded \(result.regular.count) regular + \(result.private_.count) private conversations")
+            // A conversation whose privacy flag disagrees with the array it
+            // loaded into renders in the wrong section and resists deletion.
+            reconcilePrivacyPlacement()
         } else if conversations.count <= 1 && conversations.first?.messages.count == 1 {
             // Still just the placeholder — that's our fresh install
             print("✅ Fresh install — starting with new conversation")
@@ -1949,8 +1952,24 @@ if let contents = contents {
         // Clean up any associated images before removing conversation
         cleanupConversationImages(conversation)
 
-        // Handle private conversations separately
-        if conversation.isPrivate {
+        // Route by WHERE IT ACTUALLY IS, not by what its flag claims.
+        //
+        // These can disagree: a conversation carrying isPrivate == true while
+        // stored in the regular array renders on the normal tab, and this
+        // dispatched to the private removal path, which searched
+        // privateConversations, found nothing, and returned — so deleting it
+        // was a silent no-op and it could not be got rid of at all.
+        let isInPrivateArray = privateConversations.contains { $0.id == conversation.id }
+        let isInRegularArray = conversations.contains { $0.id == conversation.id }
+
+        if isInPrivateArray {
+            removePrivateConversation(conversation)
+            return
+        }
+
+        if !isInRegularArray && conversation.isPrivate {
+            // Not in either array but flagged private — fall back to the
+            // private path so its file and indexes are still cleaned up.
             removePrivateConversation(conversation)
             return
         }
@@ -2495,6 +2514,44 @@ if let contents = contents {
             pendingExternalOpenID = nil
             openConversation(withID: pending)
         }
+    }
+
+    /// Move any conversation whose `isPrivate` flag disagrees with the array
+    /// holding it into the array that matches the flag.
+    ///
+    /// The two can drift, and when they do the conversation renders in the
+    /// wrong section of the drawer and every operation that routes on the flag
+    /// looks for it in the wrong place. Cheap, and idempotent.
+    @discardableResult
+    public func reconcilePrivacyPlacement() -> Int {
+        var moved = 0
+
+        let strandedPrivate = conversations.filter { $0.isPrivate }
+        if !strandedPrivate.isEmpty {
+            conversations.removeAll { $0.isPrivate }
+            for conversation in strandedPrivate where !privateConversations.contains(where: { $0.id == conversation.id }) {
+                privateConversations.insert(conversation, at: 0)
+                dirtyConversationIDs.insert(conversation.id)
+                moved += 1
+            }
+            privateConversationsNeedSave = true
+        }
+
+        let strandedRegular = privateConversations.filter { !$0.isPrivate }
+        if !strandedRegular.isEmpty {
+            privateConversations.removeAll { !$0.isPrivate }
+            for conversation in strandedRegular where !conversations.contains(where: { $0.id == conversation.id }) {
+                conversations.insert(conversation, at: 0)
+                dirtyConversationIDs.insert(conversation.id)
+                moved += 1
+            }
+        }
+
+        if moved > 0 {
+            print("🔀 [ChatModel] moved \(moved) conversation(s) into the section matching their privacy flag")
+            save()
+        }
+        return moved
     }
 
     public func addPrivateConversation() {
