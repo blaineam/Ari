@@ -441,9 +441,24 @@ class DispatchQueueProcessor: ObservableObject {
     private func writePrompt(_ prompt: QueuedPrompt, signal: Bool) {
         guard let url = promptURL(for: prompt.id) else { return }
         do {
-            let data = try encoder.encode(encryptIfPrivate(prompt))
+            // Carry forward the flags the DISPATCHER owns.
+            //
+            // Per-prompt files stopped devices clobbering each OTHER'S prompts,
+            // but not fields within one prompt written by a different device.
+            // The executor writes its whole copy on every status transition, so
+            // a cancel the dispatcher set while a prompt was mid-flight was
+            // overwritten back to false and the prompt kept running — leaving
+            // exactly one item alive and the Stop button looking like it would
+            // not stick. These two flags are requests FROM the dispatcher; a
+            // writer that did not intend to change them must never clear them.
+            var outgoing = prompt
+            if let persisted = freshestCopy(of: prompt.id) {
+                if persisted.cancelRequested { outgoing.cancelRequested = true }
+                if persisted.pauseRequested { outgoing.pauseRequested = true }
+            }
+            let data = try encoder.encode(encryptIfPrivate(outgoing))
             try data.write(to: url, options: [.atomic, .completeFileProtection])
-            if signal { publish([prompt]) }
+            if signal { publish([outgoing]) }
         } catch {
             print("❌ Failed to save dispatch prompt \(prompt.id): \(error)")
         }
