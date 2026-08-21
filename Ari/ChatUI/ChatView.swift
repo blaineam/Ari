@@ -1351,6 +1351,29 @@ struct ChatView: View {
                 guard let conversationID = completedPrompt.conversationID else { return }
                 print("📥 Remote prompt completed for conversation \(conversationID)")
 
+                // A FAILED prompt has no result, and everything below is gated on
+                // one — so a failure used to append nothing at all and the
+                // caller simply never heard back. Surface the reason instead:
+                // the executing device already wrote one, and silence is the
+                // worst possible rendering of it.
+                if completedPrompt.status == .failed, completedPrompt.result == nil {
+                    let reason = completedPrompt.error ?? "The remote device couldn't complete this request."
+                    var failure = Message(content: "❌ \(reason)", isCurrentUser: false)
+                    if let providerRaw = completedPrompt.selectedProvider,
+                       let provider = ModelProvider(rawValue: providerRaw) {
+                        failure.generatedByProvider = provider
+                    }
+                    failure.generatedByModel = completedPrompt.selectedModel
+                    if let idx = chatModel.conversations.firstIndex(where: { $0.id == conversationID }) {
+                        chatModel.conversations[idx].messages.append(failure)
+                        chatModel.update(chatModel.conversations[idx])
+                    } else if let idx = chatModel.privateConversations.firstIndex(where: { $0.id == conversationID }) {
+                        chatModel.privateConversations[idx].messages.append(failure)
+                        chatModel.update(chatModel.privateConversations[idx])
+                    }
+                    return
+                }
+
                 // PRIMARY: Reconstruct messages locally from QueuedPrompt data
                 // This is instant and doesn't depend on iCloud sync at all
                 if let resultText = completedPrompt.result {
@@ -11733,6 +11756,30 @@ struct ChatView: View {
         // Queue prompts — use batch grouping if more than one
         let batchID = prompts.count > 1 ? UUID() : nil
         let batchTotal = prompts.count > 1 ? prompts.count : nil
+
+        // Record the TEMPLATE itself in the conversation before its expansions.
+        //
+        // A template is expanded here into N independent prompts and only the
+        // expansions were ever written to history — so the log showed a pile of
+        // permutations with nothing that produced them, and the template could
+        // not be re-run from the conversation. Post the source first, the way
+        // the user typed it, so the run has a visible parent and something to
+        // retry from.
+        if isTemplate, prompts.count > 1 {
+            var templateMessage = Message(content: inputText, isCurrentUser: true)
+            templateMessage.timestamp = Date()
+            if let conv = chatModel.current {
+                if conv.isPrivate {
+                    if let idx = chatModel.privateConversations.firstIndex(where: { $0.id == conv.id }) {
+                        chatModel.privateConversations[idx].messages.append(templateMessage)
+                        chatModel.update(chatModel.privateConversations[idx])
+                    }
+                } else if let idx = chatModel.conversations.firstIndex(where: { $0.id == conv.id }) {
+                    chatModel.conversations[idx].messages.append(templateMessage)
+                    chatModel.update(chatModel.conversations[idx])
+                }
+            }
+        }
 
         for (index, promptText) in prompts.enumerated() {
             var qp = QueuedPrompt(prompt: promptText)

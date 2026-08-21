@@ -170,6 +170,12 @@ final class LANPeerTransport {
     /// Safe to call from any thread and safe to call when the transport never
     /// started — it simply does nothing, and the CloudKit publish that always
     /// accompanies it carries the message instead.
+    /// Whether a peer connection is live right now. Lets callers that throttle
+    /// for CloudKit's sake publish at a LAN-appropriate cadence instead.
+    var hasConnectedPeers: Bool {
+        queue.sync { !connections.isEmpty }
+    }
+
     func broadcast(type: String, payload: Data?) {
         queue.async { [self] in
             guard isStarted, !connections.isEmpty else { return }

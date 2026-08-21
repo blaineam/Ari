@@ -124,7 +124,15 @@ final class AssistantStreamSync: ObservableObject {
     /// a few hundred ms, so a tighter cadence just queues records behind each
     /// other and burns quota. Slow enough to be cheap, fast enough to read as
     /// live text rather than a progress bar.
+    /// Cadence for CloudKit, which is a datacenter round trip with quota and
+    /// rate limits behind it.
     private let publishInterval: TimeInterval = 0.45
+
+    /// Cadence when a LAN peer is connected. A direct TCP connection delivers
+    /// in single-digit milliseconds, so pacing it for CloudKit's budget threw
+    /// away the entire point of the LAN transport and left live updates looking
+    /// sluggish on a link that was in fact healthy.
+    private let lanPublishInterval: TimeInterval = 0.08
 
     /// Leave room for the JSON envelope, base64 expansion when encrypted, and
     /// CloudKit's own overhead.
@@ -165,8 +173,9 @@ final class AssistantStreamSync: ObservableObject {
         guard !message.isCurrentUser else { return }
 
         let now = Date()
+        let interval = LANPeerTransport.shared.hasConnectedPeers ? lanPublishInterval : publishInterval
         if !isFinal, let last = lastPublish[conversationID],
-           now.timeIntervalSince(last) < publishInterval {
+           now.timeIntervalSince(last) < interval {
             return
         }
         lastPublish[conversationID] = now
@@ -299,6 +308,32 @@ final class AssistantStreamSync: ObservableObject {
         }
 
         if let messageIndex = conversation.messages.firstIndex(where: { $0.id == payload.messageID }) {
+            // A stream delta always describes an ASSISTANT message. If the id
+            // lands on the user's own bubble — ids colliding across devices, or
+            // a pre-appended prompt reusing one — writing into it renders the
+            // generating text on the user side of the conversation, which is
+            // exactly how this showed up. Never let a delta rewrite a user
+            // message; append a proper assistant one instead.
+            guard !conversation.messages[messageIndex].isCurrentUser else {
+                var message = Message(content: resolved, isCurrentUser: false)
+                message.timestamp = payload.updatedAt
+                if let providerRaw = payload.generatedByProvider,
+                   let provider = ModelProvider(rawValue: providerRaw) {
+                    message.generatedByProvider = provider
+                }
+                message.generatedByModel = payload.generatedByModel
+                conversation.messages.append(message)
+                if isPrivate {
+                    chatModel.privateConversations[index] = conversation
+                } else {
+                    chatModel.conversations[index] = conversation
+                }
+                if chatModel.current?.id == conversationID {
+                    chatModel.current = conversation
+                    chatModel.objectWillChange.send()
+                }
+                return
+            }
             guard conversation.messages[messageIndex].content != resolved else { return }
             conversation.messages[messageIndex].content = resolved
             if let providerRaw = payload.generatedByProvider,

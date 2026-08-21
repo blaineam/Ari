@@ -407,6 +407,18 @@ class DispatchQueueProcessor: ObservableObject {
         // momentarily-unreadable prompt as removed and destroy live work.
         let liveIDs = Set(queue.map(\.id))
         for id in previous.keys where !liveIDs.contains(id) {
+            // Never delete work that hasn't finished. Deletion here is inferred
+            // from ABSENCE, and absence is not proof of intent — a caller that
+            // passes a filtered subset rather than the whole queue would
+            // otherwise destroy queued prompts. Absence-as-removal only holds
+            // for prompts that already reached a terminal state.
+            if let holding = previous[id],
+               holding.status != .completed,
+               holding.status != .cancelled,
+               holding.status != .failed {
+                DispatchDiagnosticLog.log("refusing to delete \(id): status \(holding.status.rawValue), absent from the queue passed to saveQueue")
+                continue
+            }
             if let url = promptURL(for: id) {
                 try? FileManager.default.removeItem(at: url)
             }
@@ -621,8 +633,30 @@ class DispatchQueueProcessor: ObservableObject {
             return (prompt.completedAt ?? prompt.createdAt) >= cutoff
         }
         guard kept.count != queue.count else { return }
-        DispatchDiagnosticLog.log("prune: \(queue.count - kept.count) finished removed, \(kept.count) remain")
-        saveQueue(kept)
+
+        // Delete ONLY the files this pass decided are finished and old.
+        //
+        // This used to call `saveQueue(kept)`, but saveQueue deletes any id it
+        // was holding that is absent from the array it is handed — it assumes
+        // the caller passes the COMPLETE queue. Prune passes a filtered
+        // snapshot, so anything missing from that snapshot got destroyed,
+        // including live queued work. Observed in the field: a 24-item batch
+        // dropped to 1 while its first item was still running, and the user's
+        // remaining 23 prompts were deleted outright.
+        let keptIDs = Set(kept.map(\.id))
+        let removable = queue.filter { !keptIDs.contains($0.id) }
+        var removed = 0
+        for prompt in removable {
+            guard prompt.status == .completed
+                    || prompt.status == .cancelled
+                    || prompt.status == .failed else { continue }
+            if let url = promptURL(for: prompt.id) {
+                try? FileManager.default.removeItem(at: url)
+                removed += 1
+            }
+        }
+        queueItems = kept
+        DispatchDiagnosticLog.log("prune: \(removed) finished removed, \(kept.count) remain")
     }
 
     /// Clean up completed/cancelled prompts older than 1 hour
