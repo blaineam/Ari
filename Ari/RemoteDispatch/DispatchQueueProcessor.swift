@@ -101,7 +101,7 @@ class DispatchQueueProcessor: ObservableObject {
             }
         }
 
-        DispatchDiagnosticLog.log("processor started (device \(DeviceIdentification.deviceID))")
+        DispatchDiagnosticLog.log("processor started (device \(DeviceIdentification.deviceID), passphrase \(PassphraseManager.shared.passphraseFingerprint()))")
     }
 
     /// (Re)point the ubiquitous watcher at the current queue directory.
@@ -923,9 +923,10 @@ class DispatchQueueProcessor: ObservableObject {
             var failed = prompt
             failed.status = .failed
             failed.completedAt = Date()
-            failed.error = "This Mac couldn't decrypt the prompt. Its private-conversation passphrase differs from the sending device's — open Settings → Passphrase on both and make sure they match."
+            let fingerprint = PassphraseManager.shared.passphraseFingerprint()
+            failed.error = "Couldn't decrypt this prompt. This device's private-conversation passphrase (\(fingerprint)) differs from the sending device's. Open Settings → Manage Passphrase on both and confirm the fingerprints match."
             updatePrompt(failed)
-            DispatchDiagnosticLog.log("FAILED \(prompt.id): could not decrypt — passphrase differs from sender")
+            DispatchDiagnosticLog.log("FAILED \(prompt.id): cannot decrypt — this device's passphrase fingerprint is \(fingerprint); the sender used a different key")
             return
         }
 

@@ -241,6 +241,90 @@ class PassphraseManager {
         return nil
     }
 
+    /// Move the passphrase and its history onto the iCloud Keychain, without
+    /// making anything already encrypted unreadable.
+    ///
+    /// These two items used to be written ThisDeviceOnly (access control and
+    /// `kSecAttrSynchronizable` are mutually exclusive), so every device minted
+    /// and kept its own key. Simply enabling sync would let one device's key
+    /// win and leave the other device unable to read its own private
+    /// conversations. So before adopting anything, this device's current key is
+    /// folded into the history, and the history itself is MERGED with whatever
+    /// is already in the keychain rather than overwriting it — every key any
+    /// device has used survives, and `decryptWithHistory` can open anything
+    /// written by any of them.
+    ///
+    /// Safe to run on every launch: it is a no-op once the merged history and
+    /// the current key are already stored as synchronizable items.
+    func migrateToSyncedKeychain() {
+        clearCaches()
+
+        // Whatever is readable right now — local item, synced item, or both.
+        let existingHistory = getPassphraseHistory()
+        let currentKey = getCurrentPassphrase()
+
+        var merged: [String: PassphraseEntry] = [:]
+        for entry in existingHistory {
+            if let seen = merged[entry.passphraseBase64] {
+                // Keep the newest usage stamp, and never downgrade active.
+                merged[entry.passphraseBase64] = PassphraseEntry(
+                    passphraseBase64: entry.passphraseBase64,
+                    createdDate: min(seen.createdDate, entry.createdDate),
+                    lastUsedDate: max(seen.lastUsedDate, entry.lastUsedDate),
+                    isActive: seen.isActive || entry.isActive
+                )
+            } else {
+                merged[entry.passphraseBase64] = entry
+            }
+        }
+
+        // This device's active key must be in the history no matter what, or
+        // enabling sync could orphan the conversations it already encrypted.
+        if let currentKey {
+            var keyData = currentKey.withUnsafeBytes { Data($0) }
+            let base64 = keyData.base64EncodedString()
+            zeroData(&keyData)
+            if merged[base64] == nil {
+                merged[base64] = PassphraseEntry(
+                    passphraseBase64: base64,
+                    createdDate: Date(),
+                    lastUsedDate: Date(),
+                    isActive: true
+                )
+            }
+        }
+
+        guard !merged.isEmpty else { return }
+        let mergedHistory = merged.values.sorted { $0.lastUsedDate > $1.lastUsedDate }
+
+        // Rewriting re-adds the items, and with the passphrase keys no longer
+        // treated as access-controlled they land as synchronizable.
+        savePassphraseHistory(mergedHistory)
+        if let currentKey {
+            var keyData = currentKey.withUnsafeBytes { Data($0) }
+            KeychainManager.shared.setString(keyData.base64EncodedString(),
+                                             forKey: KeychainManager.encryptionPassphraseKey)
+            zeroData(&keyData)
+        }
+        clearCaches()
+
+        DispatchDiagnosticLog.log("passphrase migrated to iCloud Keychain — active fingerprint \(passphraseFingerprint()), \(mergedHistory.count) key(s) in merged history")
+    }
+
+    /// A short, non-reversible fingerprint of the ACTIVE passphrase, for
+    /// comparing two devices without ever moving or displaying the key.
+    ///
+    /// Private-conversation dispatch fails with "passphrase differs from
+    /// sender" whenever two devices disagree, and there was previously no way
+    /// to tell a genuine mismatch from a stale cache or an unsynced keychain
+    /// item — the key is synchronizable and cannot be inspected from outside
+    /// the app. Matching fingerprints mean the keys match.
+    func passphraseFingerprint() -> String {
+        guard let key = getCurrentPassphrase() else { return "none" }
+        let digest = key.withUnsafeBytes { SHA256.hash(data: Data($0)) }
+        return digest.compactMap { String(format: "%02x", $0) }.joined().prefix(8).description
+    }
+
     /// Drops the in-memory copies so the next read goes back to the keychain.
     /// Call this any time the stored passphrase or its history changes.
     func clearCaches() {

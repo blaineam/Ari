@@ -43,10 +43,24 @@ public final class KeychainManager {
 
     /// Keys that hold highly sensitive material and should use stricter access control
     /// (device-passcode-protected, non-syncable) when stored locally
+    /// Keys stored with access control instead of iCloud sync.
+    ///
+    /// The encryption passphrase and its history are deliberately NOT here.
+    /// `kSecAttrAccessControl` cannot be combined with `kSecAttrSynchronizable`,
+    /// so listing them here silently made them ThisDeviceOnly — every device
+    /// minted its own key, and private conversations and private remote
+    /// dispatch could never work across devices, which is the entire reason
+    /// they are supposed to live in the iCloud Keychain. They sync, protected
+    /// with `kSecAttrAccessibleAfterFirstUnlock`.
     private static let highSensitivityKeys: Set<String> = [
-        encryptionPassphraseKey,
-        encryptionPassphraseHistoryKey,
         trialRegistrySecretKey
+    ]
+
+    /// Keys whose whole purpose is being available on every device; a
+    /// local-only fallback for these is a functional failure, not a downgrade.
+    private static let syncCriticalKeys: Set<String> = [
+        encryptionPassphraseKey,
+        encryptionPassphraseHistoryKey
     ]
 
     /// Store data in iCloud Keychain
@@ -91,9 +105,15 @@ public final class KeychainManager {
 
         var status = SecItemAdd(query as CFDictionary, nil)
 
-        // If iCloud sync fails (common on macOS without proper setup), try without sync
+        // If iCloud sync fails, fall back to a local item so the write still
+        // lands — but say so loudly. A passphrase that silently degrades to
+        // local-only is indistinguishable from one that syncs, right up until
+        // another device cannot read anything this one wrote.
         if status == errSecMissingEntitlement || status == -34018 {
             print("[KeychainManager] iCloud sync not available, using local keychain for \(key)")
+            if Self.syncCriticalKeys.contains(key) {
+                DispatchDiagnosticLog.log("⚠️ Keychain item '\(key)' could NOT be stored in the iCloud Keychain (status \(status)) and fell back to LOCAL ONLY. Cross-device private conversations and dispatch will not work until this syncs.")
+            }
             query[kSecAttrSynchronizable as String] = false
             status = SecItemAdd(query as CFDictionary, nil)
         }

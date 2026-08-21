@@ -27,8 +27,16 @@ class EncryptionManager {
             return currentKey
         }
 
-        // Generate new key if none exists (shouldn't happen normally)
+        // Generate new key if none exists.
+        //
+        // This is the quiet way two devices end up permanently unable to read
+        // each other: a keychain read that comes back nil — locked device,
+        // iCloud Keychain not settled — used to mint a fresh random key and
+        // carry on, after which nothing this device writes can be opened
+        // anywhere else, and nothing from elsewhere can be opened here. Still
+        // generate, since callers need a key, but make it impossible to miss.
         print("[EncryptionManager] WARNING: Generating passphrase synchronously without sync check")
+        DispatchDiagnosticLog.log("⚠️ MINTED A NEW ENCRYPTION KEY — the keychain read returned nil. This device can no longer decrypt anything written with the previous key, and other devices cannot read what it writes from now on.")
         let newKey = SymmetricKey(size: .bits256)
         PassphraseManager.shared.setPassphrase(newKey)
         return newKey

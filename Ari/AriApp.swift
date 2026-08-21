@@ -425,6 +425,11 @@ struct AriApp: App {
 
         // Direct LAN transport — same payloads, no round trip through
         // Apple's servers when both devices are on the same network.
+        // Fold the passphrase and its history onto the iCloud Keychain before
+        // anything encrypts or decrypts. Idempotent; see
+        // PassphraseManager.migrateToSyncedKeychain.
+        PassphraseManager.shared.migrateToSyncedKeychain()
+
         LANPeerTransport.shared.start()
 
         // Setup after callbacks are wired so no signals are missed
