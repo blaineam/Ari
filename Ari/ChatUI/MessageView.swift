@@ -650,7 +650,10 @@ struct MessageView: View {
             // LiveGenerationPreview. MessageView must NOT observe the progress
             // stores, or every message in the list (and the media gallery with
             // them) rebuilds on every sampling step.
-            LiveGenerationPreview(conversationID: livePreviewConversationID)
+            LiveGenerationPreview(
+                conversationID: livePreviewConversationID,
+                anchoredToUserMessage: currentMessage.isCurrentUser
+            )
 
             // Display user-provided images if present
             if currentMessage.isCurrentUser, let userImageURLs = currentMessage.getUserImageURLs(isPrivate: isPrivate), !userImageURLs.isEmpty {

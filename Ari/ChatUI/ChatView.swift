@@ -630,6 +630,7 @@ private struct MLXDownloadStatusPill: View {
     @ObservedObject private var downloader = MLXModelDownloader.shared
 
     var body: some View {
+        let _ = ChatModel.noteRebuild("ChatView")
         let downloads = downloader.activeDownloads.sorted(by: { $0.key < $1.key })
         if downloads.isEmpty {
             EmptyView()
@@ -1441,68 +1442,113 @@ struct ChatView: View {
                             messages = chatModel.conversations[idx].messages
                         }
 
-                        // Check if real-time sync already brought in these messages
-                        // Look for the user prompt in the last few messages to detect duplicates
+                        aiMessage.dispatchPromptID = completedPrompt.id
+
+                        // Locate this prompt's place in the conversation by ID
+                        // first, falling back to a text match only for messages
+                        // that predate the ID (or came from the streaming path).
+                        //
+                        // Matching on prompt TEXT is only correct while every
+                        // prompt in a run is distinct. A repeat run is N copies
+                        // of one string by construction, so the text search
+                        // always landed on the FIRST repeat's message and every
+                        // later result overwrote the same answer — a repeat of
+                        // 12 produced one image, not twelve.
                         let promptText = completedPrompt.prompt
                         var alreadySynced = false
                         var userMessagePreAppended = false
-                        let searchRange = messages.suffix(10)
-                        for (i, msg) in searchRange.enumerated() {
-                            if msg.isCurrentUser && msg.content == promptText {
-                                // Found the user message — check if the AI response after it needs updating
-                                let absoluteIndex = messages.count - searchRange.count + i
-                                if absoluteIndex + 1 < messages.count {
-                                    let existingAI = messages[absoluteIndex + 1]
-                                    if !existingAI.isCurrentUser {
-                                        // AI response exists — update it with final result + image data
-                                        let aiIndex = absoluteIndex + 1
-                                        if isPrivate {
-                                            chatModel.privateConversations[idx].messages[aiIndex].content = resultText
-                                            if let fn = aiMessage.imageFilename {
-                                                chatModel.privateConversations[idx].messages[aiIndex].imageFilename = fn
-                                            }
-                                            if let url = aiMessage.remoteImageURL {
-                                                chatModel.privateConversations[idx].messages[aiIndex].remoteImageURL = url
-                                            }
-                                            if let vfn = aiMessage.videoFilename {
-                                                chatModel.privateConversations[idx].messages[aiIndex].videoFilename = vfn
-                                            }
-                                        } else {
-                                            chatModel.conversations[idx].messages[aiIndex].content = resultText
-                                            if let fn = aiMessage.imageFilename {
-                                                chatModel.conversations[idx].messages[aiIndex].imageFilename = fn
-                                            }
-                                            if let url = aiMessage.remoteImageURL {
-                                                chatModel.conversations[idx].messages[aiIndex].remoteImageURL = url
-                                            }
-                                            if let vfn = aiMessage.videoFilename {
-                                                chatModel.conversations[idx].messages[aiIndex].videoFilename = vfn
-                                            }
-                                        }
-                                        alreadySynced = true
-                                        print("📥 Updated existing synced AI response at index \(aiIndex)")
-                                        break
-                                    }
+
+                        @MainActor func applyResult(at aiIndex: Int) {
+                            if isPrivate {
+                                chatModel.privateConversations[idx].messages[aiIndex].content = resultText
+                                chatModel.privateConversations[idx].messages[aiIndex].dispatchPromptID = completedPrompt.id
+                                if let fn = aiMessage.imageFilename {
+                                    chatModel.privateConversations[idx].messages[aiIndex].imageFilename = fn
                                 }
-                                // User message exists but no AI response yet (pre-appended locally)
-                                // Just append the AI response, don't duplicate the user message
-                                userMessagePreAppended = true
-                                break
+                                if let url = aiMessage.remoteImageURL {
+                                    chatModel.privateConversations[idx].messages[aiIndex].remoteImageURL = url
+                                }
+                                if let vfn = aiMessage.videoFilename {
+                                    chatModel.privateConversations[idx].messages[aiIndex].videoFilename = vfn
+                                }
+                            } else {
+                                chatModel.conversations[idx].messages[aiIndex].content = resultText
+                                chatModel.conversations[idx].messages[aiIndex].dispatchPromptID = completedPrompt.id
+                                if let fn = aiMessage.imageFilename {
+                                    chatModel.conversations[idx].messages[aiIndex].imageFilename = fn
+                                }
+                                if let url = aiMessage.remoteImageURL {
+                                    chatModel.conversations[idx].messages[aiIndex].remoteImageURL = url
+                                }
+                                if let vfn = aiMessage.videoFilename {
+                                    chatModel.conversations[idx].messages[aiIndex].videoFilename = vfn
+                                }
+                            }
+                        }
+
+                        // Exact: a message already carrying this prompt's id.
+                        if let taggedIndex = messages.lastIndex(where: {
+                            $0.dispatchPromptID == completedPrompt.id && !$0.isCurrentUser
+                        }) {
+                            applyResult(at: taggedIndex)
+                            alreadySynced = true
+                            print("📥 Updated the reply already tagged with this prompt id at index \(taggedIndex)")
+                        } else if messages.contains(where: {
+                            $0.dispatchPromptID == completedPrompt.id && $0.isCurrentUser
+                        }) {
+                            // The user half is tagged but no reply yet.
+                            userMessagePreAppended = true
+                        } else {
+                            // Fallback for untagged history: find the user
+                            // message by text. Only safe for a prompt that is
+                            // NOT part of a batch, since a batch can repeat the
+                            // same text; a batch member with no tagged message
+                            // is simply appended.
+                            let isBatchMember = completedPrompt.batchID != nil
+                            if !isBatchMember {
+                                let searchRange = messages.suffix(10)
+                                for (i, msg) in searchRange.enumerated() {
+                                    guard msg.isCurrentUser, msg.content == promptText else { continue }
+                                    let absoluteIndex = messages.count - searchRange.count + i
+                                    if absoluteIndex + 1 < messages.count,
+                                       !messages[absoluteIndex + 1].isCurrentUser {
+                                        applyResult(at: absoluteIndex + 1)
+                                        alreadySynced = true
+                                        print("📥 Updated existing synced AI response at index \(absoluteIndex + 1)")
+                                    } else {
+                                        userMessagePreAppended = true
+                                    }
+                                    break
+                                }
                             }
                         }
 
                         // The streaming path may already have appended this
-                        // exact reply — its final delta and this completion
-                        // callback are two independent deliveries of the same
-                        // text, and with LAN and CloudKit both live they now
-                        // race routinely. Appending again is the doubled bot
-                        // response.
+                        // reply — its final delta and this completion callback
+                        // are two independent deliveries of the same text, and
+                        // with LAN and CloudKit both live they race routinely.
+                        // Appending again is the doubled bot response.
+                        //
+                        // Scoped to the reply the streaming path is CURRENTLY
+                        // building (the last one, still untagged). Comparing
+                        // text alone discarded legitimate results: a repeat run
+                        // asks for the same prompt N times, and a deterministic
+                        // model answering it twice the same way is the expected
+                        // outcome, not a duplicate delivery.
                         let existingMessages = isPrivate
                             ? chatModel.privateConversations[idx].messages
                             : chatModel.conversations[idx].messages
                         if let lastAssistant = existingMessages.last(where: { !$0.isCurrentUser }),
+                           lastAssistant.dispatchPromptID == nil,
                            lastAssistant.content == resultText {
-                            print("📥 Reply already present from the streaming path — not appending a duplicate")
+                            print("📥 Reply already present from the streaming path — tagging it instead of appending a duplicate")
+                            if let lastIndex = existingMessages.lastIndex(where: { !$0.isCurrentUser }) {
+                                if isPrivate {
+                                    chatModel.privateConversations[idx].messages[lastIndex].dispatchPromptID = completedPrompt.id
+                                } else {
+                                    chatModel.conversations[idx].messages[lastIndex].dispatchPromptID = completedPrompt.id
+                                }
+                            }
                             return
                         }
 
@@ -1517,7 +1563,8 @@ struct ChatView: View {
                                 }
                             } else {
                             // Messages haven't been synced yet — append both user + AI
-                            let userMessage = Message(content: promptText, isCurrentUser: true)
+                            var userMessage = Message(content: promptText, isCurrentUser: true)
+                            userMessage.dispatchPromptID = completedPrompt.id
                             if isPrivate {
                                 chatModel.privateConversations[idx].messages.append(userMessage)
                                 chatModel.privateConversations[idx].messages.append(aiMessage)
@@ -11654,25 +11701,16 @@ struct ChatView: View {
             var templateMessage = Message(content: inputText, isCurrentUser: true)
             templateMessage.timestamp = Date()
             if let conv = chatModel.current {
-                // Update the array AND `current` together. `current` is a
-                // separate copy, and plenty of code paths write it back over
-                // the array — so appending to the array alone meant the next
-                // such write saved a copy that predated this message and the
-                // template silently disappeared on relaunch while every other
-                // message survived.
-                if conv.isPrivate {
-                    if let idx = chatModel.privateConversations.firstIndex(where: { $0.id == conv.id }) {
-                        chatModel.privateConversations[idx].messages.append(templateMessage)
-                        let updated = chatModel.privateConversations[idx]
-                        chatModel.update(updated)
-                        if chatModel.current?.id == updated.id { chatModel.current = updated }
-                    }
-                } else if let idx = chatModel.conversations.firstIndex(where: { $0.id == conv.id }) {
-                    chatModel.conversations[idx].messages.append(templateMessage)
-                    let updated = chatModel.conversations[idx]
-                    chatModel.update(updated)
-                    if chatModel.current?.id == updated.id { chatModel.current = updated }
-                }
+                // Written through `appendMessage`, which finds the conversation
+                // in whichever array actually holds it. Choosing the array from
+                // `conv.isPrivate` meant a private conversation still sitting in
+                // `conversations` — the placement bug — silently dropped this
+                // message, which is exactly the case here: the batch that lost
+                // its template was a private one.
+                let stored = chatModel.appendMessage(templateMessage, toConversationID: conv.id)
+                DispatchDiagnosticLog.log("template recorded=\(stored) conv=\(conv.id.uuidString.prefix(8)) expansions=\(prompts.count)")
+            } else {
+                DispatchDiagnosticLog.log("template NOT recorded: no current conversation")
             }
         }
 
@@ -17412,7 +17450,44 @@ struct MediaGallerySheetModifier: ViewModifier {
     // the MediaItem protocol, so the wrapper analyzes BEFORE any pixel
     // route returns data and serves a blurred interstitial when flagged.
     @MainActor
+    /// Media items for the gallery, CACHED on the conversation's content.
+    ///
+    /// This is called from several places in the body and the gallery sheet
+    /// modifier, so it ran three to five times for every single ChatView pass —
+    /// measured on device — each call allocating a fresh array. SwiftUI saw new
+    /// identity every time and reloaded the gallery, which is what made it
+    /// flicker and lose the user's place while a queue ran. Recomputing is also
+    /// not cheap: it walks every message and wraps each item in the sensitive
+    /// guard.
+    ///
+    /// Cached against a fingerprint of what the items are actually derived
+    /// from, so a rebuild happens when the conversation's media changes and not
+    /// merely because a view re-evaluated.
     private func buildMediaItems(for conversation: Conversation) -> [any MediaItem] {
+        let fingerprint = Self.mediaFingerprint(for: conversation)
+        if let cached = MediaItemsCache.shared.items(for: conversation.id, fingerprint: fingerprint) {
+            return cached
+        }
+        ChatModel.noteRebuild("buildMediaItems")
+        let built = buildMediaItemsUncached(for: conversation)
+        MediaItemsCache.shared.store(built, for: conversation.id, fingerprint: fingerprint)
+        return built
+    }
+
+    /// Cheap summary of everything `buildMediaItemsUncached` reads.
+    private static func mediaFingerprint(for conversation: Conversation) -> String {
+        var hasher = Hasher()
+        hasher.combine(conversation.messages.count)
+        for message in conversation.messages {
+            hasher.combine(message.id)
+            hasher.combine(message.imageFilename)
+            hasher.combine(message.videoFilename)
+            hasher.combine(message.remoteImageURL)
+        }
+        return String(hasher.finalize())
+    }
+
+    private func buildMediaItemsUncached(for conversation: Conversation) -> [any MediaItem] {
         var items: [any MediaItem] = []
 
         for (index, message) in conversation.messages.enumerated() {

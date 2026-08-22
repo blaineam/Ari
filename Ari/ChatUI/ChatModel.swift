@@ -289,6 +289,13 @@ class ChatModel: ObservableObject {
     nonisolated(unsafe) private static var lastPublishReport = Date.distantPast
     private static let publishLock = NSLock()
 
+    /// Same accounting, for view-body evaluations. Naming the publisher was
+    /// not enough: the model went quiet and the gallery still flickered, so the
+    /// remaining rebuilds come from a view-level invalidation instead.
+    static func noteRebuild(_ view: String) {
+        notePublish("rebuild:\(view)")
+    }
+
     static func notePublish(_ reason: String) {
         publishLock.lock()
         publishCounts[reason, default: 0] += 1
@@ -2549,6 +2556,30 @@ if let contents = contents {
             pendingExternalOpenID = nil
             openConversation(withID: pending)
         }
+    }
+
+    /// Append a message to whichever array actually holds this conversation.
+    ///
+    /// Callers used to pick the array from `conversation.isPrivate` and give up
+    /// silently when the lookup missed. A conversation can be marked private
+    /// while still sitting in `conversations` — the placement bug this class
+    /// also has to repair — and in that case the append was a no-op with no
+    /// error, which is how the template message that starts a batch went
+    /// missing from the conversation log while every other message survived.
+    /// Search both arrays and write where the conversation really is.
+    @discardableResult
+    public func appendMessage(_ message: Message, toConversationID id: UUID) -> Bool {
+        if let index = privateConversations.firstIndex(where: { $0.id == id }) {
+            privateConversations[index].messages.append(message)
+            update(privateConversations[index])
+            return true
+        }
+        if let index = conversations.firstIndex(where: { $0.id == id }) {
+            conversations[index].messages.append(message)
+            update(conversations[index])
+            return true
+        }
+        return false
     }
 
     /// Move any conversation whose `isPrivate` flag disagrees with the array

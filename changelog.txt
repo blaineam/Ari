@@ -69,12 +69,45 @@ Any server that speaks OpenAI, at any address you own.
   dispatch could not work across devices no matter how the passphrase was set by
   hand. It syncs now, and every key each device has used is merged into the
   shared history first, so nothing already encrypted becomes unreadable.
+* THE QUEUE RUNS THROUGH TO THE END: one prompt whose in-memory copy disagreed
+  with its file could park the picker permanently — it was chosen, rejected, and
+  chosen again several times a second while whole batches sat untouched behind
+  it, because a prompt with no batch position sorts ahead of every batch member.
+  The picker now walks past a rejected prompt to the next one, and corrects the
+  copy that disagreed instead of re-reading it forever. A prompt deleted from
+  the queue is treated as gone rather than as work to do.
+* REPEAT RUNS PRODUCE EVERY RESULT: a repeat is the same prompt N times by
+  definition, and two separate places matched dispatch results to the
+  conversation by comparing prompt TEXT. Every result after the first was either
+  discarded as a duplicate or written over the first one's answer, so a repeat
+  of twelve produced one. Results now carry the id of the prompt that produced
+  them, which is exact for every dispatch type — template, repeat, retry and
+  single alike.
+* STOPPING A RUN STOPS IT FOR GOOD: starting new work in a conversation used to
+  clear the record of the stop, which handed back every prompt the stop had not
+  managed to cancel on disk. A stopped batch would resume and the new work piled
+  up behind it, with the progress count reporting both. A stopped batch is now
+  stopped permanently, and the cancel is written out to the device doing the
+  work rather than kept as a local decision.
+* THE PROGRESS COUNT TELLS THE TRUTH: it was counting prompt files, and a device
+  only sees the files iCloud has given it at that moment — so it read zero for
+  an entire run on one device and twelve of thirteen on another that had
+  finished two. It now reads the batch's POSITION from the prompt in flight,
+  which is the one file the sending device is certain to have, and never moves
+  backwards.
+* IMAGE PROGRESS TRAVELS OVER YOUR NETWORK: the queue, heartbeats and streaming
+  replies already went device-to-device over the local network; the generation
+  preview did not, so the single most latency-visible thing in the app took a
+  round trip through iCloud between two machines sitting on the same Wi-Fi. It
+  now goes both ways at once, whichever arrives first.
 * ALSO FIXED: a crash when the dispatch queue held two copies of one prompt; a
   new private conversation opening as a plain one; a private conversation stuck
   in the wrong section and refusing to be deleted; the reply from a remote
   device appearing twice; generating text rendering on your side of the
-  conversation instead of the assistant's; the image preview flipping between
-  two runs; a disclosure arrow that expanded nothing; and a media gallery that
+  conversation instead of the assistant's; the live image preview appearing on
+  your side of the conversation on the device that sent the prompt; the image
+  preview flipping between the current run and a ghost of an interrupted one;
+  the app locking up on a private conversation while a stopped queue drained; a disclosure arrow that expanded nothing; and a media gallery that
   reloaded and lost its zoom while a reply streamed in.
 
 5.9.0

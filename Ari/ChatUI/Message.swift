@@ -27,6 +27,17 @@ struct Message: Identifiable, Hashable, Codable {
     var generatedByProvider: ModelProvider? = nil
     var generatedByModel: String? = nil
 
+    /// The remote-dispatch prompt this message came from, when it came from one.
+    ///
+    /// Dispatch results used to be matched to their place in the conversation
+    /// by comparing prompt TEXT. That works only while every prompt in a run is
+    /// different — which is true of a template expansion and false of a repeat,
+    /// where all N prompts are the same string by definition. Every repeat
+    /// result therefore matched the first one's message and overwrote it, so a
+    /// repeat run produced exactly one answer no matter how many times it ran.
+    /// An id makes the match exact for every dispatch type.
+    var dispatchPromptID: UUID? = nil
+
     // CodingKeys for custom encoding/decoding
     private enum CodingKeys: String, CodingKey {
         case id
@@ -45,6 +56,7 @@ struct Message: Identifiable, Hashable, Codable {
         case videoGenerationProgress
         case generatedByProvider
         case generatedByModel
+        case dispatchPromptID
         // Legacy keys for backward compatibility
         case imageURL
         case userImageURL
@@ -95,6 +107,7 @@ struct Message: Identifiable, Hashable, Codable {
         // Decode model tracking fields
         generatedByProvider = try container.decodeIfPresent(ModelProvider.self, forKey: .generatedByProvider)
         generatedByModel = try container.decodeIfPresent(String.self, forKey: .generatedByModel)
+        dispatchPromptID = try container.decodeIfPresent(UUID.self, forKey: .dispatchPromptID)
         
         // Handle backward compatibility with old URL properties (with safety checks)
         if imageFilename == nil && remoteImageURL == nil {
@@ -152,6 +165,7 @@ struct Message: Identifiable, Hashable, Codable {
         try container.encodeIfPresent(videoGenerationProgress, forKey: .videoGenerationProgress)
         try container.encodeIfPresent(generatedByProvider, forKey: .generatedByProvider)
         try container.encodeIfPresent(generatedByModel, forKey: .generatedByModel)
+        try container.encodeIfPresent(dispatchPromptID, forKey: .dispatchPromptID)
     }
     
     // Standard initializer

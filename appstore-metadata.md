@@ -63,7 +63,11 @@ Remote dispatch is fixed. It had stopped working entirely, and the cause left no
 
 Private conversations sync across your devices again. The encryption passphrase was being kept on each device rather than in your iCloud Keychain, so every device held a different key. Nothing already encrypted is lost — each device's key is merged in.
 
-Also fixed: a crash, a new private conversation opening as a plain one, a private conversation that could not be deleted, duplicated replies, and a media gallery that reloaded and lost its zoom mid-reply.
+- Repeat runs produce every result. A repeat is the same prompt over and over by definition, and results were being matched to the conversation by comparing prompt text — so a repeat of twelve produced one answer. Results now carry the id of the prompt that made them.
+- A queue that stalled now runs through to the end, and the progress count reads the truth on both devices instead of zero on one and nearly finished on the other.
+- The generation preview travels over your local network alongside everything else, instead of taking a round trip through iCloud between two machines on the same Wi-Fi.
+
+Also fixed: a crash, a new private conversation opening as a plain one, a private conversation that could not be deleted, duplicated replies, the live preview appearing on your side of the conversation, and a media gallery that reloaded and lost its zoom mid-reply.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

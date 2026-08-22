@@ -372,8 +372,12 @@ final class LANPeerTransport {
             switch state {
             case .ready:
                 self.log.notice("PEER-READY outbound=\(outbound, privacy: .public) name=\(peerName ?? "inbound", privacy: .public)")
-                DispatchDiagnosticLog.log("LAN peer CONNECTED (\(outbound ? "outbound" : "inbound")) \(peerName ?? "-") — peers now \(self.connections.count)")
+                // Registered BEFORE the log line: reading the count first
+                // printed "peers now 0" on every successful connection, which
+                // reads as a failure to register and sent me looking for a bug
+                // that wasn't there.
                 self.connections[id] = connection
+                DispatchDiagnosticLog.log("LAN peer CONNECTED (\(outbound ? "outbound" : "inbound")) \(peerName ?? "-") — peers now \(self.connections.count)")
                 self.receiveFrame(on: connection, id: id)
             case .failed(let error):
                 self.log.error("PEER-FAILED: \(error.localizedDescription, privacy: .public)")

@@ -44,6 +44,37 @@ struct DispatchQueueBannerView: View {
         return text
     }
 
+    /// How far a batch has got, read from the POSITION of the members this
+    /// device can see rather than from how many it can count.
+    ///
+    /// Counting was wrong in both directions. Counting finished prompts read 0
+    /// for a whole run, because those files are written by the executing device
+    /// and sync back late. Counting what is LEFT and subtracting read 12 of 13
+    /// on a run that had finished two, because iOS evicts the sender's own
+    /// uploaded files: the prompts were still queued, just not visible, and
+    /// invisible work is not finished work.
+    ///
+    /// `batchIndex` is assigned in order and the executor takes them in that
+    /// order, so a single visible member fixes the position of the whole batch:
+    /// a finished member at index i means i are done, and one in flight at
+    /// index i means i-1 are. A queued member says nothing — it could be any of
+    /// those still waiting — so it contributes nothing.
+    private static func progress(through members: [QueuedPrompt]) -> Int {
+        var furthest = 0
+        for member in members {
+            guard let index = member.batchIndex else { continue }
+            switch member.status {
+            case .completed, .failed, .cancelled:
+                furthest = max(furthest, index)
+            case .processing, .assigned:
+                furthest = max(furthest, index - 1)
+            case .queued:
+                continue
+            }
+        }
+        return max(0, furthest)
+    }
+
     var body: some View {
         content
     }
@@ -91,31 +122,27 @@ struct DispatchQueueBannerView: View {
                 let isBatch = !batchIDs.isEmpty
                 let processing = prompts.first(where: { $0.status == .processing })
 
-                // Batch progress, scoped to THIS conversation and to one
-                // deterministic batch.
-                //
-                // `batchIDs` is a Set, so `.first` returned an arbitrary
-                // element — every banner evaluating the same underlying
-                // queueItems could land on the same batch, which is why the
-                // completed count appeared shared across conversations while
-                // the total looked right: the total is read from the stored
-                // `batchTotal` field, but the completed count is a COUNT, and a
-                // count over the wrong set is wrong in a way a stored field
-                // never is. Pick the batch of the oldest still-active prompt —
-                // the one this banner is actually reporting on — and count only
-                // within this conversation.
-                // Count across EVERY batch still running for this conversation,
-                // not one chosen batch.
-                //
-                // Picking a single batch — the one owning the lowest-index
-                // active prompt — latched onto whichever batch happened to sort
-                // first. With several alive at once for the same conversation
-                // that was often a nearly-empty one, so the counter sat at 0
-                // while a sibling batch was 14 of 25 done, and the total still
-                // read 24 because it comes from that batch's stored
-                // `batchTotal`. Progress the user is watching is the progress of
-                // everything queued for this conversation.
+                // Batch progress covers EVERY batch still running for this
+                // conversation, not one chosen batch. Picking a single batch —
+                // `.first` of a Set, or the one owning the lowest-index active
+                // prompt — latched onto whichever batch happened to sort first,
+                // so with several alive at once the counter reported a nearly
+                // empty batch while a sibling was most of the way done.
                 let liveBatchIDs = Set(active.compactMap(\.batchID))
+                // Progress is derived from WHAT IS LEFT, not from counting
+                // completed prompts.
+                //
+                // Counting `.completed` prompts read 0 for an entire 24-image
+                // run. Those prompts are finished on the executing device and
+                // the sender only learns of them when the updated file syncs
+                // back — and terminal prompts are pruned an hour later — so the
+                // completed set is exactly the part of the batch the sender is
+                // least likely to be holding. What it always has is the work
+                // still waiting, because those files are the ones it wrote.
+                //
+                // total − remaining is therefore both accurate and available
+                // immediately, and it cannot exceed the total the way a count
+                // over a merged set could.
                 let batchTotal: Int = {
                     guard isBatch, !liveBatchIDs.isEmpty else {
                         return active.count + completed.count
@@ -124,16 +151,22 @@ struct DispatchQueueBannerView: View {
                         let members = prompts.filter { $0.batchID == batchID }
                         // The stored total is authoritative — members this
                         // device has not read yet still count toward it.
-                        return runningTotal + (members.first?.batchTotal ?? members.count)
+                        let stored = members.compactMap(\.batchTotal).max()
+                        return runningTotal + (stored ?? members.count)
                     }
                 }()
                 let batchCompleted: Int = {
                     guard isBatch, !liveBatchIDs.isEmpty else { return completed.count }
-                    return prompts.filter { prompt in
-                        guard prompt.status == .completed else { return false }
-                        guard let batchID = prompt.batchID else { return false }
-                        return liveBatchIDs.contains(batchID)
-                    }.count
+                    let done = liveBatchIDs.reduce(0) { runningTotal, batchID in
+                        let members = prompts.filter { $0.batchID == batchID }
+                        let total = members.compactMap(\.batchTotal).max() ?? members.count
+                        return runningTotal + min(total, Self.progress(through: members))
+                    }
+                    return BatchProgressFloor.shared.raise(
+                        done,
+                        for: conversationID,
+                        batches: liveBatchIDs
+                    )
                 }()
 
                 // Check if paused (any active prompt has pauseRequested)
@@ -269,5 +302,36 @@ struct DispatchQueueBannerView: View {
                 .onDisappear { ImageProgressSync.shared.watch([]) }
             }
         }
+    }
+}
+
+/// Keeps the banner's completed count from moving backwards.
+///
+/// Deliberately NOT an ObservableObject: it is read during body evaluation and
+/// must never be a source of view invalidation. Same reasoning as the gallery's
+/// item cache.
+///
+/// The floor is scoped to the exact set of batches being reported on, so
+/// starting new work in the same conversation begins a fresh count rather than
+/// inheriting the previous run's high-water mark.
+@MainActor
+final class BatchProgressFloor {
+    static let shared = BatchProgressFloor()
+
+    private var signatures: [UUID: String] = [:]
+    private var floors: [UUID: Int] = [:]
+
+    private init() {}
+
+    func raise(_ value: Int, for conversationID: UUID, batches: Set<UUID>) -> Int {
+        let signature = batches.map(\.uuidString).sorted().joined(separator: ",")
+        if signatures[conversationID] != signature {
+            signatures[conversationID] = signature
+            floors[conversationID] = value
+            return value
+        }
+        let floor = max(floors[conversationID] ?? value, value)
+        floors[conversationID] = floor
+        return floor
     }
 }

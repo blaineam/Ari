@@ -407,6 +407,20 @@ final class DrawThingsProgressStore: ObservableObject {
 
     @Published private(set) var byConversation: [UUID: DrawThingsProgress] = [:]
 
+    /// When each conversation's local progress was last written.
+    ///
+    /// The preview has two possible sources — this store for a generation
+    /// running here, and `ImageProgressSync` for one running on another device
+    /// — and it used to prefer this one unconditionally. A leftover local frame
+    /// from an interrupted run therefore outranked the live remote frame
+    /// forever. Comparing timestamps lets the preview show whichever side is
+    /// actually generating right now.
+    private var updatedAt: [UUID: Date] = [:]
+
+    func lastUpdate(for conversationID: UUID) -> Date? {
+        updatedAt[conversationID]
+    }
+
     /// Drop any retained frame for a conversation.
     ///
     /// The store was only ever cleared on a `.finished` event, which an
@@ -415,6 +429,7 @@ final class DrawThingsProgressStore: ObservableObject {
     /// be showing someone else's picture. Call this when a generation starts
     /// and when one is cancelled.
     func clear(for conversationID: UUID) {
+        updatedAt.removeValue(forKey: conversationID)
         guard byConversation[conversationID] != nil else { return }
         byConversation.removeValue(forKey: conversationID)
     }
@@ -422,8 +437,10 @@ final class DrawThingsProgressStore: ObservableObject {
     func update(_ progress: DrawThingsProgress?, for conversationID: UUID) {
         if let progress {
             byConversation[conversationID] = progress
+            updatedAt[conversationID] = Date()
         } else {
             byConversation.removeValue(forKey: conversationID)
+            updatedAt.removeValue(forKey: conversationID)
         }
     }
 
@@ -482,6 +499,19 @@ final class ImageProgressSync: ObservableObject {
     /// When each conversation's last generation finished, so a straggler frame
     /// from it cannot repopulate the preview after the fact.
     private var finishedAt: [UUID: Date] = [:]
+    /// Newest payload timestamp ever ACCEPTED for a conversation.
+    ///
+    /// Tracked separately from `remote` because `remote` gets cleared — on
+    /// finish, on cancel, and (formerly) whenever an iCloud read failed. The
+    /// staleness check read `remote[id]`, so every clear reopened the door to
+    /// an older frame, and a stale file payload would be accepted, then
+    /// overwritten by the live push, then accepted again on the next poll. That
+    /// is what made the preview flip between the current generation and a ghost
+    /// of a dead one. A high-water mark that survives clears makes this
+    /// receiver genuinely monotonic, which is what the multi-transport design
+    /// requires: the same payload arrives over LAN, CloudKit and the file
+    /// poller, in no particular order.
+    private var lastAcceptedAt: [UUID: Date] = [:]
     private var pollTimer: Timer?
     private var watched: Set<UUID> = []
 
@@ -538,6 +568,20 @@ final class ImageProgressSync: ObservableObject {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let signalData = try? encoder.encode(payload) {
+            // LAN FIRST, then CloudKit.
+            //
+            // The queue, heartbeats and assistant deltas already go over the
+            // local link; image progress did not, so the single
+            // highest-frequency and most latency-visible payload in the app —
+            // the preview the user is watching — took a full CloudKit round
+            // trip on top of its own few-second cadence, on two machines
+            // sitting on the same network. That is what "syncing feels
+            // sluggish" is.
+            //
+            // Sending over both is safe and deliberate: `apply` is monotonic on
+            // a high-water mark, so whichever copy arrives second is dropped,
+            // and a device that is not on the LAN still gets the cloud copy.
+            LANPeerTransport.shared.broadcast(type: "imageProgress", payload: signalData)
             CloudKitSignalService.shared.sendSignal(
                 type: "imageProgress",
                 contextID: conversationID.uuidString,
@@ -555,6 +599,7 @@ final class ImageProgressSync: ObservableObject {
     func clear(conversationID: UUID) {
         remote.removeValue(forKey: conversationID)
         finishedAt[conversationID] = Date()
+        lastAcceptedAt[conversationID] = Date()
         // Delete the on-disk payload too. Leaving it lets the poller resurrect
         // a dead run's last frame minutes later.
         let url = Self.fileURL(for: conversationID)
@@ -567,19 +612,27 @@ final class ImageProgressSync: ObservableObject {
     /// staleness and finished guards that keep a dead run's last frame from
     /// coming back.
     func apply(_ payload: ImageProgressPayload) {
-        if let existing = remote[payload.conversationID],
-           payload.updatedAt < existing.updatedAt {
+        // Compared against the high-water mark, NOT against `remote` — see
+        // `lastAcceptedAt`. Anything at or before what we already took is a
+        // duplicate from one of the other transports, or a leftover file.
+        if let ceiling = lastAcceptedAt[payload.conversationID],
+           payload.updatedAt < ceiling {
+            DispatchDiagnosticLog.log("preview REJECTED (older) conv=\(payload.conversationID.uuidString.prefix(8)) step=\(payload.step)/\(payload.totalSteps)")
             return
         }
         if payload.isFinished {
             remote.removeValue(forKey: payload.conversationID)
             finishedAt[payload.conversationID] = payload.updatedAt
+            lastAcceptedAt[payload.conversationID] = payload.updatedAt
             return
         }
         if let finished = finishedAt[payload.conversationID],
            payload.updatedAt <= finished {
+            DispatchDiagnosticLog.log("preview REJECTED (after finish) conv=\(payload.conversationID.uuidString.prefix(8)) step=\(payload.step)/\(payload.totalSteps)")
             return
         }
+        lastAcceptedAt[payload.conversationID] = payload.updatedAt
+        DispatchDiagnosticLog.log("preview accepted conv=\(payload.conversationID.uuidString.prefix(8)) step=\(payload.step)/\(payload.totalSteps) bytes=\(payload.previewJPEG?.count ?? 0)")
         remote[payload.conversationID] = payload
     }
 
@@ -594,33 +647,10 @@ final class ImageProgressSync: ObservableObject {
         }
         log.notice("SIGNAL conv=\(payload.conversationID.uuidString.prefix(8), privacy: .public) stage=\(payload.stage, privacy: .public) step=\(payload.step, privacy: .public)/\(payload.totalSteps, privacy: .public) finished=\(payload.isFinished, privacy: .public)")
 
-        // Reject anything older than what we already show.
-        // (Shared with the file poller via `apply` below.)
-        //
-        // The same payload legitimately arrives more than once — LAN, CloudKit
-        // and the iCloud Drive poller all carry it — and they do not arrive in
-        // order. Without this, an older frame overwrote a newer one and the
-        // preview flipped back and forth between a previous run's last image
-        // and the current run's progress. The transport notes call for
-        // idempotent receivers; this one wasn't, and it only started showing
-        // once the LAN path actually connected and delivery genuinely doubled.
-        if let existing = remote[payload.conversationID],
-           payload.updatedAt < existing.updatedAt {
-            return
-        }
-
-        if payload.isFinished {
-            remote.removeValue(forKey: payload.conversationID)
-            // Remember when this conversation finished so a late in-flight
-            // frame from the run that just ended can't resurrect a preview.
-            finishedAt[payload.conversationID] = payload.updatedAt
-        } else {
-            if let finished = finishedAt[payload.conversationID],
-               payload.updatedAt <= finished {
-                return
-            }
-            remote[payload.conversationID] = payload
-        }
+        // One guarded path for every transport. This used to carry its own copy
+        // of the staleness and finished checks, which then drifted from the
+        // one the file poller used.
+        apply(payload)
     }
 
     /// Removes the sync file once a generation is done, so a stale preview can't
@@ -638,6 +668,10 @@ final class ImageProgressSync: ObservableObject {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let signalData = try? encoder.encode(done) {
+            // Same two-transport delivery as `publish` — the end of a
+            // generation should clear the preview as promptly as the frames
+            // arrived.
+            LANPeerTransport.shared.broadcast(type: "imageProgress", payload: signalData)
             CloudKitSignalService.shared.sendSignal(
                 type: "imageProgress",
                 contextID: conversationID.uuidString,
@@ -699,12 +733,13 @@ final class ImageProgressSync: ObservableObject {
         for conversationID in watched {
             let url = Self.fileURL(for: conversationID)
             Task.detached(priority: .utility) {
-                guard let raw = await iCloudRetry.readWithRetry(url: url) else {
-                    await MainActor.run {
-                        _ = ImageProgressSync.shared.remote.removeValue(forKey: conversationID)
-                    }
-                    return
-                }
+                // A file that won't read is NOT evidence the run ended. This
+                // used to drop the live payload, which both blanked the preview
+                // and — because the staleness check read `remote` — cleared the
+                // guard that keeps an older frame out. Pushes are the real
+                // transport; the file is only a fallback, and its absence says
+                // nothing. `finish` and `clear` are what end a preview.
+                guard let raw = await iCloudRetry.readWithRetry(url: url) else { return }
                 var data = raw
                 if let decrypted = try? EncryptionManager.shared.decrypt(raw) { data = decrypted }
 

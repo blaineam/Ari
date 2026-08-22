@@ -179,6 +179,20 @@ class DispatchQueueProcessor: ObservableObject {
         queueDirectory()?.appendingPathComponent("\(id.uuidString).json")
     }
 
+    /// Whether this prompt still has a file in the shared queue directory.
+    ///
+    /// A prompt removed from the directory is GONE — deleted deliberately, or
+    /// pruned — and must never run. `freshestCopy` falls back to the in-memory
+    /// copy when it cannot read the file, so a deleted prompt read back as
+    /// whatever a peer last pushed, which is typically `queued`: deleting a
+    /// stuck prompt made it look eligible instead of finished, and it was
+    /// claimed on every tick. A dataless placeholder still reports as existing,
+    /// so this does not mistake "not downloaded yet" for "deleted".
+    private func promptFileExists(_ id: UUID) -> Bool {
+        guard let url = promptURL(for: id) else { return true }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
     func loadQueue() -> [QueuedPrompt] {
         guard let queue = loadQueueSafe() else { return queueItems }
         return queue
@@ -578,9 +592,7 @@ class DispatchQueueProcessor: ObservableObject {
     func enqueue(_ prompt: QueuedPrompt) {
         var newPrompt = prompt
         newPrompt.sourceDeviceID = DeviceIdentification.deviceID
-        if let conversationID = prompt.conversationID {
-            clearStopMarker(conversationID: conversationID)
-        }
+        admitThroughStopMarker(newPrompt)
         savePrompt(newPrompt)  // savePrompt handles encryption for private conversations
         print("📤 Enqueued prompt: \(prompt.prompt.prefix(50))... (encrypted: \(prompt.isPrivateConversation))")
     }
@@ -632,20 +644,65 @@ class DispatchQueueProcessor: ObservableObject {
         }
     }
 
-    /// True when this prompt was queued before the user stopped its
-    /// conversation, and so should be treated as cancelled on sight.
+    /// Batches the user has stopped.
+    ///
+    /// The timestamp rule alone was not enough. Starting a new run in the same
+    /// conversation used to clear the conversation's stop marker, which
+    /// un-suppressed every prompt the stop had not managed to cancel on disk —
+    /// so the stopped batch simply carried on and the new batch's permutations
+    /// were appended behind it, with the banner's total counting both. A batch
+    /// id is exact and permanent: once stopped, a batch is never eligible
+    /// again, no matter what is queued afterwards.
+    static let stoppedBatchesKey = "DispatchQueue_StoppedBatches"
+
+    /// Bounded so a long-lived install cannot accumulate these without limit;
+    /// oldest entries fall off the front.
+    private static let stoppedBatchesLimit = 500
+
+    private var stoppedBatches: [UUID] {
+        get {
+            let raw = UserDefaults.standard.stringArray(forKey: Self.stoppedBatchesKey) ?? []
+            return raw.compactMap(UUID.init(uuidString:))
+        }
+        set {
+            let trimmed = newValue.suffix(Self.stoppedBatchesLimit)
+            UserDefaults.standard.set(trimmed.map(\.uuidString), forKey: Self.stoppedBatchesKey)
+        }
+    }
+
+    private func noteStoppedBatches(_ batchIDs: Set<UUID>) {
+        guard !batchIDs.isEmpty else { return }
+        var known = stoppedBatches
+        let existing = Set(known)
+        known.append(contentsOf: batchIDs.filter { !existing.contains($0) })
+        stoppedBatches = known
+    }
+
+    /// True when this prompt belongs to work the user has stopped, and so
+    /// should be treated as cancelled on sight.
     func isSuppressedByStop(_ prompt: QueuedPrompt) -> Bool {
+        if let batchID = prompt.batchID, stoppedBatches.contains(batchID) { return true }
         guard let conversationID = prompt.conversationID,
               let stopped = stoppedAt[conversationID] else { return false }
         return prompt.createdAt <= stopped
     }
 
-    /// Clear the stop marker — the user has deliberately queued new work.
-    func clearStopMarker(conversationID: UUID) {
-        guard stoppedAt[conversationID] != nil else { return }
+    /// Let a NEWLY queued prompt through a conversation's stop marker without
+    /// reopening the door for everything the stop covered.
+    ///
+    /// The marker used to be deleted outright when new work was queued, which
+    /// resurrected every prompt the stop had not reached on disk. The marker
+    /// stays; it is only lowered, and only if this prompt would otherwise fall
+    /// under it — which takes clock skew between two devices to happen at all,
+    /// since a prompt queued now is normally created after the stop.
+    private func admitThroughStopMarker(_ prompt: QueuedPrompt) {
+        guard let conversationID = prompt.conversationID,
+              let stopped = stoppedAt[conversationID],
+              prompt.createdAt <= stopped else { return }
         var map = stoppedAt
-        map.removeValue(forKey: conversationID)
+        map[conversationID] = prompt.createdAt.addingTimeInterval(-1)
         stoppedAt = map
+        DispatchDiagnosticLog.log("stop marker lowered for conv=\(conversationID.uuidString.prefix(8)) to admit a prompt created before it (clock skew)")
     }
 
     @discardableResult
@@ -664,13 +721,64 @@ class DispatchQueueProcessor: ObservableObject {
             return 0
         }
         let batchIDs = Set(mine.compactMap(\.batchID))
+        noteStoppedBatches(batchIDs)
         let targets = live.filter { prompt in
             prompt.conversationID == conversationID
                 || (prompt.batchID.map { batchIDs.contains($0) } ?? false)
         }
-        DispatchDiagnosticLog.log("stop: cancelling \(targets.count) prompt(s) for conversation \(conversationID.uuidString.prefix(8))")
+        DispatchDiagnosticLog.log("stop: cancelling \(targets.count) prompt(s) in \(batchIDs.count) batch(es) for conversation \(conversationID.uuidString.prefix(8))")
         cancelPrompts(targets.map(\.id))
         return targets.count
+    }
+
+    /// Write the cancel for anything the user stopped that is still live on
+    /// disk.
+    ///
+    /// Stop can only cancel the prompts it can SEE, and a read of the queue
+    /// directory returns whatever iCloud has materialised at that moment. The
+    /// rest stay `queued`, and suppression is local state — the device actually
+    /// executing knows nothing about it and keeps running them, which is how a
+    /// stopped batch carried on and a new run appeared to append behind it.
+    ///
+    /// Running this on every queue read converges: each pass cancels whatever
+    /// has surfaced since the last one, and a cancelled file is something the
+    /// executing device does understand.
+    ///
+    /// Operates on the queue the caller already loaded — no extra iCloud read
+    /// on the main actor.
+    private func enforceStops(on queue: [QueuedPrompt]) {
+        let stragglers = queue.filter { prompt in
+            guard prompt.status == .queued
+                    || prompt.status == .assigned
+                    || prompt.status == .processing else { return false }
+            // Written ONCE per prompt. Cancelling is idempotent in effect but
+            // not in cost: each one is an AES pass plus a synchronous iCloud
+            // write, on the main actor. Without this the same set was rewritten
+            // on every 3-second tick — the in-memory queue still said `queued`,
+            // so the work never looked done — and on a private conversation,
+            // where every write also encrypts, that was enough to lock the
+            // whole app up.
+            guard !enforcedStops.contains(prompt.id) else { return false }
+            return isSuppressedByStop(prompt)
+        }
+        guard !stragglers.isEmpty else { return }
+        DispatchDiagnosticLog.log("stop: cancelling \(stragglers.count) prompt(s) that surfaced after the stop")
+        var changed: [QueuedPrompt] = []
+        for prompt in stragglers {
+            var cancelled = prompt
+            cancelled.cancelRequested = true
+            cancelled.status = .cancelled
+            cancelled.completedAt = Date()
+            writePrompt(cancelled, signal: false)
+            enforcedStops.insert(prompt.id)
+            changed.append(cancelled)
+            // Reflect it in memory too, or the next read still shows `queued`
+            // and this decides there is work to do all over again.
+            if let index = queueItems.firstIndex(where: { $0.id == cancelled.id }) {
+                queueItems[index] = cancelled
+            }
+        }
+        publish(changed)
     }
 
     /// Pause or resume everything live for a conversation, reading from disk.
@@ -752,6 +860,14 @@ class DispatchQueueProcessor: ObservableObject {
     /// the directory stays small — see `pruneTerminalPrompts`.
     static let terminalPromptRetention: TimeInterval = 3600
 
+    /// How long a CANCELLED prompt stays. Much shorter than a completed one:
+    /// a completed prompt is holding a result the sender still has to collect,
+    /// whereas a cancel carries nothing and only needs to survive long enough
+    /// for the executing device to read it and stop. Leaving them for the full
+    /// hour meant a stopped run's files sat in the directory that every poll
+    /// enumerates, for no purpose.
+    static let cancelledPromptRetention: TimeInterval = 300
+
     /// How long a prompt may sit unfinished before it is treated as abandoned.
     static let abandonedPromptRetention: TimeInterval = 24 * 3600
 
@@ -784,6 +900,7 @@ class DispatchQueueProcessor: ObservableObject {
         }
         let now = Date()
         let terminalCutoff = now.addingTimeInterval(-Self.terminalPromptRetention)
+        let cancelledCutoff = now.addingTimeInterval(-Self.cancelledPromptRetention)
         // Abandoned work: a prompt still `queued` a day later is never going to
         // run — the batch it belonged to is long gone. Left alone it keeps a
         // stale banner alive on the sending device and inflates the directory
@@ -806,9 +923,10 @@ class DispatchQueueProcessor: ObservableObject {
 
         let kept = queue.filter { prompt in
             if Self.isStaleInFlight(prompt, now: now) { return false }
-            let isTerminal = prompt.status == .completed
-                || prompt.status == .cancelled
-                || prompt.status == .failed
+            if prompt.status == .cancelled {
+                return (prompt.completedAt ?? prompt.createdAt) >= cancelledCutoff
+            }
+            let isTerminal = prompt.status == .completed || prompt.status == .failed
             if isTerminal {
                 return (prompt.completedAt ?? prompt.createdAt) >= terminalCutoff
             }
@@ -1007,6 +1125,8 @@ class DispatchQueueProcessor: ObservableObject {
     private func processWorkFromQueue(_ queue: [QueuedPrompt]) async {
         let currentDeviceID = DeviceIdentification.deviceID
 
+        enforceStops(on: queue)
+
         // Check for prompts THIS device sent that completed on a remote device
         var hasActiveRemoteProcessing = false
         for prompt in queue {
@@ -1015,7 +1135,13 @@ class DispatchQueueProcessor: ObservableObject {
                prompt.assignedDeviceID != currentDeviceID {
                 if prompt.status == .completed || prompt.status == .failed {
                     // Dedup by ID and by content key (IDs can change across decodes)
-                    let dedupKey = "\(prompt.conversationID?.uuidString ?? "")-\(prompt.prompt.prefix(80))-\(prompt.status.rawValue)"
+                    // Batch identity is part of the key. Without it a repeat
+                    // run — N prompts with deliberately IDENTICAL text —
+                    // collapsed to a single key, so only the first result was
+                    // ever handed to the UI and the other N-1 were silently
+                    // swallowed as duplicates.
+                    let batchKey = "\(prompt.batchID?.uuidString ?? "-")#\(prompt.batchIndex ?? -1)"
+                    let dedupKey = "\(prompt.conversationID?.uuidString ?? "")-\(batchKey)-\(prompt.prompt.prefix(80))-\(prompt.status.rawValue)"
                     if !handledCompletions.contains(prompt.id) && !handledCompletionKeys.contains(dedupKey) {
                         handledCompletions.insert(prompt.id)
                         handledCompletionKeys.insert(dedupKey)
@@ -1128,11 +1254,23 @@ class DispatchQueueProcessor: ObservableObject {
         return true
     }
 
+    /// How many stale candidates one tick will reconcile before giving up.
+    ///
+    /// Each rejection costs a `freshestCopy`, which is a synchronous iCloud
+    /// read; doing that for a whole backlog on the main actor is how this app
+    /// gets killed by the scene-update watchdog. A handful per tick is enough
+    /// to walk past a stale entry within a second or two.
+    private static let maxStaleSkipsPerTick = 6
+
+    /// Prompts this launch has already written a cancel for, so a stop is
+    /// enforced once rather than on every queue read. See `enforceStops`.
+    private var enforcedStops: Set<UUID> = []
+
     /// Find and process the next eligible prompt from a queue
     private func pickAndProcessNext(from queue: [QueuedPrompt], currentDeviceID: String) async {
         // Find next prompt for this device to execute
         // Respect pause/cancel signals and batch ordering (lower batchIndex first)
-        guard let prompt = queue
+        let candidates = queue
             .filter({ qp in
                 qp.status == .queued &&
                 !qp.cancelRequested &&
@@ -1167,15 +1305,14 @@ class DispatchQueueProcessor: ObservableObject {
             // `.first` meant one stale entry — always lowest batchIndex, so
             // always chosen — parked the picker permanently while real work
             // waited behind it. Reconcile against each candidate's own file.
-            // Deliberately NO per-candidate disk read here. `freshestCopy` is a
-            // synchronous iCloud read, and doing one per candidate on the main
-            // actor meant dozens of blocking FileProvider round trips per tick
-            // on a large batch — the way this app gets killed by the 10s
-            // scene-update watchdog. `processPrompt` makes ONE authoritative
-            // disk check for the single prompt it is about to run and skips a
-            // stale one, which is all that is actually needed.
-            .first
-        else {
+            // Deliberately NO per-candidate disk read in the filter.
+            // `freshestCopy` is a synchronous iCloud read, and doing one per
+            // candidate on the main actor meant dozens of blocking FileProvider
+            // round trips per tick on a large batch — the way this app gets
+            // killed by the 10s scene-update watchdog. `processPrompt` makes
+            // ONE authoritative disk check for the prompt it is about to run.
+
+        guard !candidates.isEmpty else {
             let mine = queue.filter {
                 $0.status == .queued && ($0.targetDeviceID == nil || $0.targetDeviceID == currentDeviceID)
             }
@@ -1187,12 +1324,34 @@ class DispatchQueueProcessor: ObservableObject {
             return
         }
 
-        DispatchDiagnosticLog.log("pick: claiming \(prompt.id) conv=\(prompt.conversationID?.uuidString.prefix(8) ?? "-") index=\(prompt.batchIndex ?? -1) encrypted=\(prompt.isEncrypted)")
-        noteServed(prompt.conversationID)
-        await processPrompt(prompt)
+        // Walk PAST a stale candidate instead of stopping at it.
+        //
+        // Taking only `.first` and returning when its disk copy disagreed meant
+        // one stale entry parked the picker permanently: the in-memory copy
+        // came from a peer's push and said `queued`, disk said `cancelled`, and
+        // nothing corrected the in-memory copy — so the same prompt was chosen,
+        // rejected, and chosen again several times a second while two full
+        // batches sat untouched behind it. A prompt with no `batchIndex` sorts
+        // ahead of every batch member, so the one that got stuck was the one
+        // guaranteed to block everything.
+        var skips = 0
+        for candidate in candidates {
+            if skips >= Self.maxStaleSkipsPerTick {
+                DispatchDiagnosticLog.log("pick: reconciled \(skips) stale candidate(s) this tick, will continue next tick")
+                return
+            }
+            DispatchDiagnosticLog.log("pick: claiming \(candidate.id) conv=\(candidate.conversationID?.uuidString.prefix(8) ?? "-") index=\(candidate.batchIndex ?? -1) encrypted=\(candidate.isEncrypted)")
+            noteServed(candidate.conversationID)
+            if await processPrompt(candidate) { return }
+            skips += 1
+        }
     }
 
-    private func processPrompt(_ prompt: QueuedPrompt) async {
+    /// Runs a prompt. Returns true when this device actually claimed it, false
+    /// when it was skipped — the caller uses that to move on to the next
+    /// candidate rather than waiting a whole tick.
+    @discardableResult
+    private func processPrompt(_ prompt: QueuedPrompt) async -> Bool {
         // Trust this prompt's OWN file over the copy we were handed.
         //
         // The queue reaching `pickAndProcessNext` can come from a peer's
@@ -1209,12 +1368,26 @@ class DispatchQueueProcessor: ObservableObject {
             stopped.completedAt = Date()
             updatePrompt(stopped)
             DispatchDiagnosticLog.log("skip \(prompt.id): queued before the user stopped this conversation")
-            return
+            return false
+        }
+
+        guard promptFileExists(prompt.id) else {
+            queueItems.removeAll { $0.id == prompt.id }
+            DispatchDiagnosticLog.log("skip \(prompt.id): no longer in the queue directory — dropping it")
+            return false
         }
 
         if let persisted = freshestCopy(of: prompt.id), persisted.status != .queued {
+            // Correct the in-memory copy, or this same prompt is chosen again
+            // on the very next tick. A push payload is a peer's snapshot and
+            // nothing else reconciles it against disk — the bulk queue read
+            // skips files iCloud has not materialised, so it cannot be relied
+            // on to fix this either.
+            if let index = queueItems.firstIndex(where: { $0.id == persisted.id }) {
+                queueItems[index] = persisted
+            }
             DispatchDiagnosticLog.log("skip \(prompt.id): stale payload said queued, disk says \(persisted.status.rawValue)")
-            return
+            return false
         }
 
         // Still encrypted means `decryptIfNeeded` could not open it — this
@@ -1229,7 +1402,7 @@ class DispatchQueueProcessor: ObservableObject {
             failed.error = "Couldn't decrypt this prompt. This device's private-conversation passphrase (\(fingerprint)) differs from the sending device's. Open Settings → Manage Passphrase on both and confirm the fingerprints match."
             updatePrompt(failed)
             DispatchDiagnosticLog.log("FAILED \(prompt.id): cannot decrypt — this device's passphrase fingerprint is \(fingerprint); the sender used a different key")
-            return
+            return true
         }
 
         // Verify the prompt comes from an authorized (registered) device
@@ -1240,7 +1413,7 @@ class DispatchQueueProcessor: ObservableObject {
             rejected.completedAt = Date()
             updatePrompt(rejected)
             DispatchDiagnosticLog.log("FAILED \(prompt.id): source device not authorized (\(prompt.sourceDeviceID ?? "nil"))")
-            return
+            return true
         }
 
         // The sender may have cancelled while we were on the previous prompt.
@@ -1252,11 +1425,17 @@ class DispatchQueueProcessor: ObservableObject {
         let freshPrompt = freshestCopy(of: prompt.id)
         if freshPrompt?.cancelRequested == true || freshPrompt?.status == .cancelled {
             print("⏭️ Skipping cancelled prompt: \(prompt.prompt.prefix(50))...")
-            return
+            if let fresh = freshPrompt, let index = queueItems.firstIndex(where: { $0.id == fresh.id }) {
+                queueItems[index] = fresh
+            }
+            return false
         }
         if freshPrompt?.pauseRequested == true {
             print("⏸️ Skipping paused prompt: \(prompt.prompt.prefix(50))...")
-            return
+            if let fresh = freshPrompt, let index = queueItems.firstIndex(where: { $0.id == fresh.id }) {
+                queueItems[index] = fresh
+            }
+            return false
         }
 
         // Check batch-level cancellation — if any sibling prompt was cancelled, cancel the whole batch
@@ -1265,7 +1444,7 @@ class DispatchQueueProcessor: ObservableObject {
             if let batchID = prompt.batchID {
                 cancelBatch(batchID)
             }
-            return
+            return false
         }
 
         isProcessing = true
@@ -1283,7 +1462,7 @@ class DispatchQueueProcessor: ObservableObject {
             await processCodeSessionControl(control, prompt: &working)
             isProcessing = false
             currentPrompt = nil
-            return
+            return true
         }
 
         // Process based on type
@@ -1300,6 +1479,7 @@ class DispatchQueueProcessor: ObservableObject {
 
         isProcessing = false
         currentPrompt = nil
+        return true
     }
 
     private func processSingle(_ prompt: inout QueuedPrompt) async {
