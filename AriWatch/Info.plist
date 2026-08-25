@@ -2,14 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Required so watchOS keeps the spoken-reply audio session alive while
-	     the rendered-PCM playback engine is running (see WatchSpeaker.swift).
-	     INFOPLIST_KEY_UIBackgroundModes does NOT propagate into the generated
-	     watch plist, so this is declared in a real Info.plist merged with the
-	     generated keys (GENERATE_INFOPLIST_FILE stays YES). -->
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>audio</string>
-	</array>
+	<!-- Deliberately no UIBackgroundModes: the "audio" entry (kept the spoken-reply
+	     PCM engine alive wrist-down, see WatchSpeaker.swift) was removed for App
+	     Review Guideline 2.5.4 (5.12.0 build 637 rejection, 2026-08-25) — spoken
+	     replies now stop when the app is suspended. Do not re-add without a plan
+	     to demonstrate the feature to App Review (physical-watch screen recording). -->
 </dict>
 </plist>
