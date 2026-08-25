@@ -37,21 +37,17 @@ defaults write com.apple.dt.Xcode IDESkipPackagePluginFingerprintValidatation -b
 
 REPO="$CI_PRIMARY_REPOSITORY_PATH"
 
-# Give every Xcode Cloud upload a UNIQUE, increasing build number so it never
-# collides with an existing TestFlight build. The committed CURRENT_PROJECT_VERSION
-# fell below ASC's max (builds already up to 578), which silently failed the upload
-# after a successful archive. CI_BUILD_NUMBER is monotonic per workflow (~run number,
-# currently >578) so it clears the existing builds and keeps climbing.
-#
-# +2 OFFSET (permanent, 2026-08-24): two LOCAL rocket uploads took build numbers
-# 638 and 639 while chasing the ITMS-90111 beta-build-machine rejection, so XCC
-# run #638's own build 638 bounced ("bundle version must be higher"). The offset
-# lifts every future run past the squatted numbers; it must never shrink or
-# numbers would repeat. Run # = build # is therefore now run # + 2.
+# BUILD NUMBERS: Xcode Cloud stamps CFBundleVersion with ITS OWN build number at
+# xcodebuild time, overriding anything this script writes (proven on run #639:
+# agvtool stamped 641 into every plist + pbxproj, the exported IPA still carried
+# 639 = the run number). So: run # IS the build number, the only knob is the
+# workflow's "next build number" (Xcode workflow editor — not in the public API),
+# and the counter self-heals past a squatted number by just running again (#640
+# cleared the 638/639 numbers two local rocket uploads had taken). The agvtool
+# stamp below is kept ONLY so non-XCC checkouts of this script's flow get a sane
+# number; on XCC it is decorative.
 if [ -n "$CI_BUILD_NUMBER" ]; then
-    BUILD_NUM=$((CI_BUILD_NUMBER + 2))
-    echo "==> Setting CFBundleVersion to CI_BUILD_NUMBER+2=$BUILD_NUM"
-    ( cd "$REPO" && xcrun agvtool new-version -all "$BUILD_NUM" ) \
+    ( cd "$REPO" && xcrun agvtool new-version -all "$CI_BUILD_NUMBER" ) \
         || echo "⚠️ agvtool new-version failed (continuing with committed version)"
 fi
 
