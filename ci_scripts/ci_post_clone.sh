@@ -42,9 +42,16 @@ REPO="$CI_PRIMARY_REPOSITORY_PATH"
 # fell below ASC's max (builds already up to 578), which silently failed the upload
 # after a successful archive. CI_BUILD_NUMBER is monotonic per workflow (~run number,
 # currently >578) so it clears the existing builds and keeps climbing.
+#
+# +2 OFFSET (permanent, 2026-08-24): two LOCAL rocket uploads took build numbers
+# 638 and 639 while chasing the ITMS-90111 beta-build-machine rejection, so XCC
+# run #638's own build 638 bounced ("bundle version must be higher"). The offset
+# lifts every future run past the squatted numbers; it must never shrink or
+# numbers would repeat. Run # = build # is therefore now run # + 2.
 if [ -n "$CI_BUILD_NUMBER" ]; then
-    echo "==> Setting CFBundleVersion to CI_BUILD_NUMBER=$CI_BUILD_NUMBER"
-    ( cd "$REPO" && xcrun agvtool new-version -all "$CI_BUILD_NUMBER" ) \
+    BUILD_NUM=$((CI_BUILD_NUMBER + 2))
+    echo "==> Setting CFBundleVersion to CI_BUILD_NUMBER+2=$BUILD_NUM"
+    ( cd "$REPO" && xcrun agvtool new-version -all "$BUILD_NUM" ) \
         || echo "⚠️ agvtool new-version failed (continuing with committed version)"
 fi
 
