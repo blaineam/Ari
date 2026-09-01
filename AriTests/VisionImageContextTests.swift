@@ -16,15 +16,21 @@
 //
 
 import XCTest
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 @testable import Ari
 
 // MARK: - Mock builder
 
 /// Deterministic stand-in for `VisionImageContextBuilder`. Returns scripted
 /// contexts in order, so multi-image composition can be tested exactly.
-final class MockVisionImageContextBuilder: VisionImageContextBuilding, @unchecked Sendable {
+///
+/// An actor rather than a lock-guarded class: `context(for:)` is async, and
+/// taking an `NSLock` across an async boundary is unavailable in Swift 6
+/// language mode. The actor gives the same serialization for free.
+actor MockVisionImageContextBuilder: VisionImageContextBuilding {
     private let scripted: [VisionImageContext?]
-    private let lock = NSLock()
     private var index = 0
     private(set) var callCount = 0
 
@@ -32,8 +38,8 @@ final class MockVisionImageContextBuilder: VisionImageContextBuilding, @unchecke
         self.scripted = scripted
     }
 
-    convenience init(returning context: VisionImageContext?) {
-        self.init(scripted: [context])
+    init(returning context: VisionImageContext?) {
+        self.scripted = [context]
     }
 
     func context(for imageData: Data) async -> VisionImageContext? {
@@ -145,7 +151,7 @@ final class VisionImagePromptBudgetTests: XCTestCase {
     }
 
     /// The whole point of the budget: one text-dense image must not consume the
-    /// entire 4,096-token window.
+    /// entire context window.
     func testPreambleRespectsCharacterBudget() {
         let huge = VisionImageContext(transcript: String(repeating: "word ", count: 5_000))
         let preamble = VisionImagePromptAssembler.preamble(for: [huge], characterBudget: 500)
@@ -192,7 +198,8 @@ final class VisionImagePromptCompositionTests: XCTestCase {
             prompt: "hello", images: [], builder: builder
         )
         XCTAssertEqual(result, "hello")
-        XCTAssertEqual(builder.callCount, 0, "Vision must not run when there are no attachments")
+        let calls = await builder.callCount
+        XCTAssertEqual(calls, 0, "Vision must not run when there are no attachments")
     }
 
     func testComposePrependsDescriptionAndPreservesUserPrompt() async {
@@ -211,7 +218,8 @@ final class VisionImagePromptCompositionTests: XCTestCase {
         _ = await VisionImagePromptAssembler.compose(
             prompt: "compare", images: [image, image, image], builder: builder
         )
-        XCTAssertEqual(builder.callCount, 3)
+        let calls = await builder.callCount
+        XCTAssertEqual(calls, 3)
     }
 
     /// The critical honesty case: Vision found nothing, so the model must be
@@ -287,6 +295,93 @@ final class ChatBackendImageSupportTests: XCTestCase {
             assembled += delta
         }
         XCTAssertEqual(assembled, "ok")
+    }
+}
+
+// MARK: - Native (OS 27) attachment path
+
+/// These cover the parts of the native path that are deterministic and safe to
+/// assert on. Whether the *model* answers correctly is verified separately by
+/// driving the real backend on macOS — see docs/APPLE_INTELLIGENCE_VISION.md,
+/// which records the actual prompts and responses.
+final class FoundationModelNativeImageTests: XCTestCase {
+
+    /// Build a small in-memory JPEG so decode can be exercised for real.
+    private func makeJPEG(width: Int = 32, height: Int = 32) -> Data {
+        let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!
+        ctx.setFillColor(CGColor(red: 0.2, green: 0.6, blue: 0.9, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let out = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(
+            out as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil
+        )!
+        CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+        CGImageDestinationFinalize(dest)
+        return out as Data
+    }
+
+    #if canImport(FoundationModels, _version: 2.0)
+    @available(iOS 27.0, macOS 27.0, visionOS 27.0, *)
+    func testDecodeProducesImageFromJPEG() throws {
+        let decoded = FoundationModelBackend.decode(makeJPEG(width: 40, height: 24))
+        let attachable = try XCTUnwrap(decoded)
+        XCTAssertEqual(attachable.image.width, 40)
+        XCTAssertEqual(attachable.image.height, 24)
+    }
+
+    @available(iOS 27.0, macOS 27.0, visionOS 27.0, *)
+    func testDecodeRejectsGarbage() {
+        XCTAssertNil(FoundationModelBackend.decode(Data()))
+        XCTAssertNil(FoundationModelBackend.decode(Data([0x00, 0x01, 0x02, 0x03])))
+    }
+
+    /// Attachments are capped by count, not truncated — image cost is bounded
+    /// and linear, so a count cap is the correct control.
+    @available(iOS 27.0, macOS 27.0, visionOS 27.0, *)
+    func testAttachmentsAreCappedByCount() async {
+        let backend = FoundationModelBackend()
+        let many = (0..<20).map { _ in makeJPEG() }
+        let attachable = await backend.attachableImages(many)
+        XCTAssertEqual(attachable.count, FoundationModelBackend.maxNativeAttachments)
+    }
+
+    @available(iOS 27.0, macOS 27.0, visionOS 27.0, *)
+    func testNoImagesYieldsNoAttachments() async {
+        let backend = FoundationModelBackend()
+        let attachable = await backend.attachableImages([])
+        XCTAssertTrue(attachable.isEmpty)
+    }
+    #endif
+
+    /// The capability must be one of the two on-device paths — never
+    /// `.unsupported`, which would dead-end the attach affordance.
+    func testBackendAlwaysAcceptsImagesSomehow() throws {
+        guard let backend = ChatBackendSelector.foundationModelsBackend() else {
+            throw XCTSkip("FoundationModels not available in this build")
+        }
+        XCTAssertTrue(backend.imageSupport.acceptsImages)
+        XCTAssertNotEqual(backend.imageSupport, .unsupported)
+    }
+
+    /// Native support must not show a degradation warning; vision-assisted must.
+    func testDisclosureFollowsActualPath() throws {
+        guard let backend = ChatBackendSelector.foundationModelsBackend() else {
+            throw XCTSkip("FoundationModels not available in this build")
+        }
+        switch backend.imageSupport {
+        case .native:
+            XCTAssertNil(backend.imageSupport.userExplanation,
+                         "native vision should not warn the user about reduced capability")
+        case .visionAssisted:
+            XCTAssertNotNil(backend.imageSupport.userExplanation,
+                            "reduced capability must be disclosed")
+        case .unsupported:
+            XCTFail("Apple Intelligence backend should always accept images")
+        }
     }
 }
 

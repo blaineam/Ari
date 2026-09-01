@@ -7592,7 +7592,11 @@ struct ChatView: View {
     /// actually changes what the user should expect.
     private var appleIntelligenceImageNote: String? {
         guard selectedCloudProvider == .appleIntelligence else { return nil }
-        return ChatBackendImageSupport.visionAssisted.userExplanation
+        // Ask the backend what it will actually do with the image rather than
+        // assuming. On OS 27 with a vision-capable model this returns nil (the
+        // model sees the pixels, so there is nothing to warn about); on OS 26
+        // it returns the Vision-assisted explanation.
+        return ChatBackendSelector.foundationModelsBackend()?.imageSupport.userExplanation
     }
 
     private func setupVoiceManager() {

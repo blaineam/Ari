@@ -408,20 +408,27 @@ use Ari's GUI as effectively as Grok Build CLI when Grok 4.5 is selected.
 * GROK: vision allow-list includes Grok 4.5; cost estimates updated.
 
 Image attachments now work with Apple Intelligence, handled entirely
-on-device.
-* APPLE INTELLIGENCE: you can now attach images when the Apple Intelligence
-  provider is selected. Apple's on-device foundation model cannot accept
-  images in the current OS 26 SDK, so Ari analyzes each attachment on-device
-  with the Vision framework — extracting document structure, text, tables,
-  lists, barcodes and subject matter — and passes that description to the
-  model. Nothing leaves the device.
-* APPLE INTELLIGENCE: the reduced capability is stated plainly in the chat
-  attachment strip and in Settings, so image support is never oversold. For
-  full image understanding, choose a cloud vision model.
-* APPLE INTELLIGENCE: the Vision description is budgeted against the model's
-  real 4,096-token context window (measured with the system tokenizer on
-  iOS/macOS 26.4+), so a text-dense screenshot can no longer crowd out the
-  conversation or the response.
+on-device — with true multimodal input on OS 27.
+* APPLE INTELLIGENCE: on OS 27, attached images are sent to Apple's on-device
+  foundation model directly, so the model actually sees the picture. Uses the
+  Foundation Models `Attachment` API, gated on the model reporting the
+  `.vision` capability at runtime rather than on the OS version alone.
+* APPLE INTELLIGENCE: on OS 26, where the framework has no image-input API,
+  Ari falls back to analyzing each attachment on-device with the Vision
+  framework — document structure, text, tables, lists, barcodes and subject
+  matter — and passes that description to the model. Nothing leaves the
+  device on either path.
+* APPLE INTELLIGENCE: the chat attachment strip and Settings describe whichever
+  path is actually in use, so the reduced OS 26 behaviour is never presented
+  as full image understanding — and no longer warns on OS 27, where the model
+  really does see the image.
+* APPLE INTELLIGENCE: up to 8 images per message on the native path. Measured
+  cost is ~147-195 tokens per image regardless of resolution (the framework
+  downscales internally), against a context window that is 8,192 tokens on
+  OS 27 and 4,096 on OS 26.
+* APPLE INTELLIGENCE: on the OS 26 path the Vision description is budgeted
+  against the real context window using the system tokenizer, so a text-dense
+  screenshot can no longer crowd out the conversation or the response.
 * APPLE INTELLIGENCE: attachments are no longer silently discarded when Ari
   falls back to the local engine because Apple Intelligence is unavailable —
   the fallback receives the same on-device image description.

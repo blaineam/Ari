@@ -141,7 +141,7 @@ protocol VisionImageContextBuilding: Sendable {
 struct VisionImageContextBuilder: VisionImageContextBuilding {
 
     /// Per-image caps. These are deliberately tight — the on-device model has a
-    /// 4,096-token context window shared between input and output, so one
+    /// small context window shared between input and output, so one
     /// text-dense screenshot must not consume the entire budget.
     static let maxTranscriptLength = 2_000
     static let maxLabels = 8
@@ -243,8 +243,9 @@ struct VisionImageContextBuilder: VisionImageContextBuilding {
 enum VisionImagePromptAssembler {
 
     /// Roughly how many characters of Vision-derived context we are willing to
-    /// spend. The on-device model's window is 4,096 tokens for input *and*
-    /// output combined; in Latin-alphabet languages a token is ~3–4 characters.
+    /// spend. The on-device model's window is shared between input *and*
+    /// output (measured: 4,096 tokens on OS 26, 8,192 on OS 27); in
+    /// Latin-alphabet languages a token is ~3–4 characters.
     /// ~2,400 characters is therefore ~700 tokens, leaving ample room for the
     /// conversation history, the user's own question and the response.
     static let defaultCharacterBudget = 2_400
