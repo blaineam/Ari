@@ -98,6 +98,23 @@ for entry in "${DEVICES[@]}"; do
     cap_screenshot "$UDID" "$OUT/$n-$scene.png"
     i=$((i+1))
   done
+
+  # Localized hero captures (CAP_LOCALES=big8) → <DEVICE_KEY>/<locale>/
+  if [[ "$DEVICE_KEY" == iphone* ]] && [ -n "$(cap_locales)" ]; then
+    for LOCALE in $(cap_locales); do
+      echo "  — locale $LOCALE"
+      mkdir -p "$OUT/$LOCALE"
+      export CAP_EXTRA_LAUNCH_ARGS="$(cap_locale_args "$LOCALE")"
+      cap_seed "$UDID" "$BUNDLE_ID" AriScreenshotScene chat >/dev/null
+      cap_launch "$UDID" "$BUNDLE_ID"
+      cap_screenshot "$UDID" "$OUT/$LOCALE/01-chat.png"
+      cap_seed "$UDID" "$BUNDLE_ID" AriScreenshotScene model-management >/dev/null
+      cap_launch "$UDID" "$BUNDLE_ID"
+      cap_screenshot "$UDID" "$OUT/$LOCALE/02-model-management.png"
+      unset CAP_EXTRA_LAUNCH_ARGS
+    done
+  fi
+
   cap_teardown "$UDID" "$BUNDLE_ID"
   echo "• Done → $OUT"
 done
