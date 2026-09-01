@@ -1242,6 +1242,11 @@ struct ChatView: View {
             // NOT on this outermost ZStack — doing so blocked the custom header
             // buttons (build 563 regression) and would also cover the drawer.
         }
+        // Mirror the in-flight set into the dispatch gate: one wiring point,
+        // and the gate (not the view) decides whether dispatched work yields.
+        .onChange(of: conversationsLoading) { _, now in
+            DispatchGate.shared.loadingConversations = now
+        }
         .onAppear {
             // Screenshot automation: route to the requested scene once the UI settles.
             // Sheets/drawer are driven by their existing @State so the real views render.

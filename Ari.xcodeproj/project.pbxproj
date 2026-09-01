@@ -46,6 +46,7 @@
 		0D79B6AC2F57A4A80025051D /* CodeSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B69E2F57A4A80025051D /* CodeSessionView.swift */; };
 		0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B69F2F57A4A80025051D /* ShellExecutor.swift */; };
 		0D79B6AE2F57A4A80025051D /* DispatchQueueProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A82F57A4A80025051D /* DispatchQueueProcessor.swift */; };
+		4C6214085DE74DF18A67A427 /* DispatchGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FEDB27A725488388711DBE /* DispatchGate.swift */; };
 		0D79B6AF2F57A4A80025051D /* RemoteDispatchCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */; };
 		0D79B6B02F57A4A80025051D /* DeviceInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A52F57A4A80025051D /* DeviceInfo.swift */; };
 		0D79B6B12F57A4A80025051D /* WorkspaceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A12F57A4A80025051D /* WorkspaceManager.swift */; };
@@ -129,6 +130,7 @@
 		0DFFA9FC2FD006BE00286A0D /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA042F5CB00100000004 /* NotificationManager.swift */; };
 		0DFFA9FD2FD006BE00286A0D /* LSPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA062F5CB00100000006 /* LSPManager.swift */; };
 		0DFFA9FE2FD006BE00286A0D /* DispatchQueueProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A82F57A4A80025051D /* DispatchQueueProcessor.swift */; };
+		01C58845ACAD44D5829E4C6C /* DispatchGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FEDB27A725488388711DBE /* DispatchGate.swift */; };
 		0DFFA9FF2FD006BE00286A0D /* RemoteDispatchCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */; };
 		0DFFAA002FD006BE00286A0D /* RemoteApprovalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */; };
 		0DFFAA012FD006BE00286A0D /* RemoteCodeSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */; };
@@ -428,6 +430,7 @@
 		0D79B6A62F57A4A80025051D /* DevicePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicePickerSheet.swift; sourceTree = "<group>"; };
 		0D79B6A72F57A4A80025051D /* DevicePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicePickerView.swift; sourceTree = "<group>"; };
 		0D79B6A82F57A4A80025051D /* DispatchQueueProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchQueueProcessor.swift; sourceTree = "<group>"; };
+		C9FEDB27A725488388711DBE /* DispatchGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchGate.swift; sourceTree = "<group>"; };
 		0D79B6A92F57A4A80025051D /* QueuedPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueuedPrompt.swift; sourceTree = "<group>"; };
 		0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteDispatchCommand.swift; sourceTree = "<group>"; };
 		0D79B6F02F57A4A80025051D /* SessionMemoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionMemoryStore.swift; sourceTree = "<group>"; };
@@ -855,6 +858,7 @@
 				0D79B6A62F57A4A80025051D /* DevicePickerSheet.swift */,
 				0D79B6A72F57A4A80025051D /* DevicePickerView.swift */,
 				0D79B6A82F57A4A80025051D /* DispatchQueueProcessor.swift */,
+				C9FEDB27A725488388711DBE /* DispatchGate.swift */,
 				AA0000010000000CDIAGLOG1 /* DispatchDiagnosticLog.swift */,
 				0D79B6A92F57A4A80025051D /* QueuedPrompt.swift */,
 				0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */,
@@ -1275,6 +1279,7 @@
 				0DFFAA032F5CB00100000003 /* NotificationManager.swift in Sources */,
 				0DFFAA052F5CB00100000005 /* LSPManager.swift in Sources */,
 				0D79B6AE2F57A4A80025051D /* DispatchQueueProcessor.swift in Sources */,
+				4C6214085DE74DF18A67A427 /* DispatchGate.swift in Sources */,
 				0D79B6AF2F57A4A80025051D /* RemoteDispatchCommand.swift in Sources */,
 				0DAA11202FA7100100000002 /* RemoteApprovalManager.swift in Sources */,
 				0DAA11222FA7100100000003 /* RemoteCodeSessionState.swift in Sources */,
@@ -1410,6 +1415,7 @@
 				0DFFA9FC2FD006BE00286A0D /* NotificationManager.swift in Sources */,
 				0DFFA9FD2FD006BE00286A0D /* LSPManager.swift in Sources */,
 				0DFFA9FE2FD006BE00286A0D /* DispatchQueueProcessor.swift in Sources */,
+				01C58845ACAD44D5829E4C6C /* DispatchGate.swift in Sources */,
 				0DFFA9FF2FD006BE00286A0D /* RemoteDispatchCommand.swift in Sources */,
 				0DFFAA002FD006BE00286A0D /* RemoteApprovalManager.swift in Sources */,
 				0DFFAA012FD006BE00286A0D /* RemoteCodeSessionState.swift in Sources */,

@@ -1313,6 +1313,7 @@ import AppKit
 
 struct APISettingsViewMacOS: View {
     @Environment(\.dismiss) var dismiss
+    @ObservedObject private var dispatchGate = DispatchGate.shared
     @State private var openAIKey = ""
     @State private var grokKey = ""
     @State private var anthropicKey = ""
@@ -2175,6 +2176,32 @@ struct APISettingsViewMacOS: View {
             )) {
                 Text("Connect directly over the local network")
             }
+
+            Divider()
+
+            HStack {
+                Image(systemName: "person.crop.circle.badge.clock")
+                    .foregroundColor(.blue)
+                    .font(.title3)
+                Text("Dispatch Priority")
+                    .font(.headline)
+                Spacer()
+            }
+
+            Text("When this device runs prompts dispatched from your other devices. Judged only from whether you have prompts of your own running and — for the idle mode — how long since any input, never from what you type or click.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
+            Picker("Run dispatched prompts", selection: $dispatchGate.mode) {
+                ForEach(DispatchPriorityMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            .pickerStyle(.menu)
+
+            Text(dispatchGate.mode.help)
+                .font(.caption)
+                .foregroundColor(.secondary)
         }
         .padding()
         .background(Color.gray.opacity(0.1))

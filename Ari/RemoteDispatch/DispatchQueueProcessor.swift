@@ -1162,6 +1162,15 @@ class DispatchQueueProcessor: ObservableObject {
             DispatchDiagnosticLog.log("busy: already processing \(currentPrompt?.id.uuidString ?? "?") — \(queue.filter { $0.status == .queued }.count) queued waiting")
             return
         }
+        // Priority gate: in userIdle/machineIdle modes dispatched work WAITS for
+        // the person at this machine. Completion bookkeeping above always runs —
+        // only NEW work is held here (batch loops yield at iteration boundaries).
+        guard DispatchGate.shared.allowsDispatchWork() else {
+            DispatchGate.shared.logHeldIfNeeded(
+                queued: queue.filter { $0.status == .queued }.count)
+            return
+        }
+        DispatchGate.shared.clearHoldLog()
         await pickAndProcessNext(from: queue, currentDeviceID: currentDeviceID)
     }
 
@@ -1347,6 +1356,39 @@ class DispatchQueueProcessor: ObservableObject {
         }
     }
 
+    /// The in-flight execute call, held so a LOCAL prompt can preempt it
+    /// (DispatchGate). Only `.single` runs are cancelled mid-stream — batch
+    /// types yield at their next iteration boundary instead, so a template
+    /// permutation's output is never half-discarded.
+    private var executionTask: Task<String?, Never>?
+    private var preemptedForLocal = false
+
+    /// A local prompt wants the machine (mode userIdle/machineIdle): cancel the
+    /// in-flight dispatched SINGLE so it re-queues and the local prompt goes
+    /// first. Batches finish their current iteration and then hold at the
+    /// boundary via DispatchGate.waitWhileHeld().
+    func preemptForLocalUser() {
+        guard isProcessing, let task = executionTask, !preemptedForLocal else { return }
+        guard currentPrompt?.executionType == .single else {
+            DispatchDiagnosticLog.log("preempt skipped: batch in flight — it yields at the next iteration boundary")
+            return
+        }
+        preemptedForLocal = true
+        DispatchDiagnosticLog.log("preempt: local prompt takes the slot — cancelling the in-flight dispatched run")
+        task.cancel()
+    }
+
+    /// Run the execute closure as a cancellable child task so preemption can
+    /// reach a stream already in progress.
+    private func runExecute(_ execute: (QueuedPrompt, UUID) async -> String?,
+                            _ prompt: QueuedPrompt, _ conversationID: UUID) async -> String? {
+        let task = Task { await execute(prompt, conversationID) }
+        executionTask = task
+        let result = await task.value
+        executionTask = nil
+        return result
+    }
+
     /// Runs a prompt. Returns true when this device actually claimed it, false
     /// when it was skipped — the caller uses that to move on to the next
     /// candidate rather than waiting a whole tick.
@@ -1507,7 +1549,19 @@ class DispatchQueueProcessor: ObservableObject {
             return
         }
 
-        let result = await execute(prompt, conversationID)
+        let result = await runExecute(execute, prompt, conversationID)
+
+        if preemptedForLocal {
+            preemptedForLocal = false
+            prompt.status = .queued
+            prompt.assignedDeviceID = nil
+            prompt.startedAt = nil
+            prompt.progress = 0
+            prompt.completedAt = nil
+            updatePrompt(prompt)
+            DispatchDiagnosticLog.log("requeued \(prompt.id): preempted by a local prompt — runs again when the gate opens")
+            return
+        }
 
         // After execution completes, re-check cancel in case it arrived during processing
         // (Don't discard the result — it's already been applied to the conversation)
@@ -1559,6 +1613,9 @@ class DispatchQueueProcessor: ObservableObject {
             // to evict and re-download the shared queue file on every single
             // iteration, so a 20-permutation template paid up to a minute of
             // pure sync stalls before doing any work.
+            // Yield the machine between iterations while the gate is closed
+            // (local user prompting / machine no longer idle).
+            await DispatchGate.shared.waitWhileHeld()
             refreshPromptFile(prompt.id)
             let fresh = freshestCopy(of: prompt.id)
             if fresh?.cancelRequested == true || isBatchCancelledOrPaused(prompt) {
@@ -1589,7 +1646,7 @@ class DispatchQueueProcessor: ObservableObject {
 
             if let conversationID = prompt.conversationID,
                let execute = onExecutePrompt {
-                _ = await execute(iterationPrompt, conversationID)
+                _ = await runExecute(execute, iterationPrompt, conversationID)
             }
 
             prompt.currentIteration = index + 1
@@ -1608,6 +1665,9 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.status = .processing
 
         for attempt in 1...maxRetries {
+            // Yield the machine between iterations while the gate is closed
+            // (local user prompting / machine no longer idle).
+            await DispatchGate.shared.waitWhileHeld()
             refreshPromptFile(prompt.id)
             let fresh = freshestCopy(of: prompt.id)
             if fresh?.cancelRequested == true || isBatchCancelledOrPaused(prompt) {
@@ -1629,7 +1689,7 @@ class DispatchQueueProcessor: ObservableObject {
 
             if let conversationID = prompt.conversationID,
                let execute = onExecutePrompt {
-                let result = await execute(prompt, conversationID)
+                let result = await runExecute(execute, prompt, conversationID)
                 if result != nil {
                     prompt.result = result
                     prompt.status = .completed
@@ -1653,6 +1713,9 @@ class DispatchQueueProcessor: ObservableObject {
         prompt.status = .processing
 
         for iteration in 1...repeatCount {
+            // Yield the machine between iterations while the gate is closed
+            // (local user prompting / machine no longer idle).
+            await DispatchGate.shared.waitWhileHeld()
             refreshPromptFile(prompt.id)
             let fresh = freshestCopy(of: prompt.id)
             if fresh?.cancelRequested == true || isBatchCancelledOrPaused(prompt) {
@@ -1674,7 +1737,7 @@ class DispatchQueueProcessor: ObservableObject {
 
             if let conversationID = prompt.conversationID,
                let execute = onExecutePrompt {
-                let result = await execute(prompt, conversationID)
+                let result = await runExecute(execute, prompt, conversationID)
                 prompt.result = result
             }
         }
