@@ -63,6 +63,9 @@ class AriHelpersRegistry: ObservableObject {
     // MARK: - Lifecycle
 
     func start() {
+        // Screenshot mode: never heartbeat a demo instance into the owner's
+        // real helper registry (the Mac rig runs the REAL app on the Mac).
+        if AriScreenshotMode.isActive { return }
         guard !isRunning else { return }
         isRunning = true
 

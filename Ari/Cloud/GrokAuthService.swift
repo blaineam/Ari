@@ -225,6 +225,10 @@ final class GrokAuthService: ObservableObject {
     /// - Parameter quiet: when true, missing file is not reported as an error (startup auto-import).
     @discardableResult
     func importFromGrokCLIAuthFile(quiet: Bool = false) -> Bool {
+        // Screenshot mode: never read the REAL ~/.grok/auth.json
+        // (homeDirectoryForCurrentUser ignores a HOME override) — this is the
+        // same gate AriApp applies at launch, kept here so no caller can skip it.
+        if AriScreenshotMode.isActive { return false }
         #if os(macOS)
         let path = grokCLIAuthPath()
         guard FileManager.default.fileExists(atPath: path.path) else {
@@ -349,6 +353,7 @@ final class GrokAuthService: ObservableObject {
 
     @discardableResult
     func refreshSessionIfNeeded(force: Bool) async -> String? {
+        if AriScreenshotMode.isActive { return nil }   // no session, no network
         guard var session = loadSession(), !session.accessToken.isEmpty else { return nil }
 
         let needsRefresh: Bool = {
@@ -524,6 +529,9 @@ final class GrokAuthService: ObservableObject {
     // MARK: - Persistence
 
     private func loadSession() -> StoredSession? {
+        // Screenshot mode: no session and no keychain — the Grok section
+        // renders its "console API key" state from the demo key instead.
+        if AriScreenshotMode.isActive { return nil }
         guard let access = keychain.getString(forKey: KeychainManager.grokOAuthAccessToken), !access.isEmpty else {
             return nil
         }
@@ -543,6 +551,7 @@ final class GrokAuthService: ObservableObject {
     }
 
     private func persistSession(_ session: StoredSession) {
+        if AriScreenshotMode.isActive { return }
         keychain.setString(session.accessToken, forKey: KeychainManager.grokOAuthAccessToken)
         if let refresh = session.refreshToken, !refresh.isEmpty {
             keychain.setString(refresh, forKey: KeychainManager.grokOAuthRefreshToken)
@@ -562,6 +571,7 @@ final class GrokAuthService: ObservableObject {
 
     /// Keep Grok Build in sync when we refresh (macOS only).
     private func writeBackToGrokCLIAuthFileIfPresent(_ session: StoredSession) {
+        if AriScreenshotMode.isActive { return }
         #if os(macOS)
         let path = grokCLIAuthPath()
         guard FileManager.default.fileExists(atPath: path.path) else { return }

@@ -90,9 +90,11 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Screenshot automation: size the window to a clean 16:10 (1440×900 pt →
-        // 2880×1800 px Retina, the standard APP_DESKTOP size) and center it, then
-        // skip entitlement-dependent push registration. Demo UI needs nothing else.
+        // Screenshot automation: size the window to 1040×700 pt (2080×1400 px on
+        // a 2× display — exactly what Tools/capture_screenshots_mac.sh grabs and
+        // what docs/appstore-screenshots/Ari-mac.monkr embeds into its 2880×1800
+        // APP_DESKTOP frame) and center it, then skip entitlement-dependent push
+        // registration. Demo UI needs nothing else.
         if AriScreenshotMode.isActive {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 if let w = NSApplication.shared.windows.first(where: { $0.isVisible }) {
@@ -298,20 +300,29 @@ struct AriApp: App {
             LocalInferenceServer.shared.startIfEnabled()
         }
 
-        // Migrate secrets from legacy storage (UserDefaults/iCloud KVP) to iCloud Keychain
-        // This only runs once - subsequent launches skip if migration already completed
-        KeychainManager.shared.migrateFromLegacyStorage()
+        // Secrets stay untouched in screenshot mode: the demo UI needs no
+        // Keychain item, and the Grok Build import below reads the REAL
+        // ~/.grok/auth.json (homeDirectoryForCurrentUser ignores a HOME
+        // override) and writes it with SecItemAdd — under the capture rig's
+        // throwaway HOME there is no login keychain to write to, so that call
+        // parked the main thread behind a SecurityAgent prompt before the
+        // window ever existed (Mac screenshot rig, 2026-09-01).
+        if !AriScreenshotMode.isActive {
+            // Migrate secrets from legacy storage (UserDefaults/iCloud KVP) to iCloud Keychain
+            // This only runs once - subsequent launches skip if migration already completed
+            KeychainManager.shared.migrateFromLegacyStorage()
 
-        // SuperGrok OAuth: reuse Grok Build session when present; refresh tokens in background
-        Task { @MainActor in
-            let auth = GrokAuthService.shared
-            #if os(macOS)
-            if !auth.isSignedInWithSuperGrok {
-                _ = auth.importFromGrokCLIAuthFile(quiet: true)
-            }
-            #endif
-            if auth.isSignedInWithSuperGrok {
-                _ = await auth.refreshSessionIfNeeded(force: false)
+            // SuperGrok OAuth: reuse Grok Build session when present; refresh tokens in background
+            Task { @MainActor in
+                let auth = GrokAuthService.shared
+                #if os(macOS)
+                if !auth.isSignedInWithSuperGrok {
+                    _ = auth.importFromGrokCLIAuthFile(quiet: true)
+                }
+                #endif
+                if auth.isSignedInWithSuperGrok {
+                    _ = await auth.refreshSessionIfNeeded(force: false)
+                }
             }
         }
 

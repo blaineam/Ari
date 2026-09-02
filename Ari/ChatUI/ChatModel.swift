@@ -2100,6 +2100,10 @@ if let contents = contents {
     }
     
     public func save(_ removal: Bool = false, _ addition: Bool = false, _ update: Bool = false) {
+        // Screenshot mode stages a canned conversation in memory; it must never
+        // reach the real store — the Mac capture rig runs the REAL app on the
+        // owner's account (loadConversationsAsync is gated the same way).
+        if AriScreenshotMode.isActive { return }
         // Debounce saves to avoid running during Combine observation chains
         // This prevents memory corruption when @Published arrays are accessed during callbacks
         pendingSaveArgs = (removal, addition, update)

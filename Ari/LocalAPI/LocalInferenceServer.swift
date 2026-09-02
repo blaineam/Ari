@@ -154,6 +154,9 @@ final class LocalInferenceServer: ObservableObject {
 
     /// Start if the user has enabled the API. Safe to call on app launch.
     func startIfEnabled() {
+        // Screenshot mode: no server, no port, no token — and therefore no
+        // keychain (LocalAPITokenStore is gated the same way).
+        if AriScreenshotMode.isActive { return }
         guard UserDefaults.standard.bool(forKey: Self.enabledDefaultsKey) else { return }
         try? start()
     }
@@ -929,6 +932,9 @@ enum LocalAPITokenStore {
     }
 
     static func read() -> String? {
+        // Screenshot mode never reaches SecItem*: a fixed, fictional token so
+        // the Local Inference API section renders as configured.
+        if AriScreenshotMode.isActive { return AriDemoSecrets.localAPIToken }
         if let override = environmentOverride { return override }
         var q = baseQuery()
         q[kSecReturnData as String] = true
@@ -943,6 +949,7 @@ enum LocalAPITokenStore {
 
     @discardableResult
     static func write(_ token: String) -> Bool {
+        if AriScreenshotMode.isActive { return true }   // screenshot mode: no keychain
         // An environment-pinned token is authoritative and intentionally not
         // persisted — don't touch the keychain behind the operator's back.
         if environmentOverride != nil { return true }
@@ -962,6 +969,7 @@ enum LocalAPITokenStore {
 
     @discardableResult
     static func delete() -> Bool {
-        SecItemDelete(baseQuery() as CFDictionary) == errSecSuccess
+        if AriScreenshotMode.isActive { return true }   // screenshot mode: no keychain
+        return SecItemDelete(baseQuery() as CFDictionary) == errSecSuccess
     }
 }

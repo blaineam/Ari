@@ -6,6 +6,7 @@
 //  Data syncs securely across devices via iCloud Keychain.
 //
 
+import CryptoKit
 import Foundation
 import Security
 
@@ -20,9 +21,61 @@ public final class KeychainManager {
 
     private init() {}
 
+    // MARK: - Screenshot mode (never reaches the keychain)
+    //
+    // A `-AriScreenshotMode` launch must never call SecItem*. The Mac capture
+    // rig runs the REAL app on the owner's desktop, and reading an item that a
+    // differently-signed Ari wrote raises a SecurityAgent dialog per read —
+    // the chat and API-settings scenes turned 43 launches into a dialog storm
+    // (2026-09-02). There are ~100 call sites across the app, so gating them
+    // one by one is unprovable; the gate lives HERE, in the only type that
+    // owns these SecItem calls:
+    //
+    //   • every public entry point (getString/getData/readData/exists/
+    //     setString/setData/delete/migrateFromLegacyStorage) short-circuits to
+    //     `screenshotStore` BEFORE it builds a query;
+    //   • every Security call site below sits behind `liveOnly()`, which traps
+    //     if a future entry point forgets the check — a trap in the capture rig
+    //     is a visible bug, a prompt on the owner's desktop is not.
+    //
+    // The store is in-memory and seeded with the fictional `AriDemoSecrets`
+    // so the settings scenes render as configured; it is consistent within a
+    // launch (a write is visible to the next read, a delete hides the seed)
+    // and nothing ever persists.
+    //
+    // Proof: `grep -n "SecItem\|SecAccessControl\|liveOnly()" Ari/KeychainManager.swift`
+    // — every Security call is preceded by liveOnly() inside the same function.
+    // The other direct keychain users (LocalAPITokenStore, GitCredentialStore)
+    // carry the same gate; PassphraseManager and GrokAuthService gate above it.
+    private final class ScreenshotStore: @unchecked Sendable {
+        private let lock = NSLock()
+        /// A `nil` value is a tombstone: deleted, and it hides the seed too.
+        private var items: [String: Data?] = [:]
+
+        init() {
+            for (key, value) in AriDemoSecrets.keychainSeed { items[key] = value }
+        }
+
+        func read(_ key: String) -> Data? { lock.withLock { items[key] ?? nil } }
+        func write(_ key: String, _ data: Data) { lock.withLock { items[key] = data } }
+        func delete(_ key: String) { lock.withLock { _ = items.updateValue(nil, forKey: key) } }
+    }
+
+    private static let screenshotStore = ScreenshotStore()
+
+    /// Guards every Security call site: traps if one is reached in screenshot
+    /// mode. The public entry points check the gate first, so this only fires
+    /// when a new entry point forgets to.
+    @inline(__always)
+    private func liveOnly(_ function: StaticString = #function) {
+        precondition(!AriScreenshotMode.isActive,
+                     "[KeychainManager] \(function) reached the keychain in screenshot mode")
+    }
+
     // MARK: - Public API
 
     /// Store a string value in iCloud Keychain
+    /// (screenshot mode: handled by `setData`, see above)
     /// - Parameters:
     ///   - value: The string to store
     ///   - key: The key to store it under
@@ -34,6 +87,7 @@ public final class KeychainManager {
     }
 
     /// Retrieve a string value from iCloud Keychain
+    /// (screenshot mode: handled by `getData`, see above)
     /// - Parameter key: The key to look up
     /// - Returns: The stored string, or nil if not found
     public func getString(forKey key: String) -> String? {
@@ -70,8 +124,10 @@ public final class KeychainManager {
     /// - Returns: True if successful
     @discardableResult
     public func setData(_ data: Data, forKey key: String) -> Bool {
+        if AriScreenshotMode.isActive { Self.screenshotStore.write(key, data); return true }
         // First try to delete any existing item
         delete(forKey: key)
+        liveOnly()
 
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -140,6 +196,11 @@ public final class KeychainManager {
     }
 
     public func readData(forKey key: String) -> ReadOutcome {
+        if AriScreenshotMode.isActive {
+            if let data = Self.screenshotStore.read(key) { return .found(data) }
+            return .notFound
+        }
+        liveOnly()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -161,6 +222,8 @@ public final class KeychainManager {
     }
 
     public func getData(forKey key: String) -> Data? {
+        if AriScreenshotMode.isActive { return Self.screenshotStore.read(key) }
+        liveOnly()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -191,6 +254,8 @@ public final class KeychainManager {
     /// - Returns: True if successful or item didn't exist
     @discardableResult
     public func delete(forKey key: String) -> Bool {
+        if AriScreenshotMode.isActive { Self.screenshotStore.delete(key); return true }
+        liveOnly()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -208,6 +273,8 @@ public final class KeychainManager {
     /// - Parameter key: The key to check
     /// - Returns: True if the key exists
     public func exists(forKey key: String) -> Bool {
+        if AriScreenshotMode.isActive { return Self.screenshotStore.read(key) != nil }
+        liveOnly()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -271,6 +338,9 @@ extension KeychainManager {
     /// Migrate secrets from UserDefaults/iCloud KVP to iCloud Keychain
     /// Call this once during app startup
     public func migrateFromLegacyStorage() {
+        // Screenshot mode: nothing to migrate and nowhere to put it — this also
+        // keeps the real iCloud KV store untouched.
+        if AriScreenshotMode.isActive { return }
         // Check if migration already completed
         if exists(forKey: KeychainManager.migrationCompletedKey) {
             print("[KeychainManager] Migration already completed")
@@ -394,5 +464,53 @@ extension KeychainManager {
         UserDefaults.standard.removeObject(forKey: "passphraseHistory_local")
 
         print("[KeychainManager] Cleared legacy storage")
+    }
+}
+
+// MARK: - Screenshot-mode demo secrets
+
+/// Fictional secrets for `-AriScreenshotMode` launches (see the screenshot
+/// section of `KeychainManager`). Deliberately masked: the settings scenes show
+/// them in SecureFields (bullets either way), and even the "show key" toggle
+/// only reveals an obviously fake placeholder. Fixed values, so every capture
+/// of a scene looks the same.
+enum AriDemoSecrets {
+    static let apiKey = "sk-demo-••••••••••••••••••••"
+    static let awsAccessKeyID = "AKIA••••••••DEMO"
+    static let awsSecretAccessKey = "demo-••••••••••••••••••••••••"
+    static let localAPIToken = "ari-demo-••••••••••••••••"
+
+    /// The private-conversation key: 32 fixed bytes, so PassphraseManager,
+    /// EncryptionManager and the MediaStream cache all derive the same key
+    /// without a stored item.
+    static let passphraseData = Data(SHA256.hash(data: Data("Ari screenshot-mode demo passphrase".utf8)))
+    static var passphraseBase64: String { passphraseData.base64EncodedString() }
+    /// A fixed salt for the user-passphrase derivation path.
+    static let salt = Data(repeating: 0x5A, count: 16)
+    /// One active history entry, stamped with a fixed date.
+    static let passphraseHistoryEntry = PassphraseManager.PassphraseEntry(
+        passphraseBase64: passphraseBase64,
+        createdDate: Date(timeIntervalSince1970: 1_756_000_000),
+        lastUsedDate: Date(timeIntervalSince1970: 1_756_000_000),
+        isActive: true)
+
+    /// What the in-memory screenshot keychain starts with. Keys that are not
+    /// listed read as absent (OAuth session, MCP tokens, trial secret, salts):
+    /// the app then takes its "not configured" path, which is deterministic
+    /// and never involves the network.
+    static var keychainSeed: [String: Data] {
+        var seed: [String: Data] = [:]
+        for key in [KeychainManager.openAIAPIKey, KeychainManager.grokAPIKey,
+                    KeychainManager.anthropicAPIKey, KeychainManager.geminiAPIKey,
+                    KeychainManager.openAICompatibleAPIKey, KeychainManager.bedrockAPIKey,
+                    KeychainManager.drawThingsSharedSecret, KeychainManager.huggingFaceTokenKey] {
+            seed[key] = Data(apiKey.utf8)
+        }
+        seed[KeychainManager.bedrockAccessKeyID] = Data(awsAccessKeyID.utf8)
+        seed[KeychainManager.bedrockSecretAccessKey] = Data(awsSecretAccessKey.utf8)
+        seed[KeychainManager.encryptionPassphraseKey] = Data(passphraseBase64.utf8)
+        seed[KeychainManager.encryptionPassphraseHistoryKey] = try? JSONEncoder().encode([passphraseHistoryEntry])
+        seed[KeychainManager.migrationCompletedKey] = Data("1".utf8)
+        return seed
     }
 }

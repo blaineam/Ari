@@ -158,6 +158,8 @@ final class LANPeerTransport {
     }
 
     func start() {
+        // Screenshot mode: no LAN advertising/browsing, and no PSK (keychain).
+        if AriScreenshotMode.isActive { return }
         queue.async { [self] in
             guard !isStarted else { return }
             guard UserDefaults.standard.object(forKey: Self.enabledDefaultsKey) == nil

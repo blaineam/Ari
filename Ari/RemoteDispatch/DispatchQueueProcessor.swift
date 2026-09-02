@@ -55,6 +55,9 @@ class DispatchQueueProcessor: ObservableObject {
     // MARK: - Lifecycle
 
     func startMonitoring() {
+        // Screenshot mode: a demo instance must never poll — let alone claim —
+        // the owner's real dispatch queue.
+        if AriScreenshotMode.isActive { return }
         guard !isRunning else { return }
         isRunning = true
 

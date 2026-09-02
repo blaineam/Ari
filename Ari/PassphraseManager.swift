@@ -17,6 +17,17 @@ class PassphraseManager {
         print("[PassphraseManager] Initialized")
     }
 
+    // MARK: - Screenshot mode
+    //
+    // `-AriScreenshotMode` launches never touch the keychain (KeychainManager
+    // is gated the same way) and never look at the real iCloud container. The
+    // private-conversation key is the fixed, fictional `AriDemoSecrets` key so
+    // every layer that derives from it — EncryptionManager, the MediaStream
+    // cache, the passphrase UI — agrees without a stored item, and nothing
+    // here posts the passphrase notifications that clear real caches.
+    private static let demoKey = SymmetricKey(data: AriDemoSecrets.passphraseData)
+    private static let demoHistory = [AriDemoSecrets.passphraseHistoryEntry]
+
     /// In-memory copies of the keychain-backed material. Guarded because
     /// decryption happens from both the main actor and background tasks.
     private let cacheLock = NSLock()
@@ -52,6 +63,7 @@ class PassphraseManager {
     /// Cached for the same reason as the active passphrase — `decryptWithHistory`
     /// walks this list on every failed decrypt.
     func getPassphraseHistory() -> [PassphraseEntry] {
+        if AriScreenshotMode.isActive { return Self.demoHistory }
         if let cached = cacheLock.withLock({ cachedHistory }) {
             return cached
         }
@@ -66,6 +78,7 @@ class PassphraseManager {
 
     /// Saves passphrase history to iCloud Keychain
     private func savePassphraseHistory(_ history: [PassphraseEntry]) {
+        if AriScreenshotMode.isActive { return }
         guard var data = try? JSONEncoder().encode(history) else { return }
         KeychainManager.shared.setData(data, forKey: KeychainManager.encryptionPassphraseHistoryKey)
         zeroData(&data)
@@ -119,6 +132,7 @@ class PassphraseManager {
 
     /// Checks if there are any encrypted private conversation files
     func hasExistingPrivateConversations() -> Bool {
+        if AriScreenshotMode.isActive { return false }
         let cloudURL = iCloudManager.shared.getDocumentsDirectory()
         let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
 
@@ -138,6 +152,7 @@ class PassphraseManager {
 
     /// Waits for passphrase to sync before returning (only if iCloud is available)
     func waitForPassphraseSyncIfNeeded() async -> Bool {
+        if AriScreenshotMode.isActive { return true }
         // Check if there are existing private conversations
         guard hasExistingPrivateConversations() else {
             print("[PassphraseManager] No existing private conversations, safe to generate new passphrase")
@@ -176,6 +191,7 @@ class PassphraseManager {
 
     /// Gets the current active passphrase or creates a new one
     func getOrCreatePassphrase() async -> SymmetricKey {
+        if AriScreenshotMode.isActive { return getCurrentPassphrase() ?? Self.demoKey }
         // Wait for sync if needed
         let syncComplete = await waitForPassphraseSyncIfNeeded()
 
@@ -228,6 +244,7 @@ class PassphraseManager {
         if let cached = cacheLock.withLock({ cachedPassphrase }) {
             return cached
         }
+        if AriScreenshotMode.isActive { return Self.demoKey }
 
         // Try to load from iCloud Keychain
         if let passphraseString = KeychainManager.shared.getString(forKey: KeychainManager.encryptionPassphraseKey),
@@ -257,6 +274,7 @@ class PassphraseManager {
     /// Safe to run on every launch: it is a no-op once the merged history and
     /// the current key are already stored as synchronizable items.
     func migrateToSyncedKeychain() {
+        if AriScreenshotMode.isActive { return }
         clearCaches()
 
         // Whatever is readable right now — local item, synced item, or both.
@@ -339,6 +357,12 @@ class PassphraseManager {
     ///   - key: The new passphrase key
     ///   - isNewCreation: True if this is the first passphrase being created (not a change)
     func setPassphrase(_ key: SymmetricKey, isNewCreation: Bool = false) {
+        // Screenshot mode: in-memory only — no keychain write, and no
+        // AriPassphraseChanged/Created notification (it would clear real caches).
+        if AriScreenshotMode.isActive {
+            cacheLock.withLock { cachedPassphrase = key }
+            return
+        }
         // Save current passphrase to history as inactive BEFORE changing (only if not new creation)
         if !isNewCreation, let currentKey = getCurrentPassphrase() {
             addToHistory(currentKey, isActive: false)
@@ -384,6 +408,11 @@ class PassphraseManager {
         let key = SymmetricKey(data: keyData)
         zeroData(&keyData)
 
+        if AriScreenshotMode.isActive {
+            cacheLock.withLock { cachedPassphrase = key }
+            return
+        }
+
         // Save current passphrase to history as inactive BEFORE changing
         if let currentKey = getCurrentPassphrase() {
             var currentKeyData = currentKey.withUnsafeBytes { Data($0) }
@@ -416,9 +445,11 @@ class PassphraseManager {
     func createPassphraseFromString(_ string: String) -> SymmetricKey? {
         guard let data = string.data(using: .utf8) else { return nil }
 
-        // Get or create a per-device salt
+        // Get or create a per-device salt (fixed in screenshot mode: no keychain)
         let salt: Data
-        if let existing = KeychainManager.shared.getData(forKey: Self.userPassphraseSaltKey) {
+        if AriScreenshotMode.isActive {
+            salt = AriDemoSecrets.salt
+        } else if let existing = KeychainManager.shared.getData(forKey: Self.userPassphraseSaltKey) {
             salt = existing
         } else {
             var newSalt = Data(count: 16)

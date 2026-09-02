@@ -60,6 +60,7 @@ public class AppStoreRatingManager {
 
     /// Call this method when your app launches
     public func incrementLaunchCount() {
+        if AriScreenshotMode.isActive { return }   // capture launches are not real launches
         let currentCount = UserDefaults.standard.integer(forKey: launchCountKey)
         UserDefaults.standard.set(currentCount + 1, forKey: launchCountKey)
 
@@ -78,7 +79,8 @@ public class AppStoreRatingManager {
     /// Request a review if conditions are met
     /// Call this after a positive user experience (e.g., successful sync completion)
     public func requestReviewIfAppropriate() {
-        guard shouldRequestReview() else {
+        // Never let a review sheet land in a screenshot.
+        guard !AriScreenshotMode.isActive, shouldRequestReview() else {
             return
         }
 
