@@ -50,6 +50,9 @@ Apple Intelligence sees your images on OS 27 — and remote dispatch waits its t
 
 - On iOS 27 and macOS 27, the images you attach go straight to Apple's on-device foundation model, so it reasons over the picture itself rather than a description of it. Up to 8 per message, and nothing leaves the device.
 - On iOS 26 and macOS 26 — or wherever the model can't take images — nothing changes: Ari still describes each image on-device with Vision, and the attachment strip and Settings say which path is in use.
+- Your devices now talk to each other over your own Wi-Fi. When Ari is open on two of them, a conversation — and the pictures in it — arrive in about a second instead of waiting on iCloud. Private conversations stay encrypted the whole way, and iCloud still carries anything that misses the local link.
+- Pausing a queue of dispatched prompts and pressing play now resumes it, and stays resumed.
+- Dispatched queues keep running on a Mac with every window closed.
 - Dispatch Priority, a new setting under Direct Device Link, decides when this device runs prompts sent from your other devices: Immediately, When I'm not prompting (the default — your own prompts go first, and a dispatched prompt already running steps aside and re-queues), or Only while this Mac is idle, which waits until the Mac has seen no input for three minutes.
 - The Mac app is now built for Apple silicon only.
 
