@@ -488,7 +488,12 @@ class DispatchQueueProcessor: ObservableObject {
             var outgoing = prompt
             if let known = queueItems.first(where: { $0.id == prompt.id }) {
                 if known.cancelRequested { outgoing.cancelRequested = true }
-                if known.pauseRequested { outgoing.pauseRequested = true }
+                // Pause is a toggle: keep whichever pause edit is newer. Re-applying any known
+                // pause here undid every resume — the play button wrote pause=false and this
+                // line wrote it straight back to true from the not-yet-refreshed memory copy.
+                let pause = QueuedPrompt.newerPause(known, outgoing)
+                outgoing.pauseRequested = pause.requested
+                outgoing.pauseChangedAt = pause.changedAt
             }
             let data = try encoder.encode(encryptIfPrivate(outgoing))
             try data.write(to: url, options: [.atomic, .completeFileProtection])
@@ -815,7 +820,7 @@ class DispatchQueueProcessor: ObservableObject {
     /// Pauses or resumes several prompts, writing each prompt's own file and
     /// pushing one combined signal.
     func togglePause(_ promptIDs: [UUID], pause: Bool) {
-        mutate(promptIDs) { $0.pauseRequested = pause }
+        mutate(promptIDs) { $0.pauseRequested = pause; $0.pauseChangedAt = Date() }
     }
 
     /// Cancels several prompts.
@@ -1096,10 +1101,15 @@ class DispatchQueueProcessor: ObservableObject {
                     // A cancel is an instruction; a snapshot taken before it
                     // must not erase it.
                     if local.cancelRequested && !prompt.cancelRequested { continue }
-                    // Same for a pause.
-                    if local.pauseRequested && !prompt.pauseRequested { continue }
+                    // A pause is a TOGGLE, not an instruction: the newer edit wins in either
+                    // direction. Dropping any snapshot that said "not paused" while we said
+                    // "paused" meant a resume from the other device could never land here.
+                    var incoming = prompt
+                    let pause = QueuedPrompt.newerPause(local, incoming)
+                    incoming.pauseRequested = pause.requested
+                    incoming.pauseChangedAt = pause.changedAt
 
-                    merged[index] = prompt
+                    merged[index] = incoming
                 } else {
                     // Don't re-add something already finished here. Checked
                     // against memory, not disk: a `freshestCopy` per incoming
@@ -1533,7 +1543,7 @@ class DispatchQueueProcessor: ObservableObject {
         if fresh?.cancelRequested == true || fresh?.pauseRequested == true {
             prompt.status = fresh?.cancelRequested == true ? .cancelled : .queued
             prompt.completedAt = fresh?.cancelRequested == true ? Date() : nil
-            if fresh?.pauseRequested == true { prompt.pauseRequested = true }
+            if fresh?.pauseRequested == true { prompt.pauseRequested = true; prompt.pauseChangedAt = fresh?.pauseChangedAt }
             updatePrompt(prompt)
             return
         }
@@ -1631,6 +1641,7 @@ class DispatchQueueProcessor: ObservableObject {
             if fresh?.pauseRequested == true {
                 // Leave as processing so it can be resumed
                 prompt.pauseRequested = true
+                prompt.pauseChangedAt = fresh?.pauseChangedAt
                 updatePrompt(prompt)
                 return
             }
@@ -1682,6 +1693,7 @@ class DispatchQueueProcessor: ObservableObject {
             }
             if fresh?.pauseRequested == true {
                 prompt.pauseRequested = true
+                prompt.pauseChangedAt = fresh?.pauseChangedAt
                 updatePrompt(prompt)
                 return
             }
@@ -1730,6 +1742,7 @@ class DispatchQueueProcessor: ObservableObject {
             }
             if fresh?.pauseRequested == true {
                 prompt.pauseRequested = true
+                prompt.pauseChangedAt = fresh?.pauseChangedAt
                 updatePrompt(prompt)
                 return
             }

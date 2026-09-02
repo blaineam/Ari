@@ -4,6 +4,10 @@ Ari Changelog
 5.13.0
 --------------------
 Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn.
+* Pausing a dispatched queue and tapping play resumes it again. A resume was
+  being undone twice over: the device's own write re-applied the stale "paused"
+  flag from memory, and the other device threw the resume away as an older
+  snapshot. Pause edits now carry a timestamp and the newer edit wins.
 * OS 27: image input for Apple Intelligence (Foundation Models v2). On iOS and
   macOS 27, attached images go to Apple's on-device foundation model as native
   attachments, so the model reasons over the picture itself rather than a

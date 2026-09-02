@@ -43,16 +43,13 @@ actor MockVisionImageContextBuilder: VisionImageContextBuilding {
     }
 
     func context(for imageData: Data) async -> VisionImageContext? {
-        // Scoped `withLock` rather than lock()/unlock(): the latter are
-        // unavailable from async contexts under the Swift 6 language mode,
-        // because a suspension while holding the lock would deadlock. There is
-        // no await inside the critical section, so the scoped form is exact.
-        lock.withLock {
-            callCount += 1
-            guard index < scripted.count else { return scripted.last ?? nil }
-            defer { index += 1 }
-            return scripted[index]
-        }
+        // Actor-isolated: the actor serializes callers, so no lock is needed (the
+        // `lock.withLock` left over from the class version did not compile —
+        // there was no `lock` — and AriTests had not built since the os27 merge).
+        callCount += 1
+        guard index < scripted.count else { return scripted.last ?? nil }
+        defer { index += 1 }
+        return scripted[index]
     }
 }
 

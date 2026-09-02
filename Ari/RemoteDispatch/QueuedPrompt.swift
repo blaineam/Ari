@@ -37,6 +37,10 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     // Control signals
     var cancelRequested: Bool = false
     var pauseRequested: Bool = false
+    /// When `pauseRequested` last changed. Pause is a TOGGLE (unlike cancel, which is one-way),
+    /// so two copies of a prompt can only be reconciled by asking which edit is newer — without
+    /// this, a resume was undone by any older copy that still said "paused" (5.13.0 tester report).
+    var pauseChangedAt: Date? = nil
 
     // Timestamps
     var createdAt: Date = Date()
@@ -242,5 +246,16 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
         case template
         case retry
         case `repeat`
+    }
+}
+
+extension QueuedPrompt {
+    /// The pause state to keep when two copies of the same prompt meet: the one whose pause edit is
+    /// newer. Ties (both untimed, i.e. written by a build before the field existed) keep `a`, which
+    /// callers pass as the local copy — the behaviour those builds had.
+    static func newerPause(_ a: QueuedPrompt, _ b: QueuedPrompt) -> (requested: Bool, changedAt: Date?) {
+        let ta = a.pauseChangedAt ?? .distantPast
+        let tb = b.pauseChangedAt ?? .distantPast
+        return ta >= tb ? (a.pauseRequested, a.pauseChangedAt) : (b.pauseRequested, b.pauseChangedAt)
     }
 }
