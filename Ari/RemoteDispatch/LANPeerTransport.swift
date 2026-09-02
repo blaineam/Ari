@@ -292,14 +292,6 @@ final class LANPeerTransport {
         queue.sync { !connections.isEmpty }
     }
 
-    /// How many peers are live. `AttachmentLANSync` watches this for an
-    /// INCREASE: a device that just joined holds none of what has already been
-    /// offered, and the bookkeeping that makes re-offering free is exactly
-    /// what would leave a new peer with nothing.
-    var connectedPeerCount: Int {
-        queue.sync { connections.count }
-    }
-
     /// Fire-and-forget, or completion-gated when the caller passes one.
     ///
     /// `completion` runs once the transport has processed the frame for every
@@ -460,6 +452,11 @@ final class LANPeerTransport {
                 // that wasn't there.
                 self.connections[id] = connection
                 DispatchDiagnosticLog.log("LAN peer CONNECTED (\(outbound ? "outbound" : "inbound")) \(peerName ?? "-") — peers now \(self.connections.count)")
+                // A peer that just arrived holds none of the attachments this
+                // device has already offered. Watching a peer COUNT would miss
+                // a reconnect — 1 → 0 → 1 leaves it where it started — so the
+                // connection itself is what says "offer it all again".
+                AttachmentLANSync.shared.peerConnected()
                 self.receiveFrame(on: connection, id: id)
             case .failed(let error):
                 self.log.error("PEER-FAILED: \(error.localizedDescription, privacy: .public)")

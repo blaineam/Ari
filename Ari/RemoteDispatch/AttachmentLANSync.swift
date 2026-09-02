@@ -605,6 +605,9 @@ final class AttachmentLANSync: @unchecked Sendable {
     /// cannot produce a file it offered must not be asked once per publish.
     private static let rerequestInterval: TimeInterval = 30
 
+    /// Minimum gap between walking one conversation for its attachments.
+    private static let announceInterval: TimeInterval = 1.0
+
     /// Breathing room between chunks, on top of waiting for the transport to
     /// report the previous one processed. Cheap insurance that a long transfer
     /// leaves gaps for heartbeats, stream deltas and queue signals.
@@ -634,7 +637,10 @@ final class AttachmentLANSync: @unchecked Sendable {
     private var fingerprints: [String: Fingerprint] = [:]
     /// fileID → what we offered under it, so a request can be answered.
     private var offered: [UUID: AttachmentManifestEntry] = [:]
-    private var lastPeerCount = 0
+    /// Last time each conversation was walked for references, so streaming —
+    /// which republishes several times a second — doesn't re-walk a
+    /// 340-message conversation on the main thread every time.
+    private var lastAnnouncedAt: [UUID: Date] = [:]
 
     /// Files asked for and not yet sent, oldest first.
     private var sendQueue: [(fileID: UUID, requester: String)] = []
@@ -665,39 +671,50 @@ final class AttachmentLANSync: @unchecked Sendable {
     @MainActor
     func announce(_ conversation: Conversation) {
         if AriScreenshotMode.isActive { return }
-        let peers = LANPeerTransport.shared.connectedPeerCount
-        guard peers > 0 else { return }
-
-        // Pure and cheap; the filesystem work happens off the main thread.
-        let refs = AttachmentReferences.referenced(
-            in: conversation.messages, isPrivate: conversation.isPrivate
-        )
-        guard !refs.isEmpty else { return }
+        guard LANPeerTransport.shared.hasConnectedPeers else { return }
 
         let conversationID = conversation.id
         let isPrivate = conversation.isPrivate
+        let messages = conversation.messages
         queue.async { [self] in
-            announceOnQueue(
-                conversationID: conversationID, isPrivate: isPrivate, refs: refs, peerCount: peers
-            )
+            // Throttled here rather than at the caller: a dispatched run
+            // republishes several times a second and the walk below is O(all
+            // messages). A new attachment waiting an extra second is nothing;
+            // the file it belongs to takes longer than that to move.
+            let now = Date()
+            if let last = lastAnnouncedAt[conversationID],
+               now.timeIntervalSince(last) < Self.announceInterval {
+                return
+            }
+            lastAnnouncedAt[conversationID] = now
+
+            let refs = AttachmentReferences.referenced(in: messages, isPrivate: isPrivate)
+            guard !refs.isEmpty else { return }
+            announceOnQueue(conversationID: conversationID, isPrivate: isPrivate, refs: refs)
+        }
+    }
+
+    /// A peer just connected. It holds none of what has already been offered,
+    /// and the bookkeeping that makes republishing free is exactly what would
+    /// leave it with nothing — so forget what has been offered and let the
+    /// next publish offer it all again.
+    ///
+    /// Driven by the transport rather than by watching a peer COUNT, because a
+    /// peer that drops and comes back leaves the count where it started: 1 → 0
+    /// → 1, with no publish in between to notice the dip.
+    func peerConnected() {
+        queue.async { [self] in
+            announced.removeAll()
+            lastAnnouncedAt.removeAll()
         }
     }
 
     private func announceOnQueue(
         conversationID: UUID,
         isPrivate: Bool,
-        refs: [AttachmentRef],
-        peerCount: Int
+        refs: [AttachmentRef]
     ) {
         sweep()
-
-        // A peer that just joined holds none of what we already offered. The
-        // bookkeeping that makes a republish free is exactly what would make a
-        // new device see nothing, so drop it when the peer set grows.
-        if peerCount > lastPeerCount {
-            announced.removeAll()
-        }
-        lastPeerCount = peerCount
 
         let base = iCloudManager.shared.getDocumentsDirectory()
         let alreadyOffered = announced[conversationID] ?? []
