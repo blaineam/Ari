@@ -17,7 +17,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Ari uses Face ID to securely access and protect your private conversations with end-to-end encryption.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network.</string>
+	<string>Ari uses the local network to sync your conversations and their attachments directly between your own devices, and to reach Ollama, LM Studio and other AI servers running on your Wi-Fi.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

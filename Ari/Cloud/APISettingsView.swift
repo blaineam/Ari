@@ -2156,7 +2156,7 @@ struct APISettingsViewMacOS: View {
                 Spacer()
             }
 
-            Text("When your devices are on the same Wi-Fi, remote dispatch talks to them directly instead of routing through iCloud — responses stream in milliseconds rather than seconds. Connections are encrypted with a key only your own devices hold. Turn this off to use iCloud exclusively.")
+            Text("When your devices are on the same Wi-Fi, they talk to each other directly instead of routing through iCloud: conversations and their attachments arrive in about a second, and dispatched prompts stream as they are written. Private conversations stay encrypted the whole way, and iCloud still carries anything the local link misses.")
                 .font(.caption)
                 .foregroundColor(.secondary)
 

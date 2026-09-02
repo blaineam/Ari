@@ -1727,7 +1727,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ari needs camera access to take photos for vision model analysis.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari uses the local network to sync your conversations and their attachments directly between your own devices, and to reach Ollama, LM Studio and other AI servers running on your Wi-Fi.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ari needs microphone access for voice conversation mode and speech-to-text input.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Ari uses the photo library to select images for visual analysis and conversation with the AI assistant.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ari needs speech recognition access to transcribe your voice input into text.";
@@ -1808,7 +1808,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ari needs camera access to take photos for vision model analysis.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari uses the local network to sync your conversations and their attachments directly between your own devices, and to reach Ollama, LM Studio and other AI servers running on your Wi-Fi.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ari needs microphone access for voice conversation mode and speech-to-text input.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Ari uses the photo library to select images for visual analysis and conversation with the AI assistant.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ari needs speech recognition access to transcribe your voice input into text.";
@@ -1949,7 +1949,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ari needs camera access to take photos for vision model analysis.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari uses the local network to sync your conversations and their attachments directly between your own devices, and to reach Ollama, LM Studio and other AI servers running on your Wi-Fi.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ari needs microphone access for voice conversation mode and speech-to-text input.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Ari uses the photo library to select images for visual analysis and conversation with the AI assistant.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ari needs speech recognition access to transcribe your voice input into text.";
@@ -2174,7 +2174,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ari needs camera access to take photos for vision model analysis.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari uses the local network to sync your conversations and their attachments directly between your own devices, and to reach Ollama, LM Studio and other AI servers running on your Wi-Fi.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ari needs microphone access for voice conversation mode and speech-to-text input.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Ari uses the photo library to select images for visual analysis and conversation with the AI assistant.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ari needs speech recognition access to transcribe your voice input into text.";
@@ -2256,7 +2256,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ari needs camera access to take photos for vision model analysis.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari uses the local network to sync your conversations and their attachments directly between your own devices, and to reach Ollama, LM Studio and other AI servers running on your Wi-Fi.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ari needs microphone access for voice conversation mode and speech-to-text input.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Ari uses the photo library to select images for visual analysis and conversation with the AI assistant.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ari needs speech recognition access to transcribe your voice input into text.";
@@ -2338,7 +2338,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Ari needs camera access to take photos for vision model analysis.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari needs local network access to connect to Ollama, LM Studio, and other AI servers running on your Wi-Fi network.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Ari uses the local network to sync your conversations and their attachments directly between your own devices, and to reach Ollama, LM Studio and other AI servers running on your Wi-Fi.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Ari needs microphone access for voice conversation mode and speech-to-text input.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Ari uses the photo library to select images for visual analysis and conversation with the AI assistant.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Ari needs speech recognition access to transcribe your voice input into text.";
