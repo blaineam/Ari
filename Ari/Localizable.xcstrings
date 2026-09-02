@@ -19207,6 +19207,58 @@
         }
       }
     },
+    "Dispatch Priority" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "派发优先级"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ディスパッチの優先度"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dispatch-Priorität"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Priorité des prompts distants"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prioridad de los prompts remotos"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 프롬프트 우선순위"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prioridade dos prompts remotos"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Priorità dei prompt remoti"
+          }
+        }
+      }
+    },
     "Dispatch Task to Mac" : {
       "localizations" : {
         "zh-Hans" : {
@@ -19255,6 +19307,110 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Invia attività al Mac"
+          }
+        }
+      }
+    },
+    "Dispatched prompts run as soon as they arrive, sharing the machine with whatever you're doing." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程派发的提示词一到达就会运行，与你手头的工作共用这台电脑。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートのプロンプトは届き次第すぐに実行され、あなたの作業とこの Mac を共有します。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote-Prompts laufen, sobald sie eintreffen, und teilen sich den Rechner mit dem, was du gerade tust."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les prompts distants s'exécutent dès leur arrivée et partagent la machine avec ce que vous êtes en train de faire."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los prompts remotos se ejecutan en cuanto llegan y comparten el equipo con lo que estés haciendo."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 프롬프트가 도착하는 즉시 실행되며, 지금 하고 있는 작업과 이 Mac을 함께 사용합니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os prompts remotos rodam assim que chegam e dividem o computador com o que você estiver fazendo."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I prompt remoti vengono eseguiti appena arrivano e condividono il computer con quello che stai facendo."
+          }
+        }
+      }
+    },
+    "Dispatched prompts wait until the Mac has seen no input for %lld minutes." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程派发的提示词会等到这台 Mac 连续 %lld 分钟没有任何输入后再运行。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートのプロンプトは、この Mac に %lld 分間入力がなくなるまで待機します。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote-Prompts warten, bis der Mac %lld Minuten lang keine Eingabe gesehen hat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les prompts distants attendent que le Mac n'ait reçu aucune saisie pendant %lld minutes."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los prompts remotos esperan hasta que el Mac lleve %lld minutos sin recibir ninguna entrada."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 프롬프트는 Mac에 %lld분 동안 아무 입력이 없을 때까지 기다립니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os prompts remotos esperam até que o Mac fique %lld minutos sem receber nenhuma entrada."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I prompt remoti aspettano che il Mac resti senza input per %lld minuti."
           }
         }
       }
@@ -30497,6 +30653,58 @@
         }
       }
     },
+    "Immediately" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すぐに"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sofort"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immédiatement"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inmediatamente"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즉시"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imediatamente"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subito"
+          }
+        }
+      }
+    },
     "Implement uses .ari/worktrees/. Research is read-only on the main tree. Use − / + or type a number." : {
       "localizations" : {
         "zh-Hans" : {
@@ -36999,6 +37207,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Online"
+          }
+        }
+      }
+    },
+    "Only while this Mac is idle" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅当此 Mac 空闲时"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この Mac がアイドル状態のときだけ"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur wenn dieser Mac im Leerlauf ist"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seulement quand ce Mac est inactif"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo cuando este Mac esté inactivo"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac이 유휴 상태일 때만"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só quando este Mac estiver ocioso"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo quando questo Mac è inattivo"
           }
         }
       }
@@ -44297,6 +44557,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esegui la diagnostica dopo le modifiche (controllo dei tipi/build)"
+          }
+        }
+      }
+    },
+    "Run dispatched prompts" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行远程派发的提示词"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リモートのプロンプトを実行"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remote-Prompts ausführen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exécuter les prompts distants"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejecutar prompts remotos"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원격 프롬프트 실행"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Executar prompts remotos"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esegui i prompt remoti"
           }
         }
       }
@@ -57071,6 +57383,58 @@
         }
       }
     },
+    "When I'm not prompting" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在我没有运行提示词时"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分がプロンプトを実行していないとき"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn ich gerade nicht prompte"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand je n'ai pas de prompt en cours"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando no tengo prompts en marcha"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내가 프롬프트를 실행하지 않을 때"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando não estou executando prompts"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando non ho prompt in corso"
+          }
+        }
+      }
+    },
     "When running multiple conversations in parallel, unread badges help you track which conversations have received new AI responses." : {
       "localizations" : {
         "zh-Hans" : {
@@ -57171,6 +57535,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quando l'agente esegue write_file / edit_file / multiedit / patch, ogni modifica appare qui con un diff prima/dopo in stile GitHub che puoi espandere."
+          }
+        }
+      }
+    },
+    "When this device runs prompts dispatched from your other devices. Judged only from whether you have prompts of your own running and — for the idle mode — how long since any input, never from what you type or click." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "决定此设备何时运行来自你其他设备的提示词。判断依据只有：你自己是否有提示词在运行，以及（在空闲模式下）距离上一次输入过了多久；绝不会依据你输入或点击的内容。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのデバイスから送られたプロンプトをこのデバイスがいつ実行するかを決めます。判断に使うのは、自分のプロンプトが実行中かどうかと、アイドルモードでは最後の入力からの経過時間だけです。何を入力したりクリックしたりしたかは一切見ません。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wann dieses Gerät Prompts ausführt, die von deinen anderen Geräten geschickt wurden. Beurteilt wird das nur danach, ob eigene Prompts von dir laufen und – im Leerlauf-Modus – wie lange die letzte Eingabe zurückliegt, nie danach, was du tippst oder anklickst."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quand cet appareil exécute les prompts envoyés depuis vos autres appareils. Cela se décide uniquement selon que vous avez ou non des prompts en cours et, pour le mode inactif, selon le temps écoulé depuis la dernière saisie — jamais d'après ce que vous tapez ou cliquez."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuándo ejecuta este dispositivo los prompts enviados desde tus otros dispositivos. Se decide solo según si tienes prompts propios en marcha y, en el modo inactivo, según el tiempo transcurrido desde la última entrada; nunca según lo que escribes o pulsas."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 기기에서 보낸 프롬프트를 이 기기가 언제 실행할지 정합니다. 내 프롬프트가 실행 중인지 여부와, 유휴 모드에서는 마지막 입력 이후 지난 시간만 보고 판단하며, 무엇을 입력하거나 클릭하는지는 절대 보지 않습니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando este aparelho executa os prompts enviados pelos seus outros dispositivos. A decisão considera apenas se você tem prompts próprios em andamento e, no modo ocioso, há quanto tempo não há nenhuma entrada; nunca o que você digita ou clica."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando questo dispositivo esegue i prompt inviati dagli altri tuoi dispositivi. Si basa solo sul fatto che tu abbia o meno prompt in corso e, nella modalità inattivo, su quanto tempo è passato dall'ultimo input; mai su ciò che digiti o su cui fai clic."
           }
         }
       }
@@ -58315,6 +58731,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Il tuo nome"
+          }
+        }
+      }
+    },
+    "Your own prompts always go first. A dispatched prompt already running steps aside and re-queues." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你自己的提示词始终优先。已在运行的远程提示词会先让开，重新排队。"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自分のプロンプトが常に優先されます。実行中のリモートのプロンプトは一旦退いて、キューに戻ります。"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine eigenen Prompts gehen immer vor. Ein bereits laufender Remote-Prompt tritt beiseite und reiht sich neu ein."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos propres prompts passent toujours en premier. Un prompt distant déjà en cours s'efface et se remet dans la file d'attente."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tus propios prompts siempre van primero. Un prompt remoto que ya esté en marcha se aparta y vuelve a la cola."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 프롬프트가 항상 먼저입니다. 이미 실행 중인 원격 프롬프트는 잠시 비켜나 다시 대기열에 들어갑니다."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os seus próprios prompts vêm sempre primeiro. Um prompt remoto que já estiver rodando sai de cena e volta para a fila."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I tuoi prompt passano sempre per primi. Un prompt remoto già in corso si fa da parte e torna in coda."
           }
         }
       }

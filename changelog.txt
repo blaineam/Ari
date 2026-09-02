@@ -29,6 +29,11 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
   - Only while this Mac is idle: additionally waits for three minutes without
     any keyboard, mouse or scroll input. Ari reads only how long ago input
     happened, never what it was (macOS; elsewhere behaves like the default).
+* LOCALIZATION: the Dispatch Priority setting — its title, description, the
+  three mode labels and their explanations — is translated into all eight app
+  languages (German, French, Spanish, Italian, Japanese, Korean, Brazilian
+  Portuguese, Simplified Chinese). The 5.12.1 TestFlight build showed these
+  in English in every language.
 * MACOS: Apple silicon only. macOS 27 runs on Apple silicon alone and Ari
   already requires macOS 26, so the Intel slice was dead weight — dropped.
 * REQUIRES: the native image path needs iOS 27 or macOS 27 and a build made

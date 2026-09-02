@@ -123,6 +123,11 @@ The gate mirrors ChatView's in-flight conversation set through a single
 never blocks itself on the work it is executing. Shipped to TestFlight in
 5.12.1 and to the App Store in 5.13.0.
 
+The labels and help lines in the table are the English source strings: they are
+`String(localized:)` keys in `Ari/Localizable.xcstrings`, translated into all
+eight app languages (the idle-mode help line is a `%lld` format string so each
+translation places the minute count where its grammar wants it).
+
 ## Privacy
 
 Private conversations are encrypted before anything leaves the device, on every

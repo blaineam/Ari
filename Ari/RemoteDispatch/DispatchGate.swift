@@ -33,22 +33,30 @@ enum DispatchPriorityMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Picker label. `String(localized:)` so the literal is the catalog key and
+    /// `Text(mode.label)` receives an already-translated String — a plain
+    /// literal here never reaches Localizable.xcstrings and shows English in
+    /// every locale (the 5.12.1 TestFlight build).
     var label: String {
         switch self {
-        case .always: return "Immediately"
-        case .userIdle: return "When I'm not prompting"
-        case .machineIdle: return "Only while this Mac is idle"
+        case .always: return String(localized: "Immediately")
+        case .userIdle: return String(localized: "When I'm not prompting")
+        case .machineIdle: return String(localized: "Only while this Mac is idle")
         }
     }
 
+    /// One-line explanation shown under the picker. The idle threshold is
+    /// interpolated through the localized format string (`%lld` in the
+    /// catalog), so translations can place the number where their grammar
+    /// wants it.
     var help: String {
         switch self {
         case .always:
-            return "Dispatched prompts run as soon as they arrive, sharing the machine with whatever you're doing."
+            return String(localized: "Dispatched prompts run as soon as they arrive, sharing the machine with whatever you're doing.")
         case .userIdle:
-            return "Your own prompts always go first. A dispatched prompt already running steps aside and re-queues."
+            return String(localized: "Your own prompts always go first. A dispatched prompt already running steps aside and re-queues.")
         case .machineIdle:
-            return "Dispatched prompts wait until the Mac has seen no input for \(Int(DispatchGate.machineIdleThreshold / 60)) minutes."
+            return String(localized: "Dispatched prompts wait until the Mac has seen no input for \(Int(DispatchGate.machineIdleThreshold / 60)) minutes.")
         }
     }
 }
