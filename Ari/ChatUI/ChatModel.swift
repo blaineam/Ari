@@ -1661,6 +1661,17 @@ class ChatModel: ObservableObject {
         dirtyConversationIDs.insert(conversationID)
     }
 
+    /// Whether this device has deleted a conversation.
+    ///
+    /// The cloud merge paths already consult these sets so a stale copy on disk
+    /// can't put a deleted conversation back; `ConversationPayloadSync` needs
+    /// the same answer for a snapshot arriving over the LAN, which can land
+    /// milliseconds after a delete and well before the peer has heard about it.
+    func isTombstoned(_ conversationID: UUID) -> Bool {
+        deletedConversationIDs.contains(conversationID)
+            || deletedPrivateConversationIDs.contains(conversationID)
+    }
+
     /// Per-file save: only write conversations that actually changed.
     /// Snapshots in-memory state on the main thread, dispatches I/O to background.
     private func performPerFileSave() {
@@ -1753,6 +1764,16 @@ class ChatModel: ObservableObject {
 
             DispatchQueue.main.async {
                 self.isSaving = false
+                // Same choke point, for the owner's OTHER devices. Anything
+                // worth writing to disk is worth handing straight to a peer on
+                // the same Wi-Fi, which takes milliseconds instead of waiting
+                // for iCloud Drive to propagate the file. Deliberately AFTER
+                // the durable write: the LAN copy is an accelerator, never the
+                // thing that holds the only copy. No-op when no peer is
+                // connected; throttled per conversation inside `publish`.
+                for convo in conversationsToSave {
+                    ConversationPayloadSync.shared.publish(convo)
+                }
             }
         }
     }

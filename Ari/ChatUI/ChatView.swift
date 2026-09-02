@@ -9298,7 +9298,7 @@ struct ChatView: View {
                         isFinal: true
                     )
                 }
-                writeConversationSyncFile(conv)
+                writeConversationSyncFile(conv, isFinal: true)
             }
             AssistantStreamSync.shared.endStreaming(conversationID: conversationID)
         }
@@ -9309,7 +9309,11 @@ struct ChatView: View {
 
     /// Write a per-conversation sync file to iCloud for cross-device sync
     /// The sender device reads this file to pick up conversation changes faster than waiting for conversations.json
-    private func writeConversationSyncFile(_ conversation: Conversation) {
+    ///
+    /// `isFinal` marks the last write of a dispatched run, which publishes its
+    /// LAN payload past the throttle — the finished answer has to ship even if
+    /// it lands inside the interval that follows the previous progress write.
+    private func writeConversationSyncFile(_ conversation: Conversation, isFinal: Bool = false) {
         let cloudURL = Storage.getCloudURL()
         let syncDir = cloudURL.appendingPathComponent("ConversationSync")
 
@@ -9345,15 +9349,22 @@ struct ChatView: View {
             // why a dispatch showed live token counts next to a message that
             // stayed empty until iCloud Drive got round to it.
             //
-            // Deliberately payload-free: a whole conversation blows the CloudKit
-            // record budget as soon as it has any history. The signal says "your
-            // copy is stale, read the file now"; `AssistantStreamSync` carries
-            // the text itself.
+            // The CloudKit signal stays deliberately payload-free: a whole
+            // conversation blows the 90KB record budget as soon as it has any
+            // history. It says "your copy is stale, read the file now".
             CloudKitSignalService.shared.sendSignal(
                 type: "conversationSync",
                 contextID: conversation.id.uuidString,
                 payloadJSON: nil
             )
+            // The LAN has no such budget, so it carries the conversation
+            // itself — the point of this write was always the content, and the
+            // poke alone left the peer knowing instantly that it was stale and
+            // still with nothing to show until iCloud Drive caught up.
+            ConversationPayloadSync.shared.publish(conversation, isFinal: isFinal)
+            // The poke ships regardless, so a peer that can't apply the payload
+            // (older build, locked private section, oversized conversation)
+            // still knows to re-read the file.
             LANPeerTransport.shared.broadcast(
                 type: "conversationSync",
                 payload: conversation.id.uuidString.data(using: .utf8)

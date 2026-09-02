@@ -17,10 +17,33 @@
 //
 //  RELATIONSHIP TO THE CLOUD PATHS
 //  This is a pure accelerator and never the system of record. Every payload it
-//  carries is also published over CloudKit, and receivers are idempotent
-//  (sequence numbers on stream deltas, id-keyed merges on conversations), so a
-//  message arriving twice — once over LAN, once over CloudKit — is harmless,
-//  and a LAN message never arriving costs nothing but latency.
+//  carries is also published over CloudKit or written to the iCloud container,
+//  and receivers are idempotent (sequence numbers on stream deltas, id-keyed
+//  merges on conversations), so a message arriving twice — once over LAN, once
+//  over CloudKit — is harmless, and a LAN message never arriving costs nothing
+//  but latency.
+//
+//  WHAT IT CARRIES
+//  `heartbeat` (device presence), `queue` (dispatch prompts), `assistantDelta`
+//  (streaming tokens), `imageProgress`, `codeSession` (executor metrics),
+//  `conversationSync` (a conversation id: "your copy is stale, re-read the
+//  file") and `conversationPayload` (the conversation itself).
+//
+//  `conversationPayload` is the one place where the LAN carries content that
+//  no other transport carries in full: CloudKit's 90KB record budget can't hold
+//  a conversation with any history, so over the cloud the content only ever
+//  travels as the iCloud Drive file, which propagates on its own schedule.
+//  `ConversationPayloadSync` owns the format and the merge; the poke ships
+//  alongside every payload so a peer that can't apply one still re-reads.
+//
+//  WHAT IT DELIBERATELY DOES NOT CARRY
+//  Bytes. No image, video or document data crosses this transport: attachments
+//  travel as filenames that resolve against the iCloud container, and
+//  generation progress has its own metadata-only path (`imageProgress`).
+//  Conversation payloads are capped at 512KB and trimmed to a trailing window
+//  of messages before they get near that, and drafts — unsent typing — are
+//  stripped, because they belong to the device they were typed on. Anything
+//  that won't fit falls back to the poke and the file.
 //
 //  SECURITY
 //  Connections are TLS with a pre-shared key held in the iCloud Keychain
@@ -199,6 +222,8 @@ final class LANPeerTransport {
                             object: nil,
                             userInfo: ["contextID": contextID]
                         )
+                    case "conversationPayload":
+                        ConversationPayloadSync.shared.applyRemote(payload)
                     case "codeSession":
                         var userInfo: [String: Any] = [:]
                         if let payload { userInfo["payloadData"] = payload }

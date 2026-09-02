@@ -4,6 +4,24 @@ Ari Changelog
 5.13.0
 --------------------
 Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn.
+* Conversations now travel over your own Wi-Fi. When two of your devices are on
+  the same network, a conversation that changes on one appears on the other in
+  milliseconds instead of whenever iCloud Drive gets round to the file. The
+  notification was already instant — it just said "your copy is stale, go read
+  the file", and the file was the slow part; now the words come with it. iCloud
+  is still the record: a device that was asleep, on cellular or on another
+  network catches up exactly as it did before, and anything arriving over Wi-Fi
+  is written down here before it is shown.
+* Two devices editing the same conversation at once no longer lose either
+  side's work. Messages merge by id, so nothing is duplicated and nothing an
+  older copy still remembers can overwrite a newer edit; a conversation you
+  deleted is not put back by a device that hasn't heard yet; and a draft you
+  are still typing is never overwritten by the other device.
+* Private conversations keep their protection on this path — they are encrypted
+  with your passphrase before they leave the device, exactly as they are in the
+  cloud, and a device that can't open them shows nothing rather than something
+  partial. Photos, video and documents still travel through iCloud; only the
+  words take the shortcut.
 * Dispatched queues keep running with every window closed. Remote dispatch was
   started and stopped by the chat view, so closing the last window stopped the
   poll timers and withdrew this Mac's heartbeat — queues stalled and other
