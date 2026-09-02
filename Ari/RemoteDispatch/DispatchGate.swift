@@ -60,7 +60,7 @@ final class DispatchGate: ObservableObject {
 
     /// Input-idle threshold for `.machineIdle`: long enough that "stepped
     /// away" is real, short enough that an idle Mac starts serving quickly.
-    static let machineIdleThreshold: TimeInterval = 180
+    nonisolated static let machineIdleThreshold: TimeInterval = 180
 
     @Published var mode: DispatchPriorityMode {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: Self.modeDefaultsKey) }

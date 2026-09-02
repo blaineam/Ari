@@ -1380,7 +1380,7 @@ class DispatchQueueProcessor: ObservableObject {
 
     /// Run the execute closure as a cancellable child task so preemption can
     /// reach a stream already in progress.
-    private func runExecute(_ execute: (QueuedPrompt, UUID) async -> String?,
+    private func runExecute(_ execute: @escaping (QueuedPrompt, UUID) async -> String?,
                             _ prompt: QueuedPrompt, _ conversationID: UUID) async -> String? {
         let task = Task { await execute(prompt, conversationID) }
         executionTask = task
