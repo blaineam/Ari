@@ -1,6 +1,14 @@
 Ari Changelog
 =============
 
+5.12.1
+--------------------
+Remote dispatch waits its turn, and the Mac app is Apple silicon only.
+* REMOTE DISPATCH: priority modes — Immediately / When I'm not prompting
+  (default; a local prompt preempts an in-flight dispatched single) / Only
+  while this Mac is idle.
+* MACOS: Apple silicon only.
+
 5.12.0
 --------------------
 Any server that speaks OpenAI, at any address you own.
