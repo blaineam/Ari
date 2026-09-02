@@ -1,9 +1,45 @@
 Ari Changelog
 =============
 
+5.13.0
+--------------------
+Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn.
+* OS 27: image input for Apple Intelligence (Foundation Models v2). On iOS and
+  macOS 27, attached images go to Apple's on-device foundation model as native
+  attachments, so the model reasons over the picture itself rather than a
+  description of it. The gate is the model reporting the vision capability at
+  runtime, not the OS version, so a device whose model can't see images keeps
+  working — it takes the same path OS 26 does.
+* APPLE INTELLIGENCE: up to 8 images per message on the native path. Measured
+  on macOS 27, one image costs a bounded ~147-195 tokens whatever its
+  resolution (the framework downscales internally), against a context window
+  that grew from 4,096 to 8,192 tokens.
+* APPLE INTELLIGENCE: OS 26 keeps the on-device Vision-assisted path from
+  5.8.3, and the chat attachment strip and Settings now say which path is in
+  use — no warning on OS 27, where the model really does see the image.
+  Nothing leaves the device on either path.
+* REMOTE DISPATCH: priority modes (first on TestFlight as 5.12.1). A new
+  "Dispatch Priority" setting (API settings › Direct Device Link) decides when
+  this device runs prompts dispatched from your other devices:
+  - Immediately: the previous behaviour — dispatched prompts run on arrival.
+  - When I'm not prompting (default): dispatched work holds while your own
+    prompts are in flight, and a local prompt preempts an in-flight dispatched
+    single — it is cancelled and requeued, never failed. Batches yield at
+    their next iteration boundary.
+  - Only while this Mac is idle: additionally waits for three minutes without
+    any keyboard, mouse or scroll input. Ari reads only how long ago input
+    happened, never what it was (macOS; elsewhere behaves like the default).
+* MACOS: Apple silicon only. macOS 27 runs on Apple silicon alone and Ari
+  already requires macOS 26, so the Intel slice was dead weight — dropped.
+* REQUIRES: the native image path needs iOS 27 or macOS 27 and a build made
+  with Xcode 27; on iOS 26 and macOS 26 the app runs as before, using the
+  Vision-assisted path for images.
+
 5.12.1
 --------------------
 Remote dispatch waits its turn, and the Mac app is Apple silicon only.
+TestFlight only (Xcode Cloud build 645); these changes reach the App Store in
+5.13.0.
 * REMOTE DISPATCH: priority modes — Immediately / When I'm not prompting
   (default; a local prompt preempts an in-flight dispatched single) / Only
   while this Mac is idle.
@@ -117,22 +153,6 @@ Any server that speaks OpenAI, at any address you own.
   preview flipping between the current run and a ghost of an interrupted one;
   the app locking up on a private conversation while a stopped queue drained; a disclosure arrow that expanded nothing; and a media gallery that
   reloaded and lost its zoom while a reply streamed in.
-
-Apple Intelligence now sees your images on OS 27.
-* OS 27: image input for Apple Intelligence (Foundation Models v2). On iOS and
-  macOS 27, attached images go to Apple's on-device foundation model as native
-  attachments, so the model reasons over the picture itself rather than a
-  description of it. The gate is the model reporting the vision capability at
-  runtime, not the OS version, so a device whose model can't see images keeps
-  working — it takes the same path OS 26 does.
-* APPLE INTELLIGENCE: up to 8 images per message on the native path. Measured
-  on macOS 27, one image costs a bounded ~147-195 tokens whatever its
-  resolution (the framework downscales internally), against a context window
-  that grew from 4,096 to 8,192 tokens.
-* APPLE INTELLIGENCE: OS 26 keeps the on-device Vision-assisted path from
-  5.8.3, and the chat attachment strip and Settings now say which path is in
-  use — no warning on OS 27, where the model really does see the image.
-  Nothing leaves the device on either path.
 
 5.9.0
 --------------------

@@ -104,6 +104,25 @@ live token counts beside a message that stayed frozen until the run finished.
 Local-only messages (typed on this device while a dispatch was in flight) and
 device-local sticky dispatch fields survive a remote snapshot.
 
+## Priority — when this device runs dispatched work
+
+`RemoteDispatch/DispatchGate.swift` decides *when* the executor takes work:
+`DispatchQueueProcessor` consults it before `checkForWork` and at every batch
+iteration boundary (`waitWhileHeld()`). The person at the keyboard picks one of
+three modes under API settings › Direct Device Link › Dispatch Priority
+(`remoteDispatchPriorityMode` in UserDefaults):
+
+| Mode | Label | Behaviour |
+|---|---|---|
+| `.always` | Immediately | Dispatched prompts run on arrival — the pre-5.12.1 behaviour. |
+| `.userIdle` (default) | When I'm not prompting | Holds while this device's own prompts are in flight. A local prompt preempts an in-flight dispatched *single*: it is cancelled and requeued, never failed. Batches yield at their next iteration boundary. |
+| `.machineIdle` | Only while this Mac is idle | As above, plus waits for `machineIdleThreshold` (180 s) without keyboard, mouse or scroll input. macOS only — `CGEventSource` seconds-since-last-input, sandbox-safe: it reads how long ago input happened, never what it was. Elsewhere behaves like `.userIdle`. |
+
+The gate mirrors ChatView's in-flight conversation set through a single
+`.onChange` and excludes the dispatch runner's own conversation, so a device
+never blocks itself on the work it is executing. Shipped to TestFlight in
+5.12.1 and to the App Store in 5.13.0.
+
 ## Privacy
 
 Private conversations are encrypted before anything leaves the device, on every
@@ -143,6 +162,7 @@ currently online (`isAuthorizedForControl`).
 | File | Role |
 |---|---|
 | `RemoteDispatch/DispatchQueueProcessor.swift` | Queue store, work selection, execution |
+| `RemoteDispatch/DispatchGate.swift` | Priority gate: when this device runs dispatched work |
 | `RemoteDispatch/AssistantStreamSync.swift` | Live text + `ConversationMerge` |
 | `RemoteDispatch/LANPeerTransport.swift` | Direct LAN transport |
 | `RemoteDispatch/CloudKitSignalService.swift` | Push signals |
