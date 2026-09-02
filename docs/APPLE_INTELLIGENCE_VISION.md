@@ -29,6 +29,20 @@ Verified on this machine on 2026-07-18: **macOS 27.0 (build 26A5378n)**,
 > building or inspecting the 27 SDK. Do **not** run `xcode-select -s` — it is
 > global and other work on this machine depends on the active Xcode.
 
+Re-verified on 2026-09-01 with **Xcode 26.6** (17F113, Swift 6.3.3, SDK
+26.5) and **Xcode 27.0 beta** (27A5252f, Swift 6.4, SDK 27.0). This time the
+*whole app* was built under both toolchains, for macOS and for the iOS
+Simulator (`xcodebuild build`, `-destination` only, `CODE_SIGNING_ALLOWED=NO`,
+DerivedData under `/tmp`, exit code 0 for all five builds). The beta Xcode now
+ships its Metal toolchain, so the MLX shader step that blocked a full OS 27
+build in July no longer does. The beta's `Ari.debug.dylib` contains
+`FoundationModelBackend.AttachableImage` and imports
+`Attachment<ImageAttachmentContent>.init(_:orientation:)`,
+`SystemLanguageModel.capabilities` and
+`LanguageModelCapabilities.Capability.vision` (linked against FoundationModels
+2.0.68); the 26.6 build compiles the same source with the native path
+compiled out.
+
 ### The API, as it exists in the OS 27 SDK
 
 From `MacOSX27.0.sdk/.../FoundationModels.swiftinterface`:
@@ -73,8 +87,10 @@ discriminator:
 
 | SDK | `user-module-version` |
 | --- | --- |
-| MacOSX26.5 / iPhoneOS26.5 | `1.5.2` |
-| MacOSX27.0 | `2.0.59` |
+| MacOSX26.5 / iPhoneOS26.5 / iPhoneSimulator26.5 (Xcode 26.6, 17F113) | `1.5.2` |
+| MacOSX27.0 (Xcode 27 beta, 2026-07-18) | `2.0.59` |
+| MacOSX27.0 (Xcode 27.0 beta 27A5252f, 2026-09-01) | `2.0.68.1.401` |
+| iPhoneSimulator27.0 (same Xcode) | `2.0.68.1.101` |
 
 So `#if canImport(FoundationModels, _version: 2.0)` is true only on the OS 27
 SDK. Verified empirically by compiling the same file against both SDKs (true
