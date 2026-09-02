@@ -285,7 +285,12 @@ struct SystemAdultAgeVerifier: AdultAgeVerifying {
                 return .failed(.configuration)
             case .notAvailable:
                 return .failed(.ageRangeNotAvailable)
-            @unknown default:
+            default:
+                // `default`, not `@unknown default`: the OS 27 SDK adds
+                // invalidAccount, declinedOnboarding and network, which the
+                // OS 26 SDK does not know, so naming them would not compile
+                // there. All three mean the same to Ari — no range could be
+                // obtained — which is what the unknown-case path already did.
                 return .failed(.other)
             }
         } catch {
