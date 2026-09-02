@@ -50,7 +50,7 @@ trap restore_volume EXIT
 
 # Build the no-MLX AriScreenshots target once; the sim binary is universal and
 # installs on both the iPhone and iPad simulators.
-DD=".build-screenshots-iphone"
+DD="/tmp/ari-shots-dd-iphone"
 echo "• Building AriScreenshots (no-MLX) for iphonesimulator…"
 mkdir -p "$DD"
 xcodebuild -project "$PROJECT" -scheme "$SCHEME" -sdk iphonesimulator \
@@ -100,17 +100,19 @@ for entry in "${DEVICES[@]}"; do
   done
 
   # Localized hero captures (CAP_LOCALES=big8) → <DEVICE_KEY>/<locale>/
-  if [[ "$DEVICE_KEY" == iphone* ]] && [ -n "$(cap_locales)" ]; then
+  if [ -n "$(cap_locales)" ]; then
     for LOCALE in $(cap_locales); do
       echo "  — locale $LOCALE"
       mkdir -p "$OUT/$LOCALE"
       export CAP_EXTRA_LAUNCH_ARGS="$(cap_locale_args "$LOCALE")"
-      cap_seed "$UDID" "$BUNDLE_ID" AriScreenshotScene chat >/dev/null
-      cap_launch "$UDID" "$BUNDLE_ID"
-      cap_screenshot "$UDID" "$OUT/$LOCALE/01-chat.png"
-      cap_seed "$UDID" "$BUNDLE_ID" AriScreenshotScene model-management >/dev/null
-      cap_launch "$UDID" "$BUNDLE_ID"
-      cap_screenshot "$UDID" "$OUT/$LOCALE/02-model-management.png"
+      li=1
+      for scene in "${SCENES[@]}"; do
+        cap_seed "$UDID" "$BUNDLE_ID" AriScreenshotScene "$scene" >/dev/null
+        cap_launch "$UDID" "$BUNDLE_ID"
+        printf -v ln "%02d" "$li"
+        cap_screenshot "$UDID" "$OUT/$LOCALE/$ln-$scene.png"
+        li=$((li+1))
+      done
       unset CAP_EXTRA_LAUNCH_ARGS
     done
   fi
@@ -130,7 +132,7 @@ done
 WATCH_DEVICE_NAME="${WATCH_DEVICE_NAME:-Apple Watch Series 11 (46mm)}"
 WATCH_KEY="watch-46mm"
 WATCH_BUNDLE_ID="com.blaineam.Ari.watchkitapp"
-WATCH_DD=".build-screenshots-watch"
+WATCH_DD="/tmp/ari-shots-dd-watch"
 WATCH_OUT="screenshots/$WATCH_KEY"
 WATCH_SCENES=(chat queued)
 
