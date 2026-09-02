@@ -27,7 +27,9 @@
 //  `heartbeat` (device presence), `queue` (dispatch prompts), `assistantDelta`
 //  (streaming tokens), `imageProgress`, `codeSession` (executor metrics),
 //  `conversationSync` (a conversation id: "your copy is stale, re-read the
-//  file") and `conversationPayload` (the conversation itself).
+//  file"), `conversationPayload` (the conversation itself) and the three
+//  attachment messages — `attachmentManifest`, `attachmentRequest`,
+//  `attachmentChunk` — that carry the bytes a conversation's messages point at.
 //
 //  `conversationPayload` is the one place where the LAN carries content that
 //  no other transport carries in full: CloudKit's 90KB record budget can't hold
@@ -36,14 +38,20 @@
 //  `ConversationPayloadSync` owns the format and the merge; the poke ships
 //  alongside every payload so a peer that can't apply one still re-reads.
 //
+//  `AttachmentLANSync` owns the attachment half. It is the only thing here
+//  that moves bulk data, and it does it under its own rules: a 16MB per-file
+//  ceiling above which iCloud is left to it, 128KB chunks sent one at a time
+//  and gated on the transport reporting the previous one processed, and a
+//  content hash the receiver checks before anything is written into place.
+//
 //  WHAT IT DELIBERATELY DOES NOT CARRY
-//  Bytes. No image, video or document data crosses this transport: attachments
-//  travel as filenames that resolve against the iCloud container, and
-//  generation progress has its own metadata-only path (`imageProgress`).
-//  Conversation payloads are capped at 512KB and trimmed to a trailing window
-//  of messages before they get near that, and drafts — unsent typing — are
-//  stripped, because they belong to the device they were typed on. Anything
-//  that won't fit falls back to the poke and the file.
+//  Whole files in one frame, and anything a peer didn't ask for. Conversation
+//  payloads are capped at 512KB and trimmed to a trailing window of messages
+//  before they get near that; drafts — unsent typing — are stripped, because
+//  they belong to the device they were typed on; generation progress has its
+//  own metadata-only path (`imageProgress`). Attachment bytes move only after
+//  the receiving device has said which files it is missing, so nothing is ever
+//  pushed twice. Anything that won't fit falls back to the poke and the file.
 //
 //  SECURITY
 //  Connections are TLS with a pre-shared key held in the iCloud Keychain
@@ -204,6 +212,18 @@ final class LANPeerTransport {
 
             // Route into the same handlers the CloudKit signals feed.
             onMessage = { type, payload in
+                // Attachment traffic is handled entirely off the main actor,
+                // before the hop below. A 128KB chunk decoded and appended on
+                // the main thread several times a second is exactly the cost
+                // this transport exists to avoid imposing on the UI, and none
+                // of it needs `ChatModel` — only the filesystem.
+                switch type {
+                case "attachmentManifest", "attachmentRequest", "attachmentChunk":
+                    AttachmentLANSync.shared.handle(type: type, payload: payload)
+                    return
+                default:
+                    break
+                }
                 Task { @MainActor in
                     switch type {
                     case "assistantDelta":
@@ -272,16 +292,37 @@ final class LANPeerTransport {
         queue.sync { !connections.isEmpty }
     }
 
-    func broadcast(type: String, payload: Data?) {
+    /// How many peers are live. `AttachmentLANSync` watches this for an
+    /// INCREASE: a device that just joined holds none of what has already been
+    /// offered, and the bookkeeping that makes re-offering free is exactly
+    /// what would leave a new peer with nothing.
+    var connectedPeerCount: Int {
+        queue.sync { connections.count }
+    }
+
+    /// Fire-and-forget, or completion-gated when the caller passes one.
+    ///
+    /// `completion` runs once the transport has processed the frame for every
+    /// peer (immediately when there are none). Bulk senders use it to keep
+    /// exactly one frame in the send queue instead of dumping a whole file's
+    /// worth in at once — an interactive frame then waits behind one chunk
+    /// rather than behind a hundred of them.
+    func broadcast(type: String, payload: Data?, completion: (() -> Void)? = nil) {
         queue.async { [self] in
-            guard isStarted, !connections.isEmpty else { return }
+            guard isStarted, !connections.isEmpty else {
+                completion?()
+                return
+            }
 
             let message = LANMessage(
                 type: type,
                 sourceDeviceID: DeviceIdentification.deviceID,
                 payloadBase64: payload?.base64EncodedString()
             )
-            guard let body = try? JSONEncoder().encode(message) else { return }
+            guard let body = try? JSONEncoder().encode(message) else {
+                completion?()
+                return
+            }
 
             // 4-byte big-endian length prefix, then the body.
             var frame = Data()
@@ -289,11 +330,25 @@ final class LANPeerTransport {
             withUnsafeBytes(of: &length) { frame.append(contentsOf: $0) }
             frame.append(body)
 
+            // Counted on the transport queue, which every completion hops back
+            // to, so `completion` fires exactly once and only after the last
+            // peer's send is through. The queue is captured directly rather
+            // than through `self`: a completion that never fires because the
+            // transport went away would stall a chunked transfer forever, and
+            // "the send stopped halfway" is not a failure worth inventing.
+            let completionQueue = queue
+            var outstanding = connections.count
             for (id, connection) in connections {
                 connection.send(content: frame, completion: .contentProcessed { [weak self] error in
-                    guard let error else { return }
-                    self?.log.error("SEND-FAILED: \(error.localizedDescription, privacy: .public)")
-                    self?.drop(id)
+                    if let error {
+                        self?.log.error("SEND-FAILED: \(error.localizedDescription, privacy: .public)")
+                        self?.drop(id)
+                    }
+                    guard let completion else { return }
+                    completionQueue.async {
+                        outstanding -= 1
+                        if outstanding <= 0 { completion() }
+                    }
                 })
             }
             log.debug("BROADCAST type=\(type, privacy: .public) peers=\(self.connections.count, privacy: .public) bytes=\(frame.count, privacy: .public)")

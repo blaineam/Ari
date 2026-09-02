@@ -105,10 +105,12 @@
 		0DAB20012FE0000000000002 /* LANPeerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10012FE0000000000001 /* LANPeerTransport.swift */; };
 		0DAB20022FE0000000000002 /* UbiquitousDirectoryWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */; };
 		0DAB20032FE0000000000002 /* ConversationPayloadSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10032FE0000000000001 /* ConversationPayloadSync.swift */; };
+		0DAB20042FE0000000000002 /* AttachmentLANSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10042FE0000000000001 /* AttachmentLANSync.swift */; };
 		0DAB30002FE0000000000003 /* AssistantStreamSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10002FE0000000000001 /* AssistantStreamSync.swift */; };
 		0DAB30012FE0000000000003 /* LANPeerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10012FE0000000000001 /* LANPeerTransport.swift */; };
 		0DAB30022FE0000000000003 /* UbiquitousDirectoryWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */; };
 		0DAB30032FE0000000000003 /* ConversationPayloadSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10032FE0000000000001 /* ConversationPayloadSync.swift */; };
+		0DAB30042FE0000000000003 /* AttachmentLANSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10042FE0000000000001 /* AttachmentLANSync.swift */; };
 		0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0DC330FA2F6382D80049BCD3 /* MediaStream */; };
 		0DE8359D2ECFC1D10007EDE8 /* OpenCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */; };
 		0DFFA9EA2FD006BE00286A0D /* KeychainManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */; };
@@ -480,6 +482,7 @@
 		0DAB10012FE0000000000001 /* LANPeerTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANPeerTransport.swift; sourceTree = "<group>"; };
 		0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbiquitousDirectoryWatcher.swift; sourceTree = "<group>"; };
 		0DAB10032FE0000000000001 /* ConversationPayloadSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationPayloadSync.swift; sourceTree = "<group>"; };
+		0DAB10042FE0000000000001 /* AttachmentLANSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentLANSync.swift; sourceTree = "<group>"; };
 		0DDC13C52F0274000066727E /* AriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DDC13F12F0274130066727E /* AriUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCodeManager.swift; sourceTree = "<group>"; };
@@ -856,6 +859,7 @@
 				0DAB10012FE0000000000001 /* LANPeerTransport.swift */,
 				0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */,
 				0DAB10032FE0000000000001 /* ConversationPayloadSync.swift */,
+				0DAB10042FE0000000000001 /* AttachmentLANSync.swift */,
 				6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */,
 				0D79B6A42F57A4A80025051D /* DeviceIdentification.swift */,
 				0D79B6A52F57A4A80025051D /* DeviceInfo.swift */,
@@ -1294,6 +1298,7 @@
 				0DAB20012FE0000000000002 /* LANPeerTransport.swift in Sources */,
 				0DAB20022FE0000000000002 /* UbiquitousDirectoryWatcher.swift in Sources */,
 				0DAB20032FE0000000000002 /* ConversationPayloadSync.swift in Sources */,
+				0DAB20042FE0000000000002 /* AttachmentLANSync.swift in Sources */,
 				B9CB4D44816B9BB342103251 /* CloudKitSignalService.swift in Sources */,
 				A1B2C3D4E5F60001AAAA0001 /* iCloudRetry.swift in Sources */,
 				0D79B6B32F57A4A80025051D /* DevicePickerView.swift in Sources */,
@@ -1431,6 +1436,7 @@
 				0DAB30012FE0000000000003 /* LANPeerTransport.swift in Sources */,
 				0DAB30022FE0000000000003 /* UbiquitousDirectoryWatcher.swift in Sources */,
 				0DAB30032FE0000000000003 /* ConversationPayloadSync.swift in Sources */,
+				0DAB30042FE0000000000003 /* AttachmentLANSync.swift in Sources */,
 				0DFFAA052FD006BE00286A0D /* CloudKitSignalService.swift in Sources */,
 				0DFFAA062FD006BE00286A0D /* iCloudRetry.swift in Sources */,
 				0DFFAA072FD006BE00286A0D /* DevicePickerView.swift in Sources */,

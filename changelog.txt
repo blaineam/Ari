@@ -20,8 +20,29 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
 * Private conversations keep their protection on this path — they are encrypted
   with your passphrase before they leave the device, exactly as they are in the
   cloud, and a device that can't open them shows nothing rather than something
-  partial. Photos, video and documents still travel through iCloud; only the
-  words take the shortcut.
+  partial.
+* Pictures come with the words now. An image, a photo you attached or a
+  document used to travel only through iCloud, so the answer appeared on your
+  other device instantly with an empty frame where the picture goes and the
+  picture turned up minutes later. Files a conversation refers to now come
+  across your own Wi-Fi too, and appear the moment they land. Your other device
+  asks only for what it is actually missing, so nothing is ever sent twice.
+* A picture that arrives over Wi-Fi is checked before it is kept. Each file is
+  fingerprinted before it is sent and the fingerprint is re-checked on arrival,
+  so a transfer cut short by a device leaving the network is discarded rather
+  than saved as a broken image — and iCloud delivers the real one, exactly as
+  it always has. Nothing half-written is ever visible: a file appears complete
+  or not at all, and receiving the same one twice changes nothing.
+* Big video is left to iCloud on purpose. Anything over 16 MB — which in
+  practice means generated video — keeps taking the cloud path, which resumes
+  on its own and survives quitting the app, rather than tying up your Wi-Fi
+  link while you are trying to use the chat. Everything smaller arrives in a
+  second or two, and a large transfer never gets in the way of the words.
+* Private conversations' attachments are protected on this path the same way
+  their words are: they are already encrypted on disk, so they cross your
+  network as encrypted bytes and are never readable in transit. They also
+  arrive on a device whose private section is still locked, and open when you
+  unlock it.
 * Dispatched queues keep running with every window closed. Remote dispatch was
   started and stopped by the chat view, so closing the last window stopped the
   poll timers and withdrew this Mac's heartbeat — queues stalled and other

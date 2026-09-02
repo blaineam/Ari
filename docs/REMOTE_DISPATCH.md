@@ -30,11 +30,17 @@ path; it is never what makes the UI feel live.
 - Framing: 4-byte big-endian length prefix + JSON body.
 - User-disableable (Settings → Direct Device Link). Off ⇒ CloudKit only.
 - Message types: `heartbeat`, `queue`, `assistantDelta`, `imageProgress`,
-  `codeSession`, `conversationSync`, `conversationPayload`.
+  `codeSession`, `conversationSync`, `conversationPayload`,
+  `attachmentManifest`, `attachmentRequest`, `attachmentChunk`.
+- `broadcast(type:payload:completion:)` — the optional completion fires once
+  the frame is through to every peer, so a bulk sender can keep exactly one
+  frame in the send queue instead of dumping a whole file's worth in at once.
 
 `conversationPayload` is the only content the LAN carries that no other
 transport carries in full — see [Conversation payloads over the
-LAN](#conversation-payloads-over-the-lan).
+LAN](#conversation-payloads-over-the-lan). The three `attachment*` types carry
+the bytes those conversations point at, handled entirely off the main actor —
+see [Attachments over the LAN](#attachments-over-the-lan).
 
 ### CloudKit signals
 
@@ -115,7 +121,7 @@ conversation — still knows to re-read the file.
 | | |
 |---|---|
 | Messages, title, model selection, timestamps | Yes — a snapshot, trimmed to a trailing window when the whole thing won't fit. |
-| Attachment bytes (images, video, documents) | **Never.** Filenames only; the bytes resolve against the iCloud container as they always have. Generation progress has its own path (`imageProgress`). |
+| Attachment bytes (images, video, documents) | **Not in this frame.** A payload carries filenames only — but `AttachmentLANSync` is handed the same conversation immediately after and moves the bytes over the same link. See [Attachments over the LAN](#attachments-over-the-lan). Generation progress has its own path (`imageProgress`). |
 | `draftPrompt` | **Never.** Unsent typing belongs to the device it was typed on, and a peer snapshot may not overwrite a non-empty local draft. It still syncs through the iCloud store. |
 | `history` | Full snapshots only. A trimmed one omits it and the receiver keeps its own. |
 
@@ -173,6 +179,108 @@ a payload twice is a no-op and out-of-order delivery converges.
 The receiver persists what it applied (`markDirty` + `save`) before anything
 else, so content that arrived over LAN is in this device's own store and on its
 way to iCloud. Nothing is ever held only in a LAN frame.
+
+## Attachments over the LAN
+
+`RemoteDispatch/AttachmentLANSync.swift`.
+
+Carrying the conversation fixed the words and left the pictures behind. A
+message points at its media by NAME — `imageFilename`, `userImageFilenames`,
+`attachedDocumentFilenames`, `videoFilename`, `videoThumbnailFilename` — and
+those names resolve against directories in the iCloud container, so a peer
+rendered the answer in milliseconds and drew a placeholder next to it until
+iCloud Drive got round to the file. This moves the bytes.
+
+### The protocol: manifest → request → chunk → verify
+
+| Message | Direction | Carries |
+|---|---|---|
+| `attachmentManifest` | sender → peers | Per file: an opaque `fileID`, the directory, the filename, the byte size, a SHA-256. Encrypted as a whole for a private conversation. |
+| `attachmentRequest` | receiver → sender | The `fileID`s the receiver is **missing**. |
+| `attachmentChunk` | sender → receiver | `{fileID, index, count, data}` — 128KB of raw bytes. No name, no directory. |
+
+**Pull, not push.** The sender has no idea what the peer already holds; pushing
+would mean re-shipping a conversation's whole image history on every save. The
+receiver answers "do I have it?" with one `stat`, and it is the side that pays
+for a stalled transfer in memory, so it is the side that meters the link.
+
+A chunk is deliberately anonymous. What a `fileID` MEANS was settled by the
+manifest, which is what lets a private conversation's file list be encrypted
+without having to encrypt anything else.
+
+### What crosses, and what doesn't
+
+| | |
+|---|---|
+| Ceiling | **16MB per file** (`AttachmentLANSync.maxFileBytes`). Covers every generated image (1.5–3MB), every phone photo (2–5MB) and every attached document with headroom. Above it — essentially generated video — iCloud's own background transfer is genuinely better: it resumes, it survives a quit, and it doesn't hold a chat hostage to a 60MB upload. |
+| Chunk | 128KB raw (`chunkBytes`) ≈ 235KB on the wire after the two base64 passes, against the transport's 4MB refusal. |
+| In flight | Two files (`maxFilesInFlight`), so worst-case buffering is 32MB. |
+| Per manifest | 32 files (`maxManifestEntries`), newest message first. A long media history drains across successive publishes; iCloud carries the backlog meanwhile. |
+| No peer connected | Nothing happens at all. |
+
+### Not starving dispatch traffic
+
+Chunks share the one existing connection and are **completion-gated**: the next
+frame is built only after the transport reports the previous one processed,
+plus a few milliseconds. A 16MB video therefore puts one 235KB frame in the
+send queue instead of 128 of them, so an interactive frame — a heartbeat, a
+stream delta, a queue signal — waits about 20ms rather than behind a whole
+file. A second connection would have bought back those 20ms at the cost of its
+own Bonjour service, its own TLS handshake and its own place in the
+restart/lifecycle logic; it isn't worth it.
+
+Everything runs on one serial utility queue, off the transport's queue and off
+the main thread. The single main-actor hop is a coalesced republish (at most
+one per conversation per second) after a file lands, so the bubble showing a
+placeholder re-reads it.
+
+### Verification, atomicity, resumability
+
+The receiver buffers chunks keyed by index, reassembles, hashes, and **only
+then** writes — to a dot-prefixed temp file in the destination directory,
+renamed into place. A partial transfer can never be observed as a complete
+attachment, and a rejected one leaves nothing behind at all, not even a temp
+file.
+
+Resume is **restart, not byte-level**. A dropped connection abandons the
+buffer; the next manifest offers the file again and the receiver asks again
+from chunk 0. At a 16MB ceiling that costs a second or two, where byte-level
+resume would need durable partial state and a resume handshake — real
+machinery, for an accelerator whose fallback is already running in parallel.
+
+Idempotence, both halves: a second manifest for a file already on disk asks for
+nothing, and an install that finds identical bytes reports "already present"
+and writes nothing. Duplicate and out-of-order chunks overwrite harmlessly.
+
+### Privacy
+
+Private-conversation attachments are **already AES-GCM ciphertext on disk** —
+`ImageEncryptionHelper` encrypts through `EncryptionManager` before writing
+anything into a `Private…` directory. So the bytes go on the wire verbatim and
+the LAN carries exactly the ciphertext the file carries, under the same
+iCloud-Keychain passphrase, byte-identical to what iCloud syncs. No second
+crypto layer, and the same treatment `conversationPayload` gets.
+
+Two consequences worth knowing:
+
+- The **manifest** is the only part that names a private file, so it goes out
+  under that same envelope. A device whose private section is locked can't read
+  one and falls back to the file, exactly as it does for payloads.
+- A device that *can* read the manifest doesn't need the passphrase to finish
+  the job: the hash is over the ciphertext. **A private attachment lands on a
+  device whose private section is locked**, and decrypts when it's unlocked.
+
+Destinations are an allowlist of eight directories, and a filename must be a
+plain filename — no separators, no `..`, no leading dot (which is also what
+stops a manifest naming the installer's own temp file). Anything bound for the
+private tree that isn't even shaped like a sealed box is refused on arrival.
+
+### iCloud is still the system of record
+
+More so here than anywhere else in this subsystem: these files are *in* the
+iCloud container. Every byte this moves is a byte iCloud is already moving. A
+file over the ceiling, a peer that never connects, a transfer that dies
+halfway — each one leaves the attachment arriving exactly as it does today.
 
 ## Merging
 
@@ -261,6 +369,7 @@ currently online (`isAuthorizedForControl`).
 | `RemoteDispatch/DispatchGate.swift` | Priority gate: when this device runs dispatched work |
 | `RemoteDispatch/AssistantStreamSync.swift` | Live text + `ConversationMerge` |
 | `RemoteDispatch/ConversationPayloadSync.swift` | Conversation content over the LAN + its merge rule |
+| `RemoteDispatch/AttachmentLANSync.swift` | Attachment bytes over the LAN: manifest, chunking, hash-verified atomic install |
 | `RemoteDispatch/LANPeerTransport.swift` | Direct LAN transport |
 | `RemoteDispatch/CloudKitSignalService.swift` | Push signals |
 | `RemoteDispatch/AriHelpersRegistry.swift` | Device discovery + heartbeats |
@@ -281,12 +390,28 @@ snapshot, partial payloads not creating conversations or blanking history, local
 drafts surviving, and a payload from a build that predates a field decoding
 rather than throwing.
 
-Both run on the **macOS** host — the iOS simulator host crashes in MLX init:
+`AriTests/AttachmentLANSyncTests.swift` pins the attachment rules in six
+classes: which message field maps to which directory (and to the `Private…`
+tree for a private conversation); filenames that could escape the directory
+being refused; the manifest diff asking only for what's missing; chunking and
+reassembly including a ragged last chunk, a missing one, and duplicates
+arriving out of order; the 16MB ceiling and the per-manifest cap against real
+files in a temp directory; a truncated or corrupted transfer being rejected
+with *nothing* written — not even a temp file — and an existing copy left
+untouched; a second delivery of the same bytes being a no-op that doesn't even
+rewrite the file; a sealed box installing into the private tree without the
+key; and every wire envelope decoding when a build that predates one of its
+fields wrote it.
+
+All of these run on the **macOS** host — the iOS simulator host crashes in MLX
+init:
 
 ```
 xcodebuild test -project Ari.xcodeproj -scheme Ari \
   -destination 'platform=macOS,arch=arm64' \
-  -only-testing:AriTests/ConversationPayloadMergeTests
+  -only-testing:AriTests/ConversationPayloadMergeTests \
+  -only-testing:AriTests/AttachmentInstallerTests \
+  -only-testing:AriTests/AttachmentManifestBuildTests
 ```
 
 ## Watching it work
@@ -302,3 +427,53 @@ LAN conversation payload APPLIED conv=8f3a2b10 from=9c14ee72: 11 → 12 messages
 `SENT` with no matching `APPLIED` on the other device means the LAN link is
 down (look for `LAN has NO peers`) and iCloud is carrying it. `SKIPPED` means
 the conversation was too big even trimmed and the file is carrying it.
+
+### Attachments
+
+Four lines tell the whole story of one file. On the device that has it:
+
+```
+LAN attachment MANIFEST SENT conv=8f3a2b10 2 file(s), 3.4MB offered
+LAN attachment SENT GeneratedImages/generated_1759000042.png id=b41c7e02 1.8MB in 15 chunk(s) to 9c14ee72 in 0.4s
+```
+
+On the device that wants it:
+
+```
+LAN attachment MANIFEST APPLIED conv=8f3a2b10 from=4d90aa11: 1 of 2 file(s) missing here
+LAN attachment REQUESTED 1 file(s), 0 still queued
+LAN attachment RECEIVED GeneratedImages/generated_1759000042.png id=b41c7e02 1.8MB from=4d90aa11 — hash verified, installed
+```
+
+Reading them:
+
+- **`1 of 2 file(s) missing here`** is the protocol working. The file it
+  already had is never asked for and never sent twice.
+- **`RECEIVED … hash verified, installed`** is the one to watch for. Nothing is
+  written before that line.
+- **`SKIPPED`** always says which of the reasons it was and always ends the
+  same way — `iCloud carries it`. Over the 16MB ceiling, hash mismatch
+  (truncated or corrupted), transfer went quiet, gone from disk since it was
+  offered, or a manifest that named a destination we won't write.
+- **`MANIFEST SENT` with no `MANIFEST APPLIED`** on the other device is the LAN
+  link, not this path — look for `LAN has NO peers`.
+- **`could not decrypt (locked private section)`** means the receiver's private
+  section is locked, so it can't read the file list. The attachment arrives
+  over iCloud instead.
+
+#### Seeing it on two devices
+
+With both devices on the same Wi-Fi and Ari running on each, `tail -f` the log
+on both (macOS: `~/Library/Logs/Ari/dispatch.log`; iPhone: Settings → the
+in-app diagnostics, or the Xcode device console). Confirm `LAN broadcasting to
+1 peer(s)` appears on both, then generate an image, or send a message with a
+photo attached, on one device.
+
+The proof that it came over the LAN and not iCloud is the timing and the
+pairing: `MANIFEST SENT` → `MANIFEST APPLIED` → `REQUESTED` → `RECEIVED …
+installed` inside a second or two of each other, with the picture appearing in
+the peer's chat at the moment the `RECEIVED` line lands. An attachment that
+arrived over iCloud instead produces none of those lines on the receiving
+device — the image simply shows up, tens of seconds to minutes later, with
+nothing in the log. Turning Wi-Fi off on one device (or `LANPeerTransportEnabled
+= false`) reproduces the old behaviour for comparison.

@@ -18,9 +18,11 @@
 //  - Messages, title, model selection and the conversation's own timestamps:
 //    yes, as a snapshot, trimmed to a trailing window when the whole thing
 //    won't fit the byte budget.
-//  - Attachment BYTES: never. Images, videos and documents travel as filenames
-//    that resolve against the iCloud container, exactly as they do today;
-//    generation progress has its own path (`ImageProgressSync`).
+//  - Attachment BYTES: not in THIS frame, but they do follow. A payload still
+//    carries only filenames; `AttachmentLANSync` is handed the conversation
+//    straight after and offers the files those names point at over the same
+//    link, so the peer gets the picture as well as the words. Generation
+//    progress has its own path (`ImageProgressSync`).
 //  - Drafts: never. `draftPrompt` is unsent typing and belongs to the device
 //    it was typed on. It still syncs through the iCloud store as before.
 //  - `history`: only in a full snapshot. A trimmed one leaves it out and the
@@ -275,6 +277,15 @@ final class ConversationPayloadSync {
         // makes one at launch and another whenever the last one is deleted.
         // Broadcasting those would litter every peer with empty chats.
         guard conversation.messages.contains(where: { $0.isCurrentUser }) else { return }
+
+        // Offer this conversation's attachments BEFORE the payload's own
+        // early-outs. A conversation too big to fit a frame, or one whose body
+        // hasn't changed, still has pictures the peer may be staring at a
+        // placeholder for — and attachments are keyed by directory and
+        // filename, not by the conversation record, so they are useful whether
+        // the conversation itself arrives over the LAN or over iCloud.
+        // Throttled, deduplicated and moved off the main thread inside.
+        AttachmentLANSync.shared.announce(conversation)
 
         let now = Date()
         if !isFinal, let last = lastPublishedAt[conversation.id],
