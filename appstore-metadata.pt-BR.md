@@ -54,7 +54,7 @@ O Apple Intelligence vê as suas imagens no OS 27 — e o envio remoto espera a 
 
 - No iOS 27 e no macOS 27, as imagens que você anexa vão direto para o modelo de fundação do dispositivo, que raciocina sobre a própria imagem e não sobre uma descrição. Até 8 por mensagem, e nada sai do aparelho.
 - No iOS 26 e no macOS 26 — ou onde o modelo não aceita imagens — nada muda: o Ari continua descrevendo cada imagem no aparelho com o Vision, e a faixa de anexos e os Ajustes mostram qual caminho está em uso.
-- "Dispatch Priority", um novo ajuste em "Conexão direta com o dispositivo", decide quando este aparelho executa os prompts enviados pelos seus outros dispositivos: "Immediately" (na hora), "When I'm not prompting" (padrão — os seus próprios prompts vêm primeiro, e um prompt remoto que já estiver rodando sai de cena e volta para a fila) ou "Only while this Mac is idle" (só quando o Mac ficar três minutos sem receber nenhuma entrada).
+- "Prioridade dos prompts remotos", um novo ajuste em "Conexão direta com o dispositivo", decide quando este aparelho executa os prompts enviados pelos seus outros dispositivos: "Imediatamente", "Quando não estou executando prompts" (padrão — os seus próprios prompts vêm primeiro, e um prompt remoto que já estiver rodando sai de cena e volta para a fila) ou "Só quando este Mac estiver ocioso" (ou seja, quando o Mac ficar três minutos sem receber nenhuma entrada).
 - O app para Mac agora é exclusivo para Apple Silicon.
 
 ## marketing_url
