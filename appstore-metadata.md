@@ -25,7 +25,7 @@ Conversations show up in Spotlight — including by what's in their images. Ari 
 
 More to love: Text-to-Speech (device voice or Ava); long-press to copy or retry across models; syntax highlighting with one-tap code copy; Previous Chats synced via iCloud.
 
-On Apple Intelligence (iOS 26 / macOS 26), Ari uses the on-device foundation model by default — private, no API key, no network. Attach images: the model can't see pixels directly, so Ari describes them on-device with the Vision framework (text, tables, barcodes, subjects). Prefer full vision models? Pick one from the menu.
+On Apple Intelligence (iOS 26 / macOS 26 and later), Ari uses the on-device foundation model by default — private, no API key, no network. Attach images: on iOS 27 and macOS 27 the model sees them directly; on OS 26 Ari describes them on-device with the Vision framework (text, tables, barcodes, subjects). Prefer full vision models? Pick one from the menu.
 
 Download on-device models with a tap. First launch can install Google's Gemma 4 vision model sized to your device. Or paste a model URL. Self-host with Ollama or any OpenAI-compatible server — LM Studio, vLLM, llama.cpp, LiteLLM — by entering its address, or generate images with DrawThings over gRPC.
 
@@ -46,28 +46,12 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-Bring your own server — and remote dispatch that works.
+Apple Intelligence sees your images on OS 27 — and remote dispatch waits its turn.
 
-Ari now talks to any local or self-hosted server that speaks the OpenAI API — LM Studio, vLLM, llama.cpp, LiteLLM, LocalAI, Jan, or your own gateway. Add as many as you like; each gets its own group in the model picker.
-
-- Add the address, tap Validate Connection, and the models your server is serving fill the picker. An API key is optional and stays in the Keychain.
-- Paste it however your server prints it. A LAN address, a bare hostname, a Bonjour ".local" name, a ".lan" or ".home.arpa" name from your router, or Tailscale all work over plain HTTP; anything off your own network needs HTTPS.
-- Fortress Mode judges each endpoint by where you pointed it, so a server on your own network stays available while a public one beside it stays blocked.
-- It shows up everywhere the other providers do — Shortcuts, Siri, the Apple Watch model list, and device-to-device dispatch.
-
-Remote dispatch is fixed. It had stopped working entirely, and the cause left no error behind: each device was silently reading an empty queue. Along with it:
-
-- Several dispatch queues aimed at the same image server now share one line, a prompt at a time, in the order the work arrived, instead of one conversation running several before another gets a turn.
-- Stop actually stops, and cancelled work no longer reappears moments later.
-- A prompt that fails now tells the device that sent it why, instead of going quiet.
-
-Private conversations sync across your devices again. The encryption passphrase was being kept on each device rather than in your iCloud Keychain, so every device held a different key. Nothing already encrypted is lost — each device's key is merged in.
-
-- Repeat runs produce every result. A repeat is the same prompt over and over by definition, and results were being matched to the conversation by comparing prompt text — so a repeat of twelve produced one answer. Results now carry the id of the prompt that made them.
-- A queue that stalled now runs through to the end, and the progress count reads the truth on both devices instead of zero on one and nearly finished on the other.
-- The generation preview travels over your local network alongside everything else, instead of taking a round trip through iCloud between two machines on the same Wi-Fi.
-
-Also fixed: a crash, a new private conversation opening as a plain one, a private conversation that could not be deleted, duplicated replies, the live preview appearing on your side of the conversation, and a media gallery that reloaded and lost its zoom mid-reply.
+- On iOS 27 and macOS 27, the images you attach go straight to Apple's on-device foundation model, so it reasons over the picture itself rather than a description of it. Up to 8 per message, and nothing leaves the device.
+- On iOS 26 and macOS 26 — or wherever the model can't take images — nothing changes: Ari still describes each image on-device with Vision, and the attachment strip and Settings say which path is in use.
+- Dispatch Priority, a new setting under Direct Device Link, decides when this device runs prompts sent from your other devices: Immediately, When I'm not prompting (the default — your own prompts go first, and a dispatched prompt already running steps aside and re-queues), or Only while this Mac is idle, which waits until the Mac has seen no input for three minutes.
+- The Mac app is now built for Apple silicon only.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
