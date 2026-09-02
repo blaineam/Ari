@@ -1732,9 +1732,13 @@ struct ChatView: View {
             modelRefreshTimer?.invalidate()
             modelRefreshTimer = nil
 
-            // Stop remote dispatch monitoring
-            dispatchRegistry.stop()
-            dispatchProcessor.stopMonitoring()
+            // Remote dispatch is NOT stopped here. Its lifetime is the APP's, not this
+            // view's: closing the last window (or navigating away) tore down ChatView, which
+            // stopped the poll timers and pulled this device's heartbeat — so a Mac sitting
+            // with no windows open quietly stopped running dispatched queues, and other
+            // devices stopped seeing it as available at all. Started in
+            // `applicationDidFinishLaunching` (and idempotently in onAppear); stopped only
+            // when the app terminates.
         }
         .onReceive(NotificationCenter.default.publisher(for: LlamaMultimodalManager.mmprojAssociationChangedNotification)) { notification in
             // Mmproj association changed - update vision availability UI

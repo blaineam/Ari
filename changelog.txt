@@ -4,6 +4,11 @@ Ari Changelog
 5.13.0
 --------------------
 Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn.
+* Dispatched queues keep running with every window closed. Remote dispatch was
+  started and stopped by the chat view, so closing the last window stopped the
+  poll timers and withdrew this Mac's heartbeat — queues stalled and other
+  devices stopped seeing it as available. It now starts when the app launches
+  and stops only when the app quits.
 * Pausing a dispatched queue and tapping play resumes it again. A resume was
   being undone twice over: the device's own write re-applied the stale "paused"
   flag from memory, and the other device threw the resume away as an older

@@ -90,6 +90,12 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Remote dispatch belongs to the app, not to a window. Starting it here means a Mac
+        // that is launched at login, or whose windows are all closed, still claims and runs
+        // dispatched prompts and still heartbeats as an available device. Both calls are
+        // idempotent (`guard !isRunning`), so ChatView's onAppear start is harmless.
+        AriHelpersRegistry.shared.start()
+        DispatchQueueProcessor.shared.startMonitoring()
         // Screenshot automation: size the window to 1040×700 pt (2080×1400 px on
         // a 2× display — exactly what Tools/capture_screenshots_mac.sh grabs and
         // what docs/appstore-screenshots/Ari-mac.monkr embeds into its 2880×1800
@@ -194,6 +200,10 @@ class AriAppDelegate: NSObject, NSApplicationDelegate {
         // Final cleanup safety net — only reached if terminateNow was returned
         // (force exit paths use _exit which skips this)
         ActiveBotTracker.shared.stopAndCleanupAll()
+        // Now — and only now — stop dispatch and pull this device's heartbeat, so other
+        // devices stop offering it work.
+        DispatchQueueProcessor.shared.stopMonitoring()
+        AriHelpersRegistry.shared.stop()
     }
 }
 #endif
