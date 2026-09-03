@@ -1072,8 +1072,8 @@ struct ChatView: View {
 
     private var codeSessionPlaceholder: String {
         (codeSessionManager.isActive && codeSessionManager.activeConversationID == chatModel.current?.id)
-            ? "Ask Ari about your code..."
-            : "Ask Ari anything..."
+            ? String(localized: "Ask Ari about your code...")
+            : String(localized: "Ask Ari anything...")
     }
 
     private var shouldShowSuggestedPrompts: Bool {
@@ -13138,7 +13138,7 @@ struct ChatView: View {
                     // Update the message in the target conversation
                     targetConversation.messages[lastIndex].imageFilename = filename
                     targetConversation.messages[lastIndex].remoteImageURL = imageURL
-                    targetConversation.messages[lastIndex].content = "✨ Image generated and saved successfully!"
+                    targetConversation.messages[lastIndex].content = String(localized: "✨ Image generated and saved successfully!")
                     targetConversation.messages[lastIndex].generatedByProvider = imageProvider
                     targetConversation.messages[lastIndex].generatedByModel = imageModel
 
@@ -14452,7 +14452,7 @@ struct ChatView: View {
     private func getCurrentModelName() -> String {
         guard let currentConv = chatModel.current else {
             // Fallback to global settings if no conversation
-            return useSelectedModel ? "Cloud" : "Local"
+            return useSelectedModel ? String(localized: "Cloud") : String(localized: "Local")
         }
 
         // CRITICAL: Determine if conversation has active queue
@@ -14518,31 +14518,31 @@ struct ChatView: View {
         case .openai:
             if shouldUseAutoSelect {
                 let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .openai)
-                return "OpenAI: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .openai)))"
+                return String(localized: "OpenAI: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .openai)))")
             }
             return "OpenAI: \(ModelSelectionHelper.getDisplayName(for: model, provider: .openai))"
         case .grok:
             if shouldUseAutoSelect {
                 let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .grok)
-                return "Grok: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .grok)))"
+                return String(localized: "Grok: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .grok)))")
             }
             return "Grok: \(ModelSelectionHelper.getDisplayName(for: model, provider: .grok))"
         case .anthropic:
             if shouldUseAutoSelect {
                 let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .anthropic)
-                return "Anthropic: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .anthropic)))"
+                return String(localized: "Anthropic: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .anthropic)))")
             }
             return "Anthropic: \(ModelSelectionHelper.getDisplayName(for: model, provider: .anthropic))"
         case .claudeAgent:
             if shouldUseAutoSelect {
                 let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .claudeAgent)
-                return "Claude Agent: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .claudeAgent)))"
+                return String(localized: "Claude Agent: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .claudeAgent)))")
             }
             return "Claude Agent: \(ModelSelectionHelper.getDisplayName(for: model, provider: .claudeAgent))"
         case .gemini:
             if shouldUseAutoSelect {
                 let suggestedModel = ModelSelectionHelper.selectOptimalModel(for: inputText, provider: .gemini)
-                return "Gemini: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .gemini)))"
+                return String(localized: "Gemini: Auto (\(ModelSelectionHelper.getDisplayName(for: suggestedModel, provider: .gemini)))")
             }
             return "Gemini: \(ModelSelectionHelper.getDisplayName(for: model, provider: .gemini))"
         case .appleIntelligence:
@@ -14552,7 +14552,7 @@ struct ChatView: View {
         case .openAICompatible:
             return "\(CustomEndpointSettings.displayLabel): \(model)"
         case .local:
-            return "Local: \(getLocalModelDisplayName(model))"
+            return String(localized: "Local: \(getLocalModelDisplayName(model))")
         case .drawThings:
             return "Draw Things: \(model)"
         case .bedrock:

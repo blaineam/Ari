@@ -551,19 +551,19 @@ enum AriDemoData {
         var convo = Conversation()
         switch scene {
         case "image":
-            convo.title = "Image Generation"
+            convo.title = String(localized: "Image Generation")
             convo.messages = [
                 Message(content: "How can I help?", isCurrentUser: false),
-                Message(content: "Generate an image of an owl in a wizard outfit", isCurrentUser: true),
-                imageMessage(content: "Image generated and saved successfully!", asset: "demo-owl-wizard")
+                Message(content: String(localized: "Generate an image of an owl in a wizard outfit"), isCurrentUser: true),
+                imageMessage(content: String(localized: "Image generated and saved successfully!"), asset: "demo-owl-wizard")
             ]
         case "vision":
-            convo.title = "Vision Input"
+            convo.title = String(localized: "Vision Input")
             convo.messages = [
                 Message(content: "How can I help?", isCurrentUser: false),
-                imageMessage(content: "What is significant about this bird, what makes its species unique?",
+                imageMessage(content: String(localized: "What is significant about this bird, what makes its species unique?"),
                              asset: "demo-barn-owl", isCurrentUser: true),
-                Message(content: "This is a Barn Owl (Tyto alba). A few things make it stand out:\n\n• Global range: one of the most widespread birds on Earth.\n• Heart-shaped facial disc that funnels faint sounds to its ears.\n• Silent flight: specialised feathers muffle the air so prey rarely hears it.\n• Voice: a long, eerie screech instead of a hoot.\n\nIt's also a famously effective natural rodent controller.",
+                Message(content: String(localized: "This is a Barn Owl (Tyto alba). A few things make it stand out:\n\n• Global range: one of the most widespread birds on Earth.\n• Heart-shaped facial disc that funnels faint sounds to its ears.\n• Silent flight: specialised feathers muffle the air so prey rarely hears it.\n• Voice: a long, eerie screech instead of a hoot.\n\nIt's also a famously effective natural rodent controller."),
                         isCurrentUser: false)
             ]
         case "gallery":
@@ -573,8 +573,8 @@ enum AriDemoData {
             // MediaStream gallery loads REAL files (not the bundle asset
             // scheme). With `-AriSensitiveDebugFlagAll` the analyzer flags every
             // item, driving the blurred/bulk-block/reveal flow deterministically.
-            convo.title = "Media Gallery"
-            var messages: [Message] = [Message(content: "Here are your images.", isCurrentUser: false)]
+            convo.title = String(localized: "Media Gallery")
+            var messages: [Message] = [Message(content: String(localized: "Here are your images."), isCurrentUser: false)]
             for name in materializeDebugGalleryImages() {
                 var m = Message(content: "", isCurrentUser: false)
                 m.imageFilename = name
