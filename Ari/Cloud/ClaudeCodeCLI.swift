@@ -45,7 +45,7 @@ enum ClaudeAgentError: LocalizedError {
         case .unsupportedPlatform:
             return "The Claude Agent provider is available on Mac only."
         case .helperNotInstalled:
-            return "Claude Agent helper isn't installed yet. Open API Settings → Claude Agent to set it up."
+            return "Claude Agent helper isn't installed yet. Open Settings → Cloud Providers → Claude Agent to set it up."
         case .cliNotFound:
             return "Claude Code isn't installed on this Mac. Install it, then try again."
         case .notSignedIn:

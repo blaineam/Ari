@@ -556,7 +556,14 @@ struct MessageView: View {
         displayCacheLock.unlock()
 
         let computed: String
-        if !isCurrentUser {
+        if !isCurrentUser && content == defaultMessage.content {
+            // The welcome line is stored in English on purpose — it is the
+            // sentinel every "is this conversation still empty?" check compares
+            // against, and conversations on disk already carry it. Translate at
+            // display time so the greeting matches the user's locale while the
+            // stored value stays comparable.
+            computed = String(localized: "How can I help?")
+        } else if !isCurrentUser {
             let stripped = ToolCallParser.stripToolCalls(from: content)
             computed = stripped.isEmpty ? content : stripped
         } else if ToolCallParser.isToolResultMessage(content) {

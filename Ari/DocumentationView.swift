@@ -1703,7 +1703,7 @@ struct ModelsContent: View {
                 .fontWeight(.semibold)
 
             VStack(alignment: .leading, spacing: 8) {
-                NumberedStep(number: 1, text: "Tap the gear icon and select 'API Settings'")
+                NumberedStep(number: 1, text: "Open the menu and select 'Settings' → 'Cloud Providers'")
                 NumberedStep(number: 2, text: "For Grok: Sign in with SuperGrok (device code) or Import Grok Build on Mac — or paste a console.x.ai API key")
                 NumberedStep(number: 3, text: "Enter API keys for other cloud providers as needed")
                 NumberedStep(number: 4, text: "Configure Ollama base URL if running a local Ollama server")
@@ -1982,7 +1982,7 @@ struct FortressModeContent: View {
             .font(.body)
             .padding(.leading, 8)
 
-            Text("Users can toggle Fortress Mode in API Settings. When GovCloud-only is also enabled, Bedrock is restricted to GovCloud regions (us-gov-west-1, us-gov-east-1) with optional FIPS 140-3 endpoints.")
+            Text("Users can toggle Fortress Mode in Settings → Privacy & Security. When GovCloud-only is also enabled, Bedrock is restricted to GovCloud regions (us-gov-west-1, us-gov-east-1) with optional FIPS 140-3 endpoints.")
                 .font(.body)
 
             Divider()

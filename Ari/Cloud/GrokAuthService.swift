@@ -734,7 +734,7 @@ enum GrokCredentialResolver {
 
 // MARK: - Settings UI
 
-/// SuperGrok OAuth controls for API Settings (iOS + macOS).
+/// SuperGrok OAuth controls for Settings → Cloud Providers (iOS + macOS).
 struct GrokSuperGrokAuthSection: View {
     @ObservedObject private var auth = GrokAuthService.shared
     @State private var copiedCode = false

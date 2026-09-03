@@ -124,7 +124,7 @@ final class FortressMode: ObservableObject {
         if isAdminLocked {
             return "**Fortress Mode is active (admin-enforced).**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. \(Self.allowedSummary)\n\nContact your system administrator to change this setting."
         }
-        return "**Fortress Mode is active.**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. \(Self.allowedSummary)\n\nYou can disable Fortress Mode in Settings → API Settings."
+        return "**Fortress Mode is active.**\n\n\(provider.rawValue) is blocked because it sends data to third-party cloud services. \(Self.allowedSummary)\n\nYou can disable Fortress Mode in Settings → Privacy & Security."
     }
 
     /// Get the list of allowed providers in fortress mode.

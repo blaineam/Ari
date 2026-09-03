@@ -13,6 +13,85 @@ import UIKit
 import AppKit
 #endif
 
+// MARK: - Settings hub
+
+/// The hub's categories. One enum for both platforms so the iOS list and the
+/// macOS sidebar can't drift apart. "API Settings" had grown into a single
+/// scroll of API keys, local-model knobs, privacy switches, device sync and
+/// support links; each of those is now its own page.
+enum SettingsCategory: String, CaseIterable, Identifiable {
+    case cloudProviders
+    case selfHosted
+    case localModels
+    case privacy
+    case devices
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .cloudProviders: return String(localized: "Cloud Providers")
+        case .selfHosted:     return String(localized: "Self-Hosted & Network")
+        case .localModels:    return String(localized: "Local Models")
+        case .privacy:        return String(localized: "Privacy & Security")
+        case .devices:        return String(localized: "Devices & Dispatch")
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .cloudProviders: return String(localized: "Apple Intelligence, OpenAI, Anthropic, Gemini, Grok, AWS Bedrock")
+        case .selfHosted:     return String(localized: "Ollama, Draw Things, custom endpoints, local inference API")
+        case .localModels:    return String(localized: "Download and manage on-device models")
+        case .privacy:        return String(localized: "Fortress Mode, encryption passphrase, image indexing")
+        case .devices:        return String(localized: "Direct Device Link and dispatch priority")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .cloudProviders: return "cloud.fill"
+        case .selfHosted:     return "server.rack"
+        case .localModels:    return "cpu"
+        case .privacy:        return "lock.shield.fill"
+        case .devices:        return "antenna.radiowaves.left.and.right"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .cloudProviders: return .blue
+        case .selfHosted:     return .purple
+        case .localModels:    return .gray
+        case .privacy:        return .red
+        case .devices:        return .teal
+        }
+    }
+}
+
+/// One row of the hub: tinted icon tile, title, one-line summary.
+struct SettingsCategoryRow: View {
+    let category: SettingsCategory
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: category.icon)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 30, height: 30)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(category.tint))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(category.title)
+                Text(category.subtitle)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
 struct APISettingsView: View {
     var body: some View {
         #if os(macOS)
@@ -88,996 +167,31 @@ struct APISettingsViewiOS: View {
     @State private var isValidatingGemini = false
     @State private var isValidatingBedrock = false
 
+    @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-4-e2b-it-4bit"
+
     var body: some View {
         NavigationView {
-            Form {
-                Text("Use this page to enter your own API Credentials for your own AI Provider Accounts. Ari Helper does not collect any data from you. Using cloud and networked models makes connections to these services directly. Using this feature does not unlock any additional functionality that cannot be achieved with free and open source models through local, Ollama, or Draw Things models.")
-                AppleIntelligenceSettingsSection()
-                Section(header:
-                    HStack {
-                        Image(systemName: "brain.head.profile")
-                            .foregroundColor(.green)
-                        Text("OpenAI")
-                            .font(.headline)
+            List {
+                ForEach(SettingsCategory.allCases) { category in
+                    NavigationLink {
+                        categoryPage(category)
+                    } label: {
+                        SettingsCategoryRow(category: category)
                     }
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Access GPT-5, GPT Image, and Sora models")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        
-                        HStack {
-                            Image(systemName: "key.fill")
-                                .foregroundColor(.green)
-                                .frame(width: 20)
-                            
-                            if showOpenAIKey {
-                                TextField("Enter your API key", text: $openAIKey)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            } else {
-                                SecureField("Enter your API key", text: $openAIKey)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            }
-                            
-                            Button(action: { showOpenAIKey.toggle() }) {
-                                Image(systemName: showOpenAIKey ? "eye.slash.fill" : "eye.fill")
-                                    .foregroundColor(.accentColor)
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                        }
-                        
-                        if !openAIKey.isEmpty {
-                            HStack {
-                                if isValidatingOpenAI {
-                                    ProgressView()
-                                        .scaleEffect(0.7)
-                                    Text("Validating...")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                } else if let valid = openAIKeyValid {
-                                    Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                        .foregroundColor(valid ? .green : .red)
-                                    Text(valid ? "API key valid" : "API key invalid")
-                                        .font(.caption)
-                                        .foregroundColor(valid ? .green : .red)
-                                } else {
-                                    Image(systemName: "questionmark.circle.fill")
-                                        .foregroundColor(.yellow)
-                                    Text("API key entered - tap to validate")
-                                        .font(.caption)
-                                        .foregroundColor(.yellow)
-                                }
-                            }
-                            .onTapGesture {
-                                Task {
-                                    isValidatingOpenAI = true
-                                    openAIKeyValid = await CloudModelClient().validateOpenAIKey(openAIKey)
-                                    isValidatingOpenAI = false
-                                }
-                            }
-                        }
-
-                        Button(action: {
-                            if let url = URL(string: "https://platform.openai.com/api-keys") {
-                                #if os(iOS)
-                                UIApplication.shared.open(url)
-                                #else
-                                NSWorkspace.shared.open(url)
-                                #endif
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.up.right.square.fill")
-                                    .foregroundColor(.green)
-                                Text("Get API Key")
-                                    .foregroundColor(.accentColor)
-                                Spacer()
-                            }
-                            .font(.caption)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                    .padding(.vertical, 4)
                 }
-                
-                Section(header: 
-                    HStack {
-                        Image(systemName: "bolt.fill")
-                            .foregroundColor(.purple)
-                        Text("Grok (X.AI)")
-                            .font(.headline)
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Access Grok models with SuperGrok (subscription) or a console API key")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        GrokSuperGrokAuthSection()
-
-                        Divider()
-
-                        Text("Console API key (optional fallback)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(.secondary)
-                        
-                        HStack {
-                            Image(systemName: "key.fill")
-                                .foregroundColor(.purple)
-                                .frame(width: 20)
-                            
-                            if showGrokKey {
-                                TextField("Enter your API key", text: $grokKey)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            } else {
-                                SecureField("Enter your API key", text: $grokKey)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            }
-                            
-                            Button(action: { showGrokKey.toggle() }) {
-                                Image(systemName: showGrokKey ? "eye.slash.fill" : "eye.fill")
-                                    .foregroundColor(.accentColor)
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                        }
-                        
-                        if !grokKey.isEmpty {
-                            HStack {
-                                if isValidatingGrok {
-                                    ProgressView()
-                                        .scaleEffect(0.7)
-                                    Text("Validating...")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                } else if let valid = grokKeyValid {
-                                    Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                        .foregroundColor(valid ? .green : .red)
-                                    Text(valid ? "API key valid" : "API key invalid")
-                                        .font(.caption)
-                                        .foregroundColor(valid ? .green : .red)
-                                } else {
-                                    Image(systemName: "questionmark.circle.fill")
-                                        .foregroundColor(.yellow)
-                                    Text("API key entered - tap to validate")
-                                        .font(.caption)
-                                        .foregroundColor(.yellow)
-                                }
-                            }
-                            .onTapGesture {
-                                Task {
-                                    isValidatingGrok = true
-                                    grokKeyValid = await CloudModelClient().validateGrokKey(grokKey)
-                                    isValidatingGrok = false
-                                }
-                            }
-                        }
-
-                        Button(action: {
-                            if let url = URL(string: "https://console.x.ai") {
-                                #if os(iOS)
-                                UIApplication.shared.open(url)
-                                #else
-                                NSWorkspace.shared.open(url)
-                                #endif
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.up.right.square.fill")
-                                    .foregroundColor(.purple)
-                                Text("Get API Key")
-                                    .foregroundColor(.accentColor)
-                                Spacer()
-                            }
-                            .font(.caption)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                    .padding(.vertical, 4)
-                }
-                
-                Section(header: 
-                    HStack {
-                        Image(systemName: "person.crop.circle.fill")
-                            .foregroundColor(.orange)
-                        Text("Anthropic")
-                            .font(.headline)
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Access Claude models for thoughtful conversations")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        
-                        HStack {
-                            Image(systemName: "key.fill")
-                                .foregroundColor(.orange)
-                                .frame(width: 20)
-                            
-                            if showAnthropicKey {
-                                TextField("Enter your API key", text: $anthropicKey)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            } else {
-                                SecureField("Enter your API key", text: $anthropicKey)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            }
-                            
-                            Button(action: { showAnthropicKey.toggle() }) {
-                                Image(systemName: showAnthropicKey ? "eye.slash.fill" : "eye.fill")
-                                    .foregroundColor(.accentColor)
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                        }
-                        
-                        if !anthropicKey.isEmpty {
-                            HStack {
-                                if isValidatingAnthropic {
-                                    ProgressView()
-                                        .scaleEffect(0.7)
-                                    Text("Validating...")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                } else if let valid = anthropicKeyValid {
-                                    Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                        .foregroundColor(valid ? .green : .red)
-                                    Text(valid ? "API key valid" : "API key invalid")
-                                        .font(.caption)
-                                        .foregroundColor(valid ? .green : .red)
-                                } else {
-                                    Image(systemName: "questionmark.circle.fill")
-                                        .foregroundColor(.yellow)
-                                    Text("API key entered - tap to validate")
-                                        .font(.caption)
-                                        .foregroundColor(.yellow)
-                                }
-                            }
-                            .onTapGesture {
-                                Task {
-                                    isValidatingAnthropic = true
-                                    anthropicKeyValid = await CloudModelClient().validateAnthropicKey(anthropicKey)
-                                    isValidatingAnthropic = false
-                                }
-                            }
-                        }
-
-                        Button(action: {
-                            if let url = URL(string: "https://console.anthropic.com/account/keys") {
-                                #if os(iOS)
-                                UIApplication.shared.open(url)
-                                #else
-                                NSWorkspace.shared.open(url)
-                                #endif
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.up.right.square.fill")
-                                    .foregroundColor(.orange)
-                                Text("Get API Key")
-                                    .foregroundColor(.accentColor)
-                                Spacer()
-                            }
-                            .font(.caption)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section(header:
-                    HStack {
-                        Image(systemName: "sparkles")
-                            .foregroundColor(.blue)
-                        Text("Google Gemini")
-                            .font(.headline)
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Access Gemini models with multimodal capabilities")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        HStack {
-                            Image(systemName: "key.fill")
-                                .foregroundColor(.blue)
-                                .frame(width: 20)
-
-                            if showGeminiKey {
-                                TextField("Enter your API key", text: $geminiKey)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            } else {
-                                SecureField("Enter your API key", text: $geminiKey)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            }
-
-                            Button(action: { showGeminiKey.toggle() }) {
-                                Image(systemName: showGeminiKey ? "eye.slash.fill" : "eye.fill")
-                                    .foregroundColor(.accentColor)
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                        }
-
-                        if !geminiKey.isEmpty {
-                            HStack {
-                                if isValidatingGemini {
-                                    ProgressView()
-                                        .scaleEffect(0.7)
-                                    Text("Validating...")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                } else if let valid = geminiKeyValid {
-                                    Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                        .foregroundColor(valid ? .green : .red)
-                                    Text(valid ? "API key valid" : "API key invalid")
-                                        .font(.caption)
-                                        .foregroundColor(valid ? .green : .red)
-                                } else {
-                                    Image(systemName: "questionmark.circle.fill")
-                                        .foregroundColor(.yellow)
-                                    Text("API key entered - tap to validate")
-                                        .font(.caption)
-                                        .foregroundColor(.yellow)
-                                }
-                            }
-                            .onTapGesture {
-                                Task {
-                                    isValidatingGemini = true
-                                    geminiKeyValid = await CloudModelClient().validateGeminiKey(geminiKey)
-                                    isValidatingGemini = false
-                                }
-                            }
-                        }
-
-                        Button(action: {
-                            if let url = URL(string: "https://aistudio.google.com/apikey") {
-                                #if os(iOS)
-                                UIApplication.shared.open(url)
-                                #else
-                                NSWorkspace.shared.open(url)
-                                #endif
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.up.right.square.fill")
-                                    .foregroundColor(.blue)
-                                Text("Get API Key")
-                                    .foregroundColor(.accentColor)
-                                Spacer()
-                            }
-                            .font(.caption)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section(header:
-                    HStack {
-                        Image(systemName: "server.rack")
-                            .foregroundColor(.blue)
-                        Text("Ollama")
-                            .font(.headline)
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Connect to self-hosted models running locally")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        
-                        HStack {
-                            Image(systemName: "network")
-                                .foregroundColor(.blue)
-                                .frame(width: 20)
-                            
-                            TextField("http://localhost:11434", text: $ollamaURL)
-                                .textFieldStyle(RoundedBorderTextFieldStyle())
-                                #if os(iOS)
-                                .autocapitalization(.none)
-                                #endif
-                                .disableAutocorrection(true)
-                        }
-                        
-                        if isLoadingOllamaModels {
-                            HStack {
-                                ProgressView()
-                                    .scaleEffect(0.8)
-                                Text("Checking connection...")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        } else if !availableOllamaModels.isEmpty {
-                            HStack {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                Text("Connected - \(availableOllamaModels.count) models available")
-                                    .font(.caption)
-                                    .foregroundColor(.green)
-                            }
-                        } else if ollamaCheckSucceeded {
-                            HStack(alignment: .top) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                Text("Connected — no models found. Run `ollama pull <model>` on your server to add one.")
-                                    .font(.caption)
-                                    .foregroundColor(.green)
-                            }
-                        } else if let err = ollamaCheckError {
-                            HStack(alignment: .top) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundColor(.red)
-                                Text(err)
-                                    .font(.caption)
-                                    .foregroundColor(.red)
-                            }
-                        }
-
-                        Button(action: {
-                            Task {
-                                await fetchOllamaModels()
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.clockwise")
-                                Text("Validate Connection")
-                                Spacer()
-                            }
-                            .foregroundColor(.accentColor)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                        
-                        Button(action: {
-                            if let url = URL(string: "https://ollama.com/download") {
-                                #if os(iOS)
-                                UIApplication.shared.open(url)
-                                #else
-                                NSWorkspace.shared.open(url)
-                                #endif
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.up.right.square.fill")
-                                    .foregroundColor(.blue)
-                                Text("Install Ollama")
-                                    .foregroundColor(.accentColor)
-                                Spacer()
-                            }
-                            .font(.caption)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                    .padding(.vertical, 4)
-                }
-                
-                Section(header:
-                    HStack {
-                        Image(systemName: "point.3.connected.trianglepath.dotted")
-                            .foregroundColor(.purple)
-                        Text("Custom Endpoints (OpenAI-Compatible)")
-                            .font(.headline)
-                    }
-                ) {
-                    CustomEndpointsSettingsView()
-                        .padding(.vertical, 4)
-                }
-                
-                Section(header:
-                    HStack {
-                        Image(systemName: "paintbrush.fill")
-                            .foregroundColor(.pink)
-                        Text("Draw Things (Self-Hosted)")
-                            .font(.headline)
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Connect to local Draw Things server for image generation")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        
-                        HStack {
-                            Image(systemName: "server.rack")
-                                .foregroundColor(.pink)
-                                .frame(width: 20)
-                            
-                            TextField("http://127.0.0.1:7888", text: Binding(
-                                get: { UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888" },
-                                set: { UserDefaults.standard.set($0, forKey: "DrawThings_Server_URL") }
-                            ))
-                            .textFieldStyle(RoundedBorderTextFieldStyle())
-                            #if os(iOS)
-                            .autocapitalization(.none)
-                            #endif
-                            .disableAutocorrection(true)
-                        }
-                        
-                        if isLoadingDrawThingsModels {
-                            HStack {
-                                ProgressView()
-                                    .scaleEffect(0.8)
-                                Text("Checking connection...")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        } else if !availableDrawThingsModels.isEmpty {
-                            HStack {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                Text("Connected - \(availableDrawThingsModels.count) models available")
-                                    .font(.caption)
-                                    .foregroundColor(.green)
-                            }
-                        } else if drawThingsCheckSucceeded {
-                            HStack(alignment: .top) {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
-                                // The server answering with an empty catalog is
-                                // almost never an empty models folder — it's
-                                // either --model-browser being off or the server
-                                // lacking permission to list the folder.
-                                Text("Connected, but the server listed no models. Start gRPCServerCLI with --model-browser, and if its models live in another app's container, give it Full Disk Access (re-add it after a Draw Things update — the grant is tied to the binary).")
-                                    .font(.caption)
-                                    .foregroundColor(.orange)
-                            }
-                        } else if let err = drawThingsCheckError {
-                            HStack(alignment: .top) {
-                                Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundColor(.red)
-                                Text(err)
-                                    .font(.caption)
-                                    .foregroundColor(.red)
-                            }
-                        }
-
-                        Button(action: {
-                            Task {
-                                await fetchDrawThingsModels()
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.clockwise")
-                                Text("Validate Connection")
-                                Spacer()
-                            }
-                            .foregroundColor(.accentColor)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                        .disabled(isLoadingDrawThingsModels)
-                        
-                        Button(action: {
-                            if let url = URL(string: "https://github.com/drawthingsai/draw-things-community") {
-                                #if os(iOS)
-                                UIApplication.shared.open(url)
-                                #else
-                                NSWorkspace.shared.open(url)
-                                #endif
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.up.right.square.fill")
-                                    .foregroundColor(.pink)
-                                Text("Get Draw Things")
-                                    .foregroundColor(.accentColor)
-                                Spacer()
-                            }
-                            .font(.caption)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                    .padding(.vertical, 4)
-                }
-                
-                // MARK: - Fortress Mode
-                Section(header:
-                    HStack {
-                        Image(systemName: "shield.lefthalf.filled")
-                            .foregroundColor(.red)
-                        Text("Fortress Mode")
-                            .font(.headline)
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, AWS Bedrock (your own account), and a custom OpenAI-compatible endpoint on your own network are allowed.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        Toggle(isOn: Binding(
-                            get: { fortressMode.isEnabled },
-                            set: { fortressMode.setEnabled($0) }
-                        )) {
-                            HStack {
-                                Image(systemName: fortressMode.isEnabled ? "lock.shield.fill" : "lock.shield")
-                                    .foregroundColor(fortressMode.isEnabled ? .red : .gray)
-                                Text("Enable Fortress Mode")
-                            }
-                        }
-                        .disabled(fortressMode.isAdminLocked)
-
-                        if fortressMode.isAdminLocked {
-                            HStack {
-                                Image(systemName: "exclamationmark.lock.fill")
-                                    .foregroundColor(.red)
-                                Text("Locked by system administrator")
-                                    .font(.caption)
-                                    .foregroundColor(.red)
-                            }
-                        }
-
-                        if fortressMode.isEnabled {
-                            Toggle(isOn: Binding(
-                                get: { fortressMode.isGovCloudOnly },
-                                set: { fortressMode.setGovCloudOnly($0) }
-                            )) {
-                                HStack {
-                                    Image(systemName: "building.columns.fill")
-                                        .foregroundColor(.blue)
-                                    Text("GovCloud regions only")
-                                }
-                            }
-                            .disabled(fortressMode.isAdminLocked)
-
-                            Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                        }
-
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                // MARK: - Images & Search (visual Spotlight indexing + sensitive-content guard)
-                Section(header:
-                    HStack {
-                        Image(systemName: "photo.on.rectangle.angled")
-                            .foregroundColor(.purple)
-                        Text("Images & Search")
-                            .font(.headline)
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        VisualIndexingSettingsRows()
-                        Divider()
-                        SensitiveContentSettingsRows()
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                // MARK: - AWS Bedrock
-                Section(header:
-                    HStack {
-                        Image(systemName: "cloud.fill")
-                            .foregroundColor(.orange)
-                        Text("AWS Bedrock")
-                            .font(.headline)
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Access AI models through your own AWS account. Supports GovCloud regions for data compliance requirements.")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-
-                        // Auth Mode Picker
-                        Picker("Authentication", selection: $bedrockAuthMode) {
-                            Text("IAM Credentials").tag("iam")
-                            Text("API Key (Bearer Token)").tag("bearer")
-                        }
-                        .pickerStyle(SegmentedPickerStyle())
-
-                        if bedrockAuthMode == "bearer" {
-                            // Bearer Token API Key
-                            HStack {
-                                Image(systemName: "key.fill")
-                                    .foregroundColor(.orange)
-                                    .frame(width: 20)
-                                if showBedrockAPIKey {
-                                    TextField("Bedrock API Key", text: $bedrockAPIKey)
-                                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                                } else {
-                                    SecureField("Bedrock API Key", text: $bedrockAPIKey)
-                                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                                }
-                                Button(action: { showBedrockAPIKey.toggle() }) {
-                                    Image(systemName: showBedrockAPIKey ? "eye.slash.fill" : "eye.fill")
-                                        .foregroundColor(.accentColor)
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
-
-                            Text("Use a long-term Bedrock API key. No separate AWS credentials needed.")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-
-                            if !bedrockAPIKey.isEmpty {
-                                HStack {
-                                    if isValidatingBedrock {
-                                        ProgressView()
-                                            .scaleEffect(0.7)
-                                        Text("Validating...")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                    } else if let valid = bedrockCredsValid {
-                                        Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                            .foregroundColor(valid ? .green : .red)
-                                        Text(valid ? "API key valid" : "API key invalid")
-                                            .font(.caption)
-                                            .foregroundColor(valid ? .green : .red)
-                                    } else {
-                                        Image(systemName: "questionmark.circle.fill")
-                                            .foregroundColor(.yellow)
-                                        Text("API key entered - tap to validate")
-                                            .font(.caption)
-                                            .foregroundColor(.yellow)
-                                    }
-                                }
-                                .onTapGesture {
-                                    Task {
-                                        isValidatingBedrock = true
-                                        let region = AWSBedrockRegion(rawValue: selectedBedrockRegion) ?? .usEast1
-                                        bedrockCredsValid = await CloudModelClient().validateBedrockBearerToken(bedrockAPIKey, region: region)
-                                        isValidatingBedrock = false
-                                    }
-                                }
-                            }
-                        } else {
-                            // Access Key ID
-                            HStack {
-                                Image(systemName: "key.fill")
-                                    .foregroundColor(.orange)
-                                    .frame(width: 20)
-                                if showBedrockAccessKey {
-                                    TextField("AWS Access Key ID", text: $bedrockAccessKeyID)
-                                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                                } else {
-                                    SecureField("AWS Access Key ID", text: $bedrockAccessKeyID)
-                                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                                }
-                                Button(action: { showBedrockAccessKey.toggle() }) {
-                                    Image(systemName: showBedrockAccessKey ? "eye.slash.fill" : "eye.fill")
-                                        .foregroundColor(.accentColor)
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
-
-                            // Secret Access Key
-                            HStack {
-                                Image(systemName: "key.horizontal.fill")
-                                    .foregroundColor(.orange)
-                                    .frame(width: 20)
-                                if showBedrockSecretKey {
-                                    TextField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
-                                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                                } else {
-                                    SecureField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
-                                        .textFieldStyle(RoundedBorderTextFieldStyle())
-                                }
-                                Button(action: { showBedrockSecretKey.toggle() }) {
-                                    Image(systemName: showBedrockSecretKey ? "eye.slash.fill" : "eye.fill")
-                                        .foregroundColor(.accentColor)
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
-
-                            // Session Token (optional)
-                            HStack {
-                                Image(systemName: "clock.badge.checkmark.fill")
-                                    .foregroundColor(.orange)
-                                    .frame(width: 20)
-                                SecureField("Session Token (optional, for temp credentials)", text: $bedrockSessionToken)
-                                    .textFieldStyle(RoundedBorderTextFieldStyle())
-                            }
-
-                            if !bedrockAccessKeyID.isEmpty && !bedrockSecretAccessKey.isEmpty {
-                                HStack {
-                                    if isValidatingBedrock {
-                                        ProgressView()
-                                            .scaleEffect(0.7)
-                                        Text("Validating...")
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                    } else if let valid = bedrockCredsValid {
-                                        Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                            .foregroundColor(valid ? .green : .red)
-                                        Text(valid ? "AWS credentials valid" : "AWS credentials invalid")
-                                            .font(.caption)
-                                            .foregroundColor(valid ? .green : .red)
-                                    } else {
-                                        Image(systemName: "questionmark.circle.fill")
-                                            .foregroundColor(.yellow)
-                                        Text("Credentials entered - tap to validate")
-                                            .font(.caption)
-                                            .foregroundColor(.yellow)
-                                    }
-                                }
-                                .onTapGesture {
-                                    Task {
-                                        isValidatingBedrock = true
-                                        let creds = AWSCredentials(
-                                            accessKeyID: bedrockAccessKeyID,
-                                            secretAccessKey: bedrockSecretAccessKey,
-                                            sessionToken: bedrockSessionToken.isEmpty ? nil : bedrockSessionToken
-                                        )
-                                        let region = AWSBedrockRegion(rawValue: selectedBedrockRegion) ?? .usEast1
-                                        bedrockCredsValid = await CloudModelClient().validateBedrockCredentials(creds, region: region)
-                                        isValidatingBedrock = false
-                                    }
-                                }
-                            }
-                        }
-
-                        // Region picker
-                        HStack {
-                            Image(systemName: "globe")
-                                .foregroundColor(.orange)
-                                .frame(width: 20)
-                            Picker("Region", selection: $selectedBedrockRegion) {
-                                let allowedRegions = fortressMode.isEnabled
-                                    ? FortressMode.shared.allowedBedrockRegions()
-                                    : AWSBedrockRegion.allCases
-                                ForEach(allowedRegions, id: \.rawValue) { region in
-                                    Text("\(region.displayName) (\(region.rawValue))")
-                                        .tag(region.rawValue)
-                                }
-                            }
-                        }
-
-                        // FIPS toggle
-                        Toggle(isOn: $bedrockUseFIPS) {
-                            HStack {
-                                Image(systemName: "lock.shield.fill")
-                                    .foregroundColor(.orange)
-                                VStack(alignment: .leading) {
-                                    Text("Use FIPS endpoints")
-                                    Text("Required for some compliance frameworks")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                            }
-                        }
-
-                        Button(action: {
-                            if let url = URL(string: "https://console.aws.amazon.com/bedrock/") {
-                                #if os(iOS)
-                                UIApplication.shared.open(url)
-                                #else
-                                NSWorkspace.shared.open(url)
-                                #endif
-                            }
-                        }) {
-                            HStack {
-                                Image(systemName: "arrow.up.right.square.fill")
-                                    .foregroundColor(.orange)
-                                Text("Open AWS Bedrock Console")
-                                    .foregroundColor(.accentColor)
-                                Spacer()
-                            }
-                            .font(.caption)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PlainButtonStyle())
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section(header:
-                    HStack {
-                        Image(systemName: "key.radiowaves.forward.fill")
-                            .foregroundColor(.indigo)
-                        Text("Encryption Passphrase")
-                            .font(.headline)
-                    }
-                ) {
-                    NavigationLink(destination: PassphraseManagementView()) {
-                        HStack {
-                            Image(systemName: "lock.shield.fill")
-                                .foregroundColor(.indigo)
-                            VStack(alignment: .leading) {
-                                Text("Manage Encryption Passphrase")
-                                    .font(.body)
-                                Text("View, update, or backup your passphrase")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section(header:
-                    HStack {
-                        Image(systemName: "terminal.fill")
-                            .foregroundColor(.teal)
-                        Text("Local Inference API")
-                            .font(.headline)
-                    }
-                ) {
-                    LocalInferenceAPISettingsSection()
-                }
-
-                Section(header:
-                    HStack {
-                        Image(systemName: "antenna.radiowaves.left.and.right")
-                            .foregroundColor(.blue)
-                        Text("Direct Device Link")
-                            .font(.headline)
-                    }
-                ) {
-                    Toggle(isOn: Binding(
-                        get: {
-                            UserDefaults.standard.object(forKey: LANPeerTransport.enabledDefaultsKey) == nil
-                                || UserDefaults.standard.bool(forKey: LANPeerTransport.enabledDefaultsKey)
-                        },
-                        set: { enabled in
-                            UserDefaults.standard.set(enabled, forKey: LANPeerTransport.enabledDefaultsKey)
-                            if enabled {
-                                LANPeerTransport.shared.start()
-                            } else {
-                                LANPeerTransport.shared.stop()
-                            }
-                        }
-                    )) {
-                        Text("Connect directly over the local network")
-                    }
-                    Text("On the same Wi-Fi, remote dispatch reaches your other devices directly instead of routing through iCloud — responses stream in milliseconds rather than seconds. Encrypted with a key only your own devices hold.")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-
-                Section(header:
-                    HStack {
-                        Image(systemName: "lock.shield.fill")
-                            .foregroundColor(.gray)
-                        Text("Privacy & Security")
-                            .font(.headline)
-                    }
-                ) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Image(systemName: "lock.fill")
-                                .foregroundColor(.green)
-                            Text("Your API keys are stored securely")
-                                .font(.caption)
-                        }
-
-                        HStack {
-                            Image(systemName: "shield.fill")
-                                .foregroundColor(.accentColor)
-                            Text("Encrypted in device keychain")
-                                .font(.caption)
-                        }
-
-                        HStack {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundColor(.yellow)
-                            Text("API requests are sent to cloud providers")
-                                .font(.caption)
-                        }
-                    }
-                    .foregroundColor(.secondary)
-                    .padding(.vertical, 4)
-                }
-
-                SupportSection(app: .ari)
-                LoveThisAppSection(app: .ari)
             }
-            .navigationTitle("API Settings")
-            #if os(iOS)
-            .navigationBarItems(trailing: Button("Done") {
-                dismiss()
-            })
-            #else
+            .navigationTitle("Settings")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Done") {
-                        dismiss()
-                    }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                 }
             }
-            #endif
         }
+        #if os(iOS)
+        // A sheet on iPad would otherwise open as a split view with an empty
+        // detail column.
+        .navigationViewStyle(StackNavigationViewStyle())
+        #endif
         .onAppear {
             loadKeysFromKeychain()
         }
@@ -1118,6 +232,1081 @@ struct APISettingsViewiOS: View {
         .onChange(of: bedrockAPIKey) { _, newValue in
             saveToKeychain(KeychainManager.bedrockAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
             bedrockCredsValid = nil
+        }
+    }
+
+
+    // MARK: - Hub pages
+
+    /// Local Models is the model manager itself, hosted inside the hub's
+    /// navigation; every other category is a Form of the sections below.
+    @ViewBuilder
+    private func categoryPage(_ category: SettingsCategory) -> some View {
+        Group {
+            if category == .localModels {
+                ModelManagementView(embedded: true, selectedLocalModel: $selectedLocalModel)
+            } else {
+                Form {
+                    categorySections(category)
+                }
+                .navigationTitle(category.title)
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Done") { dismiss() }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func categorySections(_ category: SettingsCategory) -> some View {
+        switch category {
+        case .cloudProviders:
+            introText
+                .font(.footnote)
+                .foregroundColor(.secondary)
+            AppleIntelligenceSettingsSection()
+            openAISection
+            grokSection
+            anthropicSection
+            geminiSection
+            bedrockSection
+        case .selfHosted:
+            ollamaSection
+            customEndpointSection
+            drawThingsSection
+            localInferenceAPISection
+        case .localModels:
+            EmptyView()
+        case .privacy:
+            fortressModeSection
+            passphraseSection
+            imagesAndSearchSection
+            privacyNoticeSection
+        case .devices:
+            directDeviceLinkSection
+        }
+    }
+
+    // MARK: - Sections
+
+    @ViewBuilder
+    private var introText: some View {
+        Text("Use this page to enter your own API Credentials for your own AI Provider Accounts. Ari Helper does not collect any data from you. Using cloud and networked models makes connections to these services directly. Using this feature does not unlock any additional functionality that cannot be achieved with free and open source models through local, Ollama, or Draw Things models.")
+    }
+
+    @ViewBuilder
+    private var openAISection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "brain.head.profile")
+                    .foregroundColor(.green)
+                Text("OpenAI")
+                    .font(.headline)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Access GPT-5, GPT Image, and Sora models")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                
+                HStack {
+                    Image(systemName: "key.fill")
+                        .foregroundColor(.green)
+                        .frame(width: 20)
+                    
+                    if showOpenAIKey {
+                        TextField("Enter your API key", text: $openAIKey)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                    } else {
+                        SecureField("Enter your API key", text: $openAIKey)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                    }
+                    
+                    Button(action: { showOpenAIKey.toggle() }) {
+                        Image(systemName: showOpenAIKey ? "eye.slash.fill" : "eye.fill")
+                            .foregroundColor(.accentColor)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+                
+                if !openAIKey.isEmpty {
+                    HStack {
+                        if isValidatingOpenAI {
+                            ProgressView()
+                                .scaleEffect(0.7)
+                            Text("Validating...")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else if let valid = openAIKeyValid {
+                            Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundColor(valid ? .green : .red)
+                            Text(valid ? "API key valid" : "API key invalid")
+                                .font(.caption)
+                                .foregroundColor(valid ? .green : .red)
+                        } else {
+                            Image(systemName: "questionmark.circle.fill")
+                                .foregroundColor(.yellow)
+                            Text("API key entered - tap to validate")
+                                .font(.caption)
+                                .foregroundColor(.yellow)
+                        }
+                    }
+                    .onTapGesture {
+                        Task {
+                            isValidatingOpenAI = true
+                            openAIKeyValid = await CloudModelClient().validateOpenAIKey(openAIKey)
+                            isValidatingOpenAI = false
+                        }
+                    }
+                }
+
+                Button(action: {
+                    if let url = URL(string: "https://platform.openai.com/api-keys") {
+                        #if os(iOS)
+                        UIApplication.shared.open(url)
+                        #else
+                        NSWorkspace.shared.open(url)
+                        #endif
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "arrow.up.right.square.fill")
+                            .foregroundColor(.green)
+                        Text("Get API Key")
+                            .foregroundColor(.accentColor)
+                        Spacer()
+                    }
+                    .font(.caption)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .padding(.vertical, 4)
+        }
+        
+    }
+
+    @ViewBuilder
+    private var grokSection: some View {
+        Section(header: 
+            HStack {
+                Image(systemName: "bolt.fill")
+                    .foregroundColor(.purple)
+                Text("Grok (X.AI)")
+                    .font(.headline)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Access Grok models with SuperGrok (subscription) or a console API key")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                GrokSuperGrokAuthSection()
+
+                Divider()
+
+                Text("Console API key (optional fallback)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.secondary)
+                
+                HStack {
+                    Image(systemName: "key.fill")
+                        .foregroundColor(.purple)
+                        .frame(width: 20)
+                    
+                    if showGrokKey {
+                        TextField("Enter your API key", text: $grokKey)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                    } else {
+                        SecureField("Enter your API key", text: $grokKey)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                    }
+                    
+                    Button(action: { showGrokKey.toggle() }) {
+                        Image(systemName: showGrokKey ? "eye.slash.fill" : "eye.fill")
+                            .foregroundColor(.accentColor)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+                
+                if !grokKey.isEmpty {
+                    HStack {
+                        if isValidatingGrok {
+                            ProgressView()
+                                .scaleEffect(0.7)
+                            Text("Validating...")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else if let valid = grokKeyValid {
+                            Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundColor(valid ? .green : .red)
+                            Text(valid ? "API key valid" : "API key invalid")
+                                .font(.caption)
+                                .foregroundColor(valid ? .green : .red)
+                        } else {
+                            Image(systemName: "questionmark.circle.fill")
+                                .foregroundColor(.yellow)
+                            Text("API key entered - tap to validate")
+                                .font(.caption)
+                                .foregroundColor(.yellow)
+                        }
+                    }
+                    .onTapGesture {
+                        Task {
+                            isValidatingGrok = true
+                            grokKeyValid = await CloudModelClient().validateGrokKey(grokKey)
+                            isValidatingGrok = false
+                        }
+                    }
+                }
+
+                Button(action: {
+                    if let url = URL(string: "https://console.x.ai") {
+                        #if os(iOS)
+                        UIApplication.shared.open(url)
+                        #else
+                        NSWorkspace.shared.open(url)
+                        #endif
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "arrow.up.right.square.fill")
+                            .foregroundColor(.purple)
+                        Text("Get API Key")
+                            .foregroundColor(.accentColor)
+                        Spacer()
+                    }
+                    .font(.caption)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .padding(.vertical, 4)
+        }
+        
+    }
+
+    @ViewBuilder
+    private var anthropicSection: some View {
+        Section(header: 
+            HStack {
+                Image(systemName: "person.crop.circle.fill")
+                    .foregroundColor(.orange)
+                Text("Anthropic")
+                    .font(.headline)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Access Claude models for thoughtful conversations")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                
+                HStack {
+                    Image(systemName: "key.fill")
+                        .foregroundColor(.orange)
+                        .frame(width: 20)
+                    
+                    if showAnthropicKey {
+                        TextField("Enter your API key", text: $anthropicKey)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                    } else {
+                        SecureField("Enter your API key", text: $anthropicKey)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                    }
+                    
+                    Button(action: { showAnthropicKey.toggle() }) {
+                        Image(systemName: showAnthropicKey ? "eye.slash.fill" : "eye.fill")
+                            .foregroundColor(.accentColor)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+                
+                if !anthropicKey.isEmpty {
+                    HStack {
+                        if isValidatingAnthropic {
+                            ProgressView()
+                                .scaleEffect(0.7)
+                            Text("Validating...")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else if let valid = anthropicKeyValid {
+                            Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundColor(valid ? .green : .red)
+                            Text(valid ? "API key valid" : "API key invalid")
+                                .font(.caption)
+                                .foregroundColor(valid ? .green : .red)
+                        } else {
+                            Image(systemName: "questionmark.circle.fill")
+                                .foregroundColor(.yellow)
+                            Text("API key entered - tap to validate")
+                                .font(.caption)
+                                .foregroundColor(.yellow)
+                        }
+                    }
+                    .onTapGesture {
+                        Task {
+                            isValidatingAnthropic = true
+                            anthropicKeyValid = await CloudModelClient().validateAnthropicKey(anthropicKey)
+                            isValidatingAnthropic = false
+                        }
+                    }
+                }
+
+                Button(action: {
+                    if let url = URL(string: "https://console.anthropic.com/account/keys") {
+                        #if os(iOS)
+                        UIApplication.shared.open(url)
+                        #else
+                        NSWorkspace.shared.open(url)
+                        #endif
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "arrow.up.right.square.fill")
+                            .foregroundColor(.orange)
+                        Text("Get API Key")
+                            .foregroundColor(.accentColor)
+                        Spacer()
+                    }
+                    .font(.caption)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var geminiSection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "sparkles")
+                    .foregroundColor(.blue)
+                Text("Google Gemini")
+                    .font(.headline)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Access Gemini models with multimodal capabilities")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                HStack {
+                    Image(systemName: "key.fill")
+                        .foregroundColor(.blue)
+                        .frame(width: 20)
+
+                    if showGeminiKey {
+                        TextField("Enter your API key", text: $geminiKey)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                    } else {
+                        SecureField("Enter your API key", text: $geminiKey)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                    }
+
+                    Button(action: { showGeminiKey.toggle() }) {
+                        Image(systemName: showGeminiKey ? "eye.slash.fill" : "eye.fill")
+                            .foregroundColor(.accentColor)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                }
+
+                if !geminiKey.isEmpty {
+                    HStack {
+                        if isValidatingGemini {
+                            ProgressView()
+                                .scaleEffect(0.7)
+                            Text("Validating...")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        } else if let valid = geminiKeyValid {
+                            Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                .foregroundColor(valid ? .green : .red)
+                            Text(valid ? "API key valid" : "API key invalid")
+                                .font(.caption)
+                                .foregroundColor(valid ? .green : .red)
+                        } else {
+                            Image(systemName: "questionmark.circle.fill")
+                                .foregroundColor(.yellow)
+                            Text("API key entered - tap to validate")
+                                .font(.caption)
+                                .foregroundColor(.yellow)
+                        }
+                    }
+                    .onTapGesture {
+                        Task {
+                            isValidatingGemini = true
+                            geminiKeyValid = await CloudModelClient().validateGeminiKey(geminiKey)
+                            isValidatingGemini = false
+                        }
+                    }
+                }
+
+                Button(action: {
+                    if let url = URL(string: "https://aistudio.google.com/apikey") {
+                        #if os(iOS)
+                        UIApplication.shared.open(url)
+                        #else
+                        NSWorkspace.shared.open(url)
+                        #endif
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "arrow.up.right.square.fill")
+                            .foregroundColor(.blue)
+                        Text("Get API Key")
+                            .foregroundColor(.accentColor)
+                        Spacer()
+                    }
+                    .font(.caption)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var ollamaSection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "server.rack")
+                    .foregroundColor(.blue)
+                Text("Ollama")
+                    .font(.headline)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Connect to self-hosted models running locally")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                
+                HStack {
+                    Image(systemName: "network")
+                        .foregroundColor(.blue)
+                        .frame(width: 20)
+                    
+                    TextField("http://localhost:11434", text: $ollamaURL)
+                        .textFieldStyle(RoundedBorderTextFieldStyle())
+                        #if os(iOS)
+                        .autocapitalization(.none)
+                        #endif
+                        .disableAutocorrection(true)
+                }
+                
+                if isLoadingOllamaModels {
+                    HStack {
+                        ProgressView()
+                            .scaleEffect(0.8)
+                        Text("Checking connection...")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                } else if !availableOllamaModels.isEmpty {
+                    HStack {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        Text("Connected - \(availableOllamaModels.count) models available")
+                            .font(.caption)
+                            .foregroundColor(.green)
+                    }
+                } else if ollamaCheckSucceeded {
+                    HStack(alignment: .top) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        Text("Connected — no models found. Run `ollama pull <model>` on your server to add one.")
+                            .font(.caption)
+                            .foregroundColor(.green)
+                    }
+                } else if let err = ollamaCheckError {
+                    HStack(alignment: .top) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.red)
+                        Text(err)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+                }
+
+                Button(action: {
+                    Task {
+                        await fetchOllamaModels()
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "arrow.clockwise")
+                        Text("Validate Connection")
+                        Spacer()
+                    }
+                    .foregroundColor(.accentColor)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+                
+                Button(action: {
+                    if let url = URL(string: "https://ollama.com/download") {
+                        #if os(iOS)
+                        UIApplication.shared.open(url)
+                        #else
+                        NSWorkspace.shared.open(url)
+                        #endif
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "arrow.up.right.square.fill")
+                            .foregroundColor(.blue)
+                        Text("Install Ollama")
+                            .foregroundColor(.accentColor)
+                        Spacer()
+                    }
+                    .font(.caption)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .padding(.vertical, 4)
+        }
+        
+    }
+
+    @ViewBuilder
+    private var customEndpointSection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "point.3.connected.trianglepath.dotted")
+                    .foregroundColor(.purple)
+                Text("Custom Endpoints (OpenAI-Compatible)")
+                    .font(.headline)
+            }
+        ) {
+            CustomEndpointsSettingsView()
+                .padding(.vertical, 4)
+        }
+        
+    }
+
+    @ViewBuilder
+    private var drawThingsSection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "paintbrush.fill")
+                    .foregroundColor(.pink)
+                Text("Draw Things (Self-Hosted)")
+                    .font(.headline)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Connect to local Draw Things server for image generation")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                
+                HStack {
+                    Image(systemName: "server.rack")
+                        .foregroundColor(.pink)
+                        .frame(width: 20)
+                    
+                    TextField("http://127.0.0.1:7888", text: Binding(
+                        get: { UserDefaults.standard.string(forKey: "DrawThings_Server_URL") ?? "http://127.0.0.1:7888" },
+                        set: { UserDefaults.standard.set($0, forKey: "DrawThings_Server_URL") }
+                    ))
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                    #if os(iOS)
+                    .autocapitalization(.none)
+                    #endif
+                    .disableAutocorrection(true)
+                }
+                
+                if isLoadingDrawThingsModels {
+                    HStack {
+                        ProgressView()
+                            .scaleEffect(0.8)
+                        Text("Checking connection...")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                } else if !availableDrawThingsModels.isEmpty {
+                    HStack {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        Text("Connected - \(availableDrawThingsModels.count) models available")
+                            .font(.caption)
+                            .foregroundColor(.green)
+                    }
+                } else if drawThingsCheckSucceeded {
+                    HStack(alignment: .top) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        // The server answering with an empty catalog is
+                        // almost never an empty models folder — it's
+                        // either --model-browser being off or the server
+                        // lacking permission to list the folder.
+                        Text("Connected, but the server listed no models. Start gRPCServerCLI with --model-browser, and if its models live in another app's container, give it Full Disk Access (re-add it after a Draw Things update — the grant is tied to the binary).")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                    }
+                } else if let err = drawThingsCheckError {
+                    HStack(alignment: .top) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundColor(.red)
+                        Text(err)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+                }
+
+                Button(action: {
+                    Task {
+                        await fetchDrawThingsModels()
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "arrow.clockwise")
+                        Text("Validate Connection")
+                        Spacer()
+                    }
+                    .foregroundColor(.accentColor)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+                .disabled(isLoadingDrawThingsModels)
+                
+                Button(action: {
+                    if let url = URL(string: "https://github.com/drawthingsai/draw-things-community") {
+                        #if os(iOS)
+                        UIApplication.shared.open(url)
+                        #else
+                        NSWorkspace.shared.open(url)
+                        #endif
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "arrow.up.right.square.fill")
+                            .foregroundColor(.pink)
+                        Text("Get Draw Things")
+                            .foregroundColor(.accentColor)
+                        Spacer()
+                    }
+                    .font(.caption)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .padding(.vertical, 4)
+        }
+        
+    }
+
+    @ViewBuilder
+    private var fortressModeSection: some View {
+        // MARK: - Fortress Mode
+        Section(header:
+            HStack {
+                Image(systemName: "shield.lefthalf.filled")
+                    .foregroundColor(.red)
+                Text("Fortress Mode")
+                    .font(.headline)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Prevents data from being sent to third-party cloud AI providers. Only local models, Ollama, Draw Things, AWS Bedrock (your own account), and a custom OpenAI-compatible endpoint on your own network are allowed.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                Toggle(isOn: Binding(
+                    get: { fortressMode.isEnabled },
+                    set: { fortressMode.setEnabled($0) }
+                )) {
+                    HStack {
+                        Image(systemName: fortressMode.isEnabled ? "lock.shield.fill" : "lock.shield")
+                            .foregroundColor(fortressMode.isEnabled ? .red : .gray)
+                        Text("Enable Fortress Mode")
+                    }
+                }
+                .disabled(fortressMode.isAdminLocked)
+
+                if fortressMode.isAdminLocked {
+                    HStack {
+                        Image(systemName: "exclamationmark.lock.fill")
+                            .foregroundColor(.red)
+                        Text("Locked by system administrator")
+                            .font(.caption)
+                            .foregroundColor(.red)
+                    }
+                }
+
+                if fortressMode.isEnabled {
+                    Toggle(isOn: Binding(
+                        get: { fortressMode.isGovCloudOnly },
+                        set: { fortressMode.setGovCloudOnly($0) }
+                    )) {
+                        HStack {
+                            Image(systemName: "building.columns.fill")
+                                .foregroundColor(.blue)
+                            Text("GovCloud regions only")
+                        }
+                    }
+                    .disabled(fortressMode.isAdminLocked)
+
+                    Text("Allowed providers: Local, Ollama, Draw Things, AWS Bedrock")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var imagesAndSearchSection: some View {
+        // MARK: - Images & Search (visual Spotlight indexing + sensitive-content guard)
+        Section(header:
+            HStack {
+                Image(systemName: "photo.on.rectangle.angled")
+                    .foregroundColor(.purple)
+                Text("Images & Search")
+                    .font(.headline)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                VisualIndexingSettingsRows()
+                Divider()
+                SensitiveContentSettingsRows()
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var bedrockSection: some View {
+        // MARK: - AWS Bedrock
+        Section(header:
+            HStack {
+                Image(systemName: "cloud.fill")
+                    .foregroundColor(.orange)
+                Text("AWS Bedrock")
+                    .font(.headline)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Access AI models through your own AWS account. Supports GovCloud regions for data compliance requirements.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+
+                // Auth Mode Picker
+                Picker("Authentication", selection: $bedrockAuthMode) {
+                    Text("IAM Credentials").tag("iam")
+                    Text("API Key (Bearer Token)").tag("bearer")
+                }
+                .pickerStyle(SegmentedPickerStyle())
+
+                if bedrockAuthMode == "bearer" {
+                    // Bearer Token API Key
+                    HStack {
+                        Image(systemName: "key.fill")
+                            .foregroundColor(.orange)
+                            .frame(width: 20)
+                        if showBedrockAPIKey {
+                            TextField("Bedrock API Key", text: $bedrockAPIKey)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                        } else {
+                            SecureField("Bedrock API Key", text: $bedrockAPIKey)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                        }
+                        Button(action: { showBedrockAPIKey.toggle() }) {
+                            Image(systemName: showBedrockAPIKey ? "eye.slash.fill" : "eye.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+
+                    Text("Use a long-term Bedrock API key. No separate AWS credentials needed.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+
+                    if !bedrockAPIKey.isEmpty {
+                        HStack {
+                            if isValidatingBedrock {
+                                ProgressView()
+                                    .scaleEffect(0.7)
+                                Text("Validating...")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            } else if let valid = bedrockCredsValid {
+                                Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                    .foregroundColor(valid ? .green : .red)
+                                Text(valid ? "API key valid" : "API key invalid")
+                                    .font(.caption)
+                                    .foregroundColor(valid ? .green : .red)
+                            } else {
+                                Image(systemName: "questionmark.circle.fill")
+                                    .foregroundColor(.yellow)
+                                Text("API key entered - tap to validate")
+                                    .font(.caption)
+                                    .foregroundColor(.yellow)
+                            }
+                        }
+                        .onTapGesture {
+                            Task {
+                                isValidatingBedrock = true
+                                let region = AWSBedrockRegion(rawValue: selectedBedrockRegion) ?? .usEast1
+                                bedrockCredsValid = await CloudModelClient().validateBedrockBearerToken(bedrockAPIKey, region: region)
+                                isValidatingBedrock = false
+                            }
+                        }
+                    }
+                } else {
+                    // Access Key ID
+                    HStack {
+                        Image(systemName: "key.fill")
+                            .foregroundColor(.orange)
+                            .frame(width: 20)
+                        if showBedrockAccessKey {
+                            TextField("AWS Access Key ID", text: $bedrockAccessKeyID)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                        } else {
+                            SecureField("AWS Access Key ID", text: $bedrockAccessKeyID)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                        }
+                        Button(action: { showBedrockAccessKey.toggle() }) {
+                            Image(systemName: showBedrockAccessKey ? "eye.slash.fill" : "eye.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+
+                    // Secret Access Key
+                    HStack {
+                        Image(systemName: "key.horizontal.fill")
+                            .foregroundColor(.orange)
+                            .frame(width: 20)
+                        if showBedrockSecretKey {
+                            TextField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                        } else {
+                            SecureField("AWS Secret Access Key", text: $bedrockSecretAccessKey)
+                                .textFieldStyle(RoundedBorderTextFieldStyle())
+                        }
+                        Button(action: { showBedrockSecretKey.toggle() }) {
+                            Image(systemName: showBedrockSecretKey ? "eye.slash.fill" : "eye.fill")
+                                .foregroundColor(.accentColor)
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+
+                    // Session Token (optional)
+                    HStack {
+                        Image(systemName: "clock.badge.checkmark.fill")
+                            .foregroundColor(.orange)
+                            .frame(width: 20)
+                        SecureField("Session Token (optional, for temp credentials)", text: $bedrockSessionToken)
+                            .textFieldStyle(RoundedBorderTextFieldStyle())
+                    }
+
+                    if !bedrockAccessKeyID.isEmpty && !bedrockSecretAccessKey.isEmpty {
+                        HStack {
+                            if isValidatingBedrock {
+                                ProgressView()
+                                    .scaleEffect(0.7)
+                                Text("Validating...")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            } else if let valid = bedrockCredsValid {
+                                Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                    .foregroundColor(valid ? .green : .red)
+                                Text(valid ? "AWS credentials valid" : "AWS credentials invalid")
+                                    .font(.caption)
+                                    .foregroundColor(valid ? .green : .red)
+                            } else {
+                                Image(systemName: "questionmark.circle.fill")
+                                    .foregroundColor(.yellow)
+                                Text("Credentials entered - tap to validate")
+                                    .font(.caption)
+                                    .foregroundColor(.yellow)
+                            }
+                        }
+                        .onTapGesture {
+                            Task {
+                                isValidatingBedrock = true
+                                let creds = AWSCredentials(
+                                    accessKeyID: bedrockAccessKeyID,
+                                    secretAccessKey: bedrockSecretAccessKey,
+                                    sessionToken: bedrockSessionToken.isEmpty ? nil : bedrockSessionToken
+                                )
+                                let region = AWSBedrockRegion(rawValue: selectedBedrockRegion) ?? .usEast1
+                                bedrockCredsValid = await CloudModelClient().validateBedrockCredentials(creds, region: region)
+                                isValidatingBedrock = false
+                            }
+                        }
+                    }
+                }
+
+                // Region picker
+                HStack {
+                    Image(systemName: "globe")
+                        .foregroundColor(.orange)
+                        .frame(width: 20)
+                    Picker("Region", selection: $selectedBedrockRegion) {
+                        let allowedRegions = fortressMode.isEnabled
+                            ? FortressMode.shared.allowedBedrockRegions()
+                            : AWSBedrockRegion.allCases
+                        ForEach(allowedRegions, id: \.rawValue) { region in
+                            Text("\(region.displayName) (\(region.rawValue))")
+                                .tag(region.rawValue)
+                        }
+                    }
+                }
+
+                // FIPS toggle
+                Toggle(isOn: $bedrockUseFIPS) {
+                    HStack {
+                        Image(systemName: "lock.shield.fill")
+                            .foregroundColor(.orange)
+                        VStack(alignment: .leading) {
+                            Text("Use FIPS endpoints")
+                            Text("Required for some compliance frameworks")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+
+                Button(action: {
+                    if let url = URL(string: "https://console.aws.amazon.com/bedrock/") {
+                        #if os(iOS)
+                        UIApplication.shared.open(url)
+                        #else
+                        NSWorkspace.shared.open(url)
+                        #endif
+                    }
+                }) {
+                    HStack {
+                        Image(systemName: "arrow.up.right.square.fill")
+                            .foregroundColor(.orange)
+                        Text("Open AWS Bedrock Console")
+                            .foregroundColor(.accentColor)
+                        Spacer()
+                    }
+                    .font(.caption)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var passphraseSection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "key.radiowaves.forward.fill")
+                    .foregroundColor(.indigo)
+                Text("Encryption Passphrase")
+                    .font(.headline)
+            }
+        ) {
+            NavigationLink(destination: PassphraseManagementView()) {
+                HStack {
+                    Image(systemName: "lock.shield.fill")
+                        .foregroundColor(.indigo)
+                    VStack(alignment: .leading) {
+                        Text("Manage Encryption Passphrase")
+                            .font(.body)
+                        Text("View, update, or backup your passphrase")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var localInferenceAPISection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "terminal.fill")
+                    .foregroundColor(.teal)
+                Text("Local Inference API")
+                    .font(.headline)
+            }
+        ) {
+            LocalInferenceAPISettingsSection()
+        }
+    }
+
+    @ViewBuilder
+    private var directDeviceLinkSection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .foregroundColor(.blue)
+                Text("Direct Device Link")
+                    .font(.headline)
+            }
+        ) {
+            Toggle(isOn: Binding(
+                get: {
+                    UserDefaults.standard.object(forKey: LANPeerTransport.enabledDefaultsKey) == nil
+                        || UserDefaults.standard.bool(forKey: LANPeerTransport.enabledDefaultsKey)
+                },
+                set: { enabled in
+                    UserDefaults.standard.set(enabled, forKey: LANPeerTransport.enabledDefaultsKey)
+                    if enabled {
+                        LANPeerTransport.shared.start()
+                    } else {
+                        LANPeerTransport.shared.stop()
+                    }
+                }
+            )) {
+                Text("Connect directly over the local network")
+            }
+            Text("On the same Wi-Fi, remote dispatch reaches your other devices directly instead of routing through iCloud — responses stream in milliseconds rather than seconds. Encrypted with a key only your own devices hold.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var privacyNoticeSection: some View {
+        Section(header:
+            HStack {
+                Image(systemName: "lock.shield.fill")
+                    .foregroundColor(.gray)
+                Text("Privacy & Security")
+                    .font(.headline)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Image(systemName: "lock.fill")
+                        .foregroundColor(.green)
+                    Text("Your API keys are stored securely")
+                        .font(.caption)
+                }
+
+                HStack {
+                    Image(systemName: "shield.fill")
+                        .foregroundColor(.accentColor)
+                    Text("Encrypted in device keychain")
+                        .font(.caption)
+                }
+
+                HStack {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundColor(.yellow)
+                    Text("API requests are sent to cloud providers")
+                        .font(.caption)
+                }
+            }
+            .foregroundColor(.secondary)
+            .padding(.vertical, 4)
         }
     }
 
@@ -1378,52 +1567,16 @@ struct APISettingsViewMacOS: View {
     @State private var isValidatingGemini = false
     @State private var isValidatingBedrock = false
 
+    @AppStorage("SelectedLocalModel") private var selectedLocalModel = "gemma-4-e2b-it-4bit"
+    @State private var selectedCategory: SettingsCategory = .cloudProviders
+
     var body: some View {
         VStack(spacing: 0) {
-            // Custom title bar
-            HStack {
-                Text("API Settings")
-                    .font(.title2)
-                    .fontWeight(.semibold)
-                
-                Spacer()
-                
-                Button("Done") {
-                    dismiss()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-            }
-            .padding()
-            .background(Color(NSColor.windowBackgroundColor))
-            
+            titleBar
             Divider()
-            
-            // Main content with proper scrolling
-            ScrollView {
-                VStack(spacing: 20) {
-                    fortressModeSection
-                    imagesAndSearchSection
-                    appleIntelligenceSection
-                    openAISection
-                    grokSection
-                    anthropicSection
-                    claudeAgentSection
-                    geminiSection
-                    bedrockSection
-                    ollamaSection
-                    customEndpointSection
-                    drawThingsSection
-                    passphraseManagementSection
-                    localInferenceAPISection
-                    directDeviceLinkSection
-                    privacyNotice
-                    supportAndFeedbackSection
-                }
-                .padding(20)
-            }
+            hubContent
         }
-        .frame(minWidth: 600, idealWidth: 700, maxWidth: 800, minHeight: 500, idealHeight: 650)
+        .frame(minWidth: 840, idealWidth: 940, maxWidth: 1100, minHeight: 540, idealHeight: 680)
         .task {
             await loadAvailableModels()
         }
@@ -1467,6 +1620,97 @@ struct APISettingsViewMacOS: View {
         .onChange(of: bedrockAPIKey) { _, newValue in
             saveToKeychain(KeychainManager.bedrockAPIKey, newValue.trimmingCharacters(in: .whitespacesAndNewlines))
             bedrockCredsValid = nil
+        }
+    }
+
+
+    // MARK: - Hub layout
+
+    // Split out of `body`: the title bar + sidebar + detail in one expression
+    // pushed the type-checker over its budget.
+    private var titleBar: some View {
+        HStack {
+            Text("Settings")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            Spacer()
+
+            Button("Done") {
+                dismiss()
+            }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut(.defaultAction)
+        }
+        .padding()
+        .background(Color(NSColor.windowBackgroundColor))
+    }
+
+    /// Sidebar of categories, detail on the right. Support & Feedback is
+    /// deliberately gone from here — it is a top-level menu item.
+    private var hubContent: some View {
+        HStack(spacing: 0) {
+            List(selection: $selectedCategory) {
+                ForEach(SettingsCategory.allCases) { category in
+                    SettingsCategoryRow(category: category)
+                        .tag(category)
+                }
+            }
+            .listStyle(.sidebar)
+            .frame(width: 240)
+
+            Divider()
+
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if selectedCategory == .localModels {
+            ModelManagementView(embedded: true, selectedLocalModel: $selectedLocalModel)
+        } else {
+            ScrollView {
+                VStack(spacing: 20) {
+                    categorySections(selectedCategory)
+                }
+                .padding(20)
+            }
+        }
+    }
+
+    // MARK: - Hub pages
+
+    @ViewBuilder
+    private func categorySections(_ category: SettingsCategory) -> some View {
+        switch category {
+        case .cloudProviders:
+            Text("Use this page to enter your own API Credentials for your own AI Provider Accounts. Ari Helper does not collect any data from you. Using cloud and networked models makes connections to these services directly. Using this feature does not unlock any additional functionality that cannot be achieved with free and open source models through local, Ollama, or Draw Things models.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            appleIntelligenceSection
+            openAISection
+            grokSection
+            anthropicSection
+            claudeAgentSection
+            geminiSection
+            bedrockSection
+        case .selfHosted:
+            ollamaSection
+            customEndpointSection
+            drawThingsSection
+            localInferenceAPISection
+        case .localModels:
+            EmptyView()
+        case .privacy:
+            fortressModeSection
+            passphraseManagementSection
+            imagesAndSearchSection
+            privacyNotice
+        case .devices:
+            directDeviceLinkSection
         }
     }
 
@@ -2561,30 +2805,6 @@ struct APISettingsViewMacOS: View {
             Text("API requests are sent to cloud providers and are subject to their terms of service and privacy policies. Local models (Ollama, Draw Things) keep your data on your device.")
                 .font(.caption)
                 .foregroundColor(.secondary)
-        }
-        .padding()
-        .background(Color(NSColor.controlBackgroundColor))
-        .cornerRadius(8)
-    }
-
-    // MARK: - Support & Feedback
-    // The Mac settings screen is a ScrollView of hand-rolled cards, not a Form,
-    // so the `Section`-based MillerKit API would collapse to nothing here. The
-    // row-based variants are the container-agnostic ones.
-    private var supportAndFeedbackSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Image(systemName: "lifepreserver")
-                    .foregroundColor(.accentColor)
-                Text("Feedback & Support")
-                    .font(.headline)
-            }
-
-            SupportRows(app: .ari)
-
-            Divider()
-
-            LoveThisAppRows(app: .ari)
         }
         .padding()
         .background(Color(NSColor.controlBackgroundColor))

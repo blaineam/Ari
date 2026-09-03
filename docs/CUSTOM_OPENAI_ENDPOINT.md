@@ -14,7 +14,7 @@ Implementation: [`Ari/Cloud/CustomOpenAIEndpoint.swift`](../Ari/Cloud/CustomOpen
 
 ## Setting it up
 
-Settings → API Settings → **Custom Endpoint (OpenAI-Compatible)**.
+Settings → Self-Hosted & Network → **Custom Endpoints (OpenAI-Compatible)**.
 
 | Field | Notes |
 | --- | --- |

@@ -863,6 +863,14 @@ struct ChatView: View {
     // Each item drains automatically when the active response finishes.
     @State private var queuedPrompts: [UUID: [QueuedPromptItem]] = [:]
 
+    // Conversations whose in-flight run was started by the person at this
+    // device — a direct submission, not a template/repeat permutation or a
+    // dispatched prompt. DispatchGate reads THIS, not `conversationsLoading`:
+    // an unattended local batch is no more entitled to the machine than a
+    // dispatched one, and mirroring the whole loading set meant a single
+    // template batch held every other conversation's queue for its entire run.
+    @State private var interactiveConversations: Set<UUID> = []
+
     struct QueuedPromptItem: Identifiable, Equatable {
         let id: UUID
         var text: String
@@ -1242,9 +1250,11 @@ struct ChatView: View {
             // NOT on this outermost ZStack — doing so blocked the custom header
             // buttons (build 563 regression) and would also cover the drawer.
         }
-        // Mirror the in-flight set into the dispatch gate: one wiring point,
-        // and the gate (not the view) decides whether dispatched work yields.
-        .onChange(of: conversationsLoading) { _, now in
+        // Mirror the INTERACTIVE in-flight set into the dispatch gate: one
+        // wiring point, and the gate (not the view) decides whether dispatched
+        // work yields. Batch runs are deliberately excluded — see
+        // `interactiveConversations`.
+        .onChange(of: interactiveConversations) { _, now in
             DispatchGate.shared.loadingConversations = now
         }
         .onAppear {
@@ -1371,7 +1381,7 @@ struct ChatView: View {
                 // the executing device already wrote one, and silence is the
                 // worst possible rendering of it.
                 if completedPrompt.status == .failed, completedPrompt.result == nil {
-                    let reason = completedPrompt.error ?? "The remote device couldn't complete this request."
+                    let reason = completedPrompt.error ?? String(localized: "The remote device couldn't complete this request.")
                     var failure = Message(content: "❌ \(reason)", isCurrentUser: false)
                     if let providerRaw = completedPrompt.selectedProvider,
                        let provider = ModelProvider(rawValue: providerRaw) {
@@ -1890,9 +1900,23 @@ struct ChatView: View {
                 SensitiveMediaGuard.shared.reguardRevealedContent()
             }
 
+            // The draft handling below is about SWITCHING conversations.
+            // `current` is a value type, so this handler also fires for every
+            // mutation of the same conversation — each streamed token, each
+            // appended message. Running the draft save/restore on those meant
+            // (a) the previous snapshot, draft and all, was written back over
+            // the newer one, and (b) the input box was force-reset to the
+            // stored draft on every tick, so a draft that had just been
+            // cleared kept reappearing and the field could never be used
+            // fresh. Only a real switch touches the draft or the input box.
+            let switchedConversation = oldValue?.id != newValue?.id
+
             // Save draft for old conversation
-            if let old = oldValue, !inputText.isEmpty {
-                var updatedConv = old
+            if switchedConversation, let old = oldValue, !inputText.isEmpty,
+               var updatedConv = chatModel.conversations.first(where: { $0.id == old.id })
+                   ?? chatModel.privateConversations.first(where: { $0.id == old.id }) {
+                // Write the draft onto the STORED copy, not the snapshot SwiftUI
+                // handed us — the snapshot can already be behind the store.
                 updatedConv.draftPrompt = inputText
                 chatModel.update(updatedConv)
                 print("💾 Saved draft for conversation: \(old.id), draft: \(inputText.prefix(50))")
@@ -1920,14 +1944,16 @@ struct ChatView: View {
 
                 selectedConversation = current
 
-                // Restore draft prompt if it exists
-                inputText = current.draftPrompt ?? ""
-                if !inputText.isEmpty {
-                    print("📝 Restored draft: \(inputText.prefix(50))")
-                }
+                if switchedConversation {
+                    // Restore draft prompt if it exists
+                    inputText = current.draftPrompt ?? ""
+                    if !inputText.isEmpty {
+                        print("📝 Restored draft: \(inputText.prefix(50))")
+                    }
 
-                // Reset template escape choice when switching conversations
-                templateEscapeChoiceMadeForCurrentDraft = false
+                    // Reset template escape choice when switching conversations
+                    templateEscapeChoiceMadeForCurrentDraft = false
+                }
 
                 // Switch code session to the new conversation's workspace
                 #if os(macOS)
@@ -2532,7 +2558,7 @@ struct ChatView: View {
             }
 
             Button(action: { showingAPISettings = true }) {
-                Label("API Settings", systemImage: "key.fill")
+                Label("Settings", systemImage: "gearshape")
             }
 
             Button(action: { showingDocumentation = true }) {
@@ -10308,7 +10334,16 @@ struct ChatView: View {
 
     private func updateConversationTitle(_ newText: String) {
         guard var currentConversation = chatModel.current else { return }
-        guard !newText.isEmpty else { return }
+        // Emptying the box IS a draft change. Returning early here left the
+        // old draft in the store, so backspacing a prompt away and coming back
+        // to the conversation resurrected it.
+        guard !newText.isEmpty else {
+            if currentConversation.draftPrompt != nil {
+                currentConversation.draftPrompt = nil
+                chatModel.update(currentConversation)
+            }
+            return
+        }
 
         // Check if this is a new conversation (only has the default message, no user messages yet)
         let isNewConversation = currentConversation.messages.count == 1 &&
@@ -11460,14 +11495,23 @@ struct ChatView: View {
 
             let providerToUse = targetConversation.selectedProvider
 
-            // Lazy templates don't know their total up front, so nothing is
-            // declared — the rotation still gives them one turn per cycle.
+            // Lazy templates don't know their total up front, but they must
+            // still be visible as pending work — otherwise a conversation that
+            // just finished a run sees nobody else waiting and takes the slot
+            // straight back, and this batch never gets its turn.
+            await MainActor.run {
+                LocalRunScheduler.shared.declarePending(
+                    provider: providerToUse,
+                    conversationID: targetConversation.id,
+                    active: true
+                )
+            }
             defer {
                 Task { @MainActor in
-                    LocalRunScheduler.shared.declareRemaining(
+                    LocalRunScheduler.shared.declarePending(
                         provider: providerToUse,
                         conversationID: targetConversation.id,
-                        count: 0
+                        active: false
                     )
                 }
             }
@@ -11590,7 +11634,7 @@ struct ChatView: View {
                     print("⚠️ Lazy permutation \(index) was refused — stopping the template run")
                     await MainActor.run {
                         let notice = Message(
-                            content: "⚠️ Template stopped: a prompt couldn't be started.",
+                            content: String(localized: "⚠️ Template stopped: a prompt couldn't be started."),
                             isCurrentUser: false
                         )
                         if var conversation = self.chatModel.conversations.first(where: { $0.id == targetConversation.id })
@@ -11832,15 +11876,15 @@ struct ChatView: View {
             conversationsLoading.insert(convID)
         }
 
-        // Clear input and draft so it doesn't persist across app relaunch
+        // Clear input and draft so it doesn't persist across app relaunch.
+        // Goes through `update` so the private list is covered too — writing
+        // only `chatModel.conversations` left a private conversation's stored
+        // draft in place, and it came straight back on the next switch.
         inputText = ""
-        chatModel.current?.draftPrompt = nil
-        if var conv = chatModel.current,
-           let idx = chatModel.conversations.firstIndex(where: { $0.id == conv.id }) {
+        if var conv = chatModel.current {
             conv.draftPrompt = nil
-            chatModel.conversations[idx] = conv
+            chatModel.update(conv)
         }
-        chatModel.save()
         print("📤 Queued \(prompts.count) prompt(s) for remote dispatch to device: \(deviceID ?? "any") using \(modelProvider)/\(modelID), images: \(compressedImages?.count ?? 0)")
     }
 
@@ -12183,7 +12227,10 @@ struct ChatView: View {
                     // callback fires would otherwise be rejected as "already
                     // processing" — which is what stopped templates and repeats
                     // dead after their first run.
-                    if let finishedID { conversationsLoading.remove(finishedID) }
+                    if let finishedID {
+                        conversationsLoading.remove(finishedID)
+                        interactiveConversations.remove(finishedID)
+                    }
                     onFinished?(started)
                 }
             }
@@ -12458,7 +12505,7 @@ struct ChatView: View {
                 if hasOtherLocalModelRunning {
                     print("🔴 ⚠️ Another conversation is already using a local model - showing inline warning")
                     await MainActor.run {
-                        let warningMsg = Message(content: "⚠️ Another conversation is currently using a local model. Only one local model can run at a time.\n\nPlease:\n• Wait for it to complete\n• Switch to a cloud/network model instead (in Settings)\n• Or stop the running local model conversation", isCurrentUser: false)
+                        let warningMsg = Message(content: String(localized: "⚠️ Another conversation is currently using a local model. Only one local model can run at a time.\n\nPlease:\n• Wait for it to complete\n• Switch to a cloud/network model instead (in Settings)\n• Or stop the running local model conversation"), isCurrentUser: false)
                         currentConversation.messages.append(warningMsg)
                         chatModel.update(currentConversation)
                         inputText = ""
@@ -12504,7 +12551,7 @@ struct ChatView: View {
                 print("🔴 ⚠️ Maximum parallel conversations (\(maxParallelConversations)) reached - REJECTING")
                 // Show user feedback
                 await MainActor.run {
-                    let warningMsg = Message(content: "⚠️ Maximum parallel conversations reached. Please wait for another conversation to complete.", isCurrentUser: false)
+                    let warningMsg = Message(content: String(localized: "⚠️ Maximum parallel conversations reached. Please wait for another conversation to complete."), isCurrentUser: false)
                     currentConversation.messages.append(warningMsg)
                     chatModel.update(currentConversation)
                     // Only clear inputText for direct user submissions, not background executions
@@ -12521,6 +12568,14 @@ struct ChatView: View {
             print("🔵 Adding conversation \(currentConversation.id) to loading set...")
             await MainActor.run {
                 conversationsLoading.insert(currentConversation.id)
+                // Only a direct submission counts as "the local user is
+                // prompting" for DispatchGate. Template/repeat permutations and
+                // dispatched work arrive with a `message`, and gating the queue
+                // on those let one local batch park every other conversation
+                // indefinitely.
+                if !isBackgroundExecution {
+                    interactiveConversations.insert(currentConversation.id)
+                }
                 print("🟢 ✅ Conversation \(currentConversation.id) added to loading set. Current set: \(conversationsLoading)")
 
                 // Track if this conversation is using a local model
@@ -12551,7 +12606,7 @@ struct ChatView: View {
             if conversationProvider != .local && conversationProvider != .ollama && conversationProvider != .drawThings && !selfHostedConversationEndpoint {
                 if containsInappropriateContent(messageToProcess) {
                     await MainActor.run {
-                        let warningMessage = Message(content: "⚠️ Your request appears to contain content that may violate API terms of use.", isCurrentUser: false)
+                        let warningMessage = Message(content: String(localized: "⚠️ Your request appears to contain content that may violate API terms of use."), isCurrentUser: false)
                         currentConversation.messages.append(warningMessage)
                         chatModel.update(currentConversation)
                         // Only clear inputText for direct user submissions, not background executions
@@ -14616,6 +14671,11 @@ struct ChatView: View {
                     return content
                 }
             }
+        }
+        // "New Chat" is the stored default and is compared against all over
+        // the app, so it stays English on disk and is translated only here.
+        if conversation.title == "New Chat" {
+            return String(localized: "New Chat")
         }
         return conversation.title
     }

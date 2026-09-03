@@ -28,6 +28,10 @@ private func downloadRateString(_ bps: Double) -> String {
 
 struct ModelManagementView: View {
     @Environment(\.dismiss) var dismiss
+    /// True when this view is a page inside Settings rather than its own sheet:
+    /// no NavigationView of its own (the hub already has one), no Done button
+    /// (the hub owns dismissal), no fixed window frame on macOS.
+    var embedded: Bool = false
     @Binding var selectedLocalModel: String
     @State private var downloadedModels: [(name: String, size: String)] = []
     /// Names of models whose on-disk dir is missing files (interrupted
@@ -160,12 +164,26 @@ struct ModelManagementView: View {
         deviceCompatibleModels.map { ($0.name, $0.repoID) }
     }
     
+    #if os(iOS)
+    /// Standalone (a sheet from the chat menu) gets its own NavigationView;
+    /// embedded in Settings it is pushed by the hub's, and nesting a second one
+    /// would stack two navigation bars.
+    @ViewBuilder
+    private func hostingNavigationIfNeeded<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if embedded {
+            content()
+        } else {
+            NavigationView { content() }
+        }
+    }
+    #endif
+
     var body: some View {
         #if os(macOS)
         VStack(spacing: 0) {
             // Custom title bar for macOS
             HStack {
-                Text("Model Management")
+                Text(embedded ? "Local Models" : "Model Management")
                     .font(.title2)
                     .fontWeight(.semibold)
 
@@ -179,11 +197,13 @@ struct ModelManagementView: View {
                 .buttonStyle(.bordered)
                 .help("Re-scan the on-disk model directories")
 
-                Button("Done") {
-                    dismiss()
+                if !embedded {
+                    Button("Done") {
+                        dismiss()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
                 }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
             }
             .padding()
             .background(Color(NSColor.windowBackgroundColor))
@@ -211,7 +231,10 @@ struct ModelManagementView: View {
                 .padding()
             }
         }
-        .frame(minWidth: 600, idealWidth: 700, maxWidth: 800, minHeight: 500, idealHeight: 600)
+        .frame(
+            minWidth: embedded ? nil : 600, idealWidth: embedded ? nil : 700, maxWidth: embedded ? .infinity : 800,
+            minHeight: embedded ? nil : 500, idealHeight: embedded ? nil : 600
+        )
         .onAppear {
             loadDownloadedModels()
             loadHuggingFaceTokenState()
@@ -254,7 +277,7 @@ struct ModelManagementView: View {
             }
         }
         #else
-        NavigationView {
+        hostingNavigationIfNeeded {
             List {
                 Section("Downloaded Models") {
                     if downloadedModels.isEmpty {
@@ -579,17 +602,32 @@ struct ModelManagementView: View {
 
                 // Download progress is shown inline with the download buttons
             }
-            .navigationTitle("Model Management")
-            .navigationBarItems(
-                leading: Button {
-                    loadDownloadedModels()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                },
-                trailing: Button("Done") {
-                    dismiss()
+            .navigationTitle(embedded ? "Local Models" : "Model Management")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    // Inside Settings the leading slot is the back button.
+                    if !embedded {
+                        Button {
+                            loadDownloadedModels()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
                 }
-            )
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if embedded {
+                        Button {
+                            loadDownloadedModels()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    } else {
+                        Button("Done") {
+                            dismiss()
+                        }
+                    }
+                }
+            }
             .onAppear {
                 loadDownloadedModels()
                 loadHuggingFaceTokenState()

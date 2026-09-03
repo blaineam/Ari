@@ -2082,23 +2082,23 @@ if let contents = contents {
         // Update timestamp to track modification
         convo.lastModified = Date()
 
-        // Update private conversation
-        if convo.isPrivate {
-            if let index = self.privateConversations.firstIndex(where: { $0.id == convo.id }) {
-                self.privateConversations[index] = convo
-                privateConversationsNeedSave = true
-                if let currentId = current?.id, currentId == convo.id {
-                    current = convo
-                }
-            }
+        // Find the stored copy by id, whichever list it lives in. Routing on
+        // `isPrivate` alone silently dropped the write when the flag and the
+        // list disagreed (a conversation moved between them, or a stale
+        // snapshot), and a dropped write is how a cleared draft came back:
+        // `current` kept the old draft and every later change re-fed it into
+        // the input box.
+        if let index = self.privateConversations.firstIndex(where: { $0.id == convo.id }) {
+            self.privateConversations[index] = convo
+            privateConversationsNeedSave = true
+        } else if let index = self.conversations.firstIndex(where: { $0.id == convo.id }) {
+            self.conversations[index] = convo
         } else {
-            // Update regular conversation
-            if let index = self.conversations.firstIndex(where: { $0.id == convo.id}) {
-                self.conversations[index] = convo
-                if let currentId = current?.id, currentId == convo.id {
-                    current = convo
-                }
-            }
+            print("\u{26A0}\u{FE0F} update: conversation \(convo.id) is in neither list (isPrivate=\(convo.isPrivate)) — updating `current` only")
+        }
+        // `current` mirrors the store regardless of which list held the copy.
+        if let currentId = current?.id, currentId == convo.id {
+            current = convo
         }
         dirtyConversationIDs.insert(convo.id)
         save()

@@ -714,7 +714,7 @@ class Bot: LLM {
 
                 case .openAICompatible:
                     guard CustomEndpointSettings.isConfigured else {
-                        await selectedModelClient.setOutput(to: "Add your OpenAI-compatible server URL in API Settings (for example http://192.168.1.42:1234/v1 for LM Studio).")
+                        await selectedModelClient.setOutput(to: "Add your OpenAI-compatible server URL in Settings → Self-Hosted & Network (for example http://192.168.1.42:1234/v1 for LM Studio).")
                         working = false
                         return
                     }
@@ -737,13 +737,13 @@ class Bot: LLM {
 
                 case .bedrock:
                     guard BedrockAuth.hasCredentials else {
-                        await selectedModelClient.setOutput(to: "Please configure your AWS Bedrock credentials in API Settings")
+                        await selectedModelClient.setOutput(to: "Please configure your AWS Bedrock credentials in Settings → Cloud Providers")
                         working = false
                         return
                     }
                     let region = selectedBedrockRegion
                     if FortressMode.shared.isEnabled && !FortressMode.shared.isRegionAllowed(region) {
-                        await selectedModelClient.setOutput(to: "**Fortress Mode (GovCloud-only) is active.**\n\nThe selected region \(region.displayName) is not a GovCloud region. Please select a GovCloud region in API Settings.")
+                        await selectedModelClient.setOutput(to: "**Fortress Mode (GovCloud-only) is active.**\n\nThe selected region \(region.displayName) is not a GovCloud region. Please select a GovCloud region in Settings → Cloud Providers.")
                         working = false
                         return
                     }
@@ -1031,7 +1031,7 @@ class Bot: LLM {
 
                 case .openAICompatible:
                     guard CustomEndpointSettings.isConfigured else {
-                        await selectedModelClient.setOutput(to: "Add your OpenAI-compatible server URL in API Settings (for example http://192.168.1.42:1234/v1 for LM Studio).")
+                        await selectedModelClient.setOutput(to: "Add your OpenAI-compatible server URL in Settings → Self-Hosted & Network (for example http://192.168.1.42:1234/v1 for LM Studio).")
                         working = false
                         return
                     }
@@ -1055,7 +1055,7 @@ class Bot: LLM {
 
                 case .bedrock:
                     guard BedrockAuth.hasCredentials else {
-                        await selectedModelClient.setOutput(to: "Please configure your AWS Bedrock credentials in API Settings")
+                        await selectedModelClient.setOutput(to: "Please configure your AWS Bedrock credentials in Settings → Cloud Providers")
                         working = false
                         return
                     }
@@ -1347,7 +1347,7 @@ class Bot: LLM {
 
                 case .openAICompatible:
                     guard CustomEndpointSettings.isConfigured else {
-                        await selectedModelClient.setOutput(to: "Add your OpenAI-compatible server URL in API Settings (for example http://192.168.1.42:1234/v1 for LM Studio).")
+                        await selectedModelClient.setOutput(to: "Add your OpenAI-compatible server URL in Settings → Self-Hosted & Network (for example http://192.168.1.42:1234/v1 for LM Studio).")
                         working = false
                         return
                     }
@@ -1371,7 +1371,7 @@ class Bot: LLM {
 
                 case .bedrock:
                     guard BedrockAuth.hasCredentials else {
-                        await selectedModelClient.setOutput(to: "Please configure your AWS Bedrock credentials in API Settings")
+                        await selectedModelClient.setOutput(to: "Please configure your AWS Bedrock credentials in Settings → Cloud Providers")
                         working = false
                         return
                     }

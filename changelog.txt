@@ -67,7 +67,7 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
   use — no warning on OS 27, where the model really does see the image.
   Nothing leaves the device on either path.
 * REMOTE DISPATCH: priority modes (first on TestFlight as 5.12.1). A new
-  "Dispatch Priority" setting (API settings › Direct Device Link) decides when
+  "Dispatch Priority" setting (Settings › Devices & Dispatch) decides when
   this device runs prompts dispatched from your other devices:
   - Immediately: the previous behaviour — dispatched prompts run on arrival.
   - When I'm not prompting (default): dispatched work holds while your own
@@ -82,6 +82,35 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
   languages (German, French, Spanish, Italian, Japanese, Korean, Brazilian
   Portuguese, Simplified Chinese). The 5.12.1 TestFlight build showed these
   in English in every language.
+* QUEUES: conversations take turns again. The new dispatch priority gate
+  counted every in-flight run as "the local user is prompting" — including a
+  template or repeat batch running unattended in another conversation — so one
+  batch held every other conversation's queue for its entire run. Only a prompt
+  you just submitted yourself now holds dispatched work; batches share the
+  machine through the per-prompt rotation, one run each, round-robin.
+* QUEUES: a streamed template (one too large to expand up front) now declares
+  itself as pending work, so a conversation that has just finished a run yields
+  to it instead of taking the slot straight back. Previously such a batch only
+  ran when it won a race it could not win.
+* DRAFTS: a draft no longer sticks to a conversation after you send it. The
+  input box was being reset to the stored draft on every change to the current
+  conversation — every streamed token — so a cleared draft kept reappearing and
+  the field could not be used fresh; and clearing the draft of a private
+  conversation was silently dropped by the store. Both fixed; backspacing a
+  prompt away now clears the saved draft too.
+* SETTINGS: "API Settings" is now "Settings", organised as a hub of pages —
+  Cloud Providers, Self-Hosted & Network, Local Models, Privacy & Security, and
+  Devices & Dispatch — instead of one long scroll of API keys, model knobs,
+  warnings and links. Manage Local Models lives inside Settings as the Local
+  Models page (the menu item remains as a shortcut); Support & Feedback is no
+  longer duplicated in Settings, since it is a top-level menu item. On the Mac
+  the hub is a sidebar.
+* LOCALIZATION: the home screen is finally translated end to end. The suggested
+  prompt chips, the "How can I help?" greeting and the "New Chat" title were
+  plain English strings in every language — which is why every localized
+  screenshot had English scattered through it. All eight languages now render
+  them natively, and the inline queue notices ("another conversation is using a
+  local model", "template stopped") are translated as well.
 * MACOS: Apple silicon only. macOS 27 runs on Apple silicon alone and Ari
   already requires macOS 26, so the Intel slice was dead weight — dropped.
 * REQUIRES: the native image path needs iOS 27 or macOS 27 and a build made

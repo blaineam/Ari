@@ -56,6 +56,11 @@ final class LocalRunScheduler: ObservableObject {
         var averageDuration: TimeInterval?
         /// How many runs each conversation still intends to submit.
         var remaining: [UUID: Int] = [:]
+        /// Conversations with work pending whose total isn't knowable up front
+        /// — a lazy template streams its permutations. They can't contribute a
+        /// count to the ETA, but they absolutely count as "someone else wants a
+        /// turn", which is what the yield below is asking.
+        var unbounded: Set<UUID> = []
     }
 
     /// Bumped whenever the rotation changes so SwiftUI re-reads positions.
@@ -124,7 +129,7 @@ final class LocalRunScheduler: ObservableObject {
         // conversation never stalls.
         let othersHavePendingWork = state.remaining.contains { conversation, count in
             conversation != conversationID && count > 0
-        }
+        } || state.unbounded.contains { $0 != conversationID }
         let shouldYieldTurn = state.holder == nil
             && state.waiters.isEmpty
             && state.lastServed == conversationID
@@ -214,6 +219,29 @@ final class LocalRunScheduler: ObservableObject {
         revision &+= 1
     }
 
+    /// Declares that a conversation has more runs coming but can't say how many
+    /// — a lazy template, which discovers its permutations as it streams them.
+    ///
+    /// Without this such a batch was invisible to the yield check: a
+    /// conversation that had just run saw `remaining` empty for everyone else,
+    /// concluded nobody was waiting, and took the slot straight back. The lazy
+    /// batch then only ever got a turn by winning a race it had no way to win,
+    /// so it looked like the rotation had stopped working entirely.
+    func declarePending(provider: ModelProvider, conversationID: UUID, active: Bool) {
+        guard Self.isSerialized(provider) else { return }
+        var state = states[provider] ?? ProviderState()
+        if active {
+            state.unbounded.insert(conversationID)
+            if !state.rotation.contains(conversationID) {
+                state.rotation.append(conversationID)
+            }
+        } else {
+            state.unbounded.remove(conversationID)
+        }
+        states[provider] = state
+        revision &+= 1
+    }
+
     /// Drops a conversation from every rotation — call when it's cancelled or
     /// deleted so it stops counting toward everyone else's ETA.
     func forget(conversationID: UUID) {
@@ -221,6 +249,7 @@ final class LocalRunScheduler: ObservableObject {
             guard var state = states[provider] else { continue }
             state.rotation.removeAll { $0 == conversationID }
             state.remaining.removeValue(forKey: conversationID)
+            state.unbounded.remove(conversationID)
             if state.lastServed == conversationID { state.lastServed = nil }
             states[provider] = state
         }
@@ -289,7 +318,9 @@ final class LocalRunScheduler: ObservableObject {
         // parked right now — the dispatch queue submits its next item a moment
         // after the previous one finishes, and dropping it from the cycle in
         // that gap is what let local batches monopolise the backend.
-        state.rotation.removeAll { !waiting.contains($0) && (state.remaining[$0] ?? 0) == 0 }
+        state.rotation.removeAll {
+            !waiting.contains($0) && (state.remaining[$0] ?? 0) == 0 && !state.unbounded.contains($0)
+        }
 
         guard !state.waiters.isEmpty else {
             states[provider] = state
@@ -371,7 +402,10 @@ final class LocalRunScheduler: ObservableObject {
 
         var runsAhead = mine - 1
         for other in order where other != conversationID {
-            guard let theirs = state.remaining[other], theirs > 0 else { continue }
+            // An unbounded batch always has another permutation ready, so it
+            // fills every gap it is offered.
+            let theirs = state.remaining[other] ?? (state.unbounded.contains(other) ? Int.max : 0)
+            guard theirs > 0 else { continue }
             // A conversation earlier in the cycle than us gets one extra turn
             // before our final run.
             var slots = mine - 1

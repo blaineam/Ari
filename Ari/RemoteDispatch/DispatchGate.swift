@@ -74,10 +74,19 @@ final class DispatchGate: ObservableObject {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: Self.modeDefaultsKey) }
     }
 
-    /// Conversations with a generation in flight, mirrored from ChatView by a
-    /// single `.onChange` (the view owns that state). The dispatch runner's
-    /// own conversation is excluded when judging "is the LOCAL user busy" —
-    /// dispatched work must never gate itself.
+    /// Conversations with an INTERACTIVE generation in flight — a prompt the
+    /// person at this device just submitted. Mirrored from ChatView by a single
+    /// `.onChange` (the view owns that state).
+    ///
+    /// Deliberately NOT every in-flight run. Template and repeat permutations
+    /// are unattended batch work: they run back to back with a half-second gap,
+    /// so mirroring the whole loading set meant one local batch held this gate
+    /// for its entire run and every other conversation's queue waited behind it
+    /// indefinitely. Batches share the machine through `LocalRunScheduler`'s
+    /// rotation instead, which is the thing that actually knows how to be fair.
+    ///
+    /// The dispatch runner's own conversation is excluded below as well, so
+    /// dispatched work can never gate itself.
     var loadingConversations: Set<UUID> = [] {
         didSet {
             guard mode != .always, localUserBusy else { return }
@@ -92,7 +101,8 @@ final class DispatchGate: ObservableObject {
         mode = raw.flatMap(DispatchPriorityMode.init(rawValue:)) ?? .userIdle
     }
 
-    /// Is somebody actively running THEIR OWN prompt on this device right now?
+    /// Is somebody actively running THEIR OWN, just-submitted prompt on this
+    /// device right now? Batch runs don't count — see `loadingConversations`.
     var localUserBusy: Bool {
         var active = loadingConversations
         let processor = DispatchQueueProcessor.shared
