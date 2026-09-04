@@ -549,6 +549,11 @@ enum AriScreenshotMode {
 enum AriDemoData {
     static func conversation(for scene: String) -> Conversation {
         var convo = Conversation()
+        // The rig runs the REAL app in the owner's container, so anything read
+        // from the store — including the last-used provider and model — is
+        // the owner's. Demo conversations always claim Apple Intelligence.
+        convo.selectedProvider = .appleIntelligence
+        convo.selectedModel = "Apple Intelligence"
         switch scene {
         case "image":
             convo.title = String(localized: "Image Generation")

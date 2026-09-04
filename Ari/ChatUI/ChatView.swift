@@ -7552,9 +7552,13 @@ struct ChatView: View {
                                 (selectedConversation?.messages.count == 1 && 
                                  selectedConversation?.messages.first?.content == defaultMessage.content)
         
+        // Screenshot mode: the chips follow the pinned Apple Intelligence pill,
+        // not the owner's real provider (Draw Things would swap in image prompts).
+        let chipsUseCloud = AriScreenshotMode.isActive || useSelectedModel
+        let chipsProvider: ModelProvider? = AriScreenshotMode.isActive ? .appleIntelligence : (useSelectedModel ? selectedCloudProvider : nil)
         let prompts = getAvailablePrompts(
-            useCloudModel: useSelectedModel,
-            cloudProvider: useSelectedModel ? selectedCloudProvider : nil,
+            useCloudModel: chipsUseCloud,
+            cloudProvider: chipsProvider,
             hasVisionSupport: hasVision,
             isNewConversation: isNewConversation
         )
@@ -7705,6 +7709,9 @@ struct ChatView: View {
     }
     
     private func getCurrentModelInfo() -> (provider: ModelProvider, model: String) {
+        // Screenshot mode never shows the owner's real provider/model — the Mac
+        // rig runs the real app in the real container. Always Apple Intelligence.
+        if AriScreenshotMode.isActive { return (.appleIntelligence, "Apple Intelligence") }
         if useSelectedModel {
             switch selectedCloudProvider {
             case .openai:
@@ -14450,6 +14457,9 @@ struct ChatView: View {
     }
     
     private func getCurrentModelName() -> String {
+        // Screenshot mode never shows the owner's real provider/model — the Mac
+        // rig runs the real app in the real container. Always Apple Intelligence.
+        if AriScreenshotMode.isActive { return "Apple Intelligence" }
         guard let currentConv = chatModel.current else {
             // Fallback to global settings if no conversation
             return useSelectedModel ? String(localized: "Cloud") : String(localized: "Local")
@@ -14569,6 +14579,9 @@ struct ChatView: View {
     }
     
     private func getCurrentModelIcon() -> String {
+        // Screenshot mode never shows the owner's real provider/model — the Mac
+        // rig runs the real app in the real container. Always Apple Intelligence.
+        if AriScreenshotMode.isActive { return "apple.intelligence" }
         guard let currentConv = chatModel.current else {
             return useSelectedModel ? "cloud" : "desktopcomputer"
         }
@@ -14613,6 +14626,9 @@ struct ChatView: View {
     }
 
     private func getCurrentModelColor() -> Color {
+        // Screenshot mode never shows the owner's real provider/model — the Mac
+        // rig runs the real app in the real container. Always Apple Intelligence.
+        if AriScreenshotMode.isActive { return .indigo }
         guard let currentConv = chatModel.current else {
             return useSelectedModel ? .green : .gray
         }
