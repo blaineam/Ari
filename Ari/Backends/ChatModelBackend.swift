@@ -71,7 +71,7 @@ enum ChatBackendImageSupport: Equatable, Sendable {
         case .native:
             return nil
         case .visionAssisted:
-            return "This on-device model can't see images directly. Attached images are analyzed on this device with Apple's Vision framework — text, tables, lists, barcodes and subject matter are extracted — and that description is sent to the model. Nothing leaves your device. For full image understanding, choose a cloud vision model."
+            return String(localized: "This on-device model can't see images directly. Attached images are analyzed on this device with Apple's Vision framework — text, tables, lists, barcodes and subject matter are extracted — and that description is sent to the model. Nothing leaves your device. For full image understanding, choose a cloud vision model.")
         }
     }
 }
@@ -95,13 +95,13 @@ enum ChatBackendUnavailableReason: Equatable, Sendable {
     var userMessage: String {
         switch self {
         case .deviceNotEligible:
-            return "Apple Intelligence is not supported on this device."
+            return String(localized: "Apple Intelligence is not supported on this device.")
         case .appleIntelligenceNotEnabled:
-            return "Apple Intelligence is turned off. Enable it in Settings → Apple Intelligence & Siri to use the system on-device model."
+            return String(localized: "Apple Intelligence is turned off. Enable it in Settings → Apple Intelligence & Siri to use the system on-device model.")
         case .modelNotReady:
-            return "The Apple Intelligence model is still downloading or preparing. Try again in a little while."
+            return String(localized: "The Apple Intelligence model is still downloading or preparing. Try again in a little while.")
         case .modelNotDownloaded:
-            return "No local model is available. Go to Settings → Model Management to download one."
+            return String(localized: "No local model is available. Go to Settings → Local Models to download one.")
         case .other(let detail):
             return detail
         }
@@ -117,7 +117,7 @@ enum ChatBackendAvailability: Equatable, Sendable {
     /// User-facing status line ("Ready", or the unavailability explanation).
     var statusDescription: String {
         switch self {
-        case .available: return "Ready"
+        case .available: return String(localized: "Ready")
         case .unavailable(let reason): return reason.userMessage
         }
     }

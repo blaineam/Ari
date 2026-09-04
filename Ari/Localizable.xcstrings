@@ -2,108 +2,10 @@
   "sourceLanguage": "en",
   "strings": {
     "": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ""
-          }
-        }
-      }
+      "shouldTranslate": false
     },
     " ": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " "
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " "
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " "
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " "
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " "
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " "
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " "
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": " "
-          }
-        }
-      }
+      "shouldTranslate": false
     },
     "  %@ %@ %@": {
       "localizations": {
@@ -71680,6 +71582,318 @@
           "stringUnit": {
             "state": "translated",
             "value": "OpenAI: 自动 (%@)"
+          }
+        }
+      }
+    },
+    "This on-device model can't see images directly. Attached images are analyzed on this device with Apple's Vision framework — text, tables, lists, barcodes and subject matter are extracted — and that description is sent to the model. Nothing leaves your device. For full image understanding, choose a cloud vision model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses geräteinterne Modell kann Bilder nicht direkt sehen. Angehängte Bilder werden auf diesem Gerät mit Apples Vision-Framework analysiert — Text, Tabellen, Listen, Barcodes und Bildinhalt werden extrahiert — und diese Beschreibung geht an das Modell. Nichts verlässt dein Gerät. Für echtes Bildverständnis wähle ein Cloud-Vision-Modell."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce modèle sur l'appareil ne peut pas voir les images directement. Les images jointes sont analysées sur cet appareil avec le framework Vision d'Apple — texte, tableaux, listes, codes-barres et sujet sont extraits — et cette description est envoyée au modèle. Rien ne quitte votre appareil. Pour une compréhension complète des images, choisissez un modèle de vision cloud."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo en el dispositivo no puede ver las imágenes directamente. Las imágenes adjuntas se analizan en este dispositivo con el framework Vision de Apple (se extraen texto, tablas, listas, códigos de barras y el tema) y esa descripción se envía al modelo. Nada sale de tu dispositivo. Para una comprensión completa de la imagen, elige un modelo de visión en la nube."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo modello sul dispositivo non può vedere le immagini direttamente. Le immagini allegate vengono analizzate su questo dispositivo con il framework Vision di Apple — testo, tabelle, elenchi, codici a barre e soggetto vengono estratti — e quella descrizione viene inviata al modello. Nulla lascia il tuo dispositivo. Per una comprensione completa delle immagini, scegli un modello di visione cloud."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo no dispositivo não consegue ver imagens diretamente. As imagens anexadas são analisadas neste dispositivo com o framework Vision da Apple — texto, tabelas, listas, códigos de barras e o assunto são extraídos — e essa descrição é enviada ao modelo. Nada sai do seu dispositivo. Para uma compreensão completa da imagem, escolha um modelo de visão na nuvem."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末上のモデルは画像を直接見ることができません。添付した画像はこの端末上で Apple の Vision フレームワークにより解析され — テキスト、表、リスト、バーコード、被写体が抽出され — その説明がモデルに送られます。端末の外には何も出ません。画像を完全に理解させたい場合は、クラウドのビジョンモデルを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기 내 모델은 이미지를 직접 볼 수 없습니다. 첨부한 이미지는 이 기기에서 Apple의 Vision 프레임워크로 분석되어 — 텍스트, 표, 목록, 바코드, 피사체가 추출되고 — 그 설명이 모델로 전달됩니다. 기기 밖으로는 아무것도 나가지 않습니다. 이미지를 온전히 이해시키려면 클라우드 비전 모델을 선택하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个设备端模型无法直接看到图片。附加的图片会在本设备上用 Apple 的 Vision 框架分析——提取文字、表格、列表、条形码和主体内容——然后把这段描述发送给模型。任何内容都不会离开你的设备。若需要完整的图像理解，请选择云端视觉模型。"
+          }
+        }
+      }
+    },
+    "Apple Intelligence is not supported on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence wird auf diesem Gerät nicht unterstützt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence n'est pas pris en charge sur cet appareil."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence no es compatible con este dispositivo."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence non è supportato su questo dispositivo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Apple Intelligence não é compatível com este dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この端末では Apple Intelligence はサポートされていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에서는 Apple Intelligence를 지원하지 않습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备不支持 Apple Intelligence。"
+          }
+        }
+      }
+    },
+    "Apple Intelligence is turned off. Enable it in Settings → Apple Intelligence & Siri to use the system on-device model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence ist ausgeschaltet. Aktiviere es unter Einstellungen → Apple Intelligence & Siri, um das geräteinterne Systemmodell zu nutzen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence est désactivé. Activez-le dans Réglages → Apple Intelligence et Siri pour utiliser le modèle système sur l'appareil."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence está desactivado. Actívalo en Ajustes → Apple Intelligence y Siri para usar el modelo del sistema en el dispositivo."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence è disattivato. Attivalo in Impostazioni → Apple Intelligence e Siri per usare il modello di sistema sul dispositivo."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Apple Intelligence está desativado. Ative-o em Ajustes → Apple Intelligence e Siri para usar o modelo do sistema no dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence がオフになっています。「設定」→「Apple Intelligence と Siri」でオンにすると、システムの端末上モデルを使えます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence가 꺼져 있습니다. 설정 → Apple Intelligence 및 Siri에서 켜면 시스템 기기 내 모델을 사용할 수 있습니다."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence 已关闭。请在「设置」→「Apple Intelligence 与 Siri」中开启，以使用系统的设备端模型。"
+          }
+        }
+      }
+    },
+    "The Apple Intelligence model is still downloading or preparing. Try again in a little while.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Apple-Intelligence-Modell wird noch geladen oder vorbereitet. Versuch es in Kürze noch einmal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le modèle Apple Intelligence est encore en cours de téléchargement ou de préparation. Réessayez dans un instant."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modelo de Apple Intelligence todavía se está descargando o preparando. Inténtalo de nuevo en un momento."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il modello di Apple Intelligence è ancora in download o in preparazione. Riprova tra poco."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modelo do Apple Intelligence ainda está sendo baixado ou preparado. Tente novamente daqui a pouco."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence のモデルはまだダウンロードまたは準備中です。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence 모델을 아직 다운로드하거나 준비하는 중입니다. 잠시 후 다시 시도하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Intelligence 模型仍在下载或准备中。请稍后再试。"
+          }
+        }
+      }
+    },
+    "No local model is available. Go to Settings → Local Models to download one.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein lokales Modell verfügbar. Lade unter Einstellungen → Lokale Modelle eines herunter."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun modèle local n'est disponible. Allez dans Réglages → Modèles locaux pour en télécharger un."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay ningún modelo local disponible. Ve a Ajustes → Modelos locales para descargar uno."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nessun modello locale disponibile. Vai in Impostazioni → Modelli locali per scaricarne uno."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum modelo local disponível. Vá em Ajustes → Modelos locais para baixar um."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルモデルがありません。「設定」→「ローカルモデル」からダウンロードしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용할 수 있는 로컬 모델이 없습니다. 설정 → 로컬 모델에서 하나를 다운로드하세요."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可用的本地模型。请前往「设置」→「本地模型」下载一个。"
+          }
+        }
+      }
+    },
+    "Ready": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prêt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "準備完了"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "준비됨"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "就绪"
           }
         }
       }
