@@ -45,10 +45,10 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// True while the iOS browser sheet is on screen and hosting the web view.
     ///
     /// `SandboxedBrowserView` vends the single shared `webView`, so exactly one
-    /// SwiftUI host may claim it at a time. The embedded host in the
-    /// code-session list checks this and yields while the sheet is up; when the
-    /// sheet closes it takes the view back, which keeps `takeSnapshot` — and so
-    /// the agentic `browser_screenshot` tool — working with no sheet open.
+    /// SwiftUI host may claim it at a time. Nothing reads this to decide
+    /// whether to render any more — `ensureHosted()` keeps the view in a window
+    /// regardless — but the sheet still records its state so the offscreen host
+    /// is only re-attached once the sheet has actually let go.
     @Published var isPresentedInSheet = false
 
     /// Current zoom factor (1.0 = native). 0.25–5.0 clamp range.
@@ -430,14 +430,85 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
         webView.loadHTMLString(html, baseURL: nil)
     }
 
+    // MARK: - Offscreen host
+
+    #if os(iOS)
+    /// A window that keeps the web view rendering when no SwiftUI view hosts it.
+    ///
+    /// The browser used to be permanently embedded in code-session settings for
+    /// exactly this reason. Now that it lives in a sheet the user opens and
+    /// closes, that guarantee has to come from somewhere else: an unhosted
+    /// WKWebView does not render, and `takeSnapshot(afterScreenUpdates: true)`
+    /// on one can never call back. The window sits one level BELOW the app's
+    /// own, is not hidden (a hidden window does not render) and takes no touches,
+    /// so it is invisible but composited — which is what the snapshot needs.
+    private var offscreenWindow: UIWindow?
+
+    /// Put the web view back in a window if nothing else is showing it.
+    func ensureHosted() {
+        guard !isPresentedInSheet, webView.superview == nil else { return }
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState != .background })
+        else { return }
+
+        let window = offscreenWindow ?? {
+            let w = UIWindow(windowScene: scene)
+            // Big enough that a screenshot is worth taking; the sheet resizes
+            // the view itself when it takes over.
+            w.frame = CGRect(x: 0, y: 0, width: 1024, height: 768)
+            w.windowLevel = .normal - 1
+            w.isUserInteractionEnabled = false
+            w.isHidden = false
+            offscreenWindow = w
+            return w
+        }()
+
+        webView.frame = window.bounds
+        window.addSubview(webView)
+    }
+    #else
+    /// macOS keeps the browser in the always-present sidebar pane, so there is
+    /// nothing to re-host.
+    func ensureHosted() {}
+    #endif
+
     // MARK: - Agentic capabilities used by browser_* tool calls
 
     /// Take a PNG screenshot of the entire visible WebView bounds.
     /// Returns base64-encoded PNG data, or nil on failure.
+    ///
+    /// `afterScreenUpdates = true` needs the web view to be in a window and
+    /// rendering; with no host it can simply never call back, which used to
+    /// hang the agentic loop on `browser_screenshot`. Two guards: the view is
+    /// always in one (`ensureHosted`), and a snapshot that has not answered in
+    /// a few seconds is retried without waiting for screen updates — a stale
+    /// frame beats a wedged tool call.
     func screenshotPNGBase64() async -> String? {
+        ensureHosted()
+        if let shot = await snapshot(afterScreenUpdates: true, timeout: 4) { return shot }
+        return await snapshot(afterScreenUpdates: false, timeout: 4)
+    }
+
+    private func snapshot(afterScreenUpdates: Bool, timeout: TimeInterval) async -> String? {
+        await withTaskGroup(of: String?.self) { group in
+            group.addTask { @MainActor in
+                await self.rawSnapshot(afterScreenUpdates: afterScreenUpdates)
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private func rawSnapshot(afterScreenUpdates: Bool) async -> String? {
         await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
             let config = WKSnapshotConfiguration()
-            config.afterScreenUpdates = true
+            config.afterScreenUpdates = afterScreenUpdates
             webView.takeSnapshot(with: config) { image, _ in
                 guard let image = image else { continuation.resume(returning: nil); return }
                 #if os(macOS)

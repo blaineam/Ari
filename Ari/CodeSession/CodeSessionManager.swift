@@ -45,7 +45,15 @@ class CodeSessionManager: ObservableObject {
     // MARK: - Published State
 
     /// Whether the code session is active for the CURRENT conversation
-    @Published var isActive = false
+    @Published var isActive = false {
+        didSet {
+            guard isActive, !oldValue else { return }
+            // A session is what makes the browser_* tools reachable, and
+            // browser_screenshot needs the web view to be in a window. Give it
+            // one now rather than hoping the user opens the browser sheet first.
+            SandboxedBrowserManager.shared.ensureHosted()
+        }
+    }
 
     /// All workspace URLs for the CURRENT conversation (supports multiple)
     @Published var workspaceURLs: [URL] = []

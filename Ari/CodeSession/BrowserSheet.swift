@@ -70,7 +70,12 @@ struct BrowserSheet: View {
             manager.isPresentedInSheet = true
             if address.isEmpty { address = Self.displayURL(manager.currentURL) }
         }
-        .onDisappear { manager.isPresentedInSheet = false }
+        .onDisappear {
+            manager.isPresentedInSheet = false
+            // Hand the web view back to the offscreen window so it keeps
+            // rendering — browser_screenshot depends on it having a home.
+            manager.ensureHosted()
+        }
         .onChange(of: manager.currentURL) { _, now in
             // Follow the page unless the user is mid-edit in the field.
             if !addressFocused { address = Self.displayURL(now) }

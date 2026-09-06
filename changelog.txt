@@ -108,10 +108,16 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
   slow iCloud can no longer pile up threads.
 * iOS: the sandboxed browser is a proper browser now. It was a fixed square
   inside code-session settings with a single "loopback URL" field; it is now a
-  sheet you open from the menu — address bar with back, forward and reload, the
-  Open Web switch, zoom, the loopback server controls, and a page that fills the
-  screen. Drag it to half height to keep an eye on the chat, or all the way up
-  to read. The Mac's browser pane is unchanged.
+  sheet — address bar with back, forward and reload, the Open Web switch, zoom,
+  the loopback server controls, and a page that fills the screen. Drag it to
+  half height to keep an eye on the chat, or all the way up to read. It opens
+  from the menu, directly under Code Session and only while a session is active
+  on this conversation, because that is the only thing it serves. The square is
+  gone from code-session settings entirely; the web view keeps rendering in an
+  offscreen window when the sheet is closed, which is what the agent's
+  browser_screenshot depends on — and a snapshot that does not answer within a
+  few seconds now falls back instead of hanging the loop. The Mac's browser
+  pane is unchanged.
 * iOS: the tool-call log is a sheet of its own. The Mac has always let you
   open each tool call and read exactly what ran and what came back; iPhone and
   iPad had a stub — one truncated line per call with the whole output dumped

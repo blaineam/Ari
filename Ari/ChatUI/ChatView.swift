@@ -2571,14 +2571,6 @@ struct ChatView: View {
             // "Manage Local Models" is not here any more: it is the Local
             // Models page inside Settings. The sheet itself stays — the MLX
             // download pill and the screenshot scene still present it directly.
-            #if os(iOS)
-            // The browser is a first-class thing you open, not a square buried
-            // in code-session settings. macOS has it in the sidebar already.
-            Button(action: { showingBrowserSheet = true }) {
-                Label("Browser", systemImage: "safari")
-            }
-            #endif
-
             Button(action: { showingAPISettings = true }) {
                 Label("Settings", systemImage: "gearshape")
             }
@@ -3028,6 +3020,19 @@ struct ChatView: View {
                     systemImage: "chevron.left.forwardslash.chevron.right"
                 )
             }
+
+            #if os(iOS)
+            // Sits under Code Session because that is the only thing it serves:
+            // the sandboxed browser exists for the agentic browser_* tools and
+            // for looking at whatever the workspace server is serving. macOS
+            // has it in the code-session sidebar already.
+            if codeSessionManager.isActive,
+               codeSessionManager.activeConversationID == chatModel.current?.id {
+                Button(action: { showingBrowserSheet = true }) {
+                    Label("Browser", systemImage: "safari")
+                }
+            }
+            #endif
 
             // Independent show/hide toggles for the sidebar panels (macOS layout).
             // Only surfaced while a code session is active for THIS conversation.

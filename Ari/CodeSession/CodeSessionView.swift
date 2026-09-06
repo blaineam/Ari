@@ -2278,9 +2278,8 @@ struct CodeSessionView: View {
     // load workspace artifacts from.
     @ObservedObject private var localServer = LocalHTTPServer.shared
     @ObservedObject private var browserManager = SandboxedBrowserManager.shared
-    @State private var browserAddressBar: String = ""
-    @State private var serverPortText: String = "0"
     @State private var showingBrowserSheet = false
+    @State private var serverPortText: String = "0"
     @State private var showingToolLogSheet = false
 
     var body: some View {
@@ -2517,52 +2516,12 @@ struct CodeSessionView: View {
                 // fires its completion handler and the agentic loop hangs
                 // on browser_screenshot. The server provides workspace
                 // artifacts so browser_open has something to load.
-                Section("Sandboxed Browser") {
-                    Button {
-                        showingBrowserSheet = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "safari")
-                                .foregroundColor(.accentColor)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Open Browser")
-                                Text(browserManager.currentURL.isEmpty
-                                     ? "Address bar, history, Open Web and zoom"
-                                     : browserManager.currentURL)
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-
-                    // The web view still needs a host while the sheet is closed,
-                    // or `takeSnapshot` never completes and browser_screenshot
-                    // hangs the agentic loop. It is small on purpose — the sheet
-                    // is where you actually look at a page — and it steps aside
-                    // entirely while the sheet owns the single shared WKWebView.
-                    if !browserManager.isPresentedInSheet {
-                        SandboxedBrowserView()
-                            .frame(height: 200)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
-                            )
-                            .onTapGesture { showingBrowserSheet = true }
-                    }
-
-                    if let blocked = browserManager.lastBlockedURL {
-                        Text("Blocked: \(blocked) — \(browserManager.rejectionReason(for: blocked))")
-                            .font(.caption2)
-                            .foregroundColor(.orange)
-                    }
-                }
+                // The browser is no longer here. It is a top-level menu item
+                // that opens BrowserSheet, so a settings list is the wrong
+                // place for it — and the web view no longer needs a permanent
+                // host in this list either: SandboxedBrowserManager.ensureHosted()
+                // keeps it in an offscreen window whenever the sheet is closed,
+                // which is what browser_screenshot actually depends on.
 
                 Section("Local HTTP Server") {
                     HStack {
@@ -2604,9 +2563,11 @@ struct CodeSessionView: View {
                     }
                     if localServer.isRunning {
                         Button {
-                            let url = "http://127.0.0.1:\(localServer.boundPort)"
-                            browserAddressBar = url
-                            _ = browserManager.load(url)
+                            // Load, then show it — the browser lives in its own
+                            // sheet now, so loading alone would put the page
+                            // somewhere the user cannot see.
+                            _ = browserManager.load("http://127.0.0.1:\(localServer.boundPort)")
+                            showingBrowserSheet = true
                         } label: {
                             Label("Open server in browser", systemImage: "arrow.up.right.square")
                                 .font(.caption)
@@ -2652,11 +2613,11 @@ struct CodeSessionView: View {
             .sheet(isPresented: $showingGitSettings) {
                 GitSettingsView()
             }
-            .sheet(isPresented: $showingBrowserSheet) {
-                BrowserSheet()
-            }
             .sheet(isPresented: $showingToolLogSheet) {
                 ToolCallLogSheet()
+            }
+            .sheet(isPresented: $showingBrowserSheet) {
+                BrowserSheet()
             }
             .onReceive(NotificationCenter.default.publisher(for: .ariRequestWorkspacePickerIOS)) { note in
                 if let id = note.userInfo?["conversationID"] as? UUID {
