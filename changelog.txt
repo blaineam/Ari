@@ -98,11 +98,28 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
   the field could not be used fresh; and clearing the draft of a private
   conversation was silently dropped by the store. Both fixed; backspacing a
   prompt away now clears the saved draft too.
+* CRASH: Ari could be killed while in the background. Four pollers read iCloud
+  every few seconds on an UNBOUNDED concurrent queue, so when the sync daemon
+  stalled each tick added another blocked thread — the crash report from build
+  652 shows 64 of them parked in a single file read, 31 seconds of wall-clock
+  time against half a second of actual work, and the system's scene-update
+  watchdog ending the app. The queue now admits four blocking reads at a time
+  and each poller skips its tick while the previous one is still waiting, so a
+  slow iCloud can no longer pile up threads.
+* iOS: the sandboxed browser is a proper browser now. It was a fixed square
+  inside code-session settings with a single "loopback URL" field; it is now a
+  sheet you open from the menu — address bar with back, forward and reload, the
+  Open Web switch, zoom, the loopback server controls, and a page that fills the
+  screen. Drag it to half height to keep an eye on the chat, or all the way up
+  to read. The Mac's browser pane is unchanged.
+* SETTINGS: "Manage Local Models" is gone from the menu — it lives in Settings
+  as the Local Models page, and having it in both places was just two doors to
+  one room.
 * SETTINGS: "API Settings" is now "Settings", organised as a hub of pages —
   Cloud Providers, Self-Hosted & Network, Local Models, Privacy & Security, and
   Devices & Dispatch — instead of one long scroll of API keys, model knobs,
   warnings and links. Manage Local Models lives inside Settings as the Local
-  Models page (the menu item remains as a shortcut); Support & Feedback is no
+  Models page; Support & Feedback is no
   longer duplicated in Settings, since it is a top-level menu item. On the Mac
   the hub is a sidebar.
 * LOCALIZATION: the home screen is finally translated end to end. The suggested

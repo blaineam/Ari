@@ -789,6 +789,11 @@ struct ChatView: View {
     // the API-key form: a user looking for "how do I contact the developer"
     // never thinks to scroll a thousand points of provider credentials.
     @State private var showingSupport = false
+    #if os(iOS)
+    /// The in-app browser sheet (iOS). macOS shows the browser in the
+    /// code-session sidebar instead.
+    @State private var showingBrowserSheet = false
+    #endif
     @State private var showingPrivacyWarning = false
     @State private var pendingCloudProvider: ModelProvider = .openai
     @State private var pendingCloudModel = ""
@@ -1267,6 +1272,9 @@ struct ChatView: View {
                     case "sidebar":          isDrawerOpen = true
                     case "model-management": showingModelDownload = true
                     case "api-settings":     showingAPISettings = true
+                    #if os(iOS)
+                    case "browser":          showingBrowserSheet = true
+                    #endif
                     case "gallery":          // QA: open the media gallery grid
                         showMediaGrid = true
                         showingMediaGallery = true
@@ -2074,6 +2082,13 @@ struct ChatView: View {
                 SupportSheetContent(app: .ari)
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: $showingBrowserSheet) {
+            PrivacyBlurWrapper {
+                BrowserSheet()
+            }
+        }
+        #endif
         .sheet(isPresented: $showRepeatPromptDialog) {
             PrivacyBlurWrapper {
                 RepeatPromptDialogView(
@@ -2553,9 +2568,16 @@ struct ChatView: View {
             
             Divider()
             
-            Button(action: { showingModelDownload = true }) {
-                Label("Manage Local Models", systemImage: "arrow.down.circle")
+            // "Manage Local Models" is not here any more: it is the Local
+            // Models page inside Settings. The sheet itself stays — the MLX
+            // download pill and the screenshot scene still present it directly.
+            #if os(iOS)
+            // The browser is a first-class thing you open, not a square buried
+            // in code-session settings. macOS has it in the sidebar already.
+            Button(action: { showingBrowserSheet = true }) {
+                Label("Browser", systemImage: "safari")
             }
+            #endif
 
             Button(action: { showingAPISettings = true }) {
                 Label("Settings", systemImage: "gearshape")

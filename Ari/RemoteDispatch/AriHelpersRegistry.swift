@@ -297,7 +297,18 @@ class AriHelpersRegistry: ObservableObject {
 
     // MARK: - Refresh
 
+
+    /// True while a poll is still in flight; the next tick skips.
+    private var refreshInFlight = false
+
     func refreshRegistry() async {
+        // Single-flight. A tick that is still waiting on a stalled FileProvider
+        // read must not let the next 3-second tick pile another blocking read
+        // on top of it — that pile-up is what reached 64 blocked threads and
+        // got the app killed by the scene-update watchdog (build 652).
+        guard !refreshInFlight else { return }
+        refreshInFlight = true
+        defer { refreshInFlight = false }
         // Off the main actor — see loadAllDevices.
         let allDevices = await CloudIO.run { [self] in
             loadAllDevices()

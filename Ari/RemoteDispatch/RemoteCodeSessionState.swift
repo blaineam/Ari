@@ -188,7 +188,18 @@ class RemoteCodeSessionMonitor: ObservableObject {
         return try? Data(contentsOf: fileURL)
     }
 
+
+    /// True while a poll is still in flight; the next tick skips.
+    private var pollInFlight = false
+
     func pollSyncFile() async {
+        // Single-flight. A tick that is still waiting on a stalled FileProvider
+        // read must not let the next 3-second tick pile another blocking read
+        // on top of it — that pile-up is what reached 64 blocked threads and
+        // got the app killed by the scene-update watchdog (build 652).
+        guard !pollInFlight else { return }
+        pollInFlight = true
+        defer { pollInFlight = false }
         guard let conversationID = monitoredConversationID else { return }
 
         let data = await CloudIO.run {

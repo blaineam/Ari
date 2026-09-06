@@ -2329,6 +2329,7 @@ struct CodeSessionView: View {
     @ObservedObject private var browserManager = SandboxedBrowserManager.shared
     @State private var browserAddressBar: String = ""
     @State private var serverPortText: String = "0"
+    @State private var showingBrowserSheet = false
 
     var body: some View {
         NavigationStack {
@@ -2559,31 +2560,47 @@ struct CodeSessionView: View {
                 // on browser_screenshot. The server provides workspace
                 // artifacts so browser_open has something to load.
                 Section("Sandboxed Browser") {
-                    SandboxedBrowserView()
-                        .frame(height: 320)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
-                        )
-                    HStack(spacing: 8) {
-                        TextField("loopback URL", text: $browserAddressBar)
-                            .textFieldStyle(.roundedBorder)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
-                            .font(.caption)
-                        Button("Go") {
-                            let trimmed = browserAddressBar.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !trimmed.isEmpty {
-                                _ = browserManager.load(trimmed)
+                    Button {
+                        showingBrowserSheet = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "safari")
+                                .foregroundColor(.accentColor)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Open Browser")
+                                Text(browserManager.currentURL.isEmpty
+                                     ? "Address bar, history, Open Web and zoom"
+                                     : browserManager.currentURL)
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
                             }
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(browserAddressBar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
+
+                    // The web view still needs a host while the sheet is closed,
+                    // or `takeSnapshot` never completes and browser_screenshot
+                    // hangs the agentic loop. It is small on purpose — the sheet
+                    // is where you actually look at a page — and it steps aside
+                    // entirely while the sheet owns the single shared WKWebView.
+                    if !browserManager.isPresentedInSheet {
+                        SandboxedBrowserView()
+                            .frame(height: 200)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
+                            )
+                            .onTapGesture { showingBrowserSheet = true }
+                    }
+
                     if let blocked = browserManager.lastBlockedURL {
-                        Text("Blocked: \(blocked) — only loopback URLs allowed.")
+                        Text("Blocked: \(blocked) — \(browserManager.rejectionReason(for: blocked))")
                             .font(.caption2)
                             .foregroundColor(.orange)
                     }
@@ -2676,6 +2693,9 @@ struct CodeSessionView: View {
             }
             .sheet(isPresented: $showingGitSettings) {
                 GitSettingsView()
+            }
+            .sheet(isPresented: $showingBrowserSheet) {
+                BrowserSheet()
             }
             .onReceive(NotificationCenter.default.publisher(for: .ariRequestWorkspacePickerIOS)) { note in
                 if let id = note.userInfo?["conversationID"] as? UUID {

@@ -289,7 +289,18 @@ class RemoteApprovalManager: NSObject, ObservableObject, UNUserNotificationCente
         return newRequests
     }
 
+
+    /// True while a poll is still in flight; the next tick skips.
+    private var checkInFlight = false
+
     func checkForPendingRequests() async {
+        // Single-flight. A tick that is still waiting on a stalled FileProvider
+        // read must not let the next 3-second tick pile another blocking read
+        // on top of it — that pile-up is what reached 64 blocked threads and
+        // got the app killed by the scene-update watchdog (build 652).
+        guard !checkInFlight else { return }
+        checkInFlight = true
+        defer { checkInFlight = false }
         // File scanning/decoding happens off the main actor — see above.
         let newRequests = await CloudIO.run {
             Self.loadPendingRequests()

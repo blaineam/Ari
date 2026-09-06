@@ -1187,7 +1187,18 @@ class DispatchQueueProcessor: ObservableObject {
         await pickAndProcessNext(from: queue, currentDeviceID: currentDeviceID)
     }
 
+
+    /// True while a poll is still in flight; the next tick skips.
+    private var checkForWorkInFlight = false
+
     func checkForWork() async {
+        // Single-flight. A tick that is still waiting on a stalled FileProvider
+        // read must not let the next 3-second tick pile another blocking read
+        // on top of it — that pile-up is what reached 64 blocked threads and
+        // got the app killed by the scene-update watchdog (build 652).
+        guard !checkForWorkInFlight else { return }
+        checkForWorkInFlight = true
+        defer { checkForWorkInFlight = false }
         // Use loadQueueSafe to avoid clearing state on iCloud sync failures.
         // The file reads happen OFF the main actor — see readQueueFiles — because
         // this runs on a 3-second timer and a single un-materialized iCloud file

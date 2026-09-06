@@ -42,6 +42,15 @@ final class SandboxedBrowserManager: NSObject, ObservableObject {
     /// breakpoint checks without the user resizing manually.
     @Published var requestedSize: CGSize?
 
+    /// True while the iOS browser sheet is on screen and hosting the web view.
+    ///
+    /// `SandboxedBrowserView` vends the single shared `webView`, so exactly one
+    /// SwiftUI host may claim it at a time. The embedded host in the
+    /// code-session list checks this and yields while the sheet is up; when the
+    /// sheet closes it takes the view back, which keeps `takeSnapshot` — and so
+    /// the agentic `browser_screenshot` tool — working with no sheet open.
+    @Published var isPresentedInSheet = false
+
     /// Current zoom factor (1.0 = native). 0.25–5.0 clamp range.
     @Published var zoom: Double = 1.0
 

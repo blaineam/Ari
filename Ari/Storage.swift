@@ -157,14 +157,67 @@ public class Storage {
 ///
 /// A dedicated concurrent DispatchQueue has no such contract: blocking a thread
 /// there costs only that thread.
+///
+/// But "only that thread" is not free, and an UNBOUNDED concurrent queue is its
+/// own way to die. Four pollers tick every 3 seconds; when FileProvider stalls,
+/// each tick enqueues another read that blocks, and GCD answers a blocked
+/// concurrent queue by widening it. The 5.13.0 (build 652) crash report shows
+/// exactly that: 64 threads on `com.ari.cloud-io`, every one of them parked in
+/// `read` inside `Data(contentsOf:)`, 30.9s of wall-clock CPU against 0.57s of
+/// application CPU — the app was not busy, it was 64-deep in blocked I/O — and
+/// FRONTBOARD killed it with 0x8BADF00D, a scene-update watchdog transgression,
+/// while backgrounded. `concurrentPerform`-style width is the fix: the gate
+/// below admits a handful of blocking reads at a time and makes the rest wait
+/// in the Swift runtime (which costs a continuation, not a thread).
 enum CloudIO {
     static let queue = DispatchQueue(label: "com.ari.cloud-io",
                                      qos: .utility,
                                      attributes: .concurrent)
 
+    /// How many blocking iCloud reads may be in flight at once.
+    ///
+    /// Deliberately small. Every caller is a poller reading one directory, so
+    /// there is nothing to gain from more parallelism, and each extra slot is
+    /// another thread that a stalled sync daemon can pin indefinitely.
+    private static let maxConcurrentReads = 4
+
+    /// Counting semaphore that suspends rather than blocks. A `DispatchSemaphore`
+    /// would be simpler and wrong: waiting on one here would occupy the very
+    /// thread the limit exists to protect.
+    private actor Gate {
+        private let limit: Int
+        private var active = 0
+        private var waiters: [CheckedContinuation<Void, Never>] = []
+
+        init(limit: Int) { self.limit = limit }
+
+        func acquire() async {
+            if active < limit {
+                active += 1
+                return
+            }
+            await withCheckedContinuation { waiters.append($0) }
+        }
+
+        func release() {
+            // Hand the slot straight to whoever is next rather than dropping
+            // `active` and re-racing for it.
+            if waiters.isEmpty {
+                active -= 1
+            } else {
+                waiters.removeFirst().resume()
+            }
+        }
+    }
+
+    private static let gate = Gate(limit: maxConcurrentReads)
+
     static func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
-        await withCheckedContinuation { continuation in
+        await gate.acquire()
+        let result = await withCheckedContinuation { continuation in
             queue.async { continuation.resume(returning: work()) }
         }
+        await gate.release()
+        return result
     }
 }
