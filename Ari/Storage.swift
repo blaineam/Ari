@@ -7,6 +7,9 @@
 
 
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public class Storage {
     
@@ -169,6 +172,62 @@ public class Storage {
 /// while backgrounded. `concurrentPerform`-style width is the fix: the gate
 /// below admits a handful of blocking reads at a time and makes the rest wait
 /// in the Swift runtime (which costs a continuation, not a thread).
+/// Whether the timer-driven iCloud pollers should do any work right now.
+///
+/// iOS ONLY. Backgrounded, iOS suspends the app's timers within seconds
+/// anyway, so a 3-second poll buys nothing there — but the window between
+/// backgrounding and suspension is exactly where a stalled FileProvider read
+/// piles up and the scene-update watchdog kills the app (build 652). Polling
+/// stops on the way out and catches up on the way back in.
+///
+/// macOS deliberately keeps polling with no windows open — a Mac launched at
+/// login must still claim dispatched prompts and heartbeat as available. That
+/// is why this is not simply "is the app frontmost".
+@MainActor
+enum PollingPolicy {
+    #if os(iOS)
+    private(set) static var appIsBackgrounded = false
+    private static var observing = false
+
+    /// Foreground work to run once the app comes back, so nothing waits for the
+    /// next tick. The monitor for a code session is per-view and resumes with
+    /// its own timer, so it is not listed here.
+    static func startObserving() {
+        guard !observing else { return }
+        observing = true
+
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in appIsBackgrounded = true }
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification,
+            object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in
+                appIsBackgrounded = false
+                // Catch up immediately rather than waiting out a tick.
+                await DispatchQueueProcessor.shared.checkForWork()
+                await RemoteApprovalManager.shared.checkForPendingRequests()
+                await AriHelpersRegistry.shared.refreshRegistry()
+            }
+        }
+    }
+    #endif
+
+    /// False only while an iOS app is backgrounded.
+    static var allowsPolling: Bool {
+        #if os(iOS)
+        return !appIsBackgrounded
+        #else
+        return true
+        #endif
+    }
+}
+
 enum CloudIO {
     static let queue = DispatchQueue(label: "com.ari.cloud-io",
                                      qos: .utility,

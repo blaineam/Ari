@@ -215,6 +215,8 @@ class AriIOSAppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         application.registerForRemoteNotifications()
+        // Stop the iCloud pollers while backgrounded, and catch up on return.
+        PollingPolicy.startObserving()
         return true
     }
 

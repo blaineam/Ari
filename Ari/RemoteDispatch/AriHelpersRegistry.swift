@@ -306,6 +306,11 @@ class AriHelpersRegistry: ObservableObject {
         // read must not let the next 3-second tick pile another blocking read
         // on top of it — that pile-up is what reached 64 blocked threads and
         // got the app killed by the scene-update watchdog (build 652).
+        // Backgrounded on iOS, this poll does nothing: the OS is about to
+        // suspend the timers anyway, and a blocking iCloud read started in
+        // that window is what the watchdog kills the app for. Foregrounding
+        // catches up immediately — see PollingPolicy.
+        guard PollingPolicy.allowsPolling else { return }
         guard !refreshInFlight else { return }
         refreshInFlight = true
         defer { refreshInFlight = false }

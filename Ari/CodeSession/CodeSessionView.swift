@@ -1896,56 +1896,8 @@ Instructions and context for the agent...
 
     // MARK: - Helpers
 
-    private func toolIcon(for tool: String) -> String {
-        switch tool {
-        case "read_file": return "doc.text"
-        case "write_file": return "doc.text.fill"
-        case "edit_file": return "pencil"
-        case "list_files": return "folder"
-        case "run_command": return "terminal"
-        case "web_search": return "magnifyingglass"
-        case "web_fetch": return "globe"
-        case "search_files": return "doc.text.magnifyingglass"
-        case "diff_files": return "arrow.left.arrow.right"
-        case "git_status": return "info.circle"
-        case "git_log": return "clock.arrow.circlepath"
-        case "git_show": return "doc.text.below.ecg"
-        case "git_add": return "plus.square"
-        case "git_commit": return "checkmark.seal"
-        case "git_checkout": return "arrow.triangle.swap"
-        case "git_stash": return "tray.and.arrow.down"
-        case "git_push": return "arrow.up.to.line"
-        case "git_pull": return "arrow.down.to.line"
-        case "browser_open": return "safari"
-        case "browser_screenshot": return "camera.viewfinder"
-        case "browser_get_page_text": return "doc.text.viewfinder"
-        case "browser_info": return "info.circle"
-        case "browser_scroll": return "arrow.up.and.down"
-        case "browser_wait": return "clock"
-        case "browser_back": return "chevron.left"
-        case "browser_forward": return "chevron.right"
-        case "browser_select": return "list.bullet"
-        case "browser_eval": return "curlybraces.square"
-        case "browser_console_logs": return "scroll"
-        case "browser_resize": return "arrow.up.left.and.arrow.down.right"
-        case "browser_zoom": return "plus.magnifyingglass"
-        case "browser_click": return "hand.tap"
-        case "browser_type": return "keyboard"
-        case "undo_edit": return "arrow.uturn.backward"
-        case "patch": return "arrow.triangle.merge"
-        case "multiedit": return "pencil.and.list.clipboard"
-        case "glob": return "folder.badge.magnifyingglass"
-        case "todoread": return "checklist"
-        case "todowrite": return "checklist.checked"
-        case "question": return "questionmark.circle"
-        case "batch": return "square.stack.3d.up"
-        case "plan_submit": return "checkmark.seal"
-        case "skill": return "star.circle"
-        case "task": return "person.crop.circle.badge.clock"
-        case "lsp": return "brain.head.profile"
-        default: return "wrench"
-        }
-    }
+    /// Delegates to the shared map so the iOS tool log shows the same icons.
+    private func toolIcon(for tool: String) -> String { ToolCallResult.icon(for: tool) }
 
     private func formatTokenCount(_ count: Int) -> String {
         if count >= 1_000_000 {
@@ -2315,7 +2267,6 @@ struct CodeSessionView: View {
     @ObservedObject var chatModel = ChatModel.shared
     @ObservedObject private var numericSettings = CodeSessionNumericSettings.shared
     @Environment(\.dismiss) var dismiss
-    @State private var expandedToolResultIDs: Set<UUID> = []
     @State private var showingPicker = false
     @State private var pendingPickerConversationID: UUID?
     @State private var showingGitSettings = false
@@ -2330,6 +2281,7 @@ struct CodeSessionView: View {
     @State private var browserAddressBar: String = ""
     @State private var serverPortText: String = "0"
     @State private var showingBrowserSheet = false
+    @State private var showingToolLogSheet = false
 
     var body: some View {
         NavigationStack {
@@ -2506,48 +2458,54 @@ struct CodeSessionView: View {
                 // Tool calls history — same data as macOS, simpler row layout
                 if sessionManager.isActive {
                     Section("Tool Calls") {
-                        if sessionManager.executedResults.isEmpty && sessionManager.currentToolName == nil {
-                            Text("No tool calls have run yet.")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        } else {
-                            if let live = sessionManager.currentToolName {
-                                HStack {
-                                    ProgressView().scaleEffect(0.7)
-                                    Text(sessionManager.currentToolSummary ?? live)
-                                        .font(.caption)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
+                        // The full log — searchable, with a detail page per
+                        // call — lives in its own sheet. This section keeps a
+                        // glance: what is running, and the last few results.
+                        Button {
+                            showingToolLogSheet = true
+                        } label: {
+                            HStack {
+                                Image(systemName: "terminal")
+                                    .foregroundColor(.accentColor)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Tool Call Log")
+                                    Text(sessionManager.executedResults.isEmpty
+                                         ? String(localized: "Nothing has run yet")
+                                         : (sessionManager.executedResults.count == 1
+                                            ? String(localized: "1 call this session")
+                                            : String(localized: "\(sessionManager.executedResults.count) calls this session")))
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
                                 }
+                                Spacer()
+                                if sessionManager.currentToolName != nil {
+                                    ProgressView().scaleEffect(0.6)
+                                }
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
                             }
-                            ForEach(sessionManager.executedResults.reversed()) { result in
-                                DisclosureGroup(
-                                    isExpanded: Binding(
-                                        get: { expandedToolResultIDs.contains(result.id) },
-                                        set: { isOn in
-                                            if isOn { expandedToolResultIDs.insert(result.id) }
-                                            else { expandedToolResultIDs.remove(result.id) }
-                                        }
-                                    )
-                                ) {
-                                    if let err = result.error, !err.isEmpty {
-                                        Text(err).font(.caption2).foregroundColor(.red)
-                                            .textSelection(.enabled)
-                                    }
-                                    if !result.output.isEmpty {
-                                        Text(result.output).font(.caption2)
-                                            .textSelection(.enabled)
-                                    }
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: result.success ? "checkmark.circle.fill" : "xmark.circle.fill")
-                                            .foregroundColor(result.success ? .green : .red)
-                                        Text(result.paramSummary ?? result.tool)
-                                            .font(.caption)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                    }
-                                }
+                        }
+
+                        if let live = sessionManager.currentToolName {
+                            HStack(spacing: 6) {
+                                ProgressView().scaleEffect(0.7)
+                                Text(sessionManager.currentToolSummary ?? live)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+
+                        ForEach(sessionManager.executedResults.reversed().prefix(3)) { result in
+                            HStack(spacing: 6) {
+                                Image(systemName: result.success ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                    .foregroundColor(result.success ? .green : .red)
+                                    .font(.caption)
+                                Text(result.paramSummary ?? result.tool)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
                             }
                         }
                     }
@@ -2696,6 +2654,9 @@ struct CodeSessionView: View {
             }
             .sheet(isPresented: $showingBrowserSheet) {
                 BrowserSheet()
+            }
+            .sheet(isPresented: $showingToolLogSheet) {
+                ToolCallLogSheet()
             }
             .onReceive(NotificationCenter.default.publisher(for: .ariRequestWorkspacePickerIOS)) { note in
                 if let id = note.userInfo?["conversationID"] as? UUID {

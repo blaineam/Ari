@@ -112,6 +112,17 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
   Open Web switch, zoom, the loopback server controls, and a page that fills the
   screen. Drag it to half height to keep an eye on the chat, or all the way up
   to read. The Mac's browser pane is unchanged.
+* iOS: the tool-call log is a sheet of its own. The Mac has always let you
+  open each tool call and read exactly what ran and what came back; iPhone and
+  iPad had a stub — one truncated line per call with the whole output dumped
+  into a settings row. It is now searchable, newest first, with a live row for
+  whatever is running and a page per call showing the parameters, the output
+  and any error, each with a copy button. The whole log copies as plain text
+  for a bug report, and a filter narrows it to failures.
+* BATTERY: iPhone and iPad stop polling iCloud while the app is in the
+  background. iOS suspends those timers within seconds anyway, so the polling
+  bought nothing — and the gap before suspension is where a slow sync used to
+  pile up. Everything catches up the moment you come back.
 * SETTINGS: "Manage Local Models" is gone from the menu — it lives in Settings
   as the Local Models page, and having it in both places was just two doors to
   one room.

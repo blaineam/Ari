@@ -99,6 +99,7 @@
 		0DAA11412FAA000100000001 /* LocalHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11402FAA000100000001 /* LocalHTTPServer.swift */; };
 		0DAA11512FAB000100000001 /* SandboxedBrowserManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */; };
 		0DBR0W5E2FE0000100000002 /* BrowserSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000100000001 /* BrowserSheet.swift */; };
+		0DBR0W5E2FE0000200000002 /* ToolCallLogSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000200000001 /* ToolCallLogSheet.swift */; };
 		0DAA11612FAC000100000001 /* GitCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11602FAC000100000001 /* GitCredentialStore.swift */; };
 		0DAA11712FAD000100000001 /* GitSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11702FAD000100000001 /* GitSettingsView.swift */; };
 		0DAA11812FAE000100000001 /* GitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11802FAE000100000001 /* GitService.swift */; };
@@ -128,6 +129,7 @@
 		0DFFA9F52FD006BE00286A0D /* LocalHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11402FAA000100000001 /* LocalHTTPServer.swift */; };
 		0DFFA9F62FD006BE00286A0D /* SandboxedBrowserManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */; };
 		0DBR0W5E2FE0000100000003 /* BrowserSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000100000001 /* BrowserSheet.swift */; };
+		0DBR0W5E2FE0000200000003 /* ToolCallLogSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000200000001 /* ToolCallLogSheet.swift */; };
 		0DFFA9F72FD006BE00286A0D /* GitCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11602FAC000100000001 /* GitCredentialStore.swift */; };
 		0DFFA9F82FD006BE00286A0D /* GitSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11702FAD000100000001 /* GitSettingsView.swift */; };
 		0DFFA9F92FD006BE00286A0D /* GitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11802FAE000100000001 /* GitService.swift */; };
@@ -478,6 +480,7 @@
 		0DAA11402FAA000100000001 /* LocalHTTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalHTTPServer.swift; sourceTree = "<group>"; };
 		0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SandboxedBrowserManager.swift; sourceTree = "<group>"; };
 		0DBR0W5E2FE0000100000001 /* BrowserSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSheet.swift; sourceTree = "<group>"; };
+		0DBR0W5E2FE0000200000001 /* ToolCallLogSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolCallLogSheet.swift; sourceTree = "<group>"; };
 		0DAA11602FAC000100000001 /* GitCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitCredentialStore.swift; sourceTree = "<group>"; };
 		0DAA11702FAD000100000001 /* GitSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitSettingsView.swift; sourceTree = "<group>"; };
 		0DAA11802FAE000100000001 /* GitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitService.swift; sourceTree = "<group>"; };
@@ -836,6 +839,7 @@
 				0DAA11402FAA000100000001 /* LocalHTTPServer.swift */,
 				0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */,
 				0DBR0W5E2FE0000100000001 /* BrowserSheet.swift */,
+				0DBR0W5E2FE0000200000001 /* ToolCallLogSheet.swift */,
 				0DAA11602FAC000100000001 /* GitCredentialStore.swift */,
 				0DAA11702FAD000100000001 /* GitSettingsView.swift */,
 				0DAA11802FAE000100000001 /* GitService.swift */,
@@ -1278,6 +1282,7 @@
 				0DLOCALAPI0000000000BF02 /* LocalAPIToolProtocol.swift in Sources */,
 				0DAA11512FAB000100000001 /* SandboxedBrowserManager.swift in Sources */,
 				0DBR0W5E2FE0000100000002 /* BrowserSheet.swift in Sources */,
+				0DBR0W5E2FE0000200000002 /* ToolCallLogSheet.swift in Sources */,
 				0DAA11612FAC000100000001 /* GitCredentialStore.swift in Sources */,
 				0DAA11712FAD000100000001 /* GitSettingsView.swift in Sources */,
 				0DAA11812FAE000100000001 /* GitService.swift in Sources */,
@@ -1417,6 +1422,7 @@
 				0DLOCALAPI0000000000BF04 /* LocalAPIToolProtocol.swift in Sources */,
 				0DFFA9F62FD006BE00286A0D /* SandboxedBrowserManager.swift in Sources */,
 				0DBR0W5E2FE0000100000003 /* BrowserSheet.swift in Sources */,
+				0DBR0W5E2FE0000200000003 /* ToolCallLogSheet.swift in Sources */,
 				0DFFA9F72FD006BE00286A0D /* GitCredentialStore.swift in Sources */,
 				0DFFA9F82FD006BE00286A0D /* GitSettingsView.swift in Sources */,
 				0DFFA9F92FD006BE00286A0D /* GitService.swift in Sources */,

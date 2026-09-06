@@ -58,7 +58,8 @@ Apple Intelligence sees your images on OS 27 — and remote dispatch waits its t
 - A draft no longer sticks to a conversation after you send it, and clearing the box clears the saved draft too.
 - API Settings is now Settings: a hub of pages — Cloud Providers, Self-Hosted & Network, Local Models, Privacy & Security, Devices & Dispatch — instead of one long scroll. Manage Local Models lives there as its own page.
 - On iPhone and iPad the sandboxed browser is now a sheet you open from the menu, with an address bar, back and forward, the Open Web switch and zoom — drag it to half height or pull it up full screen.
-- Fixed a crash that could end the app while it was in the background waiting on iCloud.
+- The tool-call log on iPhone and iPad is now a sheet you can search, with a page per call showing the parameters, output and any error.
+- Fixed a crash that could end the app while it was in the background waiting on iCloud, and stopped the background iCloud polling that caused it.
 - The home screen is translated end to end: the suggested prompts, the greeting and the "New Chat" title now appear in your language.
 - The Mac app is now built for Apple silicon only.
 

@@ -253,6 +253,61 @@ struct ToolCallResult: Identifiable, Codable {
     var paramSummary: String? = nil
 }
 
+extension ToolCallResult {
+    /// SF Symbol for a tool name. Lives here rather than in a view because both
+    /// the macOS tool-call list and the iOS tool log render the same rows.
+    static func icon(for tool: String) -> String {
+        switch tool {
+        case "read_file": return "doc.text"
+        case "write_file": return "doc.text.fill"
+        case "edit_file": return "pencil"
+        case "list_files": return "folder"
+        case "run_command": return "terminal"
+        case "web_search": return "magnifyingglass"
+        case "web_fetch": return "globe"
+        case "search_files": return "doc.text.magnifyingglass"
+        case "diff_files": return "arrow.left.arrow.right"
+        case "git_status": return "info.circle"
+        case "git_log": return "clock.arrow.circlepath"
+        case "git_show": return "doc.text.below.ecg"
+        case "git_add": return "plus.square"
+        case "git_commit": return "checkmark.seal"
+        case "git_checkout": return "arrow.triangle.swap"
+        case "git_stash": return "tray.and.arrow.down"
+        case "git_push": return "arrow.up.to.line"
+        case "git_pull": return "arrow.down.to.line"
+        case "browser_open": return "safari"
+        case "browser_screenshot": return "camera.viewfinder"
+        case "browser_get_page_text": return "doc.text.viewfinder"
+        case "browser_info": return "info.circle"
+        case "browser_scroll": return "arrow.up.and.down"
+        case "browser_wait": return "clock"
+        case "browser_back": return "chevron.left"
+        case "browser_forward": return "chevron.right"
+        case "browser_select": return "list.bullet"
+        case "browser_eval": return "curlybraces.square"
+        case "browser_console_logs": return "scroll"
+        case "browser_resize": return "arrow.up.left.and.arrow.down.right"
+        case "browser_zoom": return "plus.magnifyingglass"
+        case "browser_click": return "hand.tap"
+        case "browser_type": return "keyboard"
+        case "undo_edit": return "arrow.uturn.backward"
+        case "patch": return "arrow.triangle.merge"
+        case "multiedit": return "pencil.and.list.clipboard"
+        case "glob": return "folder.badge.magnifyingglass"
+        case "todoread": return "checklist"
+        case "todowrite": return "checklist.checked"
+        case "question": return "questionmark.circle"
+        case "batch": return "square.stack.3d.up"
+        case "plan_submit": return "checkmark.seal"
+        case "skill": return "star.circle"
+        case "task": return "person.crop.circle.badge.clock"
+        case "lsp": return "brain.head.profile"
+        default: return "wrench"
+        }
+    }
+}
+
 // MARK: - Known tool names
 
 private let knownTools: Set<String> = ["read_file", "write_file", "edit_file", "list_files", "run_command", "web_search", "web_fetch", "search_files", "diff_files", "git_diff", "git_status", "git_log", "git_show", "git_add", "git_commit", "git_checkout", "git_stash", "git_push", "git_pull", "browser_open", "browser_screenshot", "browser_get_page_text", "browser_info", "browser_scroll", "browser_wait", "browser_back", "browser_forward", "browser_select", "browser_eval", "browser_console_logs", "browser_resize", "browser_zoom", "browser_click", "browser_type", "undo_edit", "patch", "multiedit", "glob", "todoread", "todowrite", "memory_list", "memory_search", "memory_add", "memory_delete", "memory_update", "document_read", "document_create", "image_info", "image_resize", "image_convert", "image_adjust", "app_open", "reveal_in_finder", "question", "batch", "plan_submit", "skill", "task", "lsp", "worktree_list", "worktree_prune", "worktree_diff", "worktree_merge"]
