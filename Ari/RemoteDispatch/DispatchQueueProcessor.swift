@@ -12,8 +12,37 @@ import Combine
 class DispatchQueueProcessor: ObservableObject {
     static let shared = DispatchQueueProcessor()
 
+    /// True while ANY dispatched prompt is in flight on this device. Kept as a
+    /// stored mirror of `inFlightPrompts` because the UI binds to it.
     @Published var isProcessing = false
+    /// The most recently claimed prompt — UI only. Fairness and the dispatch
+    /// gate read `processingConversations`, which knows about all of them.
     @Published var currentPrompt: QueuedPrompt?
+
+    /// Conversations whose dispatched work is in flight here.
+    ///
+    /// A dispatched `.template` or `.repeat` runs every iteration inside ONE
+    /// `processPrompt` call. While that was also the only thing the device
+    /// would run, a single queue entry owned the machine from its first
+    /// permutation to its last: `pickAndProcessNext`'s round-robin sort never
+    /// got to run again, so a second conversation's repeats waited for the
+    /// whole batch. Rotating queue ENTRIES is not enough when one entry is a
+    /// hundred prompts.
+    ///
+    /// Batches from different conversations now overlap here, and the actual
+    /// model runs are still serialized one at a time downstream by
+    /// `LocalRunScheduler` — which rotates per prompt, not per batch, and is
+    /// the thing that was always meant to arbitrate this.
+    @Published private(set) var processingConversations: Set<UUID> = []
+
+    /// In-flight prompts by id, with the task running each so a local prompt
+    /// can preempt a single.
+    private var inFlightPrompts: [UUID: QueuedPrompt] = [:]
+
+    /// How many dispatched batches may be in flight at once. Small: every one
+    /// of them still queues for the same single model slot, so more than a
+    /// handful only deepens the line.
+    private static let maxConcurrentBatches = 3
     @Published var isRunning = false
     @Published var queueItems: [QueuedPrompt] = []
 
@@ -142,6 +171,10 @@ class DispatchQueueProcessor: ObservableObject {
         directoryWatcher?.stop()
         directoryWatcher = nil
         isRunning = false
+        for (_, task) in executionTasks { task.cancel() }
+        executionTasks.removeAll()
+        inFlightPrompts.removeAll()
+        processingConversations.removeAll()
         isProcessing = false
         currentPrompt = nil
         print("🔄 DispatchQueueProcessor stopped")
@@ -1171,8 +1204,8 @@ class DispatchQueueProcessor: ObservableObject {
             onRemotePromptProcessing?()
         }
 
-        guard !isProcessing else {
-            DispatchDiagnosticLog.log("busy: already processing \(currentPrompt?.id.uuidString ?? "?") — \(queue.filter { $0.status == .queued }.count) queued waiting")
+        guard inFlightPrompts.count < Self.maxConcurrentBatches else {
+            DispatchDiagnosticLog.log("busy: \(inFlightPrompts.count) batch(es) in flight — \(queue.filter { $0.status == .queued }.count) queued waiting")
             return
         }
         // Priority gate: in userIdle/machineIdle modes dispatched work WAITS for
@@ -1316,6 +1349,15 @@ class DispatchQueueProcessor: ObservableObject {
                 (qp.targetDeviceID == nil || qp.targetDeviceID == currentDeviceID)
             })
             .filter({ qp in
+                // Never claim something already running here, and never a
+                // second batch for a conversation that is already going — one
+                // conversation must not get two shares of the rotation.
+                if self.inFlightPrompts[qp.id] != nil { return false }
+                if let conversationID = qp.conversationID,
+                   self.processingConversations.contains(conversationID) { return false }
+                return true
+            })
+            .filter({ qp in
                 // Skip prompts whose batch has been cancelled/paused
                 guard let batchID = qp.batchID else { return true }
                 let batchMates = queue.filter { $0.batchID == batchID }
@@ -1378,9 +1420,22 @@ class DispatchQueueProcessor: ObservableObject {
                 DispatchDiagnosticLog.log("pick: reconciled \(skips) stale candidate(s) this tick, will continue next tick")
                 return
             }
+            // Already at the ceiling — the rest wait for a slot to free up.
+            if inFlightPrompts.count >= Self.maxConcurrentBatches { return }
+            // Don't claim a second prompt for a conversation we just claimed
+            // one for in this same pass.
+            if let conversationID = candidate.conversationID,
+               processingConversations.contains(conversationID) { continue }
+
             DispatchDiagnosticLog.log("pick: claiming \(candidate.id) conv=\(candidate.conversationID?.uuidString.prefix(8) ?? "-") index=\(candidate.batchIndex ?? -1) encrypted=\(candidate.isEncrypted)")
             noteServed(candidate.conversationID)
-            if await processPrompt(candidate) { return }
+            if await processPrompt(candidate) {
+                // Keep going rather than returning: a second conversation's
+                // batch should start now, not a tick later. `processPrompt`
+                // runs the batch detached, so this only claims — it does not
+                // wait for anything to finish.
+                continue
+            }
             skips += 1
         }
     }
@@ -1389,22 +1444,26 @@ class DispatchQueueProcessor: ObservableObject {
     /// (DispatchGate). Only `.single` runs are cancelled mid-stream — batch
     /// types yield at their next iteration boundary instead, so a template
     /// permutation's output is never half-discarded.
-    private var executionTask: Task<String?, Never>?
-    private var preemptedForLocal = false
+    /// The in-flight execute call per prompt id, so a local prompt can preempt
+    /// a single without touching another conversation's batch.
+    private var executionTasks: [UUID: Task<String?, Never>] = [:]
+    private var preemptedForLocal: Set<UUID> = []
 
-    /// A local prompt wants the machine (mode userIdle/machineIdle): cancel the
+    /// A local prompt wants the machine (mode userIdle/machineIdle): cancel any
     /// in-flight dispatched SINGLE so it re-queues and the local prompt goes
     /// first. Batches finish their current iteration and then hold at the
     /// boundary via DispatchGate.waitWhileHeld().
     func preemptForLocalUser() {
-        guard isProcessing, let task = executionTask, !preemptedForLocal else { return }
-        guard currentPrompt?.executionType == .single else {
-            DispatchDiagnosticLog.log("preempt skipped: batch in flight — it yields at the next iteration boundary")
-            return
+        for (promptID, prompt) in inFlightPrompts {
+            guard prompt.executionType == .single else {
+                DispatchDiagnosticLog.log("preempt skipped: batch \(promptID.uuidString.prefix(8)) in flight — it yields at the next iteration boundary")
+                continue
+            }
+            guard !preemptedForLocal.contains(promptID), let task = executionTasks[promptID] else { continue }
+            preemptedForLocal.insert(promptID)
+            DispatchDiagnosticLog.log("preempt: local prompt takes the slot — cancelling dispatched run \(promptID.uuidString.prefix(8))")
+            task.cancel()
         }
-        preemptedForLocal = true
-        DispatchDiagnosticLog.log("preempt: local prompt takes the slot — cancelling the in-flight dispatched run")
-        task.cancel()
     }
 
     /// Run the execute closure as a cancellable child task so preemption can
@@ -1412,10 +1471,36 @@ class DispatchQueueProcessor: ObservableObject {
     private func runExecute(_ execute: @escaping (QueuedPrompt, UUID) async -> String?,
                             _ prompt: QueuedPrompt, _ conversationID: UUID) async -> String? {
         let task = Task { await execute(prompt, conversationID) }
-        executionTask = task
+        executionTasks[prompt.id] = task
         let result = await task.value
-        executionTask = nil
+        executionTasks.removeValue(forKey: prompt.id)
         return result
+    }
+
+    /// Book a prompt in as in-flight, and mirror the published flags.
+    private func markInFlight(_ prompt: QueuedPrompt) {
+        inFlightPrompts[prompt.id] = prompt
+        if let conversationID = prompt.conversationID {
+            processingConversations.insert(conversationID)
+        }
+        isProcessing = !inFlightPrompts.isEmpty
+        currentPrompt = prompt
+    }
+
+    /// Release a prompt, and with it its conversation — unless that
+    /// conversation has another prompt still running here.
+    private func clearInFlight(_ prompt: QueuedPrompt) {
+        inFlightPrompts.removeValue(forKey: prompt.id)
+        executionTasks.removeValue(forKey: prompt.id)
+        preemptedForLocal.remove(prompt.id)
+        if let conversationID = prompt.conversationID,
+           !inFlightPrompts.values.contains(where: { $0.conversationID == conversationID }) {
+            processingConversations.remove(conversationID)
+        }
+        isProcessing = !inFlightPrompts.isEmpty
+        if currentPrompt?.id == prompt.id {
+            currentPrompt = inFlightPrompts.values.first
+        }
     }
 
     /// Runs a prompt. Returns true when this device actually claimed it, false
@@ -1518,38 +1603,45 @@ class DispatchQueueProcessor: ObservableObject {
             return false
         }
 
-        isProcessing = true
-        currentPrompt = prompt
+        markInFlight(prompt)
 
         // Mark as assigned
-        var working = prompt
-        working.status = .assigned
-        working.assignedDeviceID = DeviceIdentification.deviceID
-        working.startedAt = Date()
-        updatePrompt(working)
+        var assigned = prompt
+        assigned.status = .assigned
+        assigned.assignedDeviceID = DeviceIdentification.deviceID
+        assigned.startedAt = Date()
+        updatePrompt(assigned)
 
-        // Handle code session control commands (from iOS remote control)
-        if let control = prompt.codeSessionControl {
-            await processCodeSessionControl(control, prompt: &working)
-            isProcessing = false
-            currentPrompt = nil
-            return true
+        // Run it WITHOUT holding the picker.
+        //
+        // A dispatched template or repeat runs every one of its iterations
+        // inside the call below. Awaiting that here is what let a single queue
+        // entry own the device from its first permutation to its last: the
+        // round-robin sort in `pickAndProcessNext` could not run again until
+        // the whole batch finished, so another conversation's repeats waited
+        // it out entirely. Detached, the next tick claims another
+        // conversation's work and the two batches interleave — while the model
+        // runs they contain still go one at a time, because every iteration
+        // funnels through LocalRunScheduler, which rotates per PROMPT.
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var working = assigned
+            if let control = prompt.codeSessionControl {
+                await self.processCodeSessionControl(control, prompt: &working)
+            } else {
+                switch prompt.executionType {
+                case .single:
+                    await self.processSingle(&working)
+                case .template:
+                    await self.processTemplate(&working)
+                case .retry:
+                    await self.processRetry(&working)
+                case .repeat:
+                    await self.processRepeat(&working)
+                }
+            }
+            self.clearInFlight(prompt)
         }
-
-        // Process based on type
-        switch prompt.executionType {
-        case .single:
-            await processSingle(&working)
-        case .template:
-            await processTemplate(&working)
-        case .retry:
-            await processRetry(&working)
-        case .repeat:
-            await processRepeat(&working)
-        }
-
-        isProcessing = false
-        currentPrompt = nil
         return true
     }
 
@@ -1580,8 +1672,8 @@ class DispatchQueueProcessor: ObservableObject {
 
         let result = await runExecute(execute, prompt, conversationID)
 
-        if preemptedForLocal {
-            preemptedForLocal = false
+        if preemptedForLocal.contains(prompt.id) {
+            preemptedForLocal.remove(prompt.id)
             prompt.status = .queued
             prompt.assignedDeviceID = nil
             prompt.startedAt = nil

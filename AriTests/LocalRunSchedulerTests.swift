@@ -196,4 +196,104 @@ final class LocalRunSchedulerTests: XCTestCase {
         XCTAssertLessThan(alone, shared)
         XCTAssertEqual(alone, 20, accuracy: 0.001)
     }
+
+    // MARK: - Real batch-loop shapes
+
+    /// Drives the scheduler the way ChatView's template and repeat loops
+    /// actually drive it: acquire, run, release, then a GAP before asking
+    /// again. The gap is the whole problem — `runBatchPrompt` has to get back
+    /// through executeQuery before it can call `acquire`, and a loop with a
+    /// shorter turnaround will win every race for a slot that is momentarily
+    /// free unless the scheduler makes it yield.
+    ///
+    /// This is the case the field reports keep describing: one conversation
+    /// drains its entire batch while the others never get a turn.
+    private func runBatchLoop(
+        _ conversationID: UUID,
+        tag: String,
+        iterations: Int,
+        runFor: UInt64,
+        gapBeforeNextAcquire: UInt64,
+        recordingInto order: Recorder,
+        provider: ModelProvider = .local
+    ) -> Task<Void, Never> {
+        Task { @MainActor in
+            for _ in 0..<iterations {
+                await self.scheduler.acquire(provider: provider, conversationID: conversationID)
+                order.append(tag)
+                try? await Task.sleep(nanoseconds: runFor)
+                self.scheduler.release(provider: provider, conversationID: conversationID)
+                try? await Task.sleep(nanoseconds: gapBeforeNextAcquire)
+            }
+        }
+    }
+
+    /// Collects the order turns were granted in. A class so both loop tasks
+    /// append to the same list without tripping exclusivity.
+    @MainActor final class Recorder {
+        private(set) var turns: [String] = []
+        func append(_ tag: String) { turns.append(tag) }
+    }
+
+    func testAQuickLoopDoesNotStarveASlowerOne() async {
+        let order = Recorder()
+
+        // Both declare their batch up front, exactly as executeTemplatePermutations
+        // and repeatPrompt do.
+        scheduler.declareRemaining(provider: .local, conversationID: alpha, count: 6)
+        scheduler.declareRemaining(provider: .local, conversationID: beta, count: 6)
+
+        // alpha turns around in 5ms; beta needs 60ms. Without a yield rule
+        // alpha simply always gets there first.
+        let a = runBatchLoop(alpha, tag: "a", iterations: 6,
+                             runFor: 20_000_000, gapBeforeNextAcquire: 5_000_000,
+                             recordingInto: order)
+        let b = runBatchLoop(beta, tag: "b", iterations: 6,
+                             runFor: 20_000_000, gapBeforeNextAcquire: 60_000_000,
+                             recordingInto: order)
+        _ = await a.value
+        _ = await b.value
+
+        let turns = order.turns
+        XCTAssertEqual(turns.count, 12, "every declared run should have happened: \(turns)")
+
+        // Fairness is about the CONTESTED window — while both still had work.
+        // beta should have had roughly half of the first eight turns, never
+        // fewer than three.
+        let contested = Array(turns.prefix(8))
+        let betaTurns = contested.filter { $0 == "b" }.count
+        XCTAssertGreaterThanOrEqual(
+            betaTurns, 3,
+            "beta was starved while it had work queued — turns: \(turns)"
+        )
+    }
+
+    /// The tail case: a conversation whose declared count has been spent, but
+    /// which is still submitting (a lazy template, or a batch that retried),
+    /// must not be dropped from everyone else's idea of "has pending work".
+    func testUnboundedWorkKeepsItsPlaceInTheRotation() async {
+        let order = Recorder()
+
+        scheduler.declareRemaining(provider: .local, conversationID: alpha, count: 6)
+        // beta is a lazy template: it cannot know its total up front.
+        scheduler.declarePending(provider: .local, conversationID: beta, active: true)
+
+        let a = runBatchLoop(alpha, tag: "a", iterations: 6,
+                             runFor: 20_000_000, gapBeforeNextAcquire: 5_000_000,
+                             recordingInto: order)
+        let b = runBatchLoop(beta, tag: "b", iterations: 6,
+                             runFor: 20_000_000, gapBeforeNextAcquire: 60_000_000,
+                             recordingInto: order)
+        _ = await a.value
+        _ = await b.value
+        scheduler.declarePending(provider: .local, conversationID: beta, active: false)
+
+        let turns = order.turns
+        let contested = Array(turns.prefix(8))
+        let betaTurns = contested.filter { $0 == "b" }.count
+        XCTAssertGreaterThanOrEqual(
+            betaTurns, 3,
+            "an unbounded batch was starved — turns: \(turns)"
+        )
+    }
 }

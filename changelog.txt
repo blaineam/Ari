@@ -98,6 +98,16 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
   the field could not be used fresh; and clearing the draft of a private
   conversation was silently dropped by the store. Both fixed; backspacing a
   prompt away now clears the saved draft too.
+* QUEUES: dispatched batches from different conversations take turns again. A
+  templated or repeat prompt runs every one of its iterations inside a single
+  queue entry, and the device would only ever run one entry at a time — so the
+  first conversation picked up owned the machine from its first permutation to
+  its last, and a second conversation's repeats waited out the entire batch.
+  The round-robin that was supposed to prevent this only ever rotated ENTRIES,
+  which does nothing when one entry is a hundred prompts. Batches from
+  different conversations now overlap (up to three), and the prompts inside
+  them still run strictly one at a time, taking turns per PROMPT rather than
+  per batch. A conversation never gets two shares of the rotation at once.
 * CRASH: Ari could be killed while in the background. Four pollers read iCloud
   every few seconds on an UNBOUNDED concurrent queue, so when the sync daemon
   stalled each tick added another blocked thread — the crash report from build

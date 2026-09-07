@@ -104,11 +104,12 @@ final class DispatchGate: ObservableObject {
     /// Is somebody actively running THEIR OWN, just-submitted prompt on this
     /// device right now? Batch runs don't count — see `loadingConversations`.
     var localUserBusy: Bool {
-        var active = loadingConversations
-        let processor = DispatchQueueProcessor.shared
-        if processor.isProcessing, let dispatchConv = processor.currentPrompt?.conversationID {
-            active.remove(dispatchConv)
-        }
+        // Subtract EVERY conversation the dispatch runner is driving, not just
+        // the most recent one: several batches can be in flight at once now,
+        // and counting the others as "the local user" would have dispatched
+        // work gate itself.
+        let active = loadingConversations
+            .subtracting(DispatchQueueProcessor.shared.processingConversations)
         return !active.isEmpty
     }
 
