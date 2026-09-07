@@ -98,6 +98,15 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
   the field could not be used fresh; and clearing the draft of a private
   conversation was silently dropped by the store. Both fixed; backspacing a
   prompt away now clears the saved draft too.
+* QUEUES: the real reason a conversation never got a turn. Queueing a prompt
+  for dispatch marked its conversation "in flight" purely so a spinner would
+  show — but that flag is also what a batch loop waits on before it may submit,
+  and only a LOCAL bot finishing ever cleared it. On the device that dispatched
+  the work and never executed it, the flag was permanent: every later repeat or
+  template in that conversation waited on it forever and never once asked the
+  scheduler for a turn. The scheduler was fair the whole time; two of its three
+  contenders were simply never showing up. The spinner now has its own state,
+  reconciled against the queue, and can no longer block submission.
 * QUEUES: dispatched batches from different conversations take turns again. A
   templated or repeat prompt runs every one of its iterations inside a single
   queue entry, and the device would only ever run one entry at a time — so the
@@ -108,6 +117,11 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
   different conversations now overlap (up to three), and the prompts inside
   them still run strictly one at a time, taking turns per PROMPT rather than
   per batch. A conversation never gets two shares of the rotation at once.
+* QUEUES: a prompt cancelled by stopping its conversation is written off once
+  instead of being re-claimed and re-cancelled about once a second. The rewrite
+  woke the directory watcher, which ran the picker, which landed on the same
+  dead prompt — and because a prompt with no batch index sorts ahead of every
+  batch member, it was first in line on every tick.
 * CRASH: Ari could be killed while in the background. Four pollers read iCloud
   every few seconds on an UNBOUNDED concurrent queue, so when the sync daemon
   stalled each tick added another blocked thread — the crash report from build

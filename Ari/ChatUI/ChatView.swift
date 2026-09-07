@@ -876,6 +876,27 @@ struct ChatView: View {
     // template batch held every other conversation's queue for its entire run.
     @State private var interactiveConversations: Set<UUID> = []
 
+    /// Conversations with prompts sitting in the DISPATCH queue, waiting for
+    /// some device to run them. Spinner only.
+    ///
+    /// This used to be folded into `conversationsLoading`, which was a quiet
+    /// disaster: that set means "a run is in flight HERE", and it is what
+    /// `runBatchPrompt` waits on before submitting and what the parallel-run
+    /// limit counts. Queueing a prompt for dispatch inserted the conversation
+    /// and only a LOCAL bot finishing ever removed it — so on the device that
+    /// dispatched the work (and never executed it) the flag was permanent, and
+    /// every later batch in that conversation waited on it forever without ever
+    /// reaching the scheduler. In the field that read as "this conversation
+    /// never gets a turn", with the scheduler logs showing it never even asked.
+    @State private var conversationsAwaitingDispatch: Set<UUID> = []
+
+    /// A run is happening here, or somewhere, for this conversation — the one
+    /// question the UI spinner actually wants answered.
+    private func conversationShowsSpinner(_ conversationID: UUID) -> Bool {
+        conversationsLoading.contains(conversationID)
+            || conversationsAwaitingDispatch.contains(conversationID)
+    }
+
     struct QueuedPromptItem: Identifiable, Equatable {
         let id: UUID
         var text: String
@@ -1694,6 +1715,22 @@ struct ChatView: View {
             // Wire up remote processing callback — reload conversations periodically
             // while a remote device is actively processing, so we can see AI responses in real-time
             dispatchProcessor.onRemotePromptProcessing = {
+
+                // Reconcile the dispatch spinner against the queue. This set is
+                // the ONLY thing keeping a spinner up for work running
+                // elsewhere, so it has to be derived from the queue rather than
+                // cleared by hand — a prompt can finish, fail or be cancelled
+                // on another device entirely, and nothing local would ever hear
+                // about it.
+                let stillPending = Set(
+                    self.dispatchProcessor.queueItems
+                        .filter { $0.status == .queued || $0.status == .assigned || $0.status == .processing }
+                        .compactMap(\.conversationID)
+                )
+                if self.conversationsAwaitingDispatch != stillPending {
+                    self.conversationsAwaitingDispatch = self.conversationsAwaitingDispatch
+                        .intersection(stillPending)
+                }
 
                 // Check sync files for any actively processing conversations
                 let activePrompts = self.dispatchProcessor.queueItems.filter {
@@ -6917,7 +6954,7 @@ struct ChatView: View {
                 Spacer()
 
                 // Show processing indicator if this conversation is loading
-                if conversationsLoading.contains(conversation.id) {
+                if conversationShowsSpinner(conversation.id) {
                     #if os(macOS)
                     ProgressView()
                         .scaleEffect(0.5)
@@ -6933,7 +6970,7 @@ struct ChatView: View {
                     Circle()
                         .fill(Color.blue)
                         .frame(width: 8, height: 8)
-                        .padding(.leading, conversationsLoading.contains(conversation.id) ? 4 : 0)
+                        .padding(.leading, conversationShowsSpinner(conversation.id) ? 4 : 0)
                 }
             }
             .padding(.vertical, 10)
@@ -11905,9 +11942,12 @@ struct ChatView: View {
             scrollID = UUID()
         }
 
-        // Mark conversation as loading so spinner shows
+        // Spinner only — NOT `conversationsLoading`. See
+        // `conversationsAwaitingDispatch`: this prompt may well run on another
+        // device, and marking the conversation as locally in-flight would block
+        // every later batch here for good.
         if let convID = chatModel.current?.id {
-            conversationsLoading.insert(convID)
+            conversationsAwaitingDispatch.insert(convID)
         }
 
         // Clear input and draft so it doesn't persist across app relaunch.
@@ -14198,6 +14238,11 @@ struct ChatView: View {
             if !loggedWait {
                 loggedWait = true
                 convoStoreLog.notice("BATCH-WAIT conv=\(conversationID.uuidString.prefix(8), privacy: .public) — busy, holding submit")
+                // Also to the file log: the unified log has repeatedly come
+                // back empty for this subsystem when diagnosing queue reports,
+                // and this line is the one that says WHY a conversation never
+                // reached the scheduler.
+                DispatchDiagnosticLog.log("BATCH-WAIT conv=\(conversationID.uuidString.prefix(8)) — conversation still marked in-flight, holding submit")
             }
             if Task.isCancelled { return false }
             try? await Task.sleep(nanoseconds: 250_000_000)

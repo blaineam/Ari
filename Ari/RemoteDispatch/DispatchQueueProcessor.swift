@@ -1353,6 +1353,11 @@ class DispatchQueueProcessor: ObservableObject {
                 // second batch for a conversation that is already going — one
                 // conversation must not get two shares of the rotation.
                 if self.inFlightPrompts[qp.id] != nil { return false }
+                // Already cancelled by a stop this launch. A peer that still
+                // thinks it is queued will keep pushing it; without this it is
+                // re-claimed and re-skipped forever, burning a stale-skip every
+                // tick ahead of real work.
+                if self.enforcedStops.contains(qp.id) { return false }
                 if let conversationID = qp.conversationID,
                    self.processingConversations.contains(conversationID) { return false }
                 return true
@@ -1518,12 +1523,25 @@ class DispatchQueueProcessor: ObservableObject {
         // the next signal resurrected the same prompt — a claim loop that
         // spun once a second and never advanced to any other work.
         if isSuppressedByStop(prompt) {
-            var stopped = prompt
-            stopped.cancelRequested = true
-            stopped.status = .cancelled
-            stopped.completedAt = Date()
-            updatePrompt(stopped)
-            DispatchDiagnosticLog.log("skip \(prompt.id): queued before the user stopped this conversation")
+            // Write the cancel ONCE, exactly as the `enforceStops` sweeper
+            // does. Rewriting it on every pick is a spin, not a no-op: the
+            // write wakes the directory watcher, the watcher runs
+            // checkForWork, the pick lands on this same prompt again — and if
+            // the cancel does not stick (a peer still holding it `queued`
+            // re-pushes its own snapshot, which is what was observed), the
+            // loop never ends. It ran about once a second on a build with a
+            // stopped conversation still in the queue, and because a prompt
+            // with no batchIndex sorts ahead of every batch member, the dead
+            // entry was first in line every single tick.
+            if !enforcedStops.contains(prompt.id) {
+                enforcedStops.insert(prompt.id)
+                var stopped = prompt
+                stopped.cancelRequested = true
+                stopped.status = .cancelled
+                stopped.completedAt = Date()
+                updatePrompt(stopped)
+                DispatchDiagnosticLog.log("skip \(prompt.id): queued before the user stopped this conversation")
+            }
             return false
         }
 
