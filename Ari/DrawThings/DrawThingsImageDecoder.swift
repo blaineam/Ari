@@ -417,7 +417,10 @@ enum DrawThingsVideoWriter {
         guard let first = images.first, images.count == frames.count else { return nil }
 
         let url = TempFileManager.shared.createTempURL(filename: "drawthings_video", ext: "mp4")
-        try? FileManager.default.removeItem(at: url)
+        // Clears any previous file at this fixed name AND recreates the
+        // directory if it was reclaimed while the frames were being generated —
+        // AVAssetWriter opens the file itself, so it has to exist by now.
+        TempFileManager.shared.prepareForWriting(url)
 
         // H.264 needs even dimensions.
         let width = first.width - (first.width % 2)

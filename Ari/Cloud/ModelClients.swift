@@ -3398,9 +3398,16 @@ extension CloudModelClient {
                 // still than nothing after a long generation.
             }
 
-            let tempURL = TempFileManager.shared.createTempURL(filename: "drawthings_image", ext: "png")
-            try first.write(to: tempURL, options: [.atomic, .completeFileProtection])
-            return tempURL
+            // Go through TempFileManager.write, not Data.write: the URL was
+            // built before a generation that takes a minute or more, and the
+            // directory can be gone by now. It also clears the previous file at
+            // this fixed name and reports the real error if it still fails.
+            let candidate = TempFileManager.shared.createTempURL(filename: "drawthings_image", ext: "png")
+            return try TempFileManager.shared.write(
+                first,
+                to: candidate,
+                options: [.atomic, .completeFileProtection]
+            )
         } catch is CancellationError {
             return nil
         } catch {

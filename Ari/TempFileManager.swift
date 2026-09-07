@@ -119,6 +119,104 @@ public final class TempFileManager {
 
     private init() {}
 
+    // MARK: - Writing
+
+    /// Write data to a temp URL, and actually land it.
+    ///
+    /// `createTempURL` only builds a path. Everything that can go wrong happens
+    /// later, at the write, and the gap between the two is a whole image
+    /// generation — a minute or more in which the directory can be reclaimed.
+    /// Resolving the directory per call fixed the caching bug but not this:
+    /// the URL was already made.
+    ///
+    /// Reported as "You don't have permission to save the file
+    /// ari_drawthings_image.png in the folder tmp". Three things can produce
+    /// that, and this handles all of them rather than betting on one:
+    ///
+    ///  1. the directory was reclaimed while the model was running — recreate it;
+    ///  2. the write OPTIONS are refused rather than the location, which the
+    ///     writability probe cannot catch because the probe writes with default
+    ///     options — retry once with plain `.atomic`;
+    ///  3. the resolved directory is not the container at all (a sandboxed
+    ///     process whose TMPDIR is missing gets `/tmp`, which the sandbox then
+    ///     refuses) — re-resolve and fall back.
+    ///
+    /// Measured, so the guesses stay honest: `.atomic` over a read-only file
+    /// SUCCEEDS (rename only needs the directory), and writing into a missing
+    /// directory raises "the folder doesn't exist", NOT a permission error. So
+    /// neither of those produces the reported message; do not re-add them as
+    /// explanations without re-measuring.
+    ///
+    /// Returns the URL actually written, which may differ from the one passed
+    /// if it had to fall back. The first failure is logged with the real error,
+    /// so a recurrence names its own cause instead of arriving as a bare
+    /// "Failed to generate image."
+    @discardableResult
+    public func write(
+        _ data: Data,
+        to url: URL,
+        options: Data.WritingOptions = [.atomic]
+    ) throws -> URL {
+        do {
+            try prepare(url)
+            try data.write(to: url, options: options)
+            return url
+        } catch {
+            let directory = url.deletingLastPathComponent()
+            DispatchDiagnosticLog.log(
+                "temp write FAILED \(url.lastPathComponent) in \(directory.path) — \(error.localizedDescription) "
+                + "[exists=\(fileManager.fileExists(atPath: directory.path)) "
+                + "writable=\(fileManager.isWritableFile(atPath: directory.path)) "
+                + "options=\(options.rawValue)] — retrying"
+            )
+
+            // Retry 1: same place, plain atomic. Distinguishes "the options were
+            // refused" from "the location was refused" — if this succeeds, the
+            // log above names the options as the cause.
+            if options != [.atomic] {
+                if let written = try? retry(data, to: url, options: [.atomic]) {
+                    DispatchDiagnosticLog.log("temp write recovered with plain .atomic — the write OPTIONS were the problem")
+                    return written
+                }
+            }
+
+            // Retry 2: a freshly resolved directory. `tempDirectory` re-probes
+            // and recreates, so this also covers the reclaimed-directory case.
+            lastResolvedTempDirectory = nil
+            let fresh = tempDirectory.appendingPathComponent(url.lastPathComponent)
+            let written = try retry(data, to: fresh, options: [.atomic])
+            DispatchDiagnosticLog.log("temp write recovered in \(fresh.deletingLastPathComponent().path)")
+            return written
+        }
+    }
+
+    private func retry(_ data: Data, to url: URL, options: Data.WritingOptions) throws -> URL {
+        try prepare(url)
+        try data.write(to: url, options: options)
+        return url
+    }
+
+    /// Make a temp URL writable for a caller that does its own writing (an
+    /// AVAssetWriter, say, which opens the file itself). Same guarantees as the
+    /// `write` path: directory present, nothing already at the path.
+    public func prepareForWriting(_ url: URL) {
+        try? prepare(url)
+    }
+
+    /// Make `url` writable: its directory present, and nothing already sitting
+    /// at the exact path. The removal is belt-and-braces — an atomic write can
+    /// already replace a read-only file — but it costs nothing and keeps a
+    /// non-atomic caller safe.
+    private func prepare(_ url: URL) throws {
+        let directory = url.deletingLastPathComponent()
+        if !fileManager.fileExists(atPath: directory.path) {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        if fileManager.fileExists(atPath: url.path) {
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
     // MARK: - Create Temp Files
 
     /// Create a temp file URL with tracking prefix

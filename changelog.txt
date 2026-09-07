@@ -123,6 +123,12 @@ the Mac app is Apple silicon only.
   woke the directory watcher, which ran the picker, which landed on the same
   dead prompt — and because a prompt with no batch index sorts ahead of every
   batch member, it was first in line on every tick.
+* IMAGES: the temp file for a generated image is now written through a path that
+  recreates its directory, clears the previous file at the same name, and retries
+  in a freshly resolved location if the write is refused — and records the real
+  error when it still fails. Re-resolving the directory per use was not enough on
+  its own: the path is chosen BEFORE a generation that takes a minute or more,
+  and everything that can go wrong happens after that.
 * IMAGES: image generation no longer fails to write its temp file after the Mac
   has been idle or asleep. The writable temp directory was probed once and then
   cached for the life of the process — but a container's tmp is purgeable, the

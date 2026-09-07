@@ -57,4 +57,29 @@ final class TempFileManagerTests: XCTestCase {
             try? FileManager.default.removeItem(at: url)
         }
     }
+
+    /// The gap that the per-call resolution did NOT close: the URL is built,
+    /// a minute of image generation happens, and only then is it written. If
+    /// the directory went away in between, the write must still land.
+    func testWriteRecoversWhenTheDirectoryVanishesAfterTheURLIsMade() throws {
+        let url = manager.createTempURL(filename: "drawthings_image", ext: "png")
+        // ...generation happens here, and the system reclaims tmp...
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+
+        let written = try manager.write(Data([0xAB]), to: url, options: [.atomic])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: written.path))
+        XCTAssertEqual(try Data(contentsOf: written), Data([0xAB]))
+        try? FileManager.default.removeItem(at: written)
+    }
+
+    /// The filename is a constant, so every generation writes the same path.
+    /// A leftover from the previous run must not block the next one.
+    func testWriteReplacesAFileAlreadyAtTheSamePath() throws {
+        let url = manager.createTempURL(filename: "drawthings_image", ext: "png")
+        try manager.write(Data([0x01]), to: url, options: [.atomic])
+        let second = try manager.write(Data([0x02, 0x03]), to: url, options: [.atomic])
+        XCTAssertEqual(try Data(contentsOf: second), Data([0x02, 0x03]))
+        try? FileManager.default.removeItem(at: second)
+    }
+
 }
