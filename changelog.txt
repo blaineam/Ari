@@ -122,6 +122,14 @@ Apple Intelligence sees your images on OS 27, and remote dispatch waits its turn
   woke the directory watcher, which ran the picker, which landed on the same
   dead prompt — and because a prompt with no batch index sorts ahead of every
   batch member, it was first in line on every tick.
+* IMAGES: image generation no longer fails to write its temp file after the Mac
+  has been idle or asleep. The writable temp directory was probed once and then
+  cached for the life of the process — but a container's tmp is purgeable, the
+  system reclaims it while the machine sleeps, and a windowless dispatch host
+  runs for days across many such sweeps. Every later generation then wrote to a
+  directory that no longer existed. It is re-checked per use now and recreated
+  when it has been taken away, which also explains why the failures came and
+  went on their own as something else remade the folder.
 * CRASH: Ari could be killed while in the background. Four pollers read iCloud
   every few seconds on an UNBOUNDED concurrent queue, so when the sync daemon
   stalled each tick added another blocked thread — the crash report from build

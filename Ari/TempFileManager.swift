@@ -51,7 +51,33 @@ public final class TempFileManager {
     ///
     /// Probe, and fall back to the app's own Caches directory, which is always
     /// writable inside the container.
-    private lazy var tempDirectory: URL = {
+    ///
+    /// Deliberately NOT `lazy`. Caching the answer for the life of the process
+    /// is the same mistake in a new place: the directory that probed clean at
+    /// first use can be GONE later. A container's `tmp` is purgeable — the
+    /// system reclaims it while the Mac is idle or asleep — and a windowless
+    /// dispatch host can run for days across many such sweeps. That produced
+    /// exactly the reported symptom: image generation failing to read or write
+    /// tmp, not on every generation, and "self-recovering sporadically" as
+    /// something else recreated the directory.
+    ///
+    /// Re-resolved per call, and the winner is created before it is handed
+    /// back. The probe is a few file-system calls against a directory that is
+    /// almost always already there, which is nothing next to writing an image.
+    /// Guards `lastResolvedTempDirectory`. Image generation and video export
+    /// both ask for temp URLs off the main thread, and this is a singleton.
+    private let resolveLock = NSLock()
+    private var lastResolvedTempDirectory: URL?
+
+    private var tempDirectory: URL {
+        resolveLock.lock()
+        defer { resolveLock.unlock() }
+
+        // Fast path: the previous answer, if it is still real and writable.
+        if let cached = lastResolvedTempDirectory, isWritable(cached) {
+            return cached
+        }
+
         let candidates: [URL] = [
             FileManager.default.temporaryDirectory,
             (try? FileManager.default.url(for: .cachesDirectory, in: .userDomainMask,
@@ -62,13 +88,23 @@ public final class TempFileManager {
         ].compactMap { $0 }
 
         for candidate in candidates where isWritable(candidate) {
+            if lastResolvedTempDirectory != candidate {
+                DispatchDiagnosticLog.log("temp dir resolved to \(candidate.path)")
+            }
+            lastResolvedTempDirectory = candidate
             return candidate
         }
         // Nothing probed clean; return the system temp dir so behaviour is no
         // worse than before, and the write error still names a real path.
+        DispatchDiagnosticLog.log("temp dir: NO writable candidate — falling back to \(FileManager.default.temporaryDirectory.path)")
+        lastResolvedTempDirectory = nil
         return FileManager.default.temporaryDirectory
-    }()
+    }
 
+    /// Exists (creating it if the system reclaimed it) AND accepts a write.
+    /// Both halves matter: a purged container tmp fails the first, and a
+    /// sandbox or permissions problem fails the second with the directory
+    /// still sitting there.
     private func isWritable(_ directory: URL) -> Bool {
         if !fileManager.fileExists(atPath: directory.path) {
             guard (try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else {
