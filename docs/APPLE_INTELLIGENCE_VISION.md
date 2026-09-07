@@ -18,7 +18,7 @@ the user as such.
 
 ## Release status
 
-The native path first reaches the App Store in **5.13.0**, the release
+The native path first reaches the App Store in **6.0.0**, the release
 prepared for the day App Store Connect accepts OS 27 builds. It is compiled
 out of every earlier build: 5.12.0 (App Store) and 5.12.1 (TestFlight) were
 built with Xcode 26.6, where `canImport(FoundationModels, _version: 2.0)` is
@@ -27,7 +27,7 @@ things have to be true for a user to get the native path: the binary was
 built with Xcode 27 (the Xcode Cloud workflow's toolchain, not this
 machine's `xcode-select`), and the device runs iOS/macOS 27 with a model
 that reports `.vision`. The user-facing wording lives in `changelog.txt`
-(§ 5.13.0) and the `whats_new` section of `appstore-metadata*.md`.
+(§ 6.0.0) and the `whats_new` section of `appstore-metadata*.md`.
 
 ## Verification
 

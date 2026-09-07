@@ -46,8 +46,9 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, a
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
 
 ## whats_new
-Apple Intelligence sees your images on OS 27 — and remote dispatch waits its turn.
+Ari 6: Apple Intelligence sees your images on OS 27, your devices talk over Wi-Fi, and remote dispatch waits its turn.
 
+- The Mac app is now Apple silicon only. If you are on an Intel Mac, Ari stays at version 5.12 — it keeps working, but this and later updates need Apple silicon.
 - On iOS 27 and macOS 27, the images you attach go straight to Apple's on-device foundation model, so it reasons over the picture itself rather than a description of it. Up to 8 per message, and nothing leaves the device.
 - On iOS 26 and macOS 26 — or wherever the model can't take images — nothing changes: Ari still describes each image on-device with Vision, and the attachment strip and Settings say which path is in use.
 - Your devices now talk to each other over your own Wi-Fi. When Ari is open on two of them, a conversation — and the pictures in it — arrive in about a second instead of waiting on iCloud. Private conversations stay encrypted the whole way, and iCloud still carries anything that misses the local link.
@@ -62,7 +63,6 @@ Apple Intelligence sees your images on OS 27 — and remote dispatch waits its t
 - Queued prompts from different conversations now take turns properly. A long templated or repeat run no longer holds the device until it finishes while another conversation waits.
 - Fixed a crash that could end the app while it was in the background waiting on iCloud, and stopped the background iCloud polling that caused it.
 - The home screen is translated end to end: the suggested prompts, the greeting and the "New Chat" title now appear in your language.
-- The Mac app is now built for Apple silicon only.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

@@ -313,7 +313,7 @@ three modes under API settings › Direct Device Link › Dispatch Priority
 The gate mirrors ChatView's in-flight conversation set through a single
 `.onChange` and excludes the dispatch runner's own conversation, so a device
 never blocks itself on the work it is executing. Shipped to TestFlight in
-5.12.1 and to the App Store in 5.13.0.
+5.12.1 and to the App Store in 6.0.0.
 
 The labels and help lines in the table are the English source strings: they are
 `String(localized:)` keys in `Ari/Localizable.xcstrings`, translated into all
