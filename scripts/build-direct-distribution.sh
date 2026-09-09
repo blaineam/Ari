@@ -61,9 +61,20 @@ CACHE_STAMP_FILE="$BUILD_DIR/.Ari-Direct.cache-version"
 LOGS_DIR="$BUILD_DIR/logs"
 mkdir -p "$BUILD_DIR" "$LOGS_DIR"
 
-# Local "latest stable" copy lives next to existing DirectDistribution/Ari.app
-# so the in-tree app/zip stay current after every run.
-LOCAL_DIST_DIR="$PROJECT_DIR/../DirectDistribution"
+# Local "latest stable" copy of the signed app + zip, refreshed every run.
+#
+# This deliberately lives OUTSIDE ~/Documents. The repo is in iCloud Drive, and
+# fileproviderd stamps com.apple.FinderInfo onto every node of a bundle stored
+# there, so `codesign --verify --deep --strict` on the copy fails with "resource
+# fork, Finder information, or similar detritus not allowed". That is not a bad
+# build -- the signature is fine -- but it makes the local copy unverifiable and
+# useless as a recovery artifact. Stripping in place does not work: the xattrs
+# come back within seconds, faster than `xattr -cr; codesign --verify` runs as a
+# single command. Outside the synced tree one strip holds.
+#
+# Override with LOCAL_DIST_DIR=... if you want it elsewhere; just keep it off
+# ~/Documents and ~/Desktop.
+LOCAL_DIST_DIR="${LOCAL_DIST_DIR:-$HOME/Builds/Ari/DirectDistribution}"
 LOCAL_APP_DEST="$LOCAL_DIST_DIR/Ari.app"
 LOCAL_ZIP_DEST="$LOCAL_DIST_DIR/Ari.zip"
 
@@ -470,14 +481,14 @@ ditto -c -k --keepParent --sequesterRsrc "$EXPORTED_APP" "$FINAL_ZIP"
 ZIP_SIZE=$(du -h "$FINAL_ZIP" | awk '{print $1}')
 ok "zip ok  ($FINAL_ZIP, $ZIP_SIZE)"
 
-# Refresh the in-tree DirectDistribution copies so the repo always has the
-# latest stapled build.
-log "refreshing in-tree DirectDistribution copies"
+# Refresh the local DirectDistribution copies so there is always a verifiable
+# stapled build on disk (see LOCAL_DIST_DIR above -- deliberately not in-tree).
+log "refreshing local DirectDistribution copies"
 mkdir -p "$LOCAL_DIST_DIR"
 rm -rf "$LOCAL_APP_DEST"
 ditto "$EXPORTED_APP" "$LOCAL_APP_DEST"
 cp -f "$FINAL_ZIP" "$LOCAL_ZIP_DEST"
-ok "in-tree refreshed  ($LOCAL_DIST_DIR)"
+ok "local dist refreshed  ($LOCAL_DIST_DIR)"
 
 # Publish to the cloud-sync path — atomic write so a partially-copied file is
 # never visible to readers polling the folder.
