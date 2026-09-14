@@ -256,6 +256,53 @@ final class DrawThingsConfigurationTests: XCTestCase {
         XCTAssertEqual(configuration(from: ProperFlatBufferBuilder.build(request)).strength, 1.0)
     }
 
+    /// A video generation has to override the server's resolution-dependent
+    /// shift: with it on, the frame count inflates the shift until the last
+    /// sampling steps never reach clean latents and every frame comes back
+    /// under a layer of noise.
+    func testVideoTurnsOffResolutionDependentShift() {
+        var request = DrawThingsGenerationRequest()
+        request.numFrames = 17
+        request.shift = DrawThingsGenerationRequest.videoShift
+        request.resolutionDependentShift = false
+
+        let config = configuration(from: ProperFlatBufferBuilder.build(request))
+
+        XCTAssertEqual(config.numFrames, 17)
+        XCTAssertEqual(config.shift, 5)
+        XCTAssertFalse(config.resolutionDependentShift)
+    }
+
+    /// Left unset the field keeps the server's default, which is what a still
+    /// image wants.
+    func testStillImageLeavesResolutionDependentShiftAlone() {
+        let config = configuration(from: ProperFlatBufferBuilder.build(DrawThingsGenerationRequest()))
+
+        XCTAssertTrue(config.resolutionDependentShift)
+    }
+
+    /// The Karras samplers solve for epsilon; the video models are flow
+    /// matching. Pointing one at Wan returns shapes buried in noise rather than
+    /// an error, so an unsuitable pick gets substituted.
+    func testVideoSamplerReplacesEpsilonSamplers() {
+        XCTAssertEqual(
+            DrawThingsGenerationRequest.videoSampler(replacing: .dpmpp2mkarras),
+            .euleratrailing
+        )
+        XCTAssertEqual(
+            DrawThingsGenerationRequest.videoSampler(replacing: .dpmppsdekarras),
+            .euleratrailing
+        )
+    }
+
+    func testVideoSamplerKeepsAFlowMatchingChoice() {
+        XCTAssertEqual(
+            DrawThingsGenerationRequest.videoSampler(replacing: .unipctrailing),
+            .unipctrailing
+        )
+        XCTAssertEqual(DrawThingsGenerationRequest.videoSampler(replacing: .tcd), .tcd)
+    }
+
     func testEffectiveStepsShrinkForImageToImage() {
         var request = DrawThingsGenerationRequest()
         request.steps = 20

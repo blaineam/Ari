@@ -78,6 +78,12 @@ struct DrawThingsGenerationRequest: Sendable, Equatable {
     /// Frame count for video models (Wan, SVD, Hunyuan…). nil = still image.
     var numFrames: Int?
     var shift: Float?
+    /// Whether the server may rescale `shift` by the latent token count. The
+    /// server defaults this on, which is right for a single frame and wrong for
+    /// a clip: the extra frames multiply the token count, the scaled-up shift
+    /// crowds the whole schedule into the high-noise end, and the last steps
+    /// never reach clean latents — the frames come back covered in confetti.
+    var resolutionDependentShift: Bool?
     var causalInference: Int?
     var framesPerSecond: Int = 16
 
@@ -89,6 +95,25 @@ struct DrawThingsGenerationRequest: Sendable, Equatable {
     var hiresFixHeight: Int?
     var hiresFixStrength: Float = 0.7
     var tiledDecoding: Bool = false
+
+    /// Shift the video models want. The server's default of 1 is an
+    /// image-model setting; Wan and friends are trained around 5.
+    static let videoShift: Float = 5
+
+    /// The samplers that follow a flow-matching schedule. Everything else in
+    /// the list solves for epsilon on a Karras sigma curve, which a video model
+    /// isn't trained for — pointing one at Wan returns shapes smothered in
+    /// noise rather than an error.
+    static let flowMatchingSamplers: Set<SamplerType> = [
+        .euleratrailing, .dpmpp2mtrailing, .dpmppsdetrailing,
+        .ddimtrailing, .unipctrailing, .tcd, .lcm
+    ]
+
+    /// Substitutes a flow-matching sampler for one that can't drive a video
+    /// model, leaving a suitable choice alone.
+    static func videoSampler(replacing sampler: SamplerType) -> SamplerType {
+        flowMatchingSamplers.contains(sampler) ? sampler : .euleratrailing
+    }
 
     var isVideo: Bool { (numFrames ?? 1) > 1 }
     var hasImageInput: Bool { inputImage != nil }
@@ -202,6 +227,12 @@ enum ProperFlatBufferBuilder {
         }
         if let shift = request.shift {
             GenerationConfiguration.add(shift: shift, &builder)
+        }
+        if let resolutionDependentShift = request.resolutionDependentShift {
+            GenerationConfiguration.add(
+                resolutionDependentShift: resolutionDependentShift,
+                &builder
+            )
         }
         if request.tiledDecoding {
             GenerationConfiguration.add(tiledDecoding: true, &builder)

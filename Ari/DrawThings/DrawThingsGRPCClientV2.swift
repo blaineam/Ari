@@ -41,7 +41,11 @@ enum DrawThingsError: LocalizedError {
         case .compressionUnsupported:
             return "The server sent a compressed response Ari can't read. Start gRPCServerCLI with --no-response-compression."
         case .noImageReturned:
-            return "Draw Things finished without returning an image."
+            // The server ends the stream cleanly even when generation failed
+            // internally, so this is all the client can see — a model or text
+            // encoder whose weights won't load produces exactly this.
+            return "Draw Things finished without returning an image. "
+                + "The server log has the reason; a model file that failed to load is the usual one."
         }
     }
 

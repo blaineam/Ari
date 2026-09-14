@@ -3348,9 +3348,19 @@ extension CloudModelClient {
         if let frames = requestedFrames, frames > 1, resolved?.isVideo ?? false {
             request.numFrames = frames
             request.framesPerSecond = defaults.object(forKey: "DrawThings_FPS") as? Int ?? 16
-            if let shift = defaults.object(forKey: "DrawThings_Shift") as? Double {
-                request.shift = Float(shift)
-            }
+
+            // Video models are flow-matching, and the image defaults are all
+            // wrong for them: a Karras sampler solves the wrong objective, the
+            // server's shift of 1 is far below what Wan is trained around, and
+            // resolution-dependent shift multiplies that shift by the frame
+            // count until the last steps never reach clean latents. Each of
+            // those alone turns a clip into noise, so a video generation gets
+            // the settings Draw Things itself uses regardless of the image-side
+            // picker, and an explicitly chosen flow sampler is still honoured.
+            request.sampler = DrawThingsGenerationRequest.videoSampler(replacing: request.sampler)
+            request.shift = (defaults.object(forKey: "DrawThings_Shift") as? Double)
+                .map(Float.init) ?? DrawThingsGenerationRequest.videoShift
+            request.resolutionDependentShift = false
         }
 
         request.inputImage = inputImage

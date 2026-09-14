@@ -1,6 +1,23 @@
 Ari Changelog
 =============
 
+6.0.1
+--------------------
+Draw Things video generation works again.
+* Video models were being driven with the still-image settings, which meant Wan,
+  Hunyuan and the rest came back as coloured noise — or, with a frame count above
+  a handful, as recognisable shapes buried under confetti. They are flow-matching
+  models: they need a trailing sampler rather than one of the Karras ones, a
+  schedule shift well above the server's default of 1, and the server's
+  resolution-dependent shift switched off, because that setting scales the shift
+  by the frame count until the final sampling steps never reach a clean frame.
+  Ari now sends all three whenever it asks for a clip, and still honours a
+  trailing sampler you picked yourself.
+* When the server ends a generation without an image, Ari says where the reason
+  is instead of just reporting that nothing came back. A model or text-encoder
+  file whose weights won't load produces exactly that silence, and the server log
+  is the only place that says so.
+
 6.0.0
 --------------------
 Apple Intelligence sees your images on OS 27, remote dispatch waits its turn, and
