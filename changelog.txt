@@ -17,6 +17,21 @@ Draw Things video generation works again.
   is instead of just reporting that nothing came back. A model or text-encoder
   file whose weights won't load produces exactly that silence, and the server log
   is the only place that says so.
+* A video generation now shows its progress. Draw Things sends a preview of the
+  picture as it forms, and Ari was throwing every one of them away: it accepted
+  previews of four channels, which is Stable Diffusion's, and the newer models
+  have sixteen or forty-eight. The step count and time remaining were drawn
+  underneath that preview, so with no preview there was no progress either — a
+  video sat on "Generating image with Draw Things…" for its entire run with
+  nothing else to show. Flux generations were silent for the same reason. The
+  progress row now stands on its own, with the stage, the step count and the
+  time left whether or not a picture has arrived, and it knows the difference
+  between a video and an image.
+* A long generation is no longer mistaken for a dead one. A run that had said
+  nothing for thirty seconds was treated as abandoned and its preview removed —
+  fine for an image, where a step takes about two seconds, and wrong for every
+  video, where a step can take minutes. How long counts as too long now follows
+  the pace of the run itself.
 
 6.0.0
 --------------------

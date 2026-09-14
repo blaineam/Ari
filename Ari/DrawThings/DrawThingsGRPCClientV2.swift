@@ -180,6 +180,14 @@ struct DrawThingsProgress: Sendable {
     var estimatedTimeRemaining: TimeInterval?
     /// PNG rendering of the server's latent preview, when one arrived.
     var previewPNG: Data?
+    /// How long a sampling step is currently taking. A still image steps every
+    /// couple of seconds; a clip can take minutes per step, and anything
+    /// deciding whether a run has gone quiet has to scale with that.
+    var stepDuration: TimeInterval?
+    /// True when this run is producing frames rather than a single image, so
+    /// the status can say so — a clip is where the wait is long enough that it
+    /// matters what the user is waiting for.
+    var isVideo: Bool = false
     /// Model download progress, when the server is fetching weights.
     var downloadFraction: Double?
 
@@ -400,7 +408,8 @@ final class DrawThingsGRPCClientV2: @unchecked Sendable {
 
         var tracker = DrawThingsProgressTracker(
             estimatedSteps: request.effectiveSteps,
-            latentFamily: DrawThingsLatentFamily.detect(fromVersion: request.modelFile)
+            latentFamily: DrawThingsLatentFamily.detect(fromVersion: request.modelFile),
+            isVideo: request.isVideo
         )
         continuation.yield(.progress(tracker.current))
 
@@ -675,10 +684,11 @@ struct DrawThingsProgressTracker {
     private let preludeWeight = 0.06
     private let samplingWeight = 0.84
 
-    init(estimatedSteps: Int, latentFamily: DrawThingsLatentFamily) {
+    init(estimatedSteps: Int, latentFamily: DrawThingsLatentFamily, isVideo: Bool = false) {
         self.estimatedSteps = max(1, estimatedSteps)
         self.latentFamily = latentFamily
         current.totalSteps = self.estimatedSteps
+        current.isVideo = isVideo
     }
 
     mutating func update(with response: ImageGenerationResponse) -> DrawThingsProgress? {
@@ -774,6 +784,8 @@ struct DrawThingsProgressTracker {
             current.fractionCompleted,
             preludeWeight + samplingWeight * progressed
         )
+
+        current.stepDuration = averageStepDuration
 
         if let averageStepDuration, step < estimatedSteps {
             let remaining = Double(estimatedSteps - step) * averageStepDuration

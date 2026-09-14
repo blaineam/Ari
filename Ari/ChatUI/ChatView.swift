@@ -13128,7 +13128,18 @@ struct ChatView: View {
                 }
             }
         }
-        defer { bot.selectedModelClient.drawThingsProgressHandler = nil }
+        defer {
+            bot.selectedModelClient.drawThingsProgressHandler = nil
+            // Drop the live row on every exit, not just a clean finish. A run
+            // that fails mid-stream emits no `.finished`, and the staleness
+            // window now stretches to a video step's cadence — long enough for
+            // a dead generation to sit there claiming to be working.
+            let finishedConversationID = targetConversation.id
+            Task { @MainActor in
+                DrawThingsProgressStore.shared.clear(for: finishedConversationID)
+                ImageProgressSync.shared.clear(conversationID: finishedConversationID)
+            }
+        }
 
         // Generate the image (conversation status already updated above)
         if let imageURL = await bot.selectedModelClient.generateImage(

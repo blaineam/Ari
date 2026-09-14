@@ -130,6 +130,39 @@ final class DrawThingsTensorTests: XCTestCase {
         XCTAssertLessThan(pixel[2], 60, "blue channel should stay low in the red region")
     }
 
+    /// Previews are the raw latent, and everything past Stable Diffusion has
+    /// more than four channels — Flux and Wan 2.1 sixteen, Wan 2.2 forty-eight.
+    /// A four-channel cap here meant `decodePreview` returned nil for all of
+    /// them, and with no preview the progress row had nothing to hang off.
+    func testLatentChannelCountsAreAccepted() throws {
+        for channels in [4, 16, 48] {
+            var header = [UInt32](repeating: 0, count: 17)
+            header[5] = 1
+            header[6] = 2
+            header[7] = 2
+            header[8] = UInt32(channels)
+            var data = header.withUnsafeBufferPointer { Data(buffer: $0) }
+            data.append(Data(repeating: 0, count: 2 * 2 * channels * 2))
+
+            let shape = try XCTUnwrap(
+                DrawThingsTensor.shape(of: data),
+                "a \(channels)-channel latent is a preview, not a malformed tensor"
+            )
+            XCTAssertEqual(shape.channels, channels)
+        }
+    }
+
+    func testAbsurdChannelCountIsStillRejected() {
+        var header = [UInt32](repeating: 0, count: 17)
+        header[5] = 1
+        header[6] = 2
+        header[7] = 2
+        header[8] = 5000
+        let data = header.withUnsafeBufferPointer { Data(buffer: $0) }
+
+        XCTAssertNil(DrawThingsTensor.shape(of: data))
+    }
+
     func testDecodeRejectsTruncatedPayload() {
         var tensor = DrawThingsTensor.encode(makeImage(width: 32, height: 32), width: 32, height: 32)!
         tensor = tensor.prefix(tensor.count / 2)
@@ -301,6 +334,27 @@ final class DrawThingsConfigurationTests: XCTestCase {
             .unipctrailing
         )
         XCTAssertEqual(DrawThingsGenerationRequest.videoSampler(replacing: .tcd), .tcd)
+    }
+
+    /// The reader uses this to decide whether a run has gone quiet. A video
+    /// step takes minutes, so a flat window marked every clip dead.
+    func testImpliedStepDurationComesFromTheETA() throws {
+        var payload = ImageProgressPayload(
+            conversationID: UUID(),
+            stage: "sampling",
+            step: 5,
+            totalSteps: 20,
+            fractionCompleted: 0.25,
+            estimatedTimeRemaining: 320,
+            previewJPEG: nil,
+            updatedAt: Date(),
+            isFinished: false
+        )
+        // 16 steps of work left in the publisher's estimate: 15 remaining + the decode.
+        XCTAssertEqual(try XCTUnwrap(payload.impliedStepDuration), 20, accuracy: 0.001)
+
+        payload.estimatedTimeRemaining = nil
+        XCTAssertNil(payload.impliedStepDuration)
     }
 
     func testEffectiveStepsShrinkForImageToImage() {

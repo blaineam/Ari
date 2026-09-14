@@ -37,20 +37,36 @@ struct LiveGenerationPreview: View {
     @ObservedObject private var localProgress = DrawThingsProgressStore.shared
     @ObservedObject private var remoteProgress = ImageProgressSync.shared
 
-    /// A frame nobody has refreshed in this long is not a live generation.
+    /// The shortest gap that still counts as a stopped run.
     ///
     /// The executing device publishes every 3 seconds and a 1024² sampling step
-    /// takes around 2, so anything this old belongs to a run that stopped —
-    /// exactly the "ghost" frame of an interrupted generation that kept
-    /// appearing over the real one.
-    private static let staleAfter: TimeInterval = 30
+    /// takes around 2, so a still image that has said nothing for this long
+    /// belongs to a run that stopped — exactly the "ghost" frame of an
+    /// interrupted generation that kept appearing over the real one.
+    private static let minimumStaleAfter: TimeInterval = 30
+
+    /// No run is declared live past this, however slow its steps look.
+    private static let maximumStaleAfter: TimeInterval = 20 * 60
+
+    /// How long this particular run may go quiet before it reads as stopped.
+    ///
+    /// A video step is not two seconds — an 81-frame clip can spend minutes
+    /// between signposts — so a flat 30 seconds marked every video generation
+    /// dead the moment it started, and the preview and its status line vanished
+    /// for the rest of the run. Three steps' worth of silence is the same
+    /// judgement scaled to whatever this run is actually doing.
+    private static func staleAfter(stepDuration: TimeInterval?) -> TimeInterval {
+        guard let stepDuration, stepDuration > 0 else { return minimumStaleAfter }
+        return min(maximumStaleAfter, max(minimumStaleAfter, stepDuration * 3))
+    }
 
     /// Local progress, if it is recent enough to be a live run.
     private var freshLocal: (progress: DrawThingsProgress, at: Date)? {
         guard let conversationID,
               let progress = localProgress.progress(for: conversationID),
               let at = localProgress.lastUpdate(for: conversationID),
-              Date().timeIntervalSince(at) < Self.staleAfter else { return nil }
+              Date().timeIntervalSince(at) < Self.staleAfter(stepDuration: progress.stepDuration)
+        else { return nil }
         return (progress, at)
     }
 
@@ -58,7 +74,9 @@ struct LiveGenerationPreview: View {
     private var freshRemote: (payload: ImageProgressPayload, at: Date)? {
         guard let conversationID,
               let payload = remoteProgress.remote[conversationID],
-              Date().timeIntervalSince(payload.updatedAt) < Self.staleAfter else { return nil }
+              Date().timeIntervalSince(payload.updatedAt)
+                < Self.staleAfter(stepDuration: payload.impliedStepDuration)
+        else { return nil }
         return (payload, payload.updatedAt)
     }
 
@@ -75,6 +93,12 @@ struct LiveGenerationPreview: View {
         return local.at >= remote.at
     }
 
+    /// The decoded latent frame, when the server has sent one this run.
+    private var previewImage: PlatformImage? {
+        guard let previewData else { return nil }
+        return PlatformImage(data: previewData)
+    }
+
     private var previewData: Data? {
         if preferLocal, let png = freshLocal?.progress.previewPNG { return png }
         if let jpeg = freshRemote?.payload.previewJPEG { return jpeg }
@@ -89,15 +113,20 @@ struct LiveGenerationPreview: View {
     /// instead, so a step costs one small view update.
     private var statusLine: String? {
         if preferLocal, let local = freshLocal?.progress {
-            return "Generating image with Draw Things… \(local.statusText)"
+            return Self.localLine(local)
         }
         return remoteLine
+    }
+
+    private static func localLine(_ progress: DrawThingsProgress) -> String {
+        let subject = progress.isVideo ? "video" : "image"
+        return "Generating \(subject) with Draw Things… \(progress.statusText)"
     }
 
     private var remoteLine: String? {
         guard let payload = freshRemote?.payload else {
             guard let local = freshLocal?.progress else { return nil }
-            return "Generating image with Draw Things… \(local.statusText)"
+            return Self.localLine(local)
         }
         var text = DrawThingsStage(rawValue: payload.stage)?.label ?? payload.stage.capitalized
         if payload.totalSteps > 0, payload.step > 0 {
@@ -110,39 +139,51 @@ struct LiveGenerationPreview: View {
     }
 
     var body: some View {
-        if let previewData, let preview = PlatformImage(data: previewData) {
+        // The status line used to be nested inside the preview image, so a
+        // generation with no latent preview yet — or one whose model is still
+        // loading, or a video, which can go minutes between frames — showed
+        // nothing at all. The row stands on its own now and the picture joins
+        // it when there is one.
+        if statusLine != nil || previewImage != nil {
             VStack(alignment: .leading, spacing: 4) {
-                #if os(macOS)
-                Image(nsImage: preview)
-                    .resizable()
-                    .interpolation(.medium)
-                    .scaledToFit()
-                    .frame(maxWidth: 320, maxHeight: 320)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
-                    )
-                    .transition(.opacity)
-                #else
-                Image(uiImage: preview)
-                    .resizable()
-                    .interpolation(.medium)
-                    .scaledToFit()
-                    .frame(maxWidth: 320, maxHeight: 320)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
-                    )
-                    .transition(.opacity)
-                #endif
+                if let preview = previewImage {
+                    #if os(macOS)
+                    Image(nsImage: preview)
+                        .resizable()
+                        .interpolation(.medium)
+                        .scaledToFit()
+                        .frame(maxWidth: 320, maxHeight: 320)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                        )
+                        .transition(.opacity)
+                    #else
+                    Image(uiImage: preview)
+                        .resizable()
+                        .interpolation(.medium)
+                        .scaledToFit()
+                        .frame(maxWidth: 320, maxHeight: 320)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+                        )
+                        .transition(.opacity)
+                    #endif
+                }
 
                 if let statusLine {
-                    Text(statusLine)
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .controlSize(.small)
+                        Text(statusLine)
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                            .monospacedDigit()
+                    }
                 }
             }
             // Only when hanging off the user's bubble: claim the row and pin

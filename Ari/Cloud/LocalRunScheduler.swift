@@ -506,6 +506,16 @@ struct ImageProgressPayload: Codable, Equatable {
     var updatedAt: Date
     var isFinished: Bool
 
+    /// Per-step cadence implied by the ETA, for a reader deciding whether this
+    /// run has gone quiet. The payload carries no step duration of its own, and
+    /// adding a field would make older devices' files unreadable.
+    var impliedStepDuration: TimeInterval? {
+        guard let estimatedTimeRemaining, estimatedTimeRemaining > 0 else { return nil }
+        // The publisher's estimate is (remaining steps + 1) steps' worth.
+        let stepsLeft = max(1, totalSteps - step + 1)
+        return estimatedTimeRemaining / Double(stepsLeft)
+    }
+
     static let filePrefix = "ImageProgressSync_"
 
     static func fileName(for conversationID: UUID) -> String {

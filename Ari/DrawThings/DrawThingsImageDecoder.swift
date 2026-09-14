@@ -59,8 +59,14 @@ enum DrawThingsTensor {
             width: Int(words[7]),
             channels: Int(words[8])
         )
+        // A finished image is 1, 3 or 4 channels, but a sampling preview is the
+        // raw latent — 4 for SD, 16 for Flux and Wan 2.1, 48 for Wan 2.2. This
+        // used to cap at 4, so every latent above SD's rejected here and
+        // `decodePreview` returned nil: Flux and every video model generated
+        // with no preview at all. The bound is only here to stop a misparsed
+        // header describing an absurd tensor.
         guard shape.frames > 0, shape.height > 0, shape.width > 0,
-              shape.channels > 0, shape.channels <= 4 else {
+              shape.channels > 0, shape.channels <= 128 else {
             return nil
         }
         return shape
@@ -194,8 +200,10 @@ enum DrawThingsTensor {
     }
 
     /// Renders a sampling preview. Draw Things sends previews as the raw latent
-    /// (4 or 16 channels at 1/8 resolution), so they need a per-family linear
-    /// projection into RGB rather than a straight channel copy.
+    /// (4, 16 or 48 channels at a fraction of the output resolution), so they
+    /// need a per-family linear projection into RGB rather than a straight
+    /// channel copy. A video latent arrives as N frames; the first one is the
+    /// preview.
     static func decodePreview(_ data: Data, family: DrawThingsLatentFamily) -> CGImage? {
         guard let shape = shape(of: data) else { return nil }
         if shape.channels == 3 { return decode(data) }
