@@ -11,7 +11,7 @@ Private & Offline AI Assistant
 ## description
 Introducing Ari - Your Easy-to-Use AI Assistant!
 
-Meet Ari, your personal AI assistant, right on your device! Similar to ChatGPT-5 and other popular AI assistants, Ari operates entirely offline, meaning no need for an internet connection.
+Meet Ari, your personal AI assistant, right on your device! Ari runs its models on the device itself, so it works entirely offline — no internet connection required.
 
 Your privacy is our priority – Ari doesn't collect any of your personal data.
 
@@ -40,7 +40,7 @@ Optionally powered by Gemma 4 (HuggingFace) for offline chat and image understan
 Download Ari and keep your AI assistant at your fingertips!
 
 ## keywords
-GPT 5, Chat, AI, ML, Text Generation, Assistant, uncensored ai, local ai, llm, api, private llm
+GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, api, private llm
 
 ## promotional_text
 One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
