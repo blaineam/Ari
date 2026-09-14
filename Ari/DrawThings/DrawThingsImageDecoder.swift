@@ -214,6 +214,7 @@ enum DrawThingsTensor {
 
         let factors = family.rgbFactors(channels: shape.channels)
         guard !factors.isEmpty else { return nil }
+        let bias = family.rgbBias(channels: shape.channels)
 
         let latent = floats(fromHalf: payload.prefix(sampleCount * 2), count: sampleCount)
         let pixels = shape.width * shape.height
@@ -228,9 +229,9 @@ enum DrawThingsTensor {
                 green += value * weight.1
                 blue += value * weight.2
             }
-            projected[pixel * 3] = red
-            projected[pixel * 3 + 1] = green
-            projected[pixel * 3 + 2] = blue
+            projected[pixel * 3] = red + bias.0
+            projected[pixel * 3 + 1] = green + bias.1
+            projected[pixel * 3 + 2] = blue + bias.2
         }
 
         // Latent projections land roughly in [-1, 1] — the same mapping the
@@ -383,15 +384,30 @@ enum DrawThingsLatentFamily: Sendable {
                     (-0.2533, -0.0042, 0.1068),
                     (0.1076, 0.1111, -0.0362),
                     (-0.3165, -0.2492, -0.2188)]
+        case .wan where channels == 48:
+            return DrawThingsLatentFactors.wan22
+        case .flux where channels == 16:
+            return DrawThingsLatentFactors.flux
         case .flux, .wan:
-            // 16-channel latents: a neutral projection over the leading
-            // channels still tracks composition well enough for a preview.
+            // A latent with no measured projection here — Wan 2.1's 16-channel
+            // VAE, say. A neutral projection over the leading channels still
+            // tracks composition, in something close to greyscale.
             guard channels > 0 else { return [] }
             return (0..<channels).map { index in
                 let sign: Float = index.isMultiple(of: 2) ? 1 : -1
                 let weight = sign * (0.30 / Float(max(1, channels / 4)))
                 return (weight, weight * 0.95, weight * 0.9)
             }
+        }
+    }
+
+    /// Constant added after the per-channel projection. The fitted maps carry
+    /// an intercept; the hand-written ones don't.
+    func rgbBias(channels: Int) -> (Float, Float, Float) {
+        switch self {
+        case .wan where channels == 48: return DrawThingsLatentFactors.wan22Bias
+        case .flux where channels == 16: return DrawThingsLatentFactors.fluxBias
+        default: return (0, 0, 0)
         }
     }
 
@@ -407,6 +423,100 @@ enum DrawThingsLatentFamily: Sendable {
         }
         return .unknown
     }
+}
+
+/// Latent → RGB projections, measured rather than guessed.
+///
+/// Draw Things previews the raw latent, so turning one into a picture needs the
+/// linear part of that model's VAE decoder. The Stable Diffusion weights above
+/// are the published ones; these two were fitted here by least squares over
+/// twelve generations each, pairing every run's last preview latent with the
+/// frame it decoded into (ridge 0.01, picked by leave-one-scene-out). Held-out
+/// mean error against the real frame: 24/255 per channel for Wan 2.2 and 18/255
+/// for Flux, where the generic projection they replace scored 95 and 63 — that
+/// one weighted every channel almost identically across red, green and blue, so
+/// a preview came out grey.
+///
+/// To fit another model: capture `previewImage` from the last sampling step
+/// alongside the finished frame, resample the frame to the latent grid, and
+/// solve channels → RGB.
+enum DrawThingsLatentFactors {
+
+    /// Wan 2.2's 48-channel video latent.
+    static let wan22: [(Float, Float, Float)] = [
+        ( 0.039626, -0.011013, -0.029180),
+        (-0.163389, -0.093497, -0.066888),
+        (-0.018106, -0.010546, -0.005571),
+        (-0.072010, -0.239631, -0.162179),
+        (-0.080972, -0.078322, -0.049071),
+        (-0.006948,  0.018813,  0.053303),
+        (-0.033158,  0.008021,  0.029097),
+        ( 0.010877,  0.060368,  0.048785),
+        (-0.042937, -0.004593,  0.059266),
+        (-0.107271, -0.172735, -0.140882),
+        ( 0.004729, -0.012772, -0.057840),
+        (-0.104815,  0.087826,  0.037631),
+        ( 0.020205, -0.047733,  0.072765),
+        (-0.012659, -0.074604, -0.082630),
+        (-0.130563, -0.033951, -0.048573),
+        (-0.072570,  0.073323,  0.036759),
+        ( 0.016836, -0.000780, -0.011935),
+        ( 0.018241, -0.024263, -0.017212),
+        ( 0.078700,  0.058988, -0.037074),
+        ( 0.011009, -0.019092, -0.001344),
+        ( 0.027007,  0.043032,  0.061061),
+        ( 0.155782,  0.097850,  0.180254),
+        (-0.018488,  0.011926, -0.008014),
+        (-0.023114, -0.008987, -0.006573),
+        (-0.076224, -0.129396, -0.043286),
+        (-0.084460, -0.004362,  0.052858),
+        ( 0.041135,  0.107339,  0.006273),
+        (-0.047526, -0.122444, -0.048973),
+        ( 0.013049, -0.003953,  0.007845),
+        (-0.080250, -0.004306,  0.015886),
+        ( 0.051891,  0.049576,  0.054370),
+        (-0.064090, -0.067890, -0.106630),
+        ( 0.034597, -0.036160,  0.064762),
+        (-0.106009, -0.198272, -0.075636),
+        (-0.086508, -0.047622, -0.049435),
+        (-0.026916, -0.031628, -0.067433),
+        (-0.069392,  0.012014,  0.036654),
+        ( 0.017061,  0.098213,  0.069064),
+        ( 0.013356,  0.068820,  0.014646),
+        (-0.015562,  0.052410,  0.040106),
+        ( 0.000726, -0.001051, -0.000105),
+        (-0.013014,  0.033644,  0.150368),
+        ( 0.024369,  0.042658,  0.043087),
+        (-0.035023, -0.016325, -0.075661),
+        ( 0.022676,  0.092020,  0.054211),
+        ( 0.034372, -0.025151, -0.013368),
+        ( 0.003226, -0.047026, -0.016305),
+        ( 0.054600,  0.081802,  0.050965)
+    ]
+
+    static let wan22Bias: (Float, Float, Float) = (0.047466, -0.086722, -0.081080)
+
+    /// Flux's 16-channel latent.
+    static let flux: [(Float, Float, Float)] = [
+        (-0.044215,  0.027329,  0.074211),
+        ( 0.041106,  0.064213,  0.102222),
+        ( 0.054940, -0.064231, -0.036354),
+        (-0.004209,  0.022349,  0.057481),
+        ( 0.066633,  0.058650,  0.012752),
+        (-0.001502,  0.014455, -0.001533),
+        ( 0.018837,  0.099820,  0.079830),
+        (-0.016106, -0.033693, -0.059080),
+        (-0.053857,  0.014563,  0.120430),
+        ( 0.112179,  0.064235, -0.055157),
+        (-0.035777,  0.048199,  0.009410),
+        ( 0.076263,  0.038811,  0.042804),
+        ( 0.050778,  0.030864,  0.040702),
+        (-0.122087,  0.018582, -0.069991),
+        ( 0.006941, -0.073910, -0.029001),
+        (-0.084899, -0.041041, -0.011792)
+    ]
+
+    static let fluxBias: (Float, Float, Float) = (-0.028004, 0.006785, -0.028999)
 }
 
 /// Kept for existing call sites that just want a `CGImage` from a payload.

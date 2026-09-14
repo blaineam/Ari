@@ -163,6 +163,20 @@ final class DrawThingsTensorTests: XCTestCase {
         XCTAssertNil(DrawThingsTensor.shape(of: data))
     }
 
+    /// The fitted projections are a pasted table; a short one would silently
+    /// drop the tail channels and tint every preview.
+    func testFittedLatentFactorsCoverEveryChannel() {
+        XCTAssertEqual(DrawThingsLatentFactors.wan22.count, 48)
+        XCTAssertEqual(DrawThingsLatentFactors.flux.count, 16)
+
+        XCTAssertEqual(DrawThingsLatentFamily.wan.rgbFactors(channels: 48).count, 48)
+        XCTAssertEqual(DrawThingsLatentFamily.flux.rgbFactors(channels: 16).count, 16)
+
+        // A latent with no measured table still falls back rather than crashing.
+        XCTAssertEqual(DrawThingsLatentFamily.wan.rgbFactors(channels: 16).count, 16)
+        XCTAssertEqual(DrawThingsLatentFamily.wan.rgbBias(channels: 16).0, 0)
+    }
+
     func testDecodeRejectsTruncatedPayload() {
         var tensor = DrawThingsTensor.encode(makeImage(width: 32, height: 32), width: 32, height: 32)!
         tensor = tensor.prefix(tensor.count / 2)

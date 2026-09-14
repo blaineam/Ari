@@ -27,6 +27,18 @@ Draw Things video generation works again.
   progress row now stands on its own, with the stage, the step count and the
   time left whether or not a picture has arrived, and it knows the difference
   between a video and an image.
+* The preview is in colour for Wan and Flux, not grey. Turning a preview back
+  into a picture needs the linear part of that model's image decoder, and only
+  Stable Diffusion's was known here — everything else fell back to a projection
+  that weighted all the colour channels alike, which is why anything it did draw
+  came out grey. The two that were missing have been measured against real
+  generations, so a preview now shows roughly the colours the finished frame
+  will have.
+* A prompt sent while another generation is running no longer reports the server
+  as unreachable. Draw Things renders one at a time and says nothing at all to
+  whatever is waiting, and Ari gave up after three minutes — less than a single
+  video — then blamed the network. It now waits, and if it does give up it says
+  the server may be busy rather than missing.
 * A long generation is no longer mistaken for a dead one. A run that had said
   nothing for thirty seconds was treated as abandoned and its preview removed —
   fine for an image, where a step takes about two seconds, and wrong for every

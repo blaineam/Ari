@@ -27,6 +27,7 @@ enum DrawThingsError: LocalizedError {
     case serverError(code: Int, message: String)
     case compressionUnsupported
     case noImageReturned
+    case serverSilent
 
     var errorDescription: String? {
         switch self {
@@ -40,6 +41,12 @@ enum DrawThingsError: LocalizedError {
             return "Draw Things server error \(DrawThingsError.statusName(code)) (\(code)): \(message)"
         case .compressionUnsupported:
             return "The server sent a compressed response Ari can't read. Start gRPCServerCLI with --no-response-compression."
+        case .serverSilent:
+            // gRPCServerCLI runs one generation at a time and never tells the
+            // ones queued behind it that they are queued, so silence on an
+            // accepted connection is far more often "busy" than "broken".
+            return "Draw Things accepted the request but sent nothing back. "
+                + "It generates one at a time — another generation may still be running."
         case .noImageReturned:
             // The server ends the stream cleanly even when generation failed
             // internally, so this is all the client can see — a model or text
@@ -236,8 +243,16 @@ final class DrawThingsGRPCClientV2: @unchecked Sendable {
 
     /// The server keeps the connection open between signposts; the request
     /// timeout is an inactivity timeout, so this only fires if the server truly
-    /// goes quiet. Video generations can legitimately run for many minutes.
-    private let inactivityTimeout: TimeInterval = 180
+    /// goes quiet.
+    ///
+    /// gRPCServerCLI generates one request at a time and says nothing at all to
+    /// the ones waiting behind it — a second prompt sent while a clip is
+    /// rendering just sits silent until it reaches the front. Three minutes was
+    /// shorter than a single video, so the queued request died and reported the
+    /// server as unreachable while it was answering perfectly well. A refused
+    /// connection still fails immediately; this only bounds how long a silent,
+    /// accepted one is given.
+    private let inactivityTimeout: TimeInterval = 20 * 60
     private let resourceTimeout: TimeInterval = 3600
 
     init(baseURL: String = "http://127.0.0.1:7888", sharedSecret: String? = nil) {
@@ -597,6 +612,8 @@ private final class DrawThingsStreamDelegate: NSObject, URLSessionDataDelegate {
     private var buffer = Data()
     private var statusError: DrawThingsError?
     private var finished = false
+    /// Whether the server has said anything at all on this connection.
+    private var receivedAnyData = false
 
     init(continuation: AsyncThrowingStream<Data, Error>.Continuation) {
         self.continuation = continuation
@@ -624,6 +641,7 @@ private final class DrawThingsStreamDelegate: NSObject, URLSessionDataDelegate {
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        receivedAnyData = true
         buffer.append(data)
         do {
             for frame in try DrawThingsFraming.drain(&buffer) {
@@ -646,6 +664,12 @@ private final class DrawThingsStreamDelegate: NSObject, URLSessionDataDelegate {
             let nsError = error as NSError
             if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
                 finish(with: CancellationError(), session: session)
+            } else if nsError.domain == NSURLErrorDomain,
+                      nsError.code == NSURLErrorTimedOut,
+                      !receivedAnyData {
+                // Timed out without a single byte: the connection was accepted
+                // and then ignored, which is what being queued looks like.
+                finish(with: DrawThingsError.serverSilent, session: session)
             } else {
                 finish(with: DrawThingsError.networkError(error.localizedDescription), session: session)
             }
