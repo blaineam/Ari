@@ -109,20 +109,6 @@ struct DrawThingsGenerationRequest: Sendable, Equatable {
         .ddimtrailing, .unipctrailing, .tcd, .lcm
     ]
 
-    /// Denoise strength for a generation with an image attached.
-    ///
-    /// For a still model the image is an image-to-image seed, and starting the
-    /// sampler partway down the schedule is the whole point — left at 1.0 the
-    /// attached photo is encoded, sent, and then thrown away, so editing looked
-    /// like a no-op. For a video model the image is the clip's FIRST FRAME,
-    /// conditioned through the model's own path: a partial schedule there
-    /// restarts every frame from the noised source instead, so the clip comes
-    /// back as a flickering copy of the input with the prompt barely applied,
-    /// and the shortened schedule drops a third of the steps along with it.
-    static func imageStrength(stored: Float?, isVideo: Bool) -> Float {
-        isVideo ? 1.0 : (stored ?? 0.7)
-    }
-
     /// Substitutes a flow-matching sampler for one that can't drive a video
     /// model, leaving a suitable choice alone.
     static func videoSampler(replacing sampler: SamplerType) -> SamplerType {

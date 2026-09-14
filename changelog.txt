@@ -27,12 +27,6 @@ Draw Things video generation works again.
   progress row now stands on its own, with the stage, the step count and the
   time left whether or not a picture has arrived, and it knows the difference
   between a video and an image.
-* An image attached to a video generation is the clip's first frame again. It
-  was being treated as an image-to-image starting point instead, which for a
-  video model means every frame restarts from a lightly re-noised copy of the
-  photo — so the result was the original picture flickering, with the prompt
-  barely applied and a third of the requested steps quietly skipped. Attaching a
-  photo to a still image generation is unchanged.
 * The preview is in colour for Wan and Flux, not grey. Turning a preview back
   into a picture needs the linear part of that model's image decoder, and only
   Stable Diffusion's was known here — everything else fell back to a projection

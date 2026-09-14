@@ -371,43 +371,6 @@ final class DrawThingsConfigurationTests: XCTestCase {
         XCTAssertNil(payload.impliedStepDuration)
     }
 
-    /// An attached image means one thing to a still model and another to a
-    /// video model, and the strength that suits one ruins the other.
-    func testAttachedImageStrengthDependsOnWhetherItIsAClip() {
-        // Still: a partial schedule is the point of image-to-image.
-        XCTAssertEqual(
-            DrawThingsGenerationRequest.imageStrength(stored: nil, isVideo: false),
-            0.7
-        )
-        XCTAssertEqual(
-            DrawThingsGenerationRequest.imageStrength(stored: 0.35, isVideo: false),
-            0.35
-        )
-
-        // Video: the image is the first frame, so the schedule runs in full.
-        XCTAssertEqual(
-            DrawThingsGenerationRequest.imageStrength(stored: nil, isVideo: true),
-            1.0
-        )
-        XCTAssertEqual(
-            DrawThingsGenerationRequest.imageStrength(stored: 0.35, isVideo: true),
-            1.0,
-            "a partial schedule restarts every frame from the source and ignores the prompt"
-        )
-    }
-
-    /// Full strength also means the schedule is not shortened — a video that
-    /// asked for twenty steps used to silently run fourteen.
-    func testVideoWithAnImageKeepsEveryStep() {
-        var request = DrawThingsGenerationRequest()
-        request.steps = 20
-        request.numFrames = 17
-        request.inputImage = Data([0])
-        request.strength = DrawThingsGenerationRequest.imageStrength(stored: nil, isVideo: true)
-
-        XCTAssertEqual(request.effectiveSteps, 20)
-    }
-
     func testEffectiveStepsShrinkForImageToImage() {
         var request = DrawThingsGenerationRequest()
         request.steps = 20
