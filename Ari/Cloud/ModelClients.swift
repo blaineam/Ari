@@ -3322,22 +3322,13 @@ extension CloudModelClient {
         if let clipSkip = defaults.object(forKey: "DrawThings_ClipSkip") as? Int {
             request.clipSkip = clipSkip
         }
-        if let strength = defaults.object(forKey: "DrawThings_Strength") as? Double {
-            request.strength = Float(strength)
+        let storedStrength = (defaults.object(forKey: "DrawThings_Strength") as? Double).map(Float.init)
+        if let storedStrength {
+            request.strength = storedStrength
         }
         #if DEBUG
         print("🖼️ [DrawThings] inputImage=\(inputImage?.count ?? -1) bytes, strength=\(request.strength)")
         #endif
-        if defaults.object(forKey: "DrawThings_Strength") == nil, inputImage != nil {
-            // `strength` is how much of the input image to DISCARD, and it
-            // defaults to 1.0 — "ignore it entirely". With no explicit setting,
-            // an attached photo was faithfully encoded, sent, and then thrown
-            // away by the sampler, so image-to-image looked like a no-op.
-            // 0.7 keeps enough of the source to be recognisably the same image
-            // while leaving the prompt room to change it; it only applies when
-            // an image is actually attached, so pure text-to-image is unchanged.
-            request.strength = 0.7
-        }
         if let lorasData = defaults.data(forKey: "DrawThings_LoRAs"),
            let loras = try? JSONDecoder().decode([DrawThingsLoRASelection].self, from: lorasData) {
             request.loras = loras
@@ -3361,6 +3352,15 @@ extension CloudModelClient {
             request.shift = (defaults.object(forKey: "DrawThings_Shift") as? Double)
                 .map(Float.init) ?? DrawThingsGenerationRequest.videoShift
             request.resolutionDependentShift = false
+        }
+
+        // Settled once the frame count is known, because what an attached image
+        // MEANS depends on it.
+        if inputImage != nil {
+            request.strength = DrawThingsGenerationRequest.imageStrength(
+                stored: storedStrength,
+                isVideo: request.isVideo
+            )
         }
 
         request.inputImage = inputImage
