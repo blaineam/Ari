@@ -42,6 +42,16 @@ Draw Things video generation works again, and stops asking you to configure it.
   down — which is the difference between a diagonal and a staircase. On a moving
   diagonal that is 62% closer to the true frame than a plain vertical average;
   where nothing moves the frame comes back exact. No model, no download.
+* Films. A new entry in the menu: write a film as a list of shots, generate them,
+  and assemble them into one video. The point is that each shot is its own
+  generation — you can keep the nine that worked and redo the tenth without
+  touching the rest, and each shot remembers what it was made from so "the same
+  but slower" is one change rather than a reconstruction. Shots can hand their
+  last frame to the next one, which is what makes a sequence read as one film
+  instead of unrelated clips. You can assemble at any point to watch what you
+  have so far and decide what to fix. Write the shots yourself, or describe the
+  film, copy the question it gives you, ask Ari in a conversation, and paste the
+  answer back.
 * Colour for a black-and-white photograph, from the same menu. Unlike the other
   models this one reads only lightness and predicts the colour, so nothing sharp
   is touched — and it looks at the whole picture at once rather than in pieces,

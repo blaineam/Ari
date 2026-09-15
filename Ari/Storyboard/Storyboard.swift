@@ -1,0 +1,174 @@
+//
+//  Storyboard.swift
+//  Ari
+//
+//  A film as a list of shots, each of which can be redone on its own.
+//
+//  The thing that makes generated video usable is not a longer clip — it is
+//  being able to keep the nine shots that worked and regenerate the tenth. So a
+//  storyboard is segments with stable identities: regenerating one replaces its
+//  own clip and touches nothing else, and the assembled film is rebuilt from
+//  whatever each segment currently holds.
+//
+//  Each segment also remembers the settings it was generated with, which is
+//  what makes "the same but slower" or "the same but wider" a single change
+//  rather than a reconstruction from memory.
+//
+
+import Foundation
+
+/// One shot.
+struct StoryboardSegment: Identifiable, Codable, Equatable, Sendable {
+
+    enum State: String, Codable, Sendable {
+        case draft
+        case queued
+        case generating
+        case ready
+        case failed
+    }
+
+    var id: UUID = UUID()
+
+    /// What is in the shot.
+    var description: String
+    /// What happens or how the camera moves — kept apart from the description
+    /// because it is the half people forget, and because a redo usually changes
+    /// only one of the two.
+    var action: String = ""
+    /// Spoken or written narration for this shot. Carried through even though
+    /// nothing generates audio yet, so a storyboard written today is still
+    /// complete when something does.
+    var narration: String = ""
+
+    var frames: Int = 33
+    var framesPerSecond: Int = 16
+
+    var state: State = .draft
+    /// The clip as generated, relative to the storyboard's folder.
+    var clipFilename: String?
+    /// Why it failed, when it did.
+    var failureReason: String?
+    /// The seed that produced the current clip, so a shot someone likes can be
+    /// varied deliberately rather than lost to the next random draw.
+    var seed: Int?
+
+    var duration: Double { Double(frames) / Double(max(1, framesPerSecond)) }
+
+    /// What actually gets sent to the model: the shot and its action read as
+    /// one sentence, because a video model has no notion of separate fields.
+    var prompt: String {
+        let trimmedAction = action.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAction.isEmpty else { return description }
+        return "\(description), \(trimmedAction)"
+    }
+
+    var isReady: Bool { state == .ready && clipFilename != nil }
+}
+
+/// An ordered set of shots and the settings they share.
+struct Storyboard: Identifiable, Codable, Equatable, Sendable {
+
+    var id: UUID = UUID()
+    var title: String = "Untitled"
+    var createdAt: Date = Date()
+    var modifiedAt: Date = Date()
+
+    /// The idea the storyboard was drafted from, kept so it can be redrafted.
+    var premise: String = ""
+
+    var segments: [StoryboardSegment] = []
+
+    /// Shots share a model and a shape — a film that changes aspect ratio
+    /// halfway through is not what anyone meant, and the assembler would have
+    /// to letterbox something.
+    var modelFile: String?
+    var aspect: DrawThingsAspect = .landscape
+
+    /// Carries the last frame of each shot into the next as its opening frame.
+    ///
+    /// This is what makes a sequence read as one film rather than as unrelated
+    /// clips — and it is the image-to-video path, so it only means anything on
+    /// a model that accepts a starting frame.
+    var continuous: Bool = true
+
+    var totalDuration: Double { segments.reduce(0) { $0 + $1.duration } }
+    var readyCount: Int { segments.filter(\.isReady).count }
+    var isAssemblable: Bool { readyCount > 0 }
+
+    /// True when every shot has a clip, which is when assembling produces the
+    /// film somebody actually described rather than a subset of it.
+    var isComplete: Bool { !segments.isEmpty && readyCount == segments.count }
+
+    mutating func replace(_ segment: StoryboardSegment) {
+        guard let index = segments.firstIndex(where: { $0.id == segment.id }) else { return }
+        segments[index] = segment
+        modifiedAt = Date()
+    }
+
+    func segment(before id: UUID) -> StoryboardSegment? {
+        guard let index = segments.firstIndex(where: { $0.id == id }), index > 0 else { return nil }
+        return segments[index - 1]
+    }
+}
+
+// MARK: - Drafting from an idea
+
+/// Turns a model's answer into segments.
+///
+/// The model is asked for JSON, and usually returns it wrapped in prose or a
+/// fenced block whatever the instructions said. Rather than fail on that — and
+/// make the feature feel unreliable for a reason that has nothing to do with
+/// the idea — the parser finds the array and reads it.
+enum StoryboardDrafter {
+
+    /// The instruction sent to the model. Kept here beside the parser so the
+    /// two cannot drift apart.
+    static func instruction(premise: String, shots: Int) -> String {
+        """
+        Break this idea into \(shots) short shots for a generated film.
+
+        Idea: \(premise)
+
+        Reply with only a JSON array. Each element must be an object with:
+          "description" — what is visible in the shot, as a single sentence
+          "action"      — what moves, or how the camera moves, as a short phrase
+          "narration"   — one sentence of narration, or "" if the shot is silent
+
+        Each shot is a couple of seconds long, so keep each one to a single
+        continuous moment. Do not include any text outside the JSON array.
+        """
+    }
+
+    struct DraftedShot: Codable, Equatable {
+        var description: String
+        var action: String?
+        var narration: String?
+    }
+
+    static func parse(_ reply: String) -> [StoryboardSegment] {
+        guard let json = extractArray(from: reply),
+              let data = json.data(using: .utf8),
+              let shots = try? JSONDecoder().decode([DraftedShot].self, from: data)
+        else { return [] }
+
+        return shots.compactMap { shot in
+            let description = shot.description.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !description.isEmpty else { return nil }
+            return StoryboardSegment(
+                description: description,
+                action: shot.action?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+                narration: shot.narration?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            )
+        }
+    }
+
+    /// The outermost bracketed array in the reply, fenced or not.
+    private static func extractArray(from reply: String) -> String? {
+        guard let start = reply.firstIndex(of: "["),
+              let end = reply.lastIndex(of: "]"),
+              start < end
+        else { return nil }
+        return String(reply[start...end])
+    }
+}

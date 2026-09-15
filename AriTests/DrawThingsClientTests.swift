@@ -953,6 +953,141 @@ final class ColorizerTests: XCTestCase {
     }
 }
 
+final class StoryboardTests: XCTestCase {
+
+    /// A model asked for JSON returns it wrapped in prose or a fenced block
+    /// about as often as not. Failing on that would make the feature feel
+    /// unreliable for a reason that has nothing to do with the idea.
+    func testShotListSurvivesTheWrappingModelsAddAnyway() {
+        let bare = """
+        [{"description":"A lighthouse at dusk","action":"the beam sweeps left","narration":"It had stood there eighty years."}]
+        """
+        let fenced = "Sure! Here's the shot list:\n```json\n\(bare)\n```\nLet me know if you'd like changes."
+        let chatty = "Of course.\n\(bare)\nThat should work nicely."
+
+        for reply in [bare, fenced, chatty] {
+            let shots = StoryboardDrafter.parse(reply)
+            XCTAssertEqual(shots.count, 1, "failed on: \(reply.prefix(30))")
+            XCTAssertEqual(shots.first?.description, "A lighthouse at dusk")
+            XCTAssertEqual(shots.first?.action, "the beam sweeps left")
+        }
+    }
+
+    /// Optional fields really are optional, and a shot with no description is
+    /// not a shot.
+    func testPartialAndEmptyShots() {
+        let shots = StoryboardDrafter.parse("""
+        [{"description":"A gull on a post"},
+         {"description":"   "},
+         {"description":"Waves","action":"","narration":""}]
+        """)
+        XCTAssertEqual(shots.count, 2)
+        XCTAssertEqual(shots.first?.action, "")
+        XCTAssertTrue(StoryboardDrafter.parse("no json here at all").isEmpty)
+        XCTAssertTrue(StoryboardDrafter.parse("").isEmpty)
+    }
+
+    /// The model sees one sentence, not fields — but an empty action must not
+    /// leave a dangling comma on the end of the prompt.
+    func testPromptJoinsTheShotAndItsAction() {
+        var segment = StoryboardSegment(description: "A lighthouse at dusk")
+        XCTAssertEqual(segment.prompt, "A lighthouse at dusk")
+
+        segment.action = "the beam sweeps left"
+        XCTAssertEqual(segment.prompt, "A lighthouse at dusk, the beam sweeps left")
+
+        segment.action = "   "
+        XCTAssertEqual(segment.prompt, "A lighthouse at dusk")
+    }
+
+    /// Regenerating one shot must replace that shot and leave the others alone
+    /// — the whole reason the film is kept as separate pieces.
+    func testReplacingOneShotLeavesTheRestUntouched() {
+        var board = Storyboard(title: "Test")
+        board.segments = (1...3).map { StoryboardSegment(description: "Shot \($0)") }
+        let untouched = board.segments[0]
+        let last = board.segments[2]
+
+        var middle = board.segments[1]
+        middle.description = "Rewritten"
+        middle.state = .ready
+        middle.clipFilename = "shot.mp4"
+        board.replace(middle)
+
+        XCTAssertEqual(board.segments[0], untouched)
+        XCTAssertEqual(board.segments[2], last)
+        XCTAssertEqual(board.segments[1].description, "Rewritten")
+        XCTAssertTrue(board.segments[1].isReady)
+
+        // A shot that isn't in this film changes nothing.
+        board.replace(StoryboardSegment(description: "Stranger"))
+        XCTAssertEqual(board.segments.count, 3)
+    }
+
+    /// Continuity hands each shot the frame before it, so the previous shot has
+    /// to be findable — and the first shot must have nothing to inherit.
+    func testEachShotKnowsTheOneBeforeIt() {
+        var board = Storyboard(title: "Test")
+        board.segments = (1...3).map { StoryboardSegment(description: "Shot \($0)") }
+
+        XCTAssertNil(board.segment(before: board.segments[0].id), "the first shot has no predecessor")
+        XCTAssertEqual(board.segment(before: board.segments[1].id)?.description, "Shot 1")
+        XCTAssertEqual(board.segment(before: board.segments[2].id)?.description, "Shot 2")
+        XCTAssertNil(board.segment(before: UUID()))
+    }
+
+    /// Assembling a partial film is deliberate — it is how someone watches what
+    /// they have and decides what to fix.
+    func testPartialFilmsAreAssemblableButNotComplete() {
+        var board = Storyboard(title: "Test")
+        board.segments = (1...3).map { StoryboardSegment(description: "Shot \($0)") }
+        XCTAssertFalse(board.isAssemblable)
+        XCTAssertFalse(board.isComplete)
+
+        var first = board.segments[0]
+        first.state = .ready
+        first.clipFilename = "one.mp4"
+        board.replace(first)
+        XCTAssertTrue(board.isAssemblable, "one finished shot is enough to watch")
+        XCTAssertFalse(board.isComplete)
+
+        for index in 1..<3 {
+            var segment = board.segments[index]
+            segment.state = .ready
+            segment.clipFilename = "shot.mp4"
+            board.replace(segment)
+        }
+        XCTAssertTrue(board.isComplete)
+
+        // "Ready" without a clip is not ready.
+        var broken = board.segments[0]
+        broken.clipFilename = nil
+        board.replace(broken)
+        XCTAssertFalse(board.isComplete)
+    }
+
+    func testDurationsAddUp() {
+        var board = Storyboard(title: "Test")
+        board.segments = [
+            StoryboardSegment(description: "a", frames: 33, framesPerSecond: 16),
+            StoryboardSegment(description: "b", frames: 17, framesPerSecond: 16)
+        ]
+        XCTAssertEqual(board.segments[0].duration, 33.0 / 16, accuracy: 0.001)
+        XCTAssertEqual(board.totalDuration, 50.0 / 16, accuracy: 0.001)
+    }
+
+    /// The instruction and the parser have to agree about the field names, or
+    /// drafting silently returns nothing.
+    func testTheInstructionAsksForWhatTheParserReads() {
+        let instruction = StoryboardDrafter.instruction(premise: "a storm at sea", shots: 4)
+        XCTAssertTrue(instruction.contains("a storm at sea"))
+        XCTAssertTrue(instruction.contains("4 short shots"))
+        for field in ["description", "action", "narration"] {
+            XCTAssertTrue(instruction.contains("\"\(field)\""), "instruction never mentions \(field)")
+        }
+    }
+}
+
 final class DispatchQueueETATests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)

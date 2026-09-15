@@ -1,0 +1,205 @@
+//
+//  StoryboardStore.swift
+//  Ari
+//
+//  Keeping storyboards, and generating their shots one at a time.
+//
+//  Shots are generated in sequence rather than together for a plain reason:
+//  the server renders one at a time anyway, and a queue that pretends otherwise
+//  only produces requests that sit silent until they time out. Running them in
+//  order also means each shot can take the last frame of the one before it.
+//
+
+import Foundation
+import CoreGraphics
+import ImageIO
+
+@MainActor
+final class StoryboardStore: ObservableObject {
+
+    static let shared = StoryboardStore()
+
+    @Published private(set) var storyboards: [Storyboard] = []
+    /// The shot being generated, if any, so the interface can show where it is.
+    @Published private(set) var generating: UUID?
+    @Published private(set) var progress: DrawThingsProgress?
+    @Published private(set) var lastError: String?
+
+    private var cancelled = false
+
+    private init() { load() }
+
+    // MARK: Storage
+
+    /// Storyboards live beside the models rather than in the conversation
+    /// store: a film outlives the chat it was thought up in.
+    private var directory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Ari/Storyboards", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }
+
+    func folder(for storyboard: Storyboard) -> URL {
+        let url = directory.appendingPathComponent(storyboard.id.uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    func clipURL(for segment: StoryboardSegment, in storyboard: Storyboard) -> URL? {
+        guard let name = segment.clipFilename else { return nil }
+        return folder(for: storyboard).appendingPathComponent(name)
+    }
+
+    private var indexURL: URL { directory.appendingPathComponent("index.json") }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: indexURL),
+              let stored = try? JSONDecoder().decode([Storyboard].self, from: data) else { return }
+        storyboards = stored.sorted { $0.modifiedAt > $1.modifiedAt }
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(storyboards) else { return }
+        try? data.write(to: indexURL, options: .atomic)
+    }
+
+    // MARK: Editing
+
+    @discardableResult
+    func create(title: String, premise: String = "") -> Storyboard {
+        var storyboard = Storyboard(title: title, premise: premise)
+        storyboard.modelFile = UserDefaults.standard.string(forKey: "SelectedDrawThingsModel")
+        storyboards.insert(storyboard, at: 0)
+        save()
+        return storyboard
+    }
+
+    func update(_ storyboard: Storyboard) {
+        guard let index = storyboards.firstIndex(where: { $0.id == storyboard.id }) else { return }
+        var updated = storyboard
+        updated.modifiedAt = Date()
+        storyboards[index] = updated
+        storyboards.sort { $0.modifiedAt > $1.modifiedAt }
+        save()
+    }
+
+    func delete(_ storyboard: Storyboard) {
+        try? FileManager.default.removeItem(at: folder(for: storyboard))
+        storyboards.removeAll { $0.id == storyboard.id }
+        save()
+    }
+
+    // MARK: Generating
+
+    func cancel() { cancelled = true }
+
+    /// Generates the shots that need it, in order.
+    ///
+    /// `only` regenerates a single shot, which is the case this whole structure
+    /// exists for: keeping nine shots and redoing the tenth.
+    func generate(_ storyboard: Storyboard, only segmentID: UUID? = nil) async {
+        cancelled = false
+        lastError = nil
+        var working = storyboard
+
+        let targets = working.segments.filter { segment in
+            if let segmentID { return segment.id == segmentID }
+            return !segment.isReady
+        }
+
+        for target in targets {
+            if cancelled { break }
+            guard var segment = working.segments.first(where: { $0.id == target.id }) else { continue }
+
+            segment.state = .generating
+            segment.failureReason = nil
+            working.replace(segment)
+            update(working)
+            generating = segment.id
+
+            do {
+                let clip = try await render(segment, in: working)
+                segment.clipFilename = clip
+                segment.state = .ready
+            } catch is CancellationError {
+                segment.state = .draft
+                working.replace(segment)
+                update(working)
+                break
+            } catch {
+                segment.state = .failed
+                segment.failureReason = error.localizedDescription
+                lastError = error.localizedDescription
+            }
+
+            working.replace(segment)
+            update(working)
+        }
+
+        generating = nil
+        progress = nil
+    }
+
+    /// One shot, through the ordinary generation path so it picks up the
+    /// model's own profile rather than a second set of settings.
+    private func render(_ segment: StoryboardSegment, in storyboard: Storyboard) async throws -> String {
+        var startFrame: Data?
+        if storyboard.continuous,
+           let previous = storyboard.segment(before: segment.id),
+           previous.isReady,
+           let previousClip = clipURL(for: previous, in: storyboard),
+           let frame = try await StoryboardAssembler.lastFrame(of: previousClip) {
+            let handoff = folder(for: storyboard)
+                .appendingPathComponent("handoff-\(segment.id.uuidString).png")
+            try StoryboardAssembler.write(frame, to: handoff)
+            startFrame = try? Data(contentsOf: handoff)
+        }
+
+        var request = CloudModelClient.drawThingsRequest(
+            prompt: segment.prompt,
+            model: storyboard.modelFile,
+            inputImage: startFrame
+        )
+        request.numFrames = segment.frames
+        request.framesPerSecond = segment.framesPerSecond
+        if let seed = segment.seed { request.seed = seed }
+
+        let client = CloudModelClient.drawThingsClient()
+        var frames: [Data] = []
+        for try await event in client.generate(request) {
+            try Task.checkCancellation()
+            switch event {
+            case .progress(let update):
+                progress = update
+            case .completed(let result):
+                frames = result.frames
+            }
+        }
+        guard frames.count > 1 else {
+            throw StoryboardError.segmentUnreadable(segment.description)
+        }
+
+        guard let movie = await DrawThingsVideoWriter.write(
+            frames: frames, framesPerSecond: segment.framesPerSecond
+        ) else {
+            throw StoryboardError.exportFailed("couldn't write the shot")
+        }
+        let name = "shot-\(segment.id.uuidString).mp4"
+        let destination = folder(for: storyboard).appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.moveItem(at: movie, to: destination)
+        return name
+    }
+
+    // MARK: Assembly
+
+    func assemble(_ storyboard: Storyboard) async throws -> URL {
+        var clips: [UUID: URL] = [:]
+        for segment in storyboard.segments {
+            if let url = clipURL(for: segment, in: storyboard) { clips[segment.id] = url }
+        }
+        let destination = folder(for: storyboard).appendingPathComponent("film.mp4")
+        return try await StoryboardAssembler.assemble(storyboard, clips: clips, to: destination)
+    }
+}

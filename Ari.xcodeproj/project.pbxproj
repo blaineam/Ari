@@ -46,6 +46,10 @@
 		0DAA111400000000000000F2 /* Deinterlacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111300000000000000F1 /* Deinterlacer.swift */; };
 		0DAA111700000000000000F5 /* InvisibleWatermark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111600000000000000F4 /* InvisibleWatermark.swift */; };
 		0DAA111A00000000000000A5 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
+		0DAA112A00000000000000C2 /* StoryboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112900000000000000C1 /* StoryboardView.swift */; };
+		0DAA112700000000000000B8 /* StoryboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112600000000000000B7 /* StoryboardStore.swift */; };
+		0DAA112400000000000000B5 /* StoryboardAssembler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112300000000000000B4 /* StoryboardAssembler.swift */; };
+		0DAA112100000000000000B2 /* Storyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112000000000000000B1 /* Storyboard.swift */; };
 		0DAA110800000000000000C2 /* MediaModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110700000000000000C1 /* MediaModelStore.swift */; };
 		0D685BF72E5FB92D0073E9B5 /* DrawThingsGRPCClientV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BF02E5FB92D0073E9B5 /* DrawThingsGRPCClientV2.swift */; };
 		0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BF92E5FD9020073E9B5 /* FlatBuffers */; };
@@ -221,6 +225,10 @@
 		0DAA111500000000000000F3 /* Deinterlacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111300000000000000F1 /* Deinterlacer.swift */; };
 		0DAA111800000000000000F6 /* InvisibleWatermark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111600000000000000F4 /* InvisibleWatermark.swift */; };
 		0DAA111B00000000000000A6 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
+		0DAA112B00000000000000C3 /* StoryboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112900000000000000C1 /* StoryboardView.swift */; };
+		0DAA112800000000000000B9 /* StoryboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112600000000000000B7 /* StoryboardStore.swift */; };
+		0DAA112500000000000000B6 /* StoryboardAssembler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112300000000000000B4 /* StoryboardAssembler.swift */; };
+		0DAA112200000000000000B3 /* Storyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112000000000000000B1 /* Storyboard.swift */; };
 		0DAA110900000000000000C3 /* MediaModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110700000000000000C1 /* MediaModelStore.swift */; };
 		0DFFAA362FD006BE00286A0D /* DrawThingsGRPCClientV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BF02E5FB92D0073E9B5 /* DrawThingsGRPCClientV2.swift */; };
 		0DFFAA372FD006BE00286A0D /* ModelSelectionHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C86E2E5E8FBC0029A9C6 /* ModelSelectionHelper.swift */; };
@@ -451,6 +459,10 @@
 		0DAA111300000000000000F1 /* Deinterlacer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Deinterlacer.swift; path = Media/Deinterlacer.swift; sourceTree = "<group>"; };
 		0DAA111600000000000000F4 /* InvisibleWatermark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = InvisibleWatermark.swift; path = Media/InvisibleWatermark.swift; sourceTree = "<group>"; };
 		0DAA111900000000000000A1 /* Colorizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Colorizer.swift; path = Media/Colorizer.swift; sourceTree = "<group>"; };
+		0DAA112900000000000000C1 /* StoryboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardView.swift; path = Storyboard/StoryboardView.swift; sourceTree = "<group>"; };
+		0DAA112600000000000000B7 /* StoryboardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardStore.swift; path = Storyboard/StoryboardStore.swift; sourceTree = "<group>"; };
+		0DAA112300000000000000B4 /* StoryboardAssembler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardAssembler.swift; path = Storyboard/StoryboardAssembler.swift; sourceTree = "<group>"; };
+		0DAA112000000000000000B1 /* Storyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Storyboard.swift; path = Storyboard/Storyboard.swift; sourceTree = "<group>"; };
 		0DAA110700000000000000C1 /* MediaModelStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MediaModelStore.swift; path = Media/MediaModelStore.swift; sourceTree = "<group>"; };
 		0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = configuration_generated.swift; sourceTree = "<group>"; };
 		0D685C062E6113420073E9B5 /* LLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLM.swift; sourceTree = "<group>"; };
@@ -763,6 +775,10 @@
 				0DAA111300000000000000F1 /* Deinterlacer.swift */,
 				0DAA111600000000000000F4 /* InvisibleWatermark.swift */,
 				0DAA111900000000000000A1 /* Colorizer.swift */,
+				0DAA112900000000000000C1 /* StoryboardView.swift */,
+				0DAA112600000000000000B7 /* StoryboardStore.swift */,
+				0DAA112300000000000000B4 /* StoryboardAssembler.swift */,
+				0DAA112000000000000000B1 /* Storyboard.swift */,
 				0DAA110700000000000000C1 /* MediaModelStore.swift */,
 			);
 			path = Ari;
@@ -1424,6 +1440,10 @@
 				0DAA111400000000000000F2 /* Deinterlacer.swift in Sources */,
 				0DAA111700000000000000F5 /* InvisibleWatermark.swift in Sources */,
 				0DAA111A00000000000000A5 /* Colorizer.swift in Sources */,
+				0DAA112A00000000000000C2 /* StoryboardView.swift in Sources */,
+				0DAA112700000000000000B8 /* StoryboardStore.swift in Sources */,
+				0DAA112400000000000000B5 /* StoryboardAssembler.swift in Sources */,
+				0DAA112100000000000000B2 /* Storyboard.swift in Sources */,
 				0DAA110800000000000000C2 /* MediaModelStore.swift in Sources */,
 				0D685BF72E5FB92D0073E9B5 /* DrawThingsGRPCClientV2.swift in Sources */,
 				0D94C86F2E5E8FBC0029A9C6 /* ModelSelectionHelper.swift in Sources */,
@@ -1573,6 +1593,10 @@
 				0DAA111500000000000000F3 /* Deinterlacer.swift in Sources */,
 				0DAA111800000000000000F6 /* InvisibleWatermark.swift in Sources */,
 				0DAA111B00000000000000A6 /* Colorizer.swift in Sources */,
+				0DAA112B00000000000000C3 /* StoryboardView.swift in Sources */,
+				0DAA112800000000000000B9 /* StoryboardStore.swift in Sources */,
+				0DAA112500000000000000B6 /* StoryboardAssembler.swift in Sources */,
+				0DAA112200000000000000B3 /* Storyboard.swift in Sources */,
 				0DAA110900000000000000C3 /* MediaModelStore.swift in Sources */,
 				0DFFAA362FD006BE00286A0D /* DrawThingsGRPCClientV2.swift in Sources */,
 				0DFFAA372FD006BE00286A0D /* ModelSelectionHelper.swift in Sources */,

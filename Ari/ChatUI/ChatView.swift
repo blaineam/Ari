@@ -785,6 +785,7 @@ struct ChatView: View {
     @State private var showingModelDownload = false
     @State private var showingAPISettings = false
     @State private var showingDocumentation = false
+    @State private var showingStoryboards = false
     // Support/rating lives on its own sheet rather than only at the bottom of
     // the API-key form: a user looking for "how do I contact the developer"
     // never thinks to scroll a thousand points of provider credentials.
@@ -2115,6 +2116,12 @@ struct ChatView: View {
                 APISettingsView()
             }
         }
+        .sheet(isPresented: $showingStoryboards) {
+            PrivacyBlurWrapper {
+                NavigationStack { StoryboardListView() }
+                    .frame(minWidth: 480, minHeight: 520)
+            }
+        }
         .sheet(isPresented: $showingDocumentation) {
             PrivacyBlurWrapper {
                 DocumentationView()
@@ -2616,6 +2623,10 @@ struct ChatView: View {
             // download pill and the screenshot scene still present it directly.
             Button(action: { showingAPISettings = true }) {
                 Label("Settings", systemImage: "gearshape")
+            }
+
+            Button(action: { showingStoryboards = true }) {
+                Label("Films", systemImage: "film.stack")
             }
 
             Button(action: { showingDocumentation = true }) {
