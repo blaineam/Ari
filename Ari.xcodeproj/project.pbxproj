@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		01C58845ACAD44D5829E4C6C /* DispatchGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FEDB27A725488388711DBE /* DispatchGate.swift */; };
 		028B17103348499F8CCC678B /* iCloudManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0AD2A8ACC1D4937B82F1C48 /* iCloudManager.swift */; };
 		0A1B2C3D4E5F6A7B8C9D0E1F /* KeychainManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */; };
 		0A1B2C3D4E5F6A7B8C9D0E3F /* AriEncryptionProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E4F /* AriEncryptionProvider.swift */; };
@@ -14,14 +15,6 @@
 		0D0ED0B02BB2894F009D69C2 /* AriApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */; };
 		0D0ED0B22BB2894F009D69C2 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B12BB2894F009D69C2 /* ContentView.swift */; };
 		0D0ED0B42BB28950009D69C2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B32BB28950009D69C2 /* Assets.xcassets */; };
-		0DA110C22BB28950009D69B2 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C12BB28950009D69B1 /* Localizable.xcstrings */; };
-		0DA110C32BB28950009D69B3 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */; };
-		0DA110C42BB28950009D69B4 /* AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */; };
-		0DA110C52BB28950009D69B5 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C12BB28950009D69B1 /* Localizable.xcstrings */; };
-		0DA110C82BB28950009D69B8 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */; };
-		0DA110C92BB28950009D69B9 /* AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */; };
-		0DA110CA2BB28950009D69BA /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110CC2BB28950009D69BC /* Localizable.xcstrings */; };
-		0DA110CB2BB28950009D69BB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110CD2BB28950009D69BD /* Localizable.xcstrings */; };
 		0D0ED0B82BB28950009D69C2 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B72BB28950009D69C2 /* Preview Assets.xcassets */; };
 		0D0ED0C52BB28A7F009D69C2 /* Message.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C42BB28A7F009D69C2 /* Message.swift */; };
 		0D0ED0C72BB290DF009D69C2 /* MessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D0ED0C62BB290DF009D69C2 /* MessageCell.swift */; };
@@ -32,42 +25,12 @@
 		0D26740E2EA29F40005A432E /* PassphraseManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D26740B2EA29F40005A432E /* PassphraseManagementView.swift */; };
 		0D28A54B2BB655600022A52F /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */; };
 		0D3A9CFC2F5E7D3900C071C1 /* LanguageClient in Frameworks */ = {isa = PBXBuildFile; productRef = 0D3A9CFB2F5E7D3900C071C1 /* LanguageClient */; };
-		0DAA5E030000000000000300 /* StableDiffusionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DAA5E020000000000000200 /* StableDiffusionKit */; };
 		0D53BCDB2F1E96080025ABCE /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0D53BCDA2F1E96080025ABCE /* MarkdownUI */; };
 		0D685BE42E5FB8CE0073E9B5 /* GRPCCodeGen in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BE32E5FB8CE0073E9B5 /* GRPCCodeGen */; };
 		0D685BE62E5FB8CE0073E9B5 /* GRPCCore in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BE52E5FB8CE0073E9B5 /* GRPCCore */; };
 		0D685BE82E5FB8CE0073E9B5 /* GRPCInProcessTransport in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BE72E5FB8CE0073E9B5 /* GRPCInProcessTransport */; };
 		0D685BF52E5FB92D0073E9B5 /* DrawThingsImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BF12E5FB92D0073E9B5 /* DrawThingsImageDecoder.swift */; };
 		0D685BF62E5FB92D0073E9B5 /* ProperFlatBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BF32E5FB92D0073E9B5 /* ProperFlatBuffer.swift */; };
-		0DAA110200000000000000A2 /* DrawThingsModelProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110100000000000000A1 /* DrawThingsModelProfile.swift */; };
-		0DAA110500000000000000B2 /* MediaEnhancement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110400000000000000B1 /* MediaEnhancement.swift */; };
-		0DAA110B00000000000000C5 /* CoreMLImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110A00000000000000C4 /* CoreMLImageProcessor.swift */; };
-		0DAA110E00000000000000D2 /* MediaEnhancementStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110D00000000000000D1 /* MediaEnhancementStatusView.swift */; };
-		0DAA111100000000000000E2 /* MediaModelSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111000000000000000E1 /* MediaModelSettingsView.swift */; };
-		0DAA111400000000000000F2 /* Deinterlacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111300000000000000F1 /* Deinterlacer.swift */; };
-		0DAA111700000000000000F5 /* InvisibleWatermark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111600000000000000F4 /* InvisibleWatermark.swift */; };
-		0DAA111A00000000000000A5 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
-		0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
-		0DAA60020000000000000200 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
-		0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
-		0DAA70050000000000000500 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
-		0DAA702C0000000000002C00 /* VoicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702B0000000000002B00 /* VoicePickerView.swift */; };
-		0DAA70290000000000002900 /* MiSpeaksBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70280000000000002800 /* MiSpeaksBridge.swift */; };
-		0DAA70260000000000002600 /* PhotoInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70250000000000002500 /* PhotoInfill.swift */; };
-		0DAA70230000000000002300 /* PhotoSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70220000000000002200 /* PhotoSelection.swift */; };
-		0DAA70200000000000002000 /* FilmNarrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701F0000000000001F00 /* FilmNarrator.swift */; };
-		0DAA701D0000000000001D00 /* FilmEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701C0000000000001C00 /* FilmEngine.swift */; };
-		0DAA701A0000000000001A00 /* PhotoStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70190000000000001900 /* PhotoStudioView.swift */; };
-		0DAA70170000000000001700 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
-		0DAA70140000000000001400 /* FilmStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70130000000000001300 /* FilmStudio.swift */; };
-		0DAA70110000000000001100 /* LiveLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70100000000000001000 /* LiveLookCoordinator.swift */; };
-		0DAA70020000000000000200 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
-		0DAA60050000000000000500 /* VideoPipelineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60040000000000000400 /* VideoPipelineSheet.swift */; };
-		0DAA112A00000000000000C2 /* StoryboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112900000000000000C1 /* StoryboardView.swift */; };
-		0DAA112700000000000000B8 /* StoryboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112600000000000000B7 /* StoryboardStore.swift */; };
-		0DAA112400000000000000B5 /* StoryboardAssembler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112300000000000000B4 /* StoryboardAssembler.swift */; };
-		0DAA112100000000000000B2 /* Storyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112000000000000000B1 /* Storyboard.swift */; };
-		0DAA110800000000000000C2 /* MediaModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110700000000000000C1 /* MediaModelStore.swift */; };
 		0D685BF72E5FB92D0073E9B5 /* DrawThingsGRPCClientV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BF02E5FB92D0073E9B5 /* DrawThingsGRPCClientV2.swift */; };
 		0D685BFA2E5FD9020073E9B5 /* FlatBuffers in Frameworks */ = {isa = PBXBuildFile; productRef = 0D685BF92E5FD9020073E9B5 /* FlatBuffers */; };
 		0D685BFC2E5FDEA60073E9B5 /* configuration_generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */; };
@@ -76,7 +39,6 @@
 		0D79B6AC2F57A4A80025051D /* CodeSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B69E2F57A4A80025051D /* CodeSessionView.swift */; };
 		0D79B6AD2F57A4A80025051D /* ShellExecutor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B69F2F57A4A80025051D /* ShellExecutor.swift */; };
 		0D79B6AE2F57A4A80025051D /* DispatchQueueProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A82F57A4A80025051D /* DispatchQueueProcessor.swift */; };
-		4C6214085DE74DF18A67A427 /* DispatchGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FEDB27A725488388711DBE /* DispatchGate.swift */; };
 		0D79B6AF2F57A4A80025051D /* RemoteDispatchCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */; };
 		0D79B6B02F57A4A80025051D /* DeviceInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A52F57A4A80025051D /* DeviceInfo.swift */; };
 		0D79B6B12F57A4A80025051D /* WorkspaceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A12F57A4A80025051D /* WorkspaceManager.swift */; };
@@ -117,22 +79,87 @@
 		0D9BDEC32D584D0F008DB7C4 /* RoundedCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */; };
 		0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
 		0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
+		0DA110C22BB28950009D69B2 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C12BB28950009D69B1 /* Localizable.xcstrings */; };
+		0DA110C32BB28950009D69B3 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */; };
+		0DA110C42BB28950009D69B4 /* AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */; };
+		0DA110C52BB28950009D69B5 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C12BB28950009D69B1 /* Localizable.xcstrings */; };
+		0DA110C82BB28950009D69B8 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */; };
+		0DA110C92BB28950009D69B9 /* AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */; };
+		0DA110CA2BB28950009D69BA /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110CC2BB28950009D69BC /* Localizable.xcstrings */; };
+		0DA110CB2BB28950009D69BB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110CD2BB28950009D69BD /* Localizable.xcstrings */; };
 		0DA924252E78C5B000912461 /* Ari.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0DA924242E78C5B000912461 /* Ari.icon */; };
 		0DAA005430110A0100D7E3F4 /* DataURLImageProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA005330110A0100D7E3F4 /* DataURLImageProvider.swift */; };
 		0DAA10022F0000000000AA02 /* LocalRunScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA10012F0000000000AA01 /* LocalRunScheduler.swift */; };
 		0DAA10032F0000000000AA03 /* LocalRunScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA10012F0000000000AA01 /* LocalRunScheduler.swift */; };
+		0DAA110200000000000000A2 /* DrawThingsModelProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110100000000000000A1 /* DrawThingsModelProfile.swift */; };
+		0DAA110300000000000000A3 /* DrawThingsModelProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110100000000000000A1 /* DrawThingsModelProfile.swift */; };
+		0DAA110500000000000000B2 /* MediaEnhancement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110400000000000000B1 /* MediaEnhancement.swift */; };
+		0DAA110600000000000000B3 /* MediaEnhancement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110400000000000000B1 /* MediaEnhancement.swift */; };
+		0DAA110800000000000000C2 /* MediaModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110700000000000000C1 /* MediaModelStore.swift */; };
+		0DAA110900000000000000C3 /* MediaModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110700000000000000C1 /* MediaModelStore.swift */; };
+		0DAA110B00000000000000C5 /* CoreMLImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110A00000000000000C4 /* CoreMLImageProcessor.swift */; };
+		0DAA110C00000000000000C6 /* CoreMLImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110A00000000000000C4 /* CoreMLImageProcessor.swift */; };
+		0DAA110E00000000000000D2 /* MediaEnhancementStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110D00000000000000D1 /* MediaEnhancementStatusView.swift */; };
+		0DAA110F00000000000000D3 /* MediaEnhancementStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110D00000000000000D1 /* MediaEnhancementStatusView.swift */; };
+		0DAA111100000000000000E2 /* MediaModelSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111000000000000000E1 /* MediaModelSettingsView.swift */; };
 		0DAA11112FA7000100000001 /* GitDiffView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11102FA7000100000001 /* GitDiffView.swift */; };
+		0DAA111200000000000000E3 /* MediaModelSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111000000000000000E1 /* MediaModelSettingsView.swift */; };
+		0DAA111400000000000000F2 /* Deinterlacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111300000000000000F1 /* Deinterlacer.swift */; };
+		0DAA111500000000000000F3 /* Deinterlacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111300000000000000F1 /* Deinterlacer.swift */; };
+		0DAA111700000000000000F5 /* InvisibleWatermark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111600000000000000F4 /* InvisibleWatermark.swift */; };
+		0DAA111800000000000000F6 /* InvisibleWatermark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111600000000000000F4 /* InvisibleWatermark.swift */; };
+		0DAA111A00000000000000A5 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
+		0DAA111B00000000000000A6 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
 		0DAA11202FA7100100000002 /* RemoteApprovalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */; };
+		0DAA112100000000000000B2 /* Storyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112000000000000000B1 /* Storyboard.swift */; };
 		0DAA11212FA8000100000001 /* ConversationSnapshotManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11202FA8000100000001 /* ConversationSnapshotManager.swift */; };
+		0DAA112200000000000000B3 /* Storyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112000000000000000B1 /* Storyboard.swift */; };
 		0DAA11222FA7100100000003 /* RemoteCodeSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */; };
+		0DAA112400000000000000B5 /* StoryboardAssembler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112300000000000000B4 /* StoryboardAssembler.swift */; };
+		0DAA112500000000000000B6 /* StoryboardAssembler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112300000000000000B4 /* StoryboardAssembler.swift */; };
+		0DAA112700000000000000B8 /* StoryboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112600000000000000B7 /* StoryboardStore.swift */; };
+		0DAA112800000000000000B9 /* StoryboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112600000000000000B7 /* StoryboardStore.swift */; };
+		0DAA112A00000000000000C2 /* StoryboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112900000000000000C1 /* StoryboardView.swift */; };
+		0DAA112B00000000000000C3 /* StoryboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112900000000000000C1 /* StoryboardView.swift */; };
 		0DAA11312FA9000100000001 /* ManualEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11302FA9000100000001 /* ManualEditView.swift */; };
 		0DAA11412FAA000100000001 /* LocalHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11402FAA000100000001 /* LocalHTTPServer.swift */; };
 		0DAA11512FAB000100000001 /* SandboxedBrowserManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */; };
-		0DBR0W5E2FE0000100000002 /* BrowserSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000100000001 /* BrowserSheet.swift */; };
-		0DBR0W5E2FE0000200000002 /* ToolCallLogSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000200000001 /* ToolCallLogSheet.swift */; };
 		0DAA11612FAC000100000001 /* GitCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11602FAC000100000001 /* GitCredentialStore.swift */; };
 		0DAA11712FAD000100000001 /* GitSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11702FAD000100000001 /* GitSettingsView.swift */; };
 		0DAA11812FAE000100000001 /* GitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11802FAE000100000001 /* GitService.swift */; };
+		0DAA5E030000000000000300 /* StableDiffusionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DAA5E020000000000000200 /* StableDiffusionKit */; };
+		0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
+		0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
+		0DAA60020000000000000200 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
+		0DAA60030000000000000300 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
+		0DAA60050000000000000500 /* VideoPipelineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60040000000000000400 /* VideoPipelineSheet.swift */; };
+		0DAA60060000000000000600 /* VideoPipelineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60040000000000000400 /* VideoPipelineSheet.swift */; };
+		0DAA70020000000000000200 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
+		0DAA70030000000000000300 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
+		0DAA70050000000000000500 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
+		0DAA70060000000000000600 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
+		0DAA70110000000000001100 /* LiveLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70100000000000001000 /* LiveLookCoordinator.swift */; };
+		0DAA70120000000000001200 /* LiveLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70100000000000001000 /* LiveLookCoordinator.swift */; };
+		0DAA70140000000000001400 /* FilmStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70130000000000001300 /* FilmStudio.swift */; };
+		0DAA70150000000000001500 /* FilmStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70130000000000001300 /* FilmStudio.swift */; };
+		0DAA70170000000000001700 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
+		0DAA70180000000000001800 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
+		0DAA701A0000000000001A00 /* PhotoStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70190000000000001900 /* PhotoStudioView.swift */; };
+		0DAA701B0000000000001B00 /* PhotoStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70190000000000001900 /* PhotoStudioView.swift */; };
+		0DAA701D0000000000001D00 /* FilmEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701C0000000000001C00 /* FilmEngine.swift */; };
+		0DAA701E0000000000001E00 /* FilmEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701C0000000000001C00 /* FilmEngine.swift */; };
+		0DAA70200000000000002000 /* FilmNarrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701F0000000000001F00 /* FilmNarrator.swift */; };
+		0DAA70210000000000002100 /* FilmNarrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701F0000000000001F00 /* FilmNarrator.swift */; };
+		0DAA70230000000000002300 /* PhotoSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70220000000000002200 /* PhotoSelection.swift */; };
+		0DAA70240000000000002400 /* PhotoSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70220000000000002200 /* PhotoSelection.swift */; };
+		0DAA70260000000000002600 /* PhotoInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70250000000000002500 /* PhotoInfill.swift */; };
+		0DAA70270000000000002700 /* PhotoInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70250000000000002500 /* PhotoInfill.swift */; };
+		0DAA70290000000000002900 /* MiSpeaksBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70280000000000002800 /* MiSpeaksBridge.swift */; };
+		0DAA702A0000000000002A00 /* MiSpeaksBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70280000000000002800 /* MiSpeaksBridge.swift */; };
+		0DAA702C0000000000002C00 /* VoicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702B0000000000002B00 /* VoicePickerView.swift */; };
+		0DAA702D0000000000002D00 /* VoicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702B0000000000002B00 /* VoicePickerView.swift */; };
+		0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
+		0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
 		0DAB20002FE0000000000002 /* AssistantStreamSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10002FE0000000000001 /* AssistantStreamSync.swift */; };
 		0DAB20012FE0000000000002 /* LANPeerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10012FE0000000000001 /* LANPeerTransport.swift */; };
 		0DAB20022FE0000000000002 /* UbiquitousDirectoryWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */; };
@@ -143,6 +170,10 @@
 		0DAB30022FE0000000000003 /* UbiquitousDirectoryWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */; };
 		0DAB30032FE0000000000003 /* ConversationPayloadSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10032FE0000000000001 /* ConversationPayloadSync.swift */; };
 		0DAB30042FE0000000000003 /* AttachmentLANSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10042FE0000000000001 /* AttachmentLANSync.swift */; };
+		0DBR0W5E2FE0000100000002 /* BrowserSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000100000001 /* BrowserSheet.swift */; };
+		0DBR0W5E2FE0000100000003 /* BrowserSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000100000001 /* BrowserSheet.swift */; };
+		0DBR0W5E2FE0000200000002 /* ToolCallLogSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000200000001 /* ToolCallLogSheet.swift */; };
+		0DBR0W5E2FE0000200000003 /* ToolCallLogSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000200000001 /* ToolCallLogSheet.swift */; };
 		0DC330FB2F6382D80049BCD3 /* MediaStream in Frameworks */ = {isa = PBXBuildFile; productRef = 0DC330FA2F6382D80049BCD3 /* MediaStream */; };
 		0DE8359D2ECFC1D10007EDE8 /* OpenCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */; };
 		0DFFA9EA2FD006BE00286A0D /* KeychainManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E2F /* KeychainManager.swift */; };
@@ -158,8 +189,6 @@
 		0DFFA9F42FD006BE00286A0D /* ManualEditView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11302FA9000100000001 /* ManualEditView.swift */; };
 		0DFFA9F52FD006BE00286A0D /* LocalHTTPServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11402FAA000100000001 /* LocalHTTPServer.swift */; };
 		0DFFA9F62FD006BE00286A0D /* SandboxedBrowserManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */; };
-		0DBR0W5E2FE0000100000003 /* BrowserSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000100000001 /* BrowserSheet.swift */; };
-		0DBR0W5E2FE0000200000003 /* ToolCallLogSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DBR0W5E2FE0000200000001 /* ToolCallLogSheet.swift */; };
 		0DFFA9F72FD006BE00286A0D /* GitCredentialStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11602FAC000100000001 /* GitCredentialStore.swift */; };
 		0DFFA9F82FD006BE00286A0D /* GitSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11702FAD000100000001 /* GitSettingsView.swift */; };
 		0DFFA9F92FD006BE00286A0D /* GitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11802FAE000100000001 /* GitService.swift */; };
@@ -168,7 +197,6 @@
 		0DFFA9FC2FD006BE00286A0D /* NotificationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA042F5CB00100000004 /* NotificationManager.swift */; };
 		0DFFA9FD2FD006BE00286A0D /* LSPManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DFFAA062F5CB00100000006 /* LSPManager.swift */; };
 		0DFFA9FE2FD006BE00286A0D /* DispatchQueueProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6A82F57A4A80025051D /* DispatchQueueProcessor.swift */; };
-		01C58845ACAD44D5829E4C6C /* DispatchGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FEDB27A725488388711DBE /* DispatchGate.swift */; };
 		0DFFA9FF2FD006BE00286A0D /* RemoteDispatchCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */; };
 		0DFFAA002FD006BE00286A0D /* RemoteApprovalManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */; };
 		0DFFAA012FD006BE00286A0D /* RemoteCodeSessionState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */; };
@@ -201,14 +229,7 @@
 		0DFFAA192FD006BE00286A0D /* TextOutputFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEBE2D58357F008DB7C4 /* TextOutputFormat.swift */; };
 		0DFFAA1A2FD006BE00286A0D /* ModelClients.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8622E5E25E30029A9C6 /* ModelClients.swift */; };
 		0DFFAA1B2FD006BE00286A0D /* AWSSignatureV4.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */; };
-		AA0000010000000EDIAGLOG3 /* DispatchDiagnosticLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CDIAGLOG1 /* DispatchDiagnosticLog.swift */; };
-		AA00000100000011MULTIEP3 /* CustomEndpointsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000FMULTIEP1 /* CustomEndpointsSettingsView.swift */; };
-		AA00000100000014BANNER3 /* DispatchQueueBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000012BANNER1 /* DispatchQueueBannerView.swift */; };
-		AA00000100000017LIVEPRV3 /* LiveGenerationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000015LIVEPRV1 /* LiveGenerationPreview.swift */; };
-		AA0000010000001ASTREAM3 /* StreamingMessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000018STREAM1 /* StreamingMessageCell.swift */; };
-		AA0000010000001DMEDIAC3 /* MediaItemsCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000001BMEDIAC1 /* MediaItemsCache.swift */; };
 		0DFFAA1C2FD006BE00286A0D /* FortressMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000002FORTRES1 /* FortressMode.swift */; };
-		AA0000010000000BCUSTEP3 /* CustomOpenAIEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */; };
 		0DFFAA1D2FD006BE00286A0D /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C8652E5E25E30029A9C6 /* VoiceManager.swift */; };
 		0DFFAA1E2FD006BE00286A0D /* OpenCodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */; };
 		0DFFAA1F2FD006BE00286A0D /* AppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C85F2E5E25E30029A9C6 /* AppIntents.swift */; };
@@ -234,35 +255,6 @@
 		0DFFAA332FD006BE00286A0D /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
 		0DFFAA342FD006BE00286A0D /* DrawThingsImageDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BF12E5FB92D0073E9B5 /* DrawThingsImageDecoder.swift */; };
 		0DFFAA352FD006BE00286A0D /* ProperFlatBuffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BF32E5FB92D0073E9B5 /* ProperFlatBuffer.swift */; };
-		0DAA110300000000000000A3 /* DrawThingsModelProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110100000000000000A1 /* DrawThingsModelProfile.swift */; };
-		0DAA110600000000000000B3 /* MediaEnhancement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110400000000000000B1 /* MediaEnhancement.swift */; };
-		0DAA110C00000000000000C6 /* CoreMLImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110A00000000000000C4 /* CoreMLImageProcessor.swift */; };
-		0DAA110F00000000000000D3 /* MediaEnhancementStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110D00000000000000D1 /* MediaEnhancementStatusView.swift */; };
-		0DAA111200000000000000E3 /* MediaModelSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111000000000000000E1 /* MediaModelSettingsView.swift */; };
-		0DAA111500000000000000F3 /* Deinterlacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111300000000000000F1 /* Deinterlacer.swift */; };
-		0DAA111800000000000000F6 /* InvisibleWatermark.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111600000000000000F4 /* InvisibleWatermark.swift */; };
-		0DAA111B00000000000000A6 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
-		0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
-		0DAA60030000000000000300 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
-		0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
-		0DAA70060000000000000600 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
-		0DAA702D0000000000002D00 /* VoicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702B0000000000002B00 /* VoicePickerView.swift */; };
-		0DAA702A0000000000002A00 /* MiSpeaksBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70280000000000002800 /* MiSpeaksBridge.swift */; };
-		0DAA70270000000000002700 /* PhotoInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70250000000000002500 /* PhotoInfill.swift */; };
-		0DAA70240000000000002400 /* PhotoSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70220000000000002200 /* PhotoSelection.swift */; };
-		0DAA70210000000000002100 /* FilmNarrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701F0000000000001F00 /* FilmNarrator.swift */; };
-		0DAA701E0000000000001E00 /* FilmEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701C0000000000001C00 /* FilmEngine.swift */; };
-		0DAA701B0000000000001B00 /* PhotoStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70190000000000001900 /* PhotoStudioView.swift */; };
-		0DAA70180000000000001800 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
-		0DAA70150000000000001500 /* FilmStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70130000000000001300 /* FilmStudio.swift */; };
-		0DAA70120000000000001200 /* LiveLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70100000000000001000 /* LiveLookCoordinator.swift */; };
-		0DAA70030000000000000300 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
-		0DAA60060000000000000600 /* VideoPipelineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60040000000000000400 /* VideoPipelineSheet.swift */; };
-		0DAA112B00000000000000C3 /* StoryboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112900000000000000C1 /* StoryboardView.swift */; };
-		0DAA112800000000000000B9 /* StoryboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112600000000000000B7 /* StoryboardStore.swift */; };
-		0DAA112500000000000000B6 /* StoryboardAssembler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112300000000000000B4 /* StoryboardAssembler.swift */; };
-		0DAA112200000000000000B3 /* Storyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112000000000000000B1 /* Storyboard.swift */; };
-		0DAA110900000000000000C3 /* MediaModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110700000000000000C1 /* MediaModelStore.swift */; };
 		0DFFAA362FD006BE00286A0D /* DrawThingsGRPCClientV2.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D685BF02E5FB92D0073E9B5 /* DrawThingsGRPCClientV2.swift */; };
 		0DFFAA372FD006BE00286A0D /* ModelSelectionHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D94C86E2E5E8FBC0029A9C6 /* ModelSelectionHelper.swift */; };
 		0DFFAA382FD006BE00286A0D /* AriLicenseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DTESSERA0010000000000001 /* AriLicenseConfig.swift */; };
@@ -283,7 +275,7 @@
 		0DFFAA4F2FD006BE00286A0D /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 0DFFA9E42FD006BE00286A0D /* Tokenizers */; };
 		0DFFAA502FD006BE00286A0D /* Hub in Frameworks */ = {isa = PBXBuildFile; productRef = 0DFFA9E62FD006BE00286A0D /* Hub */; };
 		0DFFAA512FD006BE00286A0D /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 0DFFA9E72FD006BE00286A0D /* HuggingFace */; };
-		0DFFAA522FD006BE00286A0D /* BuildFile in Frameworks */ = {isa = PBXBuildFile; };
+		0DFFAA522FD006BE00286A0D /* (null) in Frameworks */ = {isa = PBXBuildFile; };
 		0DFFAA542FD006BE00286A0D /* Ari.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0DA924242E78C5B000912461 /* Ari.icon */; };
 		0DFFAA562FD006BE00286A0D /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 0D0ED0B72BB28950009D69C2 /* Preview Assets.xcassets */; };
 		0DFFAA572FD006BE00286A0D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0DF8FDA32BB35DD90080A939 /* PrivacyInfo.xcprivacy */; };
@@ -318,20 +310,16 @@
 		0DTESSERA0050000000000002 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
 		3F19D4E9B6BD52CD9CF4776A /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = B69ABEA7A0B55D7F127CB486 /* MillerKit */; };
 		3F19D4E9B6BD52CD9CF4776B /* MillerKit in Frameworks */ = {isa = PBXBuildFile; productRef = B69ABEA7A0B55D7F127CB487 /* MillerKit */; };
+		4C6214085DE74DF18A67A427 /* DispatchGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9FEDB27A725488388711DBE /* DispatchGate.swift */; };
 		8A0346B5E2C44AD7A081CA6C /* DocumentationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 009D4406B24F43FE8E37350C /* DocumentationView.swift */; };
 		A1B2C3D4E5F60001AAAA0001 /* iCloudRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60001AAAA0002 /* iCloudRetry.swift */; };
 		AA00000100000004BEDROCK2 /* AWSSignatureV4.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */; };
-		AA0000010000000DDIAGLOG2 /* DispatchDiagnosticLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CDIAGLOG1 /* DispatchDiagnosticLog.swift */; };
-		AA00000100000010MULTIEP2 /* CustomEndpointsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000FMULTIEP1 /* CustomEndpointsSettingsView.swift */; };
-		AA00000100000013BANNER2 /* DispatchQueueBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000012BANNER1 /* DispatchQueueBannerView.swift */; };
-		AA00000100000016LIVEPRV2 /* LiveGenerationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000015LIVEPRV1 /* LiveGenerationPreview.swift */; };
-		AA00000100000019STREAM2 /* StreamingMessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000018STREAM1 /* StreamingMessageCell.swift */; };
-		AA0000010000001CMEDIAC2 /* MediaItemsCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000001BMEDIAC1 /* MediaItemsCache.swift */; };
 		AA00000100000005FORTRES2 /* FortressMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000002FORTRES1 /* FortressMode.swift */; };
-		AA0000010000000ACUSTEP2 /* CustomOpenAIEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */; };
 		AA00000100000007GROKAUTH2 /* GrokAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000006GROKAUTH1 /* GrokAuthService.swift */; };
 		AA00000100000008GROKAUTH3 /* GrokAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000006GROKAUTH1 /* GrokAuthService.swift */; };
+		AA0000010000000ACUSTEP2 /* CustomOpenAIEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */; };
 		AA0000010000000AINTSHL2 /* InteractiveShellSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009INTSHL1 /* InteractiveShellSession.swift */; };
+		AA0000010000000BCUSTEP3 /* CustomOpenAIEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */; };
 		AA0000010000000BINTSHL3 /* InteractiveShellSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000009INTSHL1 /* InteractiveShellSession.swift */; };
 		AA0000010000000CSCAGRD02 /* SensitiveContentGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSCAGRD01 /* SensitiveContentGuard.swift */; };
 		AA0000010000000CSCAGRD03 /* SensitiveContentGuard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSCAGRD01 /* SensitiveContentGuard.swift */; };
@@ -339,10 +327,22 @@
 		AA0000010000000CSPOTLIT3 /* ConversationSpotlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSPOTLIT1 /* ConversationSpotlight.swift */; };
 		AA0000010000000CVISIDX02 /* VisualMediaIndexing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CVISIDX01 /* VisualMediaIndexing.swift */; };
 		AA0000010000000CVISIDX03 /* VisualMediaIndexing.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CVISIDX01 /* VisualMediaIndexing.swift */; };
+		AA0000010000000DDIAGLOG2 /* DispatchDiagnosticLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CDIAGLOG1 /* DispatchDiagnosticLog.swift */; };
 		AA0000010000000DSIDEBAR2 /* CodeSessionSidebarModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSIDEBAR1 /* CodeSessionSidebarModel.swift */; };
+		AA0000010000000EDIAGLOG3 /* DispatchDiagnosticLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CDIAGLOG1 /* DispatchDiagnosticLog.swift */; };
 		AA0000010000000ESIDEBAR3 /* CodeSessionSidebarModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CSIDEBAR1 /* CodeSessionSidebarModel.swift */; };
 		AA0000010000000SMGAL0002 /* SensitiveMediaGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000SMGAL0001 /* SensitiveMediaGallery.swift */; };
 		AA0000010000000SMGAL0003 /* SensitiveMediaGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000SMGAL0001 /* SensitiveMediaGallery.swift */; };
+		AA00000100000010MULTIEP2 /* CustomEndpointsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000FMULTIEP1 /* CustomEndpointsSettingsView.swift */; };
+		AA00000100000011MULTIEP3 /* CustomEndpointsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000FMULTIEP1 /* CustomEndpointsSettingsView.swift */; };
+		AA00000100000013BANNER2 /* DispatchQueueBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000012BANNER1 /* DispatchQueueBannerView.swift */; };
+		AA00000100000014BANNER3 /* DispatchQueueBannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000012BANNER1 /* DispatchQueueBannerView.swift */; };
+		AA00000100000016LIVEPRV2 /* LiveGenerationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000015LIVEPRV1 /* LiveGenerationPreview.swift */; };
+		AA00000100000017LIVEPRV3 /* LiveGenerationPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000015LIVEPRV1 /* LiveGenerationPreview.swift */; };
+		AA00000100000019STREAM2 /* StreamingMessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000018STREAM1 /* StreamingMessageCell.swift */; };
+		AA0000010000001ASTREAM3 /* StreamingMessageCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000100000018STREAM1 /* StreamingMessageCell.swift */; };
+		AA0000010000001CMEDIAC2 /* MediaItemsCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000001BMEDIAC1 /* MediaItemsCache.swift */; };
+		AA0000010000001DMEDIAC3 /* MediaItemsCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000001BMEDIAC1 /* MediaItemsCache.swift */; };
 		B9CB4D44816B9BB342103251 /* CloudKitSignalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */; };
 		BA00000100000011BACKEND2 /* ChatModelBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA00000100000001BACKEND1 /* ChatModelBackend.swift */; };
 		BA00000100000012FNDMODL2 /* FoundationModelBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA00000100000002FNDMODL1 /* FoundationModelBackend.swift */; };
@@ -362,6 +362,8 @@
 		CC00000100000009CLAUDE9 /* ClaudeAgentSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000100000007CLAUDE7 /* ClaudeAgentSettingsView.swift */; };
 		CC0000010000000BSTALL2 /* MainThreadStallDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */; };
 		CC0000010000000CSTALL3 /* MainThreadStallDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */; };
+		CT00000000000000000011 /* AriControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = CT00000000000000000001 /* AriControls.swift */; };
+		CT00000000000000000012 /* AriControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CT00000000000000000003 /* AriControls.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
 		WA00000100000011WAPP0002 /* AriWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = WA00000100000001WAPP0001 /* AriWatchApp.swift */; };
 		WA00000200000011WCHAT002 /* WatchChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = WA00000200000001WCHAT001 /* WatchChatView.swift */; };
@@ -372,8 +374,6 @@
 		WA00009900000011WPROD002 /* AriWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = WA00009900000001WPROD001 /* AriWatch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		WG00000100000011WWIDG002 /* AriWatchWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = WG00000100000001WWIDG001 /* AriWatchWidget.swift */; };
 		WG00009900000011WXPRD002 /* AriWatchWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = WG00009900000001WXPRD001 /* AriWatchWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		CT00000000000000000011 /* AriControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = CT00000000000000000001 /* AriControls.swift */; };
-		CT00000000000000000012 /* AriControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CT00000000000000000003 /* AriControls.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
 		WR00000100000012WRELAY03 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
 		WR00000100000013WRELAY04 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
@@ -384,13 +384,6 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
-		CTPROXY00000000000001 /* PBXContainerItemProxy */ = {
-			isa = PBXContainerItemProxy;
-			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
-			proxyType = 1;
-			remoteGlobalIDString = CTTARGET000000000000001;
-			remoteInfo = AriControls;
-		};
 		0DDC13C92F0274000066727E /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
@@ -404,6 +397,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 0D0ED0AB2BB2894F009D69C2;
 			remoteInfo = Ari;
+		};
+		CTPROXY00000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CTTARGET000000000000001;
+			remoteInfo = AriControls;
 		};
 		WAPROXY010000000000000001 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -442,17 +442,6 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		WAEMBED00000000000000001 /* Embed Watch Content */ = {
-			isa = PBXCopyFilesBuildPhase;
-			buildActionMask = 2147483647;
-			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
-			dstSubfolderSpec = 16;
-			files = (
-				WA00009900000011WPROD002 /* AriWatch.app in Embed Watch Content */,
-			);
-			name = "Embed Watch Content";
-			runOnlyForDeploymentPostprocessing = 0;
-		};
 		CTEMBED00000000000000001 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -462,6 +451,17 @@
 				CT00000000000000000012 /* AriControls.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		WAEMBED00000000000000001 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				WA00009900000011WPROD002 /* AriWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		WGEMBED00000000000000001 /* Embed Foundation Extensions */ = {
@@ -486,11 +486,6 @@
 		0D0ED0AF2BB2894F009D69C2 /* AriApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriApp.swift; sourceTree = "<group>"; };
 		0D0ED0B12BB2894F009D69C2 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		0D0ED0B32BB28950009D69C2 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		0DA110C12BB28950009D69B1 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
-		0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
-		0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = AppShortcuts.xcstrings; sourceTree = "<group>"; };
-		0DA110CC2BB28950009D69BC /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
-		0DA110CD2BB28950009D69BD /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		0D0ED0B52BB28950009D69C2 /* Ari.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Ari.entitlements; sourceTree = "<group>"; };
 		0D0ED0B72BB28950009D69C2 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		0D0ED0C42BB28A7F009D69C2 /* Message.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Message.swift; sourceTree = "<group>"; };
@@ -504,38 +499,6 @@
 		0D685BF02E5FB92D0073E9B5 /* DrawThingsGRPCClientV2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawThingsGRPCClientV2.swift; sourceTree = "<group>"; };
 		0D685BF12E5FB92D0073E9B5 /* DrawThingsImageDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawThingsImageDecoder.swift; sourceTree = "<group>"; };
 		0D685BF32E5FB92D0073E9B5 /* ProperFlatBuffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProperFlatBuffer.swift; sourceTree = "<group>"; };
-		0DAA110100000000000000A1 /* DrawThingsModelProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawThingsModelProfile.swift; sourceTree = "<group>"; };
-		0DAA110400000000000000B1 /* MediaEnhancement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MediaEnhancement.swift; path = Media/MediaEnhancement.swift; sourceTree = "<group>"; };
-		0DAA110A00000000000000C4 /* CoreMLImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CoreMLImageProcessor.swift; path = Media/CoreMLImageProcessor.swift; sourceTree = "<group>"; };
-		0DAA110D00000000000000D1 /* MediaEnhancementStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MediaEnhancementStatusView.swift; path = Media/MediaEnhancementStatusView.swift; sourceTree = "<group>"; };
-		0DAA111000000000000000E1 /* MediaModelSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MediaModelSettingsView.swift; path = Media/MediaModelSettingsView.swift; sourceTree = "<group>"; };
-		0DAA111300000000000000F1 /* Deinterlacer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Deinterlacer.swift; path = Media/Deinterlacer.swift; sourceTree = "<group>"; };
-		0DAA111600000000000000F4 /* InvisibleWatermark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = InvisibleWatermark.swift; path = Media/InvisibleWatermark.swift; sourceTree = "<group>"; };
-		0DAA111900000000000000A1 /* Colorizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Colorizer.swift; path = Media/Colorizer.swift; sourceTree = "<group>"; };
-		0DAA5F010000000000000100 /* LocalDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalDiffusion.swift; path = Media/LocalDiffusion.swift; sourceTree = "<group>"; };
-		0DAA60010000000000000100 /* VideoPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipeline.swift; path = Media/VideoPipeline.swift; sourceTree = "<group>"; };
-		0DAA80010000000000000100 /* PhotoRestorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoRestorer.swift; path = Media/PhotoRestorer.swift; sourceTree = "<group>"; };
-		0DAA70040000000000000400 /* LiveCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraView.swift; path = Camera/LiveCameraView.swift; sourceTree = "<group>"; };
-		0DAA702B0000000000002B00 /* VoicePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VoicePickerView.swift; path = Audio/VoicePickerView.swift; sourceTree = "<group>"; };
-		0DAA70280000000000002800 /* MiSpeaksBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiSpeaksBridge.swift; path = Audio/MiSpeaksBridge.swift; sourceTree = "<group>"; };
-		0DAA70250000000000002500 /* PhotoInfill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoInfill.swift; path = Media/PhotoInfill.swift; sourceTree = "<group>"; };
-		0DAA70220000000000002200 /* PhotoSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoSelection.swift; path = Media/PhotoSelection.swift; sourceTree = "<group>"; };
-		0DAA701F0000000000001F00 /* FilmNarrator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmNarrator.swift; path = Storyboard/FilmNarrator.swift; sourceTree = "<group>"; };
-		0DAA701C0000000000001C00 /* FilmEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmEngine.swift; path = Storyboard/FilmEngine.swift; sourceTree = "<group>"; };
-		CT00000000000000000001 /* AriControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriControls.swift; sourceTree = "<group>"; };
-		CT00000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		CT00000000000000000003 /* AriControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AriControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
-		0DAA70190000000000001900 /* PhotoStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoStudioView.swift; path = Media/PhotoStudioView.swift; sourceTree = "<group>"; };
-		0DAA70160000000000001600 /* PhotoCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoCanvas.swift; path = Media/PhotoCanvas.swift; sourceTree = "<group>"; };
-		0DAA70130000000000001300 /* FilmStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmStudio.swift; path = Storyboard/FilmStudio.swift; sourceTree = "<group>"; };
-		0DAA70100000000000001000 /* LiveLookCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLookCoordinator.swift; path = Camera/LiveLookCoordinator.swift; sourceTree = "<group>"; };
-		0DAA70010000000000000100 /* LiveCameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraSession.swift; path = Camera/LiveCameraSession.swift; sourceTree = "<group>"; };
-		0DAA60040000000000000400 /* VideoPipelineSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipelineSheet.swift; path = Media/VideoPipelineSheet.swift; sourceTree = "<group>"; };
-		0DAA112900000000000000C1 /* StoryboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardView.swift; path = Storyboard/StoryboardView.swift; sourceTree = "<group>"; };
-		0DAA112600000000000000B7 /* StoryboardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardStore.swift; path = Storyboard/StoryboardStore.swift; sourceTree = "<group>"; };
-		0DAA112300000000000000B4 /* StoryboardAssembler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardAssembler.swift; path = Storyboard/StoryboardAssembler.swift; sourceTree = "<group>"; };
-		0DAA112000000000000000B1 /* Storyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Storyboard.swift; path = Storyboard/Storyboard.swift; sourceTree = "<group>"; };
-		0DAA110700000000000000C1 /* MediaModelStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MediaModelStore.swift; path = Media/MediaModelStore.swift; sourceTree = "<group>"; };
 		0D685BFB2E5FDEA60073E9B5 /* configuration_generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = configuration_generated.swift; sourceTree = "<group>"; };
 		0D685C062E6113420073E9B5 /* LLM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLM.swift; sourceTree = "<group>"; };
 		0D79B69D2F57A4A80025051D /* CodeSessionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeSessionManager.swift; sourceTree = "<group>"; };
@@ -549,7 +512,6 @@
 		0D79B6A62F57A4A80025051D /* DevicePickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicePickerSheet.swift; sourceTree = "<group>"; };
 		0D79B6A72F57A4A80025051D /* DevicePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevicePickerView.swift; sourceTree = "<group>"; };
 		0D79B6A82F57A4A80025051D /* DispatchQueueProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchQueueProcessor.swift; sourceTree = "<group>"; };
-		C9FEDB27A725488388711DBE /* DispatchGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchGate.swift; sourceTree = "<group>"; };
 		0D79B6A92F57A4A80025051D /* QueuedPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QueuedPrompt.swift; sourceTree = "<group>"; };
 		0D79B6AA2F57A4A80025051D /* RemoteDispatchCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteDispatchCommand.swift; sourceTree = "<group>"; };
 		0D79B6F02F57A4A80025051D /* SessionMemoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionMemoryStore.swift; sourceTree = "<group>"; };
@@ -580,26 +542,60 @@
 		0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoundedCorner.swift; sourceTree = "<group>"; };
 		0D9BDEC82D585339008DB7C4 /* ChatModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModel.swift; sourceTree = "<group>"; };
 		0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage.swift; sourceTree = "<group>"; };
+		0DA110C12BB28950009D69B1 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = AppShortcuts.xcstrings; sourceTree = "<group>"; };
+		0DA110CC2BB28950009D69BC /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		0DA110CD2BB28950009D69BD /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		0DA924242E78C5B000912461 /* Ari.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Ari.icon; sourceTree = "<group>"; };
 		0DAA005330110A0100D7E3F4 /* DataURLImageProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataURLImageProvider.swift; sourceTree = "<group>"; };
 		0DAA10012F0000000000AA01 /* LocalRunScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalRunScheduler.swift; sourceTree = "<group>"; };
+		0DAA110100000000000000A1 /* DrawThingsModelProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawThingsModelProfile.swift; sourceTree = "<group>"; };
+		0DAA110400000000000000B1 /* MediaEnhancement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MediaEnhancement.swift; path = Media/MediaEnhancement.swift; sourceTree = "<group>"; };
+		0DAA110700000000000000C1 /* MediaModelStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MediaModelStore.swift; path = Media/MediaModelStore.swift; sourceTree = "<group>"; };
+		0DAA110A00000000000000C4 /* CoreMLImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CoreMLImageProcessor.swift; path = Media/CoreMLImageProcessor.swift; sourceTree = "<group>"; };
+		0DAA110D00000000000000D1 /* MediaEnhancementStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MediaEnhancementStatusView.swift; path = Media/MediaEnhancementStatusView.swift; sourceTree = "<group>"; };
+		0DAA111000000000000000E1 /* MediaModelSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MediaModelSettingsView.swift; path = Media/MediaModelSettingsView.swift; sourceTree = "<group>"; };
 		0DAA11102FA7000100000001 /* GitDiffView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitDiffView.swift; sourceTree = "<group>"; };
+		0DAA111300000000000000F1 /* Deinterlacer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Deinterlacer.swift; path = Media/Deinterlacer.swift; sourceTree = "<group>"; };
+		0DAA111600000000000000F4 /* InvisibleWatermark.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = InvisibleWatermark.swift; path = Media/InvisibleWatermark.swift; sourceTree = "<group>"; };
+		0DAA111900000000000000A1 /* Colorizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Colorizer.swift; path = Media/Colorizer.swift; sourceTree = "<group>"; };
+		0DAA112000000000000000B1 /* Storyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Storyboard.swift; path = Storyboard/Storyboard.swift; sourceTree = "<group>"; };
 		0DAA11202FA8000100000001 /* ConversationSnapshotManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationSnapshotManager.swift; sourceTree = "<group>"; };
 		0DAA11212FA7100100000002 /* RemoteApprovalManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteApprovalManager.swift; sourceTree = "<group>"; };
+		0DAA112300000000000000B4 /* StoryboardAssembler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardAssembler.swift; path = Storyboard/StoryboardAssembler.swift; sourceTree = "<group>"; };
 		0DAA11232FA7100100000003 /* RemoteCodeSessionState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteCodeSessionState.swift; sourceTree = "<group>"; };
+		0DAA112600000000000000B7 /* StoryboardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardStore.swift; path = Storyboard/StoryboardStore.swift; sourceTree = "<group>"; };
+		0DAA112900000000000000C1 /* StoryboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardView.swift; path = Storyboard/StoryboardView.swift; sourceTree = "<group>"; };
 		0DAA11302FA9000100000001 /* ManualEditView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualEditView.swift; sourceTree = "<group>"; };
 		0DAA11402FAA000100000001 /* LocalHTTPServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalHTTPServer.swift; sourceTree = "<group>"; };
 		0DAA11502FAB000100000001 /* SandboxedBrowserManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SandboxedBrowserManager.swift; sourceTree = "<group>"; };
-		0DBR0W5E2FE0000100000001 /* BrowserSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSheet.swift; sourceTree = "<group>"; };
-		0DBR0W5E2FE0000200000001 /* ToolCallLogSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolCallLogSheet.swift; sourceTree = "<group>"; };
 		0DAA11602FAC000100000001 /* GitCredentialStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitCredentialStore.swift; sourceTree = "<group>"; };
 		0DAA11702FAD000100000001 /* GitSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitSettingsView.swift; sourceTree = "<group>"; };
 		0DAA11802FAE000100000001 /* GitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitService.swift; sourceTree = "<group>"; };
+		0DAA5F010000000000000100 /* LocalDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalDiffusion.swift; path = Media/LocalDiffusion.swift; sourceTree = "<group>"; };
+		0DAA60010000000000000100 /* VideoPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipeline.swift; path = Media/VideoPipeline.swift; sourceTree = "<group>"; };
+		0DAA60040000000000000400 /* VideoPipelineSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipelineSheet.swift; path = Media/VideoPipelineSheet.swift; sourceTree = "<group>"; };
+		0DAA70010000000000000100 /* LiveCameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraSession.swift; path = Camera/LiveCameraSession.swift; sourceTree = "<group>"; };
+		0DAA70040000000000000400 /* LiveCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraView.swift; path = Camera/LiveCameraView.swift; sourceTree = "<group>"; };
+		0DAA70100000000000001000 /* LiveLookCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLookCoordinator.swift; path = Camera/LiveLookCoordinator.swift; sourceTree = "<group>"; };
+		0DAA70130000000000001300 /* FilmStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmStudio.swift; path = Storyboard/FilmStudio.swift; sourceTree = "<group>"; };
+		0DAA70160000000000001600 /* PhotoCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoCanvas.swift; path = Media/PhotoCanvas.swift; sourceTree = "<group>"; };
+		0DAA70190000000000001900 /* PhotoStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoStudioView.swift; path = Media/PhotoStudioView.swift; sourceTree = "<group>"; };
+		0DAA701C0000000000001C00 /* FilmEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmEngine.swift; path = Storyboard/FilmEngine.swift; sourceTree = "<group>"; };
+		0DAA701F0000000000001F00 /* FilmNarrator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmNarrator.swift; path = Storyboard/FilmNarrator.swift; sourceTree = "<group>"; };
+		0DAA70220000000000002200 /* PhotoSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoSelection.swift; path = Media/PhotoSelection.swift; sourceTree = "<group>"; };
+		0DAA70250000000000002500 /* PhotoInfill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoInfill.swift; path = Media/PhotoInfill.swift; sourceTree = "<group>"; };
+		0DAA70280000000000002800 /* MiSpeaksBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiSpeaksBridge.swift; path = Audio/MiSpeaksBridge.swift; sourceTree = "<group>"; };
+		0DAA702B0000000000002B00 /* VoicePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VoicePickerView.swift; path = Audio/VoicePickerView.swift; sourceTree = "<group>"; };
+		0DAA80010000000000000100 /* PhotoRestorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoRestorer.swift; path = Media/PhotoRestorer.swift; sourceTree = "<group>"; };
 		0DAB10002FE0000000000001 /* AssistantStreamSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantStreamSync.swift; sourceTree = "<group>"; };
 		0DAB10012FE0000000000001 /* LANPeerTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LANPeerTransport.swift; sourceTree = "<group>"; };
 		0DAB10022FE0000000000001 /* UbiquitousDirectoryWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UbiquitousDirectoryWatcher.swift; sourceTree = "<group>"; };
 		0DAB10032FE0000000000001 /* ConversationPayloadSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationPayloadSync.swift; sourceTree = "<group>"; };
 		0DAB10042FE0000000000001 /* AttachmentLANSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentLANSync.swift; sourceTree = "<group>"; };
+		0DBR0W5E2FE0000100000001 /* BrowserSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSheet.swift; sourceTree = "<group>"; };
+		0DBR0W5E2FE0000200000001 /* ToolCallLogSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolCallLogSheet.swift; sourceTree = "<group>"; };
 		0DDC13C52F0274000066727E /* AriTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DDC13F12F0274130066727E /* AriUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AriUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0DE8359C2ECFC1D10007EDE8 /* OpenCodeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenCodeManager.swift; sourceTree = "<group>"; };
@@ -620,30 +616,34 @@
 		6D1CCDAEA2FEB63CE0451A73 /* CloudKitSignalService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudKitSignalService.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F60001AAAA0002 /* iCloudRetry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iCloudRetry.swift; sourceTree = "<group>"; };
 		AA00000100000001BEDROCK1 /* AWSSignatureV4.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AWSSignatureV4.swift; sourceTree = "<group>"; };
-		AA0000010000000CDIAGLOG1 /* DispatchDiagnosticLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchDiagnosticLog.swift; sourceTree = "<group>"; };
-		AA0000010000000FMULTIEP1 /* CustomEndpointsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomEndpointsSettingsView.swift; sourceTree = "<group>"; };
-		AA00000100000012BANNER1 /* DispatchQueueBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchQueueBannerView.swift; sourceTree = "<group>"; };
-		AA00000100000015LIVEPRV1 /* LiveGenerationPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGenerationPreview.swift; sourceTree = "<group>"; };
-		AA00000100000018STREAM1 /* StreamingMessageCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingMessageCell.swift; sourceTree = "<group>"; };
-		AA0000010000001BMEDIAC1 /* MediaItemsCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaItemsCache.swift; sourceTree = "<group>"; };
 		AA00000100000002FORTRES1 /* FortressMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FortressMode.swift; sourceTree = "<group>"; };
-		AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomOpenAIEndpoint.swift; sourceTree = "<group>"; };
 		AA00000100000006GROKAUTH1 /* GrokAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GrokAuthService.swift; sourceTree = "<group>"; };
+		AA00000100000009CUSTEP1 /* CustomOpenAIEndpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomOpenAIEndpoint.swift; sourceTree = "<group>"; };
 		AA00000100000009INTSHL1 /* InteractiveShellSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InteractiveShellSession.swift; sourceTree = "<group>"; };
+		AA0000010000000CDIAGLOG1 /* DispatchDiagnosticLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchDiagnosticLog.swift; sourceTree = "<group>"; };
 		AA0000010000000CSCAGRD01 /* SensitiveContentGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensitiveContentGuard.swift; sourceTree = "<group>"; };
 		AA0000010000000CSIDEBAR1 /* CodeSessionSidebarModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeSessionSidebarModel.swift; sourceTree = "<group>"; };
 		AA0000010000000CSPOTLIT1 /* ConversationSpotlight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationSpotlight.swift; sourceTree = "<group>"; };
 		AA0000010000000CVISIDX01 /* VisualMediaIndexing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisualMediaIndexing.swift; sourceTree = "<group>"; };
+		AA0000010000000FMULTIEP1 /* CustomEndpointsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomEndpointsSettingsView.swift; sourceTree = "<group>"; };
 		AA0000010000000SMGAL0001 /* SensitiveMediaGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensitiveMediaGallery.swift; sourceTree = "<group>"; };
+		AA00000100000012BANNER1 /* DispatchQueueBannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchQueueBannerView.swift; sourceTree = "<group>"; };
+		AA00000100000015LIVEPRV1 /* LiveGenerationPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGenerationPreview.swift; sourceTree = "<group>"; };
+		AA00000100000018STREAM1 /* StreamingMessageCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingMessageCell.swift; sourceTree = "<group>"; };
+		AA0000010000001BMEDIAC1 /* MediaItemsCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaItemsCache.swift; sourceTree = "<group>"; };
 		BA00000100000001BACKEND1 /* ChatModelBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModelBackend.swift; sourceTree = "<group>"; };
 		BA00000100000002FNDMODL1 /* FoundationModelBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FoundationModelBackend.swift; sourceTree = "<group>"; };
 		BA00000100000003FNDTOOL1 /* AriFoundationModelTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriFoundationModelTools.swift; sourceTree = "<group>"; };
 		BA00000100000003LOCALEN1 /* LocalEngineBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalEngineBackend.swift; sourceTree = "<group>"; };
 		BA00000100000003VISCTX1 /* VisionImageContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionImageContext.swift; sourceTree = "<group>"; };
+		C9FEDB27A725488388711DBE /* DispatchGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DispatchGate.swift; sourceTree = "<group>"; };
 		CC00000100000001CLAUDE1 /* ClaudeCodeCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeCodeCLI.swift; sourceTree = "<group>"; };
 		CC00000100000004CLAUDE4 /* ClaudeAgentClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeAgentClient.swift; sourceTree = "<group>"; };
 		CC00000100000007CLAUDE7 /* ClaudeAgentSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeAgentSettingsView.swift; sourceTree = "<group>"; };
 		CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainThreadStallDetector.swift; sourceTree = "<group>"; };
+		CT00000000000000000001 /* AriControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriControls.swift; sourceTree = "<group>"; };
+		CT00000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		CT00000000000000000003 /* AriControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AriControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreRatingManager.swift; sourceTree = "<group>"; };
 		F0AD2A8ACC1D4937B82F1C48 /* iCloudManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iCloudManager.swift; sourceTree = "<group>"; };
 		WA00000100000001WAPP0001 /* AriWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriWatchApp.swift; sourceTree = "<group>"; };
@@ -663,15 +663,11 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		0DDC13C62F0274000066727E /* AriTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = AriTests;
 			sourceTree = "<group>";
 		};
 		0DDC13F22F0274130066727E /* AriUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-			);
 			path = AriUITests;
 			sourceTree = "<group>";
 		};
@@ -748,18 +744,18 @@
 				0DFFAA4F2FD006BE00286A0D /* Tokenizers in Frameworks */,
 				0DFFAA502FD006BE00286A0D /* Hub in Frameworks */,
 				0DFFAA512FD006BE00286A0D /* HuggingFace in Frameworks */,
-				0DFFAA522FD006BE00286A0D /* BuildFile in Frameworks */,
+				0DFFAA522FD006BE00286A0D /* (null) in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		WAFRAMEWK000000000000001 /* Frameworks */ = {
+		CTFRAMEWK00000000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		CTFRAMEWK00000000000001 /* Frameworks */ = {
+		WAFRAMEWK000000000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -1074,6 +1070,15 @@
 			path = Backends;
 			sourceTree = "<group>";
 		};
+		CTGROUP00000000000001 /* AriControls */ = {
+			isa = PBXGroup;
+			children = (
+				CT00000000000000000001 /* AriControls.swift */,
+				CT00000000000000000002 /* Info.plist */,
+			);
+			path = AriControls;
+			sourceTree = "<group>";
+		};
 		WAGROUP00000000000000001 /* AriWatch */ = {
 			isa = PBXGroup;
 			children = (
@@ -1085,15 +1090,6 @@
 				0DA110CC2BB28950009D69BC /* Localizable.xcstrings */,
 			);
 			path = AriWatch;
-			sourceTree = "<group>";
-		};
-		CTGROUP00000000000001 /* AriControls */ = {
-			isa = PBXGroup;
-			children = (
-				CT00000000000000000001 /* AriControls.swift */,
-				CT00000000000000000002 /* Info.plist */,
-			);
-			path = AriControls;
 			sourceTree = "<group>";
 		};
 		WGGROUP00000000000000001 /* AriWatchWidget */ = {
@@ -1249,6 +1245,22 @@
 			productReference = 0DFFAA5F2FD006BE00286A0D /* AriScreenshots.app */;
 			productType = "com.apple.product-type.application";
 		};
+		CTTARGET000000000000001 /* AriControls */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CTCONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriControls" */;
+			buildPhases = (
+				CTSOURCES00000000000001 /* Sources */,
+				CTFRAMEWK00000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AriControls;
+			productName = AriControls;
+			productReference = CT00000000000000000003 /* AriControls.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		WATARGET0000000000000001 /* AriWatch */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = WACONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriWatch" */;
@@ -1267,22 +1279,6 @@
 			productName = AriWatch;
 			productReference = WA00009900000001WPROD001 /* AriWatch.app */;
 			productType = "com.apple.product-type.application";
-		};
-		CTTARGET000000000000001 /* AriControls */ = {
-			isa = PBXNativeTarget;
-			buildConfigurationList = CTCONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriControls" */;
-			buildPhases = (
-				CTSOURCES00000000000001 /* Sources */,
-				CTFRAMEWK00000000000001 /* Frameworks */,
-			);
-			buildRules = (
-			);
-			dependencies = (
-			);
-			name = AriControls;
-			productName = AriControls;
-			productReference = CT00000000000000000003 /* AriControls.appex */;
-			productType = "com.apple.product-type.app-extension";
 		};
 		WGTARGET0000000000000001 /* AriWatchWidgetExtension */ = {
 			isa = PBXNativeTarget;
@@ -1764,6 +1760,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CTSOURCES00000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CT00000000000000000011 /* AriControls.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		WASOURCES000000000000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -1774,14 +1778,6 @@
 				WA00000400000011WSPKR002 /* WatchSpeaker.swift in Sources */,
 				WR00000100000013WRELAY04 /* WatchRelayProtocol.swift in Sources */,
 				WR00000300000013SPKENG04 /* SpokenReplyEngine.swift in Sources */,
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		CTSOURCES00000000000001 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-				CT00000000000000000011 /* AriControls.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1806,17 +1802,17 @@
 			target = 0D0ED0AB2BB2894F009D69C2 /* Ari */;
 			targetProxy = 0DDC13F72F0274130066727E /* PBXContainerItemProxy */;
 		};
-		WADEP0000000000000000001 /* PBXTargetDependency */ = {
-			isa = PBXTargetDependency;
-			platformFilter = ios;
-			target = WATARGET0000000000000001 /* AriWatch */;
-			targetProxy = WAPROXY010000000000000001 /* PBXContainerItemProxy */;
-		};
 		CTDEP000000000000000001 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			platformFilter = ios;
 			target = CTTARGET000000000000001 /* AriControls */;
 			targetProxy = CTPROXY00000000000001 /* PBXContainerItemProxy */;
+		};
+		WADEP0000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = WATARGET0000000000000001 /* AriWatch */;
+			targetProxy = WAPROXY010000000000000001 /* PBXContainerItemProxy */;
 		};
 		WGDEP0000000000000000001 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -1829,9 +1825,8 @@
 		0D0ED0B92BB28950009D69C2 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				"ARCHS[sdk=macosx*]" = arm64;
-				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				"ARCHS[sdk=macosx*]" = arm64;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -1868,6 +1863,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
@@ -1897,9 +1893,8 @@
 		0D0ED0BA2BB28950009D69C2 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				"ARCHS[sdk=macosx*]" = arm64;
-				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				"ARCHS[sdk=macosx*]" = arm64;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -1936,6 +1931,7 @@
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
@@ -2018,7 +2014,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				REGISTER_APP_GROUPS = NO;
+				REGISTER_APP_GROUPS = YES;
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
 				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
@@ -2099,7 +2095,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				REGISTER_APP_GROUPS = NO;
+				REGISTER_APP_GROUPS = YES;
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
 				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
@@ -2119,9 +2115,8 @@
 		0DAPPSTORE01000000000001 /* Release-Direct */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				"ARCHS[sdk=macosx*]" = arm64;
-				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				ALWAYS_SEARCH_USER_PATHS = NO;
+				"ARCHS[sdk=macosx*]" = arm64;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_NONNULL = YES;
 				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
@@ -2158,6 +2153,7 @@
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				"EXCLUDED_ARCHS[sdk=macosx*]" = x86_64;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_TREAT_WARNINGS_AS_ERRORS = YES;
@@ -2240,7 +2236,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
-				REGISTER_APP_GROUPS = NO;
+				REGISTER_APP_GROUPS = YES;
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
 				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
@@ -2647,6 +2643,90 @@
 			};
 			name = "Release-Direct";
 		};
+		CTCONFIG0000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 662;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				MARKETING_VERSION = 7.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CTCONFIG0000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 662;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				MARKETING_VERSION = 7.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		CTCONFIG0000000000000003 /* Release-Direct */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 662;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				MARKETING_VERSION = 7.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Release-Direct";
+		};
 		WACONFIG0000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -2731,90 +2811,6 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 4;
 				WATCHOS_DEPLOYMENT_TARGET = 26.0;
-			};
-			name = "Release-Direct";
-		};
-		CTCONFIG0000000000000001 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 662;
-				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = AriControls/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Ari;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = "Debug";
-		};
-		CTCONFIG0000000000000002 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 662;
-				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = AriControls/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Ari;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
-			};
-			name = "Release";
-		};
-		CTCONFIG0000000000000003 /* Release-Direct */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 662;
-				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = AriControls/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Ari;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
-				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				LD_RUNPATH_SEARCH_PATHS = (
-					"@executable_path/Frameworks",
-					"@executable_path/../../Frameworks",
-				);
-				LM_SKIP_METADATA_EXTRACTION = YES;
-				MARKETING_VERSION = 7.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
-				PRODUCT_NAME = "$(TARGET_NAME)";
-				SDKROOT = iphoneos;
-				SKIP_INSTALL = YES;
-				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
-				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = "Release-Direct";
 		};
@@ -2952,22 +2948,22 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		WACONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriWatch" */ = {
-			isa = XCConfigurationList;
-			buildConfigurations = (
-				WACONFIG0000000000000001 /* Debug */,
-				WACONFIG0000000000000002 /* Release */,
-				WACONFIG0000000000000003 /* Release-Direct */,
-			);
-			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Release;
-		};
 		CTCONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriControls" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				CTCONFIG0000000000000001 /* Debug */,
 				CTCONFIG0000000000000002 /* Release */,
 				CTCONFIG0000000000000003 /* Release-Direct */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		WACONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				WACONFIG0000000000000001 /* Debug */,
+				WACONFIG0000000000000002 /* Release */,
+				WACONFIG0000000000000003 /* Release-Direct */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -2984,16 +2980,14 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		0DAA5E010000000000000100 /* XCLocalSwiftPackageReference "Packages/StableDiffusionKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/StableDiffusionKit;
+		};
+/* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		EA94223082A7F09739E3010C /* XCRemoteSwiftPackageReference "MillerKit" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/blaineam/MillerKit";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.1.0;
-			};
-		};
 		0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/ChimeHQ/LanguageClient";
@@ -3202,21 +3196,17 @@
 				kind = branch;
 			};
 		};
+		EA94223082A7F09739E3010C /* XCRemoteSwiftPackageReference "MillerKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/blaineam/MillerKit";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.1.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		0DAA5E010000000000000100 /* XCLocalSwiftPackageReference "Packages/StableDiffusionKit" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = Packages/StableDiffusionKit;
-		};
-/* End XCLocalSwiftPackageReference section */
-
 /* Begin XCSwiftPackageProductDependency section */
-		0DAA5E020000000000000200 /* StableDiffusionKit */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 0DAA5E010000000000000100 /* XCLocalSwiftPackageReference "Packages/StableDiffusionKit" */;
-			productName = StableDiffusionKit;
-		};
 		0D3A9CFB2F5E7D3900C071C1 /* LanguageClient */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 0D3A9CFA2F5E7D3900C071C1 /* XCRemoteSwiftPackageReference "LanguageClient" */;
@@ -3266,6 +3256,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0D94C87C2E5EDC830029A9C6 /* XCRemoteSwiftPackageReference "grpc-swift" */;
 			productName = GRPCInProcessTransport;
+		};
+		0DAA5E020000000000000200 /* StableDiffusionKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DAA5E010000000000000100 /* XCLocalSwiftPackageReference "Packages/StableDiffusionKit" */;
+			productName = StableDiffusionKit;
 		};
 		0DC330FA2F6382D80049BCD3 /* MediaStream */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -3422,12 +3417,12 @@
 			package = 0DTESSERA0020000000000001 /* XCRemoteSwiftPackageReference "Tessera" */;
 			productName = Tessera;
 		};
-		B69ABEA7A0B55D7F127CB487 /* MillerKit */ = {
+		B69ABEA7A0B55D7F127CB486 /* MillerKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = EA94223082A7F09739E3010C /* XCRemoteSwiftPackageReference "MillerKit" */;
 			productName = MillerKit;
 		};
-		B69ABEA7A0B55D7F127CB486 /* MillerKit */ = {
+		B69ABEA7A0B55D7F127CB487 /* MillerKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = EA94223082A7F09739E3010C /* XCRemoteSwiftPackageReference "MillerKit" */;
 			productName = MillerKit;

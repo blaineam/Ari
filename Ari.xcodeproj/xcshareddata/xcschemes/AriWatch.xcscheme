@@ -28,8 +28,6 @@
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES"
       shouldAutocreateTestPlan = "YES">
-      <Testables>
-      </Testables>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -47,7 +45,6 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "WATARGET0000000000000001"
             BuildableName = "AriWatch.app"
-            BlueprintName = "AriWatch"
             ReferencedContainer = "container:Ari.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -64,7 +61,6 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "WATARGET0000000000000001"
             BuildableName = "AriWatch.app"
-            BlueprintName = "AriWatch"
             ReferencedContainer = "container:Ari.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

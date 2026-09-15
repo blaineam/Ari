@@ -23,6 +23,13 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case cloudProviders
     case selfHosted
     case localModels
+    /// Voices, the enhancement models, and the invisible mark.
+    ///
+    /// Its own page because it was previously appended to the Local Models
+    /// case — which never renders: that category short-circuits to
+    /// ModelManagementView before `categorySections` is consulted, on both
+    /// platforms. Everything in it had been unreachable since it was written.
+    case media
     case privacy
     case devices
 
@@ -33,6 +40,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .cloudProviders: return String(localized: "Cloud Providers")
         case .selfHosted:     return String(localized: "Self-Hosted & Network")
         case .localModels:    return String(localized: "Local Models")
+        case .media:          return String(localized: "Voice & Media")
         case .privacy:        return String(localized: "Privacy & Security")
         case .devices:        return String(localized: "Devices & Dispatch")
         }
@@ -43,6 +51,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .cloudProviders: return String(localized: "Apple Intelligence, OpenAI, Anthropic, Gemini, Grok, AWS Bedrock")
         case .selfHosted:     return String(localized: "Ollama, Draw Things, custom endpoints, local inference API")
         case .localModels:    return String(localized: "Download and manage on-device models")
+        case .media:          return String(localized: "Spoken replies, enhancement models, generated-image mark")
         case .privacy:        return String(localized: "Fortress Mode, encryption passphrase, image indexing")
         case .devices:        return String(localized: "Direct Device Link and dispatch priority")
         }
@@ -53,6 +62,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .cloudProviders: return "cloud.fill"
         case .selfHosted:     return "server.rack"
         case .localModels:    return "cpu"
+        case .media:          return "waveform"
         case .privacy:        return "lock.shield.fill"
         case .devices:        return "antenna.radiowaves.left.and.right"
         }
@@ -63,6 +73,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .cloudProviders: return .blue
         case .selfHosted:     return .purple
         case .localModels:    return .gray
+        case .media:          return .orange
         case .privacy:        return .red
         case .devices:        return .teal
         }
@@ -304,6 +315,8 @@ struct APISettingsViewiOS: View {
             drawThingsSection
             localInferenceAPISection
         case .localModels:
+            EmptyView()
+        case .media:
             MediaModelSettingsView()
         case .privacy:
             fortressModeSection
@@ -1780,6 +1793,8 @@ struct APISettingsViewMacOS: View {
             localInferenceAPISection
         case .localModels:
             EmptyView()
+        case .media:
+            MediaModelSettingsView()
         case .privacy:
             fortressModeSection
             passphraseManagementSection
