@@ -19,6 +19,99 @@
 import SwiftUI
 import AVFoundation
 
+/// Plays a preview, and knows when it stopped.
+///
+/// Both pickers used to set a "now playing" flag when a preview started, and
+/// neither had anything to clear it. AVAudioPlayer and AVSpeechSynthesizer
+/// both report completion through a delegate, and a SwiftUI View is a struct
+/// that cannot be one — so the button stayed a stop button over silence, and
+/// the next tap was spent cancelling a preview that had already finished.
+///
+/// The id is whatever the caller uses to tell its rows apart, so a list can
+/// mark the row that is actually sounding.
+@MainActor
+final class NarrationPreviewer: NSObject, ObservableObject {
+
+    @Published private(set) var playing: String?
+    @Published private(set) var rendering: String?
+
+    private var player: AVAudioPlayer?
+    private let synthesizer = AVSpeechSynthesizer()
+
+    override init() {
+        super.init()
+        synthesizer.delegate = self
+    }
+
+    func stop() {
+        player?.stop()
+        player = nil
+        synthesizer.stopSpeaking(at: .immediate)
+        playing = nil
+        rendering = nil
+    }
+
+    /// Speaks with the system synthesiser. A second call for the row that is
+    /// already sounding stops it, which is what the stop button means.
+    func speakSystem(_ text: String, voice: AVSpeechSynthesisVoice?, rate: Double, id: String) {
+        let wasPlaying = playing == id
+        stop()
+        guard !wasPlaying else { return }
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = voice
+        utterance.rate = Float(rate)
+        playing = id
+        synthesizer.speak(utterance)
+    }
+
+    /// Renders through Mi Speaks and plays the result.
+    ///
+    /// This is a round trip to another app, so it takes a second or two and
+    /// the caller shows `rendering` for that row rather than appearing to do
+    /// nothing. If the render fails the line is still spoken, in whatever
+    /// system voice is to hand — silence would read as a broken button.
+    func speakStudio(_ text: String, voiceID: String?, rate: Double, id: String) {
+        let wasPlaying = playing == id
+        stop()
+        guard !wasPlaying else { return }
+        rendering = id
+        Task { [weak self] in
+            guard let self else { return }
+            defer { if self.rendering == id { self.rendering = nil } }
+            do {
+                let url = try await MiSpeaksBridge.shared.speak(text, voiceID: voiceID, rate: rate)
+                let sound = try AVAudioPlayer(contentsOf: url)
+                sound.delegate = self
+                self.player = sound
+                self.playing = id
+                sound.play()
+            } catch {
+                self.speakSystem(text, voice: nil, rate: rate, id: id)
+            }
+        }
+    }
+}
+
+extension NarrationPreviewer: AVAudioPlayerDelegate {
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor [weak self] in
+            guard let self, self.player === player else { return }
+            self.player = nil
+            self.playing = nil
+        }
+    }
+}
+
+extension NarrationPreviewer: AVSpeechSynthesizerDelegate {
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                                       didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor [weak self] in
+            guard let self, self.player == nil else { return }
+            self.playing = nil
+        }
+    }
+}
+
 struct VoicePickerView: View {
 
     @AppStorage(SpeechManager.chosenVoiceKey) private var chosenVoice = ""
@@ -27,10 +120,7 @@ struct VoicePickerView: View {
     @AppStorage("Speech_ShowAllLanguages") private var showAllLanguages = false
     @ObservedObject private var miSpeaks = MiSpeaksBridge.shared
 
-    @State private var previewing: String?
-    @State private var renderingPreview: String?
-    private let preview = AVSpeechSynthesizer()
-    @State private var player: AVAudioPlayer?
+    @StateObject private var previewer = NarrationPreviewer()
 
     /// What a preview says. Long enough to hear rhythm and a couple of
     /// consonants, short enough not to be a nuisance when comparing five voices.
@@ -106,10 +196,7 @@ struct VoicePickerView: View {
         .formStyle(.grouped)
         .navigationTitle("Voice")
         .onAppear { miSpeaks.refresh() }
-        .onDisappear {
-            preview.stopSpeaking(at: .immediate)
-            player?.stop()
-        }
+        .onDisappear { previewer.stop() }
     }
 
     // MARK: Rows
@@ -122,7 +209,7 @@ struct VoicePickerView: View {
             badge: "Studio",
             selected: chosenMiSpeaksVoice == voice.id
                 || (chosenMiSpeaksVoice.isEmpty && voice.id == miSpeaks.voices.first?.id),
-            busy: renderingPreview == voice.id
+            busy: previewer.rendering == voice.id
         ) {
             chosenMiSpeaksVoice = voice.id
         } play: {
@@ -187,7 +274,7 @@ struct VoicePickerView: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Button(action: play) {
-                        Image(systemName: previewing == id ? "stop.circle" : "play.circle")
+                        Image(systemName: previewer.playing == id ? "stop.circle" : "play.circle")
                             .font(.title3)
                     }
                     .buttonStyle(.plain)
@@ -211,45 +298,11 @@ struct VoicePickerView: View {
     // MARK: Previews
 
     private func speakSystem(_ voice: AVSpeechSynthesisVoice) {
-        player?.stop()
-        if previewing == voice.identifier {
-            preview.stopSpeaking(at: .immediate)
-            previewing = nil
-            return
-        }
-        preview.stopSpeaking(at: .immediate)
-        let utterance = AVSpeechUtterance(string: Self.sample)
-        utterance.voice = voice
-        utterance.rate = Float(rate)
-        preview.speak(utterance)
-        previewing = voice.identifier
+        previewer.speakSystem(Self.sample, voice: voice, rate: rate, id: voice.identifier)
     }
 
-    /// A Studio preview is a real render in another app, so it takes a second
-    /// or two and the row says so rather than appearing to do nothing.
     private func previewStudio(_ voice: MiSpeaksBridge.Voice) {
-        preview.stopSpeaking(at: .immediate)
-        if previewing == voice.id {
-            player?.stop()
-            previewing = nil
-            return
-        }
-        renderingPreview = voice.id
-        Task {
-            defer { renderingPreview = nil }
-            do {
-                let url = try await MiSpeaksBridge.shared.speak(
-                    Self.sample, voiceID: voice.id, rate: rate
-                )
-                let sound = try AVAudioPlayer(contentsOf: url)
-                player?.stop()
-                player = sound
-                sound.play()
-                previewing = voice.id
-            } catch {
-                previewing = nil
-            }
-        }
+        previewer.speakStudio(Self.sample, voiceID: voice.id, rate: rate, id: voice.id)
     }
 
     /// The part almost nobody finds on their own.
@@ -340,10 +393,11 @@ struct NarrationVoiceControl: View {
     /// What a preview says, when there is nothing else to say.
     var sample: String = "The gryphon turned once, and the valley opened up beneath it."
 
-    @State private var previewing = false
-    @State private var rendering = false
-    @State private var player: AVAudioPlayer?
-    private let synthesizer = AVSpeechSynthesizer()
+    @StateObject private var previewer = NarrationPreviewer()
+
+    /// One control, one preview — the id only has to be stable.
+    private let previewID = "narration"
+
 
     private var usingMiSpeaks: Bool {
         bridge.availability.isReady && !bridge.voices.isEmpty
@@ -396,13 +450,13 @@ struct NarrationVoiceControl: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
 
-                if rendering {
+                if previewer.rendering == previewID {
                     ProgressView().controlSize(.small)
                 } else {
                     Button {
                         preview()
                     } label: {
-                        Image(systemName: previewing ? "stop.circle" : "play.circle")
+                        Image(systemName: previewer.playing == previewID ? "stop.circle" : "play.circle")
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
@@ -425,7 +479,7 @@ struct NarrationVoiceControl: View {
 
         }
         .onAppear { bridge.refresh() }
-        .onDisappear { synthesizer.stopSpeaking(at: .immediate) }
+        .onDisappear { previewer.stop() }
     }
 
     /// Names alone cannot say which Samantha is the good one.
@@ -445,42 +499,20 @@ struct NarrationVoiceControl: View {
     /// will this sound like", and answering it in a different voice entirely
     /// answers nothing. Two seconds and a spinner is the honest cost.
     private func preview() {
-        synthesizer.stopSpeaking(at: .immediate)
-        if previewing {
-            player?.stop()
-            previewing = false
-            return
-        }
-
         guard usingMiSpeaks else {
-            let utterance = AVSpeechUtterance(string: sample)
-            if !chosenVoice.isEmpty { utterance.voice = AVSpeechSynthesisVoice(identifier: chosenVoice) }
-            utterance.rate = Float(rate)
-            synthesizer.speak(utterance)
-            previewing = true
+            previewer.speakSystem(
+                sample,
+                voice: chosenVoice.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosenVoice),
+                rate: rate,
+                id: previewID
+            )
             return
         }
-
-        let voiceID = chosenMiSpeaksVoice.isEmpty ? bridge.voices.first?.id : chosenMiSpeaksVoice
-        rendering = true
-        Task {
-            defer { rendering = false }
-            do {
-                let url = try await MiSpeaksBridge.shared.speak(
-                    sample, voiceID: voiceID, rate: rate
-                )
-                let sound = try AVAudioPlayer(contentsOf: url)
-                player?.stop()
-                player = sound
-                sound.play()
-                previewing = true
-            } catch {
-                // Rather than silence, say it in whatever voice is to hand.
-                let utterance = AVSpeechUtterance(string: sample)
-                utterance.rate = Float(rate)
-                synthesizer.speak(utterance)
-                previewing = true
-            }
-        }
+        previewer.speakStudio(
+            sample,
+            voiceID: chosenMiSpeaksVoice.isEmpty ? bridge.voices.first?.id : chosenMiSpeaksVoice,
+            rate: rate,
+            id: previewID
+        )
     }
 }
