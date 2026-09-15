@@ -22,18 +22,26 @@ struct MediaModelSettingsView: View {
 
     @AppStorage(SpeechManager.chosenVoiceKey) private var chosenVoice = ""
 
+    private var chosenVoiceName: String {
+        guard !chosenVoice.isEmpty,
+              let voice = AVSpeechSynthesisVoice(identifier: chosenVoice) else {
+            return "Best available"
+        }
+        return voice.name
+    }
+
     var body: some View {
         Section {
-            Picker("Spoken replies use", selection: $chosenVoice) {
-                Text("Best available").tag("")
-                ForEach(SpeechManager.availableVoices(), id: \.identifier) { voice in
-                    Text("\(voice.name) — \(voice.language)").tag(voice.identifier)
-                }
+            // A list of names in a Picker could not say which of two voices
+            // called Samantha was the premium one, and offered no way to hear
+            // either. The chooser is its own page now, with previews and the
+            // quality shown.
+            NavigationLink {
+                VoicePickerView()
+            } label: {
+                LabeledContent("Spoken replies use", value: chosenVoiceName)
             }
-            .onChange(of: chosenVoice) { _, _ in SpeechManager.forgetResolvedVoice() }
-            Text("More voices can be added in System Settings › Accessibility › Spoken Content.")
-                .font(.caption)
-                .foregroundColor(.secondary)
+            MiSpeaksRow()
         } header: {
             Text("Voice")
         }

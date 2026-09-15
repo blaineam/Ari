@@ -51,6 +51,8 @@
 		0DAA60020000000000000200 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
 		0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
 		0DAA70050000000000000500 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
+		0DAA702C0000000000002C00 /* VoicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702B0000000000002B00 /* VoicePickerView.swift */; };
+		0DAA70290000000000002900 /* MiSpeaksBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70280000000000002800 /* MiSpeaksBridge.swift */; };
 		0DAA70260000000000002600 /* PhotoInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70250000000000002500 /* PhotoInfill.swift */; };
 		0DAA70230000000000002300 /* PhotoSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70220000000000002200 /* PhotoSelection.swift */; };
 		0DAA70200000000000002000 /* FilmNarrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701F0000000000001F00 /* FilmNarrator.swift */; };
@@ -244,6 +246,8 @@
 		0DAA60030000000000000300 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
 		0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
 		0DAA70060000000000000600 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
+		0DAA702D0000000000002D00 /* VoicePickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702B0000000000002B00 /* VoicePickerView.swift */; };
+		0DAA702A0000000000002A00 /* MiSpeaksBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70280000000000002800 /* MiSpeaksBridge.swift */; };
 		0DAA70270000000000002700 /* PhotoInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70250000000000002500 /* PhotoInfill.swift */; };
 		0DAA70240000000000002400 /* PhotoSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70220000000000002200 /* PhotoSelection.swift */; };
 		0DAA70210000000000002100 /* FilmNarrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701F0000000000001F00 /* FilmNarrator.swift */; };
@@ -512,6 +516,8 @@
 		0DAA60010000000000000100 /* VideoPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipeline.swift; path = Media/VideoPipeline.swift; sourceTree = "<group>"; };
 		0DAA80010000000000000100 /* PhotoRestorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoRestorer.swift; path = Media/PhotoRestorer.swift; sourceTree = "<group>"; };
 		0DAA70040000000000000400 /* LiveCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraView.swift; path = Camera/LiveCameraView.swift; sourceTree = "<group>"; };
+		0DAA702B0000000000002B00 /* VoicePickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VoicePickerView.swift; path = Audio/VoicePickerView.swift; sourceTree = "<group>"; };
+		0DAA70280000000000002800 /* MiSpeaksBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiSpeaksBridge.swift; path = Audio/MiSpeaksBridge.swift; sourceTree = "<group>"; };
 		0DAA70250000000000002500 /* PhotoInfill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoInfill.swift; path = Media/PhotoInfill.swift; sourceTree = "<group>"; };
 		0DAA70220000000000002200 /* PhotoSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoSelection.swift; path = Media/PhotoSelection.swift; sourceTree = "<group>"; };
 		0DAA701F0000000000001F00 /* FilmNarrator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmNarrator.swift; path = Storyboard/FilmNarrator.swift; sourceTree = "<group>"; };
@@ -855,6 +861,8 @@
 				0DAA60010000000000000100 /* VideoPipeline.swift */,
 				0DAA80010000000000000100 /* PhotoRestorer.swift */,
 				0DAA70040000000000000400 /* LiveCameraView.swift */,
+				0DAA702B0000000000002B00 /* VoicePickerView.swift */,
+				0DAA70280000000000002800 /* MiSpeaksBridge.swift */,
 				0DAA70250000000000002500 /* PhotoInfill.swift */,
 				0DAA70220000000000002200 /* PhotoSelection.swift */,
 				0DAA701F0000000000001F00 /* FilmNarrator.swift */,
@@ -1564,6 +1572,8 @@
 				0DAA60020000000000000200 /* VideoPipeline.swift in Sources */,
 				0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */,
 				0DAA70050000000000000500 /* LiveCameraView.swift in Sources */,
+				0DAA702C0000000000002C00 /* VoicePickerView.swift in Sources */,
+				0DAA70290000000000002900 /* MiSpeaksBridge.swift in Sources */,
 				0DAA70260000000000002600 /* PhotoInfill.swift in Sources */,
 				0DAA70230000000000002300 /* PhotoSelection.swift in Sources */,
 				0DAA70200000000000002000 /* FilmNarrator.swift in Sources */,
@@ -1731,6 +1741,8 @@
 				0DAA60030000000000000300 /* VideoPipeline.swift in Sources */,
 				0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */,
 				0DAA70060000000000000600 /* LiveCameraView.swift in Sources */,
+				0DAA702D0000000000002D00 /* VoicePickerView.swift in Sources */,
+				0DAA702A0000000000002A00 /* MiSpeaksBridge.swift in Sources */,
 				0DAA70270000000000002700 /* PhotoInfill.swift in Sources */,
 				0DAA70240000000000002400 /* PhotoSelection.swift in Sources */,
 				0DAA70210000000000002100 /* FilmNarrator.swift in Sources */,

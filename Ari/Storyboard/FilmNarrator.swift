@@ -69,6 +69,27 @@ enum FilmNarrator {
         let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
 
+        // Mi Speaks first when it is installed, subscribed and wanted: its
+        // voices are neural and the system's are not, and someone who has paid
+        // for the difference should hear it. Every failure below falls through
+        // to the system voice rather than leaving the shot silent — a narration
+        // that is merely less good is worth far more than none.
+        if UserDefaults.standard.object(forKey: "Speech_PreferMiSpeaks") as? Bool ?? true,
+           await MainActor.run(body: { MiSpeaksBridge.shared.availability.isReady }) {
+            do {
+                let rendered = try await MiSpeaksBridge.shared.speak(
+                    text,
+                    voiceID: UserDefaults.standard.string(forKey: "Speech_MiSpeaksVoice"),
+                    rate: UserDefaults.standard.object(forKey: "Speech_Rate") as? Double ?? 0.5
+                )
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: rendered, to: destination)
+                return destination
+            } catch {
+                print("Mi Speaks narration unavailable, using a system voice: \(error.localizedDescription)")
+            }
+        }
+
         let utterance = AVSpeechUtterance(string: text)
         if let voiceIdentifier, let voice = AVSpeechSynthesisVoice(identifier: voiceIdentifier) {
             utterance.voice = voice
