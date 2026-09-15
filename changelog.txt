@@ -245,6 +245,16 @@ configure it.
 * Code Session cost estimates match the published prices again. GPT-5.6 Terra
   and Luna were both being charged at the wrong rate — Luna by a factor of five
   — and Claude Sonnet 5 was estimated at the 4.x price.
+* Settings no longer calls a working API key invalid. The key was trimmed of
+  stray whitespace on its way into the keychain but validated exactly as typed,
+  and a key copied from a provider's console almost always brings a trailing
+  newline with it — so chat worked on the clean key while the badge beside it
+  said the key was bad. Keys are trimmed at the point they are checked now, for
+  every provider.
+* A key check that fails says why. "Invalid" used to cover the provider
+  rejecting the key, the provider being unreachable, a rate limit and a server
+  error alike — so a Wi-Fi problem read as a bad key. Each now reads
+  differently, quoting the provider's own words when it sends any.
 
 6.0.0
 --------------------
