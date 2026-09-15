@@ -191,6 +191,28 @@ configure it.
 * Shot descriptions have room to write in. The inspector put each one in a
   narrow right-hand column that clipped a sentence after a few words; they are
   now full-width, scrollable fields.
+* Fixed the Film Studio crashing the app the moment it opened. AVKit's video
+  player hit an unrecoverable error building its own type information, which
+  ends the process rather than failing a view. The studio now draws the cut on a
+  plain player layer — the transport controls under it were always Ari's own, so
+  AVKit was contributing nothing but a second set of buttons the studio hides.
+* A film really does follow the model you picked now. The first version of this
+  compared the stored provider against lowercase names while the app stores
+  display names — "Grok", not "grok" — so nothing ever matched and every film
+  quietly fell back to Draw Things while the picker said otherwise.
+* Photographs open the way they were taken. A raw file from a camera held
+  upright opened on its side: the decoder hands back the sensor's pixels and
+  leaves the orientation in the metadata for somebody else to honour, and
+  nothing downstream of the editor reads metadata. It is applied on the way in
+  now, once, for the editor and the enhancement menu alike.
+* The Photo Studio no longer beachballs. The line reporting how much was
+  selected recounted every pixel of the mask each time the window drew — on a
+  24-megapixel photograph, seventy million comparisons per frame — and a brush
+  stroke rebuilt the mask and its overlay once per point the cursor passed
+  through rather than once per stroke. The count is now kept as the mask
+  changes, a stroke is one edit, the selection overlay is built at screen
+  resolution instead of the photograph's, and the history strip keeps small
+  thumbnails rather than rescaling full-size copies.
 
 6.0.0
 --------------------
