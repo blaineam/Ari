@@ -681,7 +681,17 @@ final class PhotoCanvas: ObservableObject {
         switch operation {
         case .heal:
             let restorer = try await PhotoRestorer.make()
-            if let region, let crop = PhotoCompositor.crop(source, to: region) {
+            // Widened to a square first. An inpainter fills a hole from what
+            // surrounds it, and a selection drawn along something long and thin
+            // has almost nothing alongside it — 24 pixels of padding on a
+            // ten-to-one sliver is not enough of the picture to invent a
+            // plausible background from. Squaring the crop costs nothing (the
+            // merge still writes only the brushed pixels) and hands the model
+            // the actual surroundings.
+            let healRegion = region.map {
+                Self.squared($0, within: CGSize(width: source.width, height: source.height))
+            }
+            if let region = healRegion, let crop = PhotoCompositor.crop(source, to: region) {
                 let snapshot = mask
                 let localMask = await Self.offMain { Self.croppedMaskBytes(snapshot, region: region) }
                 let repaired = try await restorer.restore(crop, mask: localMask).image
@@ -865,6 +875,23 @@ final class PhotoCanvas: ObservableObject {
     }
 
     /// The selection, cut down to a region and addressed from its own origin.
+    /// Grows a rectangle to a square without leaving the picture.
+    ///
+    /// Centres where it can and slides inwards where it cannot, so a selection
+    /// against an edge still gets a square — just one that reaches further the
+    /// other way. If the picture is itself narrower than the square wanted, the
+    /// result is the whole of that dimension, which is the most there is.
+    private nonisolated static func squared(_ rect: CGRect, within size: CGSize) -> CGRect {
+        let side = min(max(rect.width, rect.height), min(size.width, size.height))
+        var x = rect.midX - side / 2
+        var y = rect.midY - side / 2
+        x = min(max(0, x), size.width - side)
+        y = min(max(0, y), size.height - side)
+        return CGRect(x: x.rounded(.down), y: y.rounded(.down),
+                      width: side.rounded(.down), height: side.rounded(.down))
+            .intersection(CGRect(origin: .zero, size: size))
+    }
+
     private nonisolated static func croppedMaskBytes(
         _ mask: PhotoMask, region: CGRect
     ) -> [UInt8] {

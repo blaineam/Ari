@@ -3,6 +3,15 @@ Ari Changelog
 
 7.0.0
 --------------------
+Brushing over something long and thin — a leash, a wire, a crease — and
+healing it left a smeared version of the thing instead of removing it. Heal
+crops to what you brushed before running the inpainter, and the inpainter
+takes a square: a ten-to-one crop squashed into that square is no longer a
+picture of anything, and what came back, stretched out again, still traced
+whatever was supposed to be gone. The crop is now fitted into the square
+rather than squashed into it, and widened to a square first so the model has
+the actual surroundings to invent a background from.
+
 Previewing a voice in the Film Studio now plays that voice. It played the
 system voice regardless of what was selected, which made it useless for the
 one thing a preview is for — a Studio voice renders through Mi Speaks now,

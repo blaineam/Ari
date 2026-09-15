@@ -27,7 +27,9 @@
 //  The inpainter is fixed at 800×800, which would throw away most of a scan if
 //  the result were used directly. So the repaired pixels are used ONLY inside
 //  the mask, composited back over the original at full resolution. Everything
-//  undamaged stays exactly as scanned.
+//  undamaged stays exactly as scanned. The picture is fitted into that square
+//  rather than stretched to it — see fitBox, which is the difference between
+//  repairing a long thin selection and smearing it.
 //
 
 import Foundation
@@ -154,6 +156,32 @@ actor PhotoRestorer {
         return try inpaint(image, rgba: rgba, mask: mask)
     }
 
+    /// Where the picture sits inside the model's square input.
+    ///
+    /// The model takes 800×800 and the picture is whatever shape it is, so one
+    /// of the two has to give. Stretching it to fit was the original answer and
+    /// it survived as long as the only caller passed a whole photograph, where
+    /// a 4:3 squash is mild enough that the repair still lands. Healing a
+    /// brushed area crops to the selection first, and a selection drawn along
+    /// something long and thin — a leash, a wire, a crease — is a 10:1 crop.
+    /// Squashed into a square it is no longer a picture of anything, and what
+    /// comes back, stretched out again, is a smear that still traces whatever
+    /// was supposed to be gone.
+    ///
+    /// So it is fitted rather than stretched, and the margins are filled by
+    /// repeating the edge pixels. The padding is marked undamaged, so the model
+    /// reads it as context and never repaints it, and it is cropped off before
+    /// anything is composited back.
+    private func fitBox(width: Int, height: Int) -> CGRect {
+        let scale = Double(side) / Double(max(width, height))
+        let fitWidth = max(1, min(side, Int((Double(width) * scale).rounded())))
+        let fitHeight = max(1, min(side, Int((Double(height) * scale).rounded())))
+        return CGRect(
+            x: (side - fitWidth) / 2, y: (side - fitHeight) / 2,
+            width: fitWidth, height: fitHeight
+        )
+    }
+
     private func inpaint(
         _ image: CGImage, rgba: [UInt8], mask: [UInt8]
     ) throws -> (image: CGImage, damagedFraction: Float) {
@@ -161,13 +189,49 @@ actor PhotoRestorer {
         let damaged = Float(mask.reduce(0) { $0 + ($1 > 127 ? 1 : 0) }) / Float(width * height)
         guard damaged > 0.00001 else { return (image, 0) }
 
-        // Both inputs go in at the model's size; the mask is resampled with the
-        // same nearest-neighbour logic so it stays binary rather than acquiring
-        // grey edges that the inpainter would read as partial damage.
-        guard let scaledImage = FrameBytes.resized(image, to: side),
-              let imageBuffer = FrameBytes.bgraBuffer(from: scaledImage, side: side),
+        let fit = fitBox(width: width, height: height)
+        let fitWidth = Int(fit.width), fitHeight = Int(fit.height)
+        let offsetX = Int(fit.minX), offsetY = Int(fit.minY)
+
+        guard let fitted = FrameBytes.resized(image, toWidth: fitWidth, height: fitHeight),
+              let fittedBytes = FrameBytes.rgba(from: fitted)
+        else {
+            throw MediaEnhancementError.processingFailed("couldn't prepare the inpainter's inputs")
+        }
+
+        // The picture centred in the square, the margins holding the nearest
+        // edge pixel repeated outwards.
+        var padded = [UInt8](repeating: 0, count: side * side * 4)
+        for y in 0..<side {
+            let sourceY = min(fitHeight - 1, max(0, y - offsetY))
+            for x in 0..<side {
+                let sourceX = min(fitWidth - 1, max(0, x - offsetX))
+                let source = (sourceY * fitWidth + sourceX) * 4
+                let destination = (y * side + x) * 4
+                padded[destination] = fittedBytes[source]
+                padded[destination + 1] = fittedBytes[source + 1]
+                padded[destination + 2] = fittedBytes[source + 2]
+                padded[destination + 3] = 255
+            }
+        }
+
+        // The mask in the same geometry. Nearest neighbour on purpose: a smooth
+        // resample turns a hard edge into a gradient, and the inpainter reads
+        // grey as "partly damaged", which leaves a halo exactly where the
+        // repair should be cleanest. The margins stay zero — undamaged.
+        var paddedMask = [UInt8](repeating: 0, count: side * side)
+        for y in 0..<fitHeight {
+            let sourceY = min(height - 1, y * height / fitHeight)
+            for x in 0..<fitWidth {
+                let sourceX = min(width - 1, x * width / fitWidth)
+                paddedMask[(y + offsetY) * side + (x + offsetX)] = mask[sourceY * width + sourceX]
+            }
+        }
+
+        guard let squared = FrameBytes.image(fromRGBA: padded, width: side, height: side),
+              let imageBuffer = FrameBytes.bgraBuffer(from: squared, side: side),
               let maskBuffer = FrameBytes.grayBuffer(
-                from: mask, width: width, height: height, side: side
+                from: paddedMask, width: side, height: side, side: side
               )
         else {
             throw MediaEnhancementError.processingFailed("couldn't prepare the inpainter's inputs")
@@ -180,7 +244,8 @@ actor PhotoRestorer {
         let prediction = try model.prediction(from: features)
         guard let repairedBuffer = prediction.featureValue(for: outputName)?.imageBufferValue,
               let repaired = FrameBytes.image(from: repairedBuffer),
-              let repairedFull = FrameBytes.resized(repaired, toWidth: width, height: height),
+              let trimmed = repaired.cropping(to: fit),
+              let repairedFull = FrameBytes.resized(trimmed, toWidth: width, height: height),
               let repairedBytes = FrameBytes.rgba(from: repairedFull)
         else {
             throw MediaEnhancementError.processingFailed("the inpainter returned nothing usable")
