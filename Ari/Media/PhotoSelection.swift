@@ -112,66 +112,139 @@ enum PhotoSelection {
         return mask
     }
 
-    // MARK: Snapping to an edge
+    // MARK: Painting up to an edge
 
-    /// Pulls a hand-drawn path onto the nearest strong edge.
+    /// What a stroke covers when it is not allowed to cross a boundary.
     ///
-    /// Not a contour detector: `VNDetectContoursRequest` returns whole closed
-    /// shapes at thresholds you have to guess, and the shape it finds is rarely
-    /// the one somebody was tracing. This does the smaller and more useful
-    /// thing — for each point of the stroke, look a short way along the normal
-    /// and move to where the picture changes fastest. A stroke drawn roughly
-    /// along a boundary lands on it; a stroke drawn across open sky stays
-    /// where it was put, because there is no edge for it to find.
-    static func snap(
-        _ points: [CGPoint],
-        to image: CGImage,
-        searchRadius: Int = 12
-    ) -> [CGPoint] {
-        guard points.count > 1, searchRadius > 0,
-              let luma = luminance(of: image) else { return points }
-        let width = image.width, height = image.height
+    /// The previous version of this moved the stroke's *points* onto the
+    /// nearest strong gradient and then stamped the usual discs at the moved
+    /// positions. That was the wrong thing twice over: it computed luminance
+    /// for the entire photograph on every stroke — ninety megabytes of floats
+    /// for a 24-megapixel picture, which is the beachball — and shifting the
+    /// centre line of a brush does nothing to stop the brush painting across
+    /// the edge anyway, which is why it never confined anything.
+    ///
+    /// This does what tracing an edge actually asks for. The stroke is a seed;
+    /// coverage grows outward from it up to the brush radius and stops where
+    /// the picture changes sharply. Brush along the top of a wall and the mask
+    /// fills the wall and halts at the skyline. Brush across flat sky, where
+    /// there is no boundary to find, and it spreads the full radius in every
+    /// direction — the same as an ordinary brush, which is the right answer
+    /// when there is nothing to snap to.
+    ///
+    /// Everything happens inside the stroke's own bounding box, so the cost is
+    /// set by how far the hand moved and not by how large the photograph is.
+    static func edgeLimitedCoverage(
+        points: [CGPoint],
+        radius: Double,
+        in image: CGImage
+    ) -> (rect: CGRect, coverage: [UInt8])? {
+        guard !points.isEmpty, radius >= 1 else { return nil }
 
-        func gradient(_ x: Int, _ y: Int) -> Float {
-            guard x > 0, y > 0, x < width - 1, y < height - 1 else { return 0 }
-            let index = y * width + x
-            let dx = luma[index + 1] - luma[index - 1]
-            let dy = luma[index + width] - luma[index - width]
-            return dx * dx + dy * dy
+        let pad = Int(radius.rounded(.up)) + 2
+        let minX = max(0, Int(points.map(\.x).min()!) - pad)
+        let maxX = min(image.width - 1, Int(points.map(\.x).max()!) + pad)
+        let minY = max(0, Int(points.map(\.y).min()!) - pad)
+        let maxY = min(image.height - 1, Int(points.map(\.y).max()!) + pad)
+        guard maxX > minX, maxY > minY else { return nil }
+
+        let width = maxX - minX + 1
+        let height = maxY - minY + 1
+        let rect = CGRect(x: minX, y: minY, width: width, height: height)
+
+        guard let crop = image.cropping(to: rect), let luma = luminance(of: crop),
+              luma.count == width * height else { return nil }
+
+        // Gradient magnitude, and a threshold read from this region's own
+        // distribution rather than a constant: "sharp" in a foggy landscape and
+        // "sharp" in a studio portrait are different numbers, and a fixed one is
+        // wrong in both.
+        var gradient = [Float](repeating: 0, count: width * height)
+        for y in 1..<(height - 1) {
+            for x in 1..<(width - 1) {
+                let i = y * width + x
+                let dx = luma[i + 1] - luma[i - 1]
+                let dy = luma[i + width] - luma[i - width]
+                gradient[i] = (dx * dx + dy * dy).squareRoot()
+            }
         }
+        var sorted = gradient
+        sorted.sort()
+        let percentile = sorted[min(sorted.count - 1, Int(Double(sorted.count) * 0.88))]
+        // A floor, so a perfectly flat region does not turn its own sensor noise
+        // into a wall the brush cannot cross.
+        let barrier = max(0.045, percentile)
 
-        var snapped = points
-        for i in points.indices {
-            // The normal to the stroke at this point: the direction "across"
-            // the line being drawn, which is the only direction worth searching.
-            let previous = points[max(0, i - 1)]
-            let next = points[min(points.count - 1, i + 1)]
-            var nx = -(next.y - previous.y)
-            var ny = next.x - previous.x
-            let length = (nx * nx + ny * ny).squareRoot()
-            guard length > 0.001 else { continue }
-            nx /= length; ny /= length
+        // Seed: the core of the stroke, which is always painted whatever the
+        // gradients say. Someone who drew over a line meant to include it.
+        let core = max(1.0, radius * 0.3)
+        var distance = [Float](repeating: .greatestFiniteMagnitude, count: width * height)
+        var frontier: [Int] = []
 
-            var best = points[i]
-            var bestStrength = gradient(Int(points[i].x), Int(points[i].y))
-            for step in -searchRadius...searchRadius where step != 0 {
-                let candidate = CGPoint(
-                    x: points[i].x + nx * Double(step),
-                    y: points[i].y + ny * Double(step)
-                )
-                let strength = gradient(Int(candidate.x), Int(candidate.y))
-                // Weighted against distance, so a marginally stronger edge far
-                // away never wins over a good one right here — otherwise the
-                // stroke jumps to whatever hard line happens to be nearby.
-                let weighted = strength / (1 + Float(abs(step)) * 0.12)
-                if weighted > bestStrength {
-                    bestStrength = weighted
-                    best = candidate
+        for index in points.indices {
+            let a = points[index]
+            let b = points[min(points.count - 1, index + 1)]
+            let steps = max(1, Int(hypot(b.x - a.x, b.y - a.y)))
+            for step in 0...steps {
+                let t = Double(step) / Double(steps)
+                let px = a.x + (b.x - a.x) * t - Double(minX)
+                let py = a.y + (b.y - a.y) * t - Double(minY)
+                let r = Int(core.rounded(.up))
+                for dy in -r...r {
+                    for dx in -r...r where Double(dx * dx + dy * dy) <= core * core {
+                        let x = Int(px) + dx, y = Int(py) + dy
+                        guard x >= 0, x < width, y >= 0, y < height else { continue }
+                        let i = y * width + x
+                        if distance[i] != 0 {
+                            distance[i] = 0
+                            frontier.append(i)
+                        }
+                    }
                 }
             }
-            snapped[i] = best
         }
-        return snapped
+        guard !frontier.isEmpty else { return nil }
+
+        // Breadth-first growth, refusing to step onto a pixel the picture says
+        // is a boundary.
+        //
+        // The budget is the radius LESS the seed core, because the seed has
+        // already spent that much: growing a full radius on top of it reached
+        // about a quarter further than the brush outline drawn under the cursor
+        // promised, and a cursor that lies about its own coverage is worse than
+        // no cursor at all.
+        let budget = Float(max(1, radius - core))
+        var head = 0
+        while head < frontier.count {
+            let index = frontier[head]
+            head += 1
+            let here = distance[index]
+            guard here < budget else { continue }
+            let x = index % width, y = index / width
+
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let nx = x + dx, ny = y + dy
+                guard nx >= 0, nx < width, ny >= 0, ny < height else { continue }
+                let neighbour = ny * width + nx
+                guard distance[neighbour] > here + 1 else { continue }
+                guard gradient[neighbour] < barrier else { continue }
+                distance[neighbour] = here + 1
+                frontier.append(neighbour)
+            }
+        }
+
+        // Coverage, feathered over the outer quarter so the composite has a
+        // soft edge to blend through exactly as a free brush would.
+        let solid = budget * 0.75
+        let feather = max(1, budget - solid)
+        var coverage = [UInt8](repeating: 0, count: width * height)
+        for index in 0..<(width * height) {
+            let d = distance[index]
+            guard d <= budget else { continue }
+            let strength = d <= solid ? 1 : max(0, 1 - (d - solid) / feather)
+            coverage[index] = UInt8(strength * 255)
+        }
+        return (rect, coverage)
     }
 
     private static func luminance(of image: CGImage) -> [Float]? {

@@ -78,6 +78,31 @@ struct PhotoMask: Equatable, Sendable {
         recount()
     }
 
+    /// Merges a patch of coverage computed elsewhere into this mask.
+    mutating func apply(_ patch: [UInt8], in rect: CGRect, erasing: Bool) {
+        let patchWidth = Int(rect.width), patchHeight = Int(rect.height)
+        guard patch.count == patchWidth * patchHeight else { return }
+        let originX = Int(rect.minX), originY = Int(rect.minY)
+
+        for row in 0..<patchHeight {
+            let y = originY + row
+            guard y >= 0, y < height else { continue }
+            for column in 0..<patchWidth {
+                let x = originX + column
+                guard x >= 0, x < width else { continue }
+                let value = patch[row * patchWidth + column]
+                guard value > 0 else { continue }
+                let index = y * width + x
+                if erasing {
+                    bytes[index] = UInt8(max(0, Int(bytes[index]) - Int(value)))
+                } else {
+                    bytes[index] = max(bytes[index], value)
+                }
+            }
+        }
+        recount()
+    }
+
     mutating func invert() {
         for index in bytes.indices { bytes[index] = 255 - bytes[index] }
         recount()
@@ -530,11 +555,21 @@ final class PhotoCanvas: ObservableObject {
         }
     }
 
-    /// Paints a stroke after pulling it onto the nearest edge.
+    /// Paints a stroke that stops at the edges it runs alongside.
     func paint(alongSnapped points: [CGPoint], radius: Double, erasing: Bool) async {
         let picture = image
-        let snapped = await Self.offMain { PhotoSelection.snap(points, to: picture) }
-        paint(along: snapped, radius: radius, erasing: erasing)
+        let grown = await Self.offMain {
+            PhotoSelection.edgeLimitedCoverage(points: points, radius: radius, in: picture)
+        }
+        guard let grown else {
+            // No usable region — a single tap at the very edge of the frame,
+            // say. Fall back to the ordinary brush rather than doing nothing,
+            // which is what "snapping is on" should never mean.
+            paint(along: points, radius: radius, erasing: erasing)
+            return
+        }
+        mask.apply(grown.coverage, in: grown.rect, erasing: erasing)
+        maskVersion += 1
     }
 
     func selectNone() {
