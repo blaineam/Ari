@@ -8,6 +8,7 @@
 //
 
 import XCTest
+import UniformTypeIdentifiers
 import CoreGraphics
 import FlatBuffers
 @testable import Ari
@@ -777,6 +778,101 @@ final class DeinterlacerTests: XCTestCase {
             combedScore, progressiveScore * 3 + 0.01,
             "combed \(combedScore) should stand out against progressive \(progressiveScore)"
         )
+    }
+}
+
+final class InvisibleWatermarkTests: XCTestCase {
+
+    /// A picture with enough structure that a mark has somewhere to hide, and
+    /// enough blocks to carry the payload many times over.
+    private func testImage(width: Int = 256, height: Int = 256) -> CGImage {
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let i = (y * width + x) * 4
+                rgba[i] = UInt8((x * 255) / max(1, width - 1))
+                rgba[i + 1] = UInt8((y * 255) / max(1, height - 1))
+                rgba[i + 2] = UInt8(((x ^ y) % 256))
+                rgba[i + 3] = 255
+            }
+        }
+        return CGContext(
+            data: &rgba, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )!.makeImage()!
+    }
+
+    func testTheMarkComesBackOut() throws {
+        let payload = WatermarkPayload(identifier: 0x0123_4567)
+        let marked = try XCTUnwrap(InvisibleWatermark.embed(payload, into: testImage()))
+        let found = try XCTUnwrap(InvisibleWatermark.detect(in: marked))
+        XCTAssertEqual(found.payload, payload)
+        XCTAssertGreaterThan(found.confidence, 0.9)
+    }
+
+    /// The magic word is what stops a detector reporting a mark in every
+    /// picture that happens to correlate. Without it this is a coin toss per
+    /// bit, which is worse than useless.
+    func testUnmarkedPicturesReportNothing() {
+        XCTAssertNil(InvisibleWatermark.detect(in: testImage()))
+        XCTAssertNil(InvisibleWatermark.detect(in: testImage(width: 128, height: 96)))
+    }
+
+    /// The mark must survive being re-encoded, which is the entire reason it
+    /// lives in the frequency domain rather than in metadata.
+    func testTheMarkSurvivesJPEG() throws {
+        let payload = WatermarkPayload(identifier: 0xDEAD_BEEF)
+        let marked = try XCTUnwrap(InvisibleWatermark.embed(payload, into: testImage()))
+
+        for quality in [0.9, 0.75, 0.6] {
+            let data = NSMutableData()
+            let destination = try XCTUnwrap(CGImageDestinationCreateWithData(
+                data, UTType.jpeg.identifier as CFString, 1, nil
+            ))
+            CGImageDestinationAddImage(
+                destination, marked,
+                [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
+            )
+            XCTAssertTrue(CGImageDestinationFinalize(destination))
+
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(data, nil))
+            let reloaded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let found = try XCTUnwrap(
+                InvisibleWatermark.detect(in: reloaded),
+                "lost the mark at JPEG quality \(Int(quality * 100))"
+            )
+            XCTAssertEqual(found.payload, payload)
+        }
+    }
+
+    /// Identifiers have to survive intact, not just the magic word — a
+    /// detector that reports the wrong id is worse than one that reports none.
+    func testIdentifiersRoundTripExactly() throws {
+        for identifier: UInt32 in [0, 1, 0xFFFF_FFFF, 0x8000_0000, 0x1234_5678] {
+            let payload = WatermarkPayload(identifier: identifier)
+            let marked = try XCTUnwrap(InvisibleWatermark.embed(payload, into: testImage()))
+            let found = try XCTUnwrap(InvisibleWatermark.detect(in: marked))
+            XCTAssertEqual(found.payload.identifier, identifier)
+        }
+    }
+
+    /// The transform the scheme is built on has to be its own inverse, or a
+    /// mark written in one basis is read in another.
+    func testTheTransformRoundTrips() {
+        var samples = [Float](repeating: 0, count: 64)
+        for index in 0..<64 { samples[index] = Float((index * 37) % 251) }
+        let restored = InvisibleWatermark.inverseDCT(InvisibleWatermark.dct(samples))
+        for index in 0..<64 {
+            XCTAssertEqual(restored[index], samples[index], accuracy: 0.01)
+        }
+    }
+
+    /// A picture smaller than one block carries nothing, and must say so
+    /// rather than crashing on the way to finding out.
+    func testPicturesTooSmallToCarryAMark() {
+        XCTAssertNil(InvisibleWatermark.embed(WatermarkPayload(identifier: 1), into: testImage(width: 4, height: 4)))
+        XCTAssertNil(InvisibleWatermark.detect(in: testImage(width: 4, height: 4)))
     }
 }
 

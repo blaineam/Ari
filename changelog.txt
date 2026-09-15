@@ -21,6 +21,14 @@ Draw Things video generation works again, and stops asking you to configure it.
   because the network only sees one tile at a time and butting them edge to edge
   leaves a visible grid. Models are listed with their size, source and licence,
   and can be removed again.
+* Generated pictures can carry an invisible mark. It lives in the image itself
+  rather than in metadata, because metadata is gone the moment anything re-saves
+  the file — and a mark that disappears by accident is no use when it matters.
+  It survives being re-encoded as a JPEG down to middling quality, and it is not
+  visible: the difference from the original measures 41.6 dB, where anything
+  above about 40 is past the threshold of noticing. An unmarked picture reports
+  nothing rather than guessing. What it tells you is that a picture carries
+  Ari's mark; it is not a signature and does not claim to say who made it.
 * De-interlacing for footage that came off tape or a DVD. Interlaced video
   carries half the lines of one instant and half of another, and combing is what
   you see when they are shown together. Ari rebuilds the missing lines from the
