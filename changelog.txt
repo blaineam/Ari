@@ -299,6 +299,19 @@ configure it.
   that it is for black-and-white footage.
 * "Look at something" is no longer in the menu as well as being a button beside
   the microphone.
+* Every render of a shot is kept as a take, and you choose which one is in the
+  film. Each take shows its poster frame, when it was made and what made it;
+  switching is one click and the player follows immediately. Cleaning up a shot
+  adds a take rather than replacing one, so an over-eager clean-up is undone by
+  picking the version before it.
+* Re-rendering a shot shows the new version. Every render wrote to the same
+  filename, so the bytes changed and the name did not — and the player, which
+  rebuilds when the name changes, went on showing the previous render. It also
+  meant that previous render was gone, overwritten by the one you were not being
+  shown. Takes fix both: a render is a new file with a new name.
+* Grok Imagine does speak narration, and the warning saying it would not is
+  gone. xAI's video documentation describes no audio control at all, and that
+  was taken as meaning there is none. The model spoke the line.
 
 6.0.0
 --------------------
