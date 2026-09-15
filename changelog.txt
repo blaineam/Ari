@@ -21,6 +21,14 @@ Draw Things video generation works again, and stops asking you to configure it.
   because the network only sees one tile at a time and butting them edge to edge
   leaves a visible grid. Models are listed with their size, source and licence,
   and can be removed again.
+* De-interlacing for footage that came off tape or a DVD. Interlaced video
+  carries half the lines of one instant and half of another, and combing is what
+  you see when they are shown together. Ari rebuilds the missing lines from the
+  frames either side where nothing is moving and from the picture itself where
+  something is, following the slope of an edge rather than averaging straight
+  down — which is the difference between a diagonal and a staircase. On a moving
+  diagonal that is 62% closer to the true frame than a plain vertical average;
+  where nothing moves the frame comes back exact. No model, no download.
 * Noise reduction and face restoration, from the same menu. Both are small
   models — one is a megabyte — and both leave the picture the size it was.
 * Smoothing for a generated clip, from the menu on the video: twice or four

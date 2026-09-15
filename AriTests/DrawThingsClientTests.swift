@@ -633,6 +633,153 @@ final class CoreMLTilingTests: XCTestCase {
     }
 }
 
+final class DeinterlacerTests: XCTestCase {
+
+    private let width = 96
+    private let height = 64
+
+    /// A frame with a diagonal edge at a given horizontal offset — the shape
+    /// that punishes naive vertical interpolation hardest, because averaging
+    /// across a slope turns it into a staircase.
+    private func diagonal(offset: Float) -> [Float] {
+        var plane = [Float](repeating: 0, count: width * height * 3)
+        for channel in 0..<3 {
+            for row in 0..<height {
+                for column in 0..<width {
+                    let edge = Float(row) * 0.75 + offset
+                    let value: Float = Float(column) < edge ? 0.85 : 0.15
+                    plane[channel * width * height + row * width + column] = value
+                }
+            }
+        }
+        return plane
+    }
+
+    /// Weaves two instants into one frame the way a camera does: even rows from
+    /// one, odd rows from the other.
+    private func interlace(_ even: [Float], _ odd: [Float]) -> [Float] {
+        var out = even
+        for channel in 0..<3 {
+            for row in stride(from: 1, to: height, by: 2) {
+                for column in 0..<width {
+                    let index = channel * width * height + row * width + column
+                    out[index] = odd[index]
+                }
+            }
+        }
+        return out
+    }
+
+    private func meanError(_ a: [Float], _ b: [Float]) -> Float {
+        var total: Float = 0
+        for index in 0..<a.count { total += abs(a[index] - b[index]) }
+        return total / Float(a.count)
+    }
+
+    /// Nothing is moving, so the frames either side hold the true missing rows
+    /// and the result should be very close to exact.
+    func testStaticSceneIsReconstructedAlmostExactly() {
+        let frame = diagonal(offset: 10)
+        let woven = interlace(frame, frame)
+        let result = Deinterlacer.deinterlaceFrame(
+            current: woven, previous: frame, next: frame,
+            width: width, height: height, keepEvenRows: true
+        )
+        XCTAssertLessThan(
+            meanError(result, frame), 0.01,
+            "a still frame should come back as itself"
+        )
+    }
+
+    /// Something is moving, so the temporal answer is wrong and the spatial one
+    /// has to carry it — and it has to beat averaging straight down, which is
+    /// the whole point of following the edge.
+    func testMovingEdgeBeatsNaiveVerticalAveraging() {
+        let truth = diagonal(offset: 10)
+        let later = diagonal(offset: 26)
+        let woven = interlace(truth, later)
+
+        let result = Deinterlacer.deinterlaceFrame(
+            current: woven, previous: nil, next: nil,
+            width: width, height: height, keepEvenRows: true
+        )
+
+        // The baseline: replace each missing row with the mean of its
+        // neighbours, ignoring direction.
+        var naive = woven
+        for channel in 0..<3 {
+            for row in stride(from: 1, to: height - 1, by: 2) {
+                for column in 0..<width {
+                    let base = channel * width * height
+                    naive[base + row * width + column] =
+                        (woven[base + (row - 1) * width + column]
+                         + woven[base + (row + 1) * width + column]) / 2
+                }
+            }
+        }
+
+        let directed = meanError(result, truth)
+        let vertical = meanError(naive, truth)
+        XCTAssertLessThan(
+            directed, vertical,
+            "edge-directed interpolation (\(directed)) should beat vertical (\(vertical))"
+        )
+    }
+
+    /// The rows that were actually sampled must survive untouched — a
+    /// deinterlacer that rewrites them is a blur filter.
+    func testKeptFieldIsNotModified() {
+        let truth = diagonal(offset: 10)
+        let woven = interlace(truth, diagonal(offset: 26))
+        let result = Deinterlacer.deinterlaceFrame(
+            current: woven, previous: nil, next: nil,
+            width: width, height: height, keepEvenRows: true
+        )
+        for channel in 0..<3 {
+            for row in stride(from: 0, to: height, by: 2) {
+                for column in stride(from: 0, to: width, by: 7) {
+                    let index = channel * width * height + row * width + column
+                    XCTAssertEqual(result[index], woven[index], accuracy: 0.0001)
+                }
+            }
+        }
+    }
+
+    /// Bottom-field-first material keeps the other half.
+    func testFieldOrderSelectsWhichRowsSurvive() {
+        let truth = diagonal(offset: 10)
+        let woven = interlace(diagonal(offset: 26), truth)
+        let result = Deinterlacer.deinterlaceFrame(
+            current: woven, previous: nil, next: nil,
+            width: width, height: height, keepEvenRows: false
+        )
+        for channel in 0..<3 {
+            for row in stride(from: 1, to: height, by: 2) {
+                for column in stride(from: 0, to: width, by: 7) {
+                    let index = channel * width * height + row * width + column
+                    XCTAssertEqual(result[index], woven[index], accuracy: 0.0001)
+                }
+            }
+        }
+    }
+
+    /// The action should only be offered for footage that is actually combed.
+    func testCombingIsDetectedOnlyWhenPresent() {
+        let progressive = diagonal(offset: 10)
+        let combed = interlace(progressive, diagonal(offset: 40))
+
+        let progressiveScore = Deinterlacer.combingScore(
+            progressive, width: width, height: height
+        )
+        let combedScore = Deinterlacer.combingScore(combed, width: width, height: height)
+
+        XCTAssertGreaterThan(
+            combedScore, progressiveScore * 3 + 0.01,
+            "combed \(combedScore) should stand out against progressive \(progressiveScore)"
+        )
+    }
+}
+
 final class DispatchQueueETATests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
