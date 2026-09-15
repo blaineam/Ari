@@ -9,12 +9,42 @@ import Foundation
 import AVFoundation
 
 @MainActor
-class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
     private weak var voiceManager: VoiceManager?
     private var completionHandler: (() -> Void)?
     private var aiResponseComplete = false
     var onAllSpeechComplete: (() -> Void)?
+
+    // MARK: Neural replies
+    //
+    // Mi Speaks renders to a file rather than speaking live, which is why chat
+    // replies used the system voice: a reply arrives a sentence at a time and is
+    // read as it streams, and a renderer that must see the whole sentence before
+    // it starts cannot do that. So when neural replies are on, the chunks are
+    // held rather than spoken, and the whole reply is rendered once at the end.
+    // That trades the first word arriving immediately for the whole answer
+    // arriving in a far better voice — a trade worth offering, and worth being
+    // able to turn off, which is what the setting is for.
+
+    /// Chunks accumulated while a reply streams in, awaiting one render.
+    private var heldReply = ""
+    private var replyPlayer: AVAudioPlayer?
+    /// Where the rendered reply is written. One file, reused: a spoken reply is
+    /// worth nothing once it has been heard.
+    private static var replyFile: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("ari-spoken-reply.caf")
+    }
+
+    static let neuralRepliesKey = "Speech_NeuralReplies"
+
+    /// Whether this reply should be rendered rather than spoken live.
+    private var usesNeuralReplies: Bool {
+        guard UserDefaults.standard.object(forKey: Self.neuralRepliesKey) as? Bool ?? true,
+              UserDefaults.standard.object(forKey: "Speech_PreferMiSpeaks") as? Bool ?? true
+        else { return false }
+        return MiSpeaksBridge.shared.availability.isReady
+    }
 
     // Track speaking state ourselves to avoid priority inversion when querying synthesizer.isSpeaking
     // from the main thread (which can cause hangs due to QoS mismatch)
@@ -41,6 +71,13 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func setAIResponseComplete(_ complete: Bool) {
         aiResponseComplete = complete
+        // The reply is finished: everything held while it streamed is now one
+        // piece of text, which is exactly what a renderer needs.
+        if complete, !heldReply.isEmpty {
+            let reply = heldReply
+            heldReply = ""
+            Task { await speakNeurally(reply) }
+        }
     }
 
     // MARK: - Voice selection (cached)
@@ -127,6 +164,15 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func speak(_ text: String, completion: (() -> Void)? = nil) {
         guard !text.isEmpty else { return }
+
+        if usesNeuralReplies {
+            // Held, not spoken. `setAIResponseComplete(true)` releases it.
+            heldReply += (heldReply.isEmpty ? "" : " ") + text
+            isSpeaking = true
+            completionHandler = completion
+            return
+        }
+
         #if DEBUG
         // Diagnostic: a duplicated reply read aloud means either this is called
         // twice or the synthesizer still has a queued utterance. Log both facts.
@@ -142,7 +188,47 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     func stopSpeaking() {
         synthesizer.stopSpeaking(at: .immediate)
+        replyPlayer?.stop()
+        replyPlayer = nil
+        heldReply = ""
         isSpeaking = false
+    }
+
+    /// Renders a finished reply through Mi Speaks and plays it.
+    ///
+    /// Falls back to speaking it live on any failure — Mi Speaks missing, the
+    /// subscription lapsed, a render that times out. A reply read in a plainer
+    /// voice is worth immeasurably more than a reply nobody hears, and this is
+    /// the path a conversation depends on to know when to listen again.
+    private func speakNeurally(_ reply: String) async {
+        do {
+            let rendered = try await MiSpeaksBridge.shared.speak(
+                reply,
+                voiceID: UserDefaults.standard.string(forKey: "Speech_MiSpeaksVoice"),
+                rate: UserDefaults.standard.object(forKey: "Speech_Rate") as? Double ?? 0.5
+            )
+            let destination = Self.replyFile
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: rendered, to: destination)
+
+            let player = try AVAudioPlayer(contentsOf: destination)
+            player.delegate = self
+            replyPlayer = player
+            isSpeaking = true
+            player.play()
+        } catch {
+            print("Neural reply unavailable, speaking it live: \(error.localizedDescription)")
+            speakLive(reply)
+        }
+    }
+
+    /// The system synthesiser, bypassing the hold.
+    private func speakLive(_ text: String) {
+        isSpeaking = true
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = Self.preferredVoice()
+        utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.25)
+        synthesizer.speak(utterance)
     }
 
     // MARK: - AVSpeechSynthesizerDelegate
@@ -181,6 +267,21 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         }
     }
 
+    /// The same finish handling the synthesiser's delegate does, for a reply
+    /// that was played from a file instead. Conversation mode waits on this to
+    /// know its turn is over, so a rendered reply must report it too.
+    private func finishedSpeaking() {
+        replyPlayer = nil
+        isSpeaking = false
+        completionHandler?()
+        completionHandler = nil
+        onAllSpeechComplete?()
+        if aiResponseComplete {
+            voiceManager?.resumeListeningInConversationMode()
+            aiResponseComplete = false
+        }
+    }
+
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor in
             isSpeaking = false
@@ -188,5 +289,15 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             completionHandler = nil
             voiceManager?.resumeListeningInConversationMode()
         }
+    }
+}
+
+extension SpeechManager {
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in finishedSpeaking() }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        Task { @MainActor in finishedSpeaking() }
     }
 }

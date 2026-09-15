@@ -166,6 +166,7 @@ struct MiSpeaksRow: View {
 
     @ObservedObject private var bridge = MiSpeaksBridge.shared
     @AppStorage("Speech_PreferMiSpeaks") private var prefer = true
+    @AppStorage(SpeechManager.neuralRepliesKey) private var neuralReplies = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -182,21 +183,19 @@ struct MiSpeaksRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            // Said plainly, because "uses Mi Speaks voices" reads as "uses them
-            // for everything" and it does not. Film narration is rendered ahead
-            // of time, so a round trip to another app costs nothing anyone
-            // notices. A spoken reply is read as it streams in — sending each
-            // sentence to Mi Speaks and waiting for a file back would put
-            // seconds between the answer appearing and being heard, and bring
-            // that app to the front while it worked.
             if bridge.availability.isReady {
-                Label(
-                    "Film narration only. Spoken replies in chat still use a system voice, chosen below — they are read as they arrive, which a rendered voice cannot do.",
-                    systemImage: "info.circle"
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                Toggle("Read chat replies in a Mi Speaks voice", isOn: $neuralReplies)
+                // The cost is real and worth stating rather than discovering: a
+                // rendered voice cannot begin until the sentence exists, so the
+                // reply is held until it is finished and then read in one piece.
+                // Better voice, later start. Which of those matters more is not
+                // something the app can decide for somebody.
+                Text(neuralReplies
+                     ? "The reply is read once it has finished arriving, rather than sentence by sentence as it streams — a short pause first, then a much better voice."
+                     : "Replies are read as they stream in, using the system voice chosen below.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if bridge.availability.isReady, !bridge.voices.isEmpty {
