@@ -26,6 +26,7 @@ struct VideoPipelineSheet: View {
     @State private var fieldOrder: FieldOrder = .topFieldFirst
     @State private var chosenModels: Set<String> = []
     @State private var colorize = false
+    @State private var degrain = false
     @State private var interpolation = 1
     @State private var failure: String?
     @State private var running = false
@@ -33,6 +34,7 @@ struct VideoPipelineSheet: View {
     private var operations: [VideoOperation] {
         var chosen: [VideoOperation] = []
         if deinterlace { chosen.append(.deinterlace(fieldOrder)) }
+        if degrain { chosen.append(.degrain) }
         chosen.append(contentsOf: chosenModels.sorted().map { VideoOperation.model($0) })
         if colorize { chosen.append(.colorize) }
         if interpolation > 1 { chosen.append(.interpolate(multiplier: interpolation)) }
@@ -75,6 +77,14 @@ struct VideoPipelineSheet: View {
                                     .font(.caption)
                                     .foregroundColor(.secondary)
                             }
+                        }
+                    }
+                    Toggle(isOn: $degrain) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Remove film grain")
+                            Text("Compares each frame with its neighbours. Grain differs between frames and the picture doesn't, so nothing has to guess which detail is which. Nothing to download.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
                         }
                     }
                     Toggle("Add colour", isOn: $colorize)

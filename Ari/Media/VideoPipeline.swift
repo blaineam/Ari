@@ -31,6 +31,7 @@ import VideoToolbox
 /// One thing the pipeline can do to a video.
 enum VideoOperation: Identifiable, Hashable, Sendable {
     case deinterlace(FieldOrder)
+    case degrain
     /// Any catalogued per-frame model — denoise, face restoration, upscaling.
     case model(String)
     case colorize
@@ -39,6 +40,7 @@ enum VideoOperation: Identifiable, Hashable, Sendable {
     var id: String {
         switch self {
         case .deinterlace(let order): return "deinterlace-\(order.rawValue)"
+        case .degrain: return "degrain"
         case .model(let id): return "model-\(id)"
         case .colorize: return "colorize"
         case .interpolate(let multiplier): return "interpolate-\(multiplier)"
@@ -48,6 +50,7 @@ enum VideoOperation: Identifiable, Hashable, Sendable {
     var label: String {
         switch self {
         case .deinterlace(let order): return "De-interlace (\(order.label.lowercased()))"
+        case .degrain: return "Remove film grain"
         case .model(let id): return MediaModelCatalog.model(id: id)?.displayName ?? id
         case .colorize: return "Add colour"
         case .interpolate(let multiplier): return "Interpolate ×\(multiplier)"
@@ -62,6 +65,10 @@ enum VideoOperation: Identifiable, Hashable, Sendable {
     var stage: Int {
         switch self {
         case .deinterlace: return 0
+        // Before the per-frame restorers: grain is what those would otherwise
+        // spend their capacity on, and a denoiser that has already smeared the
+        // grain into the picture leaves nothing for this to key on.
+        case .degrain: return 1
         case .model(let id):
             switch MediaModelCatalog.model(id: id)?.role {
             case .denoise, .deblur, .restoreFaces: return 1
@@ -180,7 +187,12 @@ final class VideoPipeline: ObservableObject {
         // originals is kept alongside the one being written.
         var window: [[Float]] = []
         var windowSize = (0, 0)
-        let needsNeighbours = operations.contains { if case .deinterlace = $0 { return true }; return false }
+        let needsNeighbours = operations.contains {
+            switch $0 {
+            case .deinterlace, .degrain: return true
+            default: return false
+            }
+        }
 
         while let sample = output.copyNextSampleBuffer() {
             try Task.checkCancellation()
@@ -263,6 +275,22 @@ final class VideoPipeline: ObservableObject {
                 fromPlanes: rebuilt, width: windowSize.0, height: windowSize.1
             ) ?? image
 
+        case .degrain:
+            // Grain is the one kind of noise that is genuinely easier to remove
+            // from moving pictures than from stills: it is uncorrelated frame to
+            // frame while the picture underneath is not, so three frames of the
+            // same scene disagree about the grain and agree about everything
+            // else. A per-frame denoiser cannot use that and has to guess which
+            // detail is grain; this does not have to guess.
+            guard window.count >= 3 else { return image }
+            let rebuilt = Self.degrain(
+                previous: window[0], current: window[1], next: window[2],
+                width: windowSize.0, height: windowSize.1
+            )
+            return FramePixels.image(
+                fromPlanes: rebuilt, width: windowSize.0, height: windowSize.1
+            ) ?? image
+
         case .model(let id):
             guard let descriptor = MediaModelCatalog.model(id: id) else { return image }
             return try await MediaEnhancementService.shared.run(descriptor, on: image)
@@ -275,6 +303,55 @@ final class VideoPipeline: ObservableObject {
         case .interpolate:
             return image  // handled as its own pass
         }
+    }
+
+    /// Temporal median of three frames, applied only where they agree.
+    ///
+    /// The median of three is the right estimator rather than the mean: grain is
+    /// a symmetric outlier, and a mean is dragged towards whichever frame has
+    /// the brightest speck. The agreement test is what keeps it from ghosting —
+    /// where the three frames differ by more than grain plausibly explains,
+    /// something in the picture moved, and the current frame is kept untouched
+    /// rather than blended with where that thing used to be.
+    ///
+    /// The threshold is deliberately generous. Under-cleaning a moving edge is
+    /// invisible; over-cleaning it leaves a trail behind everything that moves,
+    /// which is the artefact people recognise instantly as "processed".
+    static func degrain(
+        previous: [Float], current: [Float], next: [Float], width: Int, height: Int
+    ) -> [Float] {
+        let count = min(current.count, min(previous.count, next.count))
+        guard count > 0 else { return current }
+
+        // Grain amplitude, measured from this frame rather than assumed: the
+        // median absolute frame-to-frame difference is grain plus a little
+        // motion, and the median is what stops the motion half dominating it.
+        var differences = [Float](repeating: 0, count: count)
+        for index in 0..<count {
+            differences[index] = abs(current[index] - previous[index])
+        }
+        let sorted = differences.sorted()
+        let typical = sorted[count / 2]
+        // Two and a half times the typical disagreement: below it the frames are
+        // arguing about grain, above it about content.
+        let threshold = max(0.004, typical * 2.5)
+
+        var output = current
+        for index in 0..<count {
+            let a = previous[index], b = current[index], c = next[index]
+            // Average the neighbours that agree with this pixel, and ignore the
+            // ones that don't. A median of three only gets grain down by about a
+            // quarter — that is all a median of three can do — while averaging
+            // three agreeing samples gets it down by about two fifths, and the
+            // agreement test is what makes averaging safe: a neighbour showing
+            // something that moved never gets into the sum.
+            var total = b
+            var samples: Float = 1
+            if abs(a - b) <= threshold { total += a; samples += 1 }
+            if abs(c - b) <= threshold { total += c; samples += 1 }
+            output[index] = total / samples
+        }
+        return output
     }
 
     private static func makeWriter(

@@ -17,6 +17,7 @@
 
 import SwiftUI
 import AVKit
+import UniformTypeIdentifiers
 import AVFoundation
 import Combine
 #if os(macOS)
@@ -200,6 +201,20 @@ private struct FilmStage: View {
 
     @ObservedObject private var store = StoryboardStore.shared
     @State private var exporting = false
+    /// What the clean-up pipeline is being pointed at, if anything.
+    @State private var cleaning: CleanupTarget?
+    @State private var importingVideo = false
+
+    /// A clip to run through the restoration pipeline, and what to do with the
+    /// result. One type rather than a boolean plus three optionals, so the
+    /// sheet cannot be presented without knowing which of the three it is.
+    struct CleanupTarget: Identifiable {
+        let id = UUID()
+        let url: URL
+        /// The shot to replace, when cleaning one shot of the film rather than
+        /// the whole cut or a file from elsewhere.
+        let shotID: UUID?
+    }
 
     /// Changes whenever a shot's clip changes, which is exactly when the cut
     /// needs rebuilding — and never when someone is only editing text.
@@ -242,6 +257,21 @@ private struct FilmStage: View {
                 .disabled(film.segments.isEmpty)
                 .help(store.generating == nil ? "Renders every shot that doesn't have a clip" : "Stops after the current shot")
 
+                Menu {
+                    Button("Clean up this shot…") { cleanSelectedShot() }
+                        .disabled(selectedShot?.isReady != true)
+                    Button("Clean up the whole film…") { cleanWholeFilm() }
+                        .disabled(!film.isAssemblable)
+                    Divider()
+                    Button("Clean up a video file…") { importingVideo = true }
+                } label: {
+                    Label("Clean up", systemImage: "wand.and.sparkles")
+                } primaryAction: {
+                    if selectedShot?.isReady == true { cleanSelectedShot() } else { cleanWholeFilm() }
+                }
+                .disabled(exporting || store.generating != nil)
+                .help("Upscale, de-grain, de-interlace, deblur, denoise, colour and smooth — stacked in one pass")
+
                 Button {
                     export()
                 } label: {
@@ -251,6 +281,90 @@ private struct FilmStage: View {
                 .help("Writes the current cut out as one file")
             }
         }
+        .sheet(item: $cleaning) { target in
+            VideoPipelineSheet(source: target.url) { finished in
+                adopt(finished, for: target)
+            }
+        }
+        .fileImporter(
+            isPresented: $importingVideo,
+            allowedContentTypes: [.movie, .video],
+            allowsMultipleSelection: false
+        ) { result in
+            guard let url = try? result.get().first else { return }
+            // A file from elsewhere is copied in first: the pipeline reads it
+            // repeatedly and a security-scoped URL is only good for as long as
+            // the picker's grant lasts.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent("import-\(UUID().uuidString).\(url.pathExtension)")
+            guard (try? FileManager.default.copyItem(at: url, to: copy)) != nil else { return }
+            cleaning = CleanupTarget(url: copy, shotID: nil)
+        }
+    }
+
+    private var selectedShot: StoryboardSegment? {
+        guard let selectedShotID else { return nil }
+        return film.segments.first { $0.id == selectedShotID }
+    }
+
+    private func cleanSelectedShot() {
+        guard let shot = selectedShot, let url = store.clipURL(for: shot, in: film) else { return }
+        cleaning = CleanupTarget(url: url, shotID: shot.id)
+    }
+
+    private func cleanWholeFilm() {
+        exporting = true
+        note = "Assembling the cut…"
+        Task {
+            defer { exporting = false }
+            do {
+                let url = try await store.assemble(film)
+                note = nil
+                cleaning = CleanupTarget(url: url, shotID: nil)
+            } catch {
+                note = error.localizedDescription
+            }
+        }
+    }
+
+    /// Takes the pipeline's output back.
+    ///
+    /// A cleaned shot replaces the shot's clip under a NEW filename rather than
+    /// overwriting the old one: the player keys its rebuild on the filename, so
+    /// writing the same path would leave it showing the version from before the
+    /// clean-up until something else forced a reload.
+    private func adopt(_ finished: URL, for target: CleanupTarget) {
+        guard let shotID = target.shotID,
+              var shot = film.segments.first(where: { $0.id == shotID }) else {
+            note = "Cleaned up — saved as \(finished.lastPathComponent)"
+            #if os(macOS)
+            NSWorkspace.shared.activateFileViewerSelecting([finished])
+            #endif
+            return
+        }
+        let name = "shot-\(shotID.uuidString)-\(Int(Date().timeIntervalSince1970)).mp4"
+        let destination = store.folder(for: film).appendingPathComponent(name)
+        do {
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: finished, to: destination)
+        } catch {
+            note = error.localizedDescription
+            return
+        }
+        let previous = shot.clipFilename
+        shot.clipFilename = name
+        shot.state = .ready
+        var updated = film
+        updated.replace(shot)
+        store.update(updated)
+        if let previous {
+            try? FileManager.default.removeItem(
+                at: store.folder(for: film).appendingPathComponent(previous)
+            )
+        }
+        note = "Cleaned up shot \((film.segments.firstIndex { $0.id == shotID } ?? 0) + 1)."
     }
 
     // MARK: Player
