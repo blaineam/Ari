@@ -3,6 +3,12 @@ Ari Changelog
 
 7.0.0
 --------------------
+Previewing a voice in the Film Studio now plays that voice. It played the
+system voice regardless of what was selected, which made it useless for the
+one thing a preview is for — a Studio voice renders through Mi Speaks now,
+with a spinner while it does, and falls back to the system voice only when
+no Studio voice is chosen or the render fails.
+
 Ari makes pictures and films on its own now, and cleans up the ones you already
 have. Draw Things video generation works again, and stops asking you to
 configure it.

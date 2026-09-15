@@ -22,31 +22,54 @@ import AVFoundation
 struct VoicePickerView: View {
 
     @AppStorage(SpeechManager.chosenVoiceKey) private var chosenVoice = ""
+    @AppStorage("Speech_MiSpeaksVoice") private var chosenMiSpeaksVoice = ""
     @AppStorage("Speech_Rate") private var rate: Double = 0.5
+    @AppStorage("Speech_ShowAllLanguages") private var showAllLanguages = false
     @ObservedObject private var miSpeaks = MiSpeaksBridge.shared
 
     @State private var previewing: String?
+    @State private var renderingPreview: String?
     private let preview = AVSpeechSynthesizer()
+    @State private var player: AVAudioPlayer?
 
     /// What a preview says. Long enough to hear rhythm and a couple of
     /// consonants, short enough not to be a nuisance when comparing five voices.
     private static let sample = "The gryphon turned once, and the valley opened up beneath it."
 
-    private var grouped: [(quality: String, voices: [AVSpeechSynthesisVoice])] {
+    /// System voices for the languages this person actually reads.
+    ///
+    /// The list was every voice the system has — Hungarian, Tamil, Czech,
+    /// Turkish — which is forty-odd rows of noise around the handful anybody
+    /// will ever pick. Mi Speaks filters to the user's own languages by
+    /// default and offers a switch for the rest; so does this.
+    private var systemVoices: [AVSpeechSynthesisVoice] {
         let all = SpeechManager.availableVoices()
-        return [
-            ("Premium", all.filter { $0.quality == .premium }),
-            ("Enhanced", all.filter { $0.quality == .enhanced }),
-            ("Standard", all.filter { $0.quality == .default })
-        ].filter { !$0.voices.isEmpty }
+        guard !showAllLanguages else { return all }
+        let wanted = Set(Locale.preferredLanguages.map { Locale(identifier: $0).language.languageCode?.identifier ?? $0 })
+        let mine = all.filter { voice in
+            wanted.contains(Locale(identifier: voice.language).language.languageCode?.identifier ?? voice.language)
+        }
+        // Never show an empty list because the filter was too clever.
+        return mine.isEmpty ? all : mine
     }
 
     var body: some View {
         Form {
-            if miSpeaks.availability != .notInstalled {
-                Section("Mi Speaks") {
-                    MiSpeaksRow()
+            if !miSpeaks.voices.isEmpty {
+                Section {
+                    ForEach(miSpeaks.voices) { voice in
+                        studioRow(voice)
+                    }
+                } header: {
+                    Text("Studio voices — Mi Speaks")
+                } footer: {
+                    Text("Neural, rendered on this device. Used for film narration and, if you've switched it on, for finished chat replies.")
+                        .font(.caption)
                 }
+            }
+
+            Section("Mi Speaks") {
+                MiSpeaksRow()
             }
 
             Section {
@@ -58,71 +81,137 @@ struct VoicePickerView: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 44)
                 }
+                Text("Applies to both Studio and system voices. Kokoro has no expressiveness control of its own — the character comes from the voice you pick.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
-            ForEach(grouped, id: \.quality) { group in
-                Section {
-                    ForEach(group.voices, id: \.identifier) { voice in
-                        row(for: voice)
-                    }
-                } header: {
-                    Text(group.quality)
-                } footer: {
-                    if group.quality == "Standard", grouped.count == 1 {
-                        betterVoices
-                    }
+            Section {
+                ForEach(systemVoices, id: \.identifier) { voice in
+                    systemRow(voice)
                 }
-            }
-
-            if grouped.contains(where: { $0.quality == "Standard" }) {
-                Section { betterVoices }
+            } header: {
+                HStack {
+                    Text("System voices")
+                    Spacer()
+                    Toggle("All languages", isOn: $showAllLanguages)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .font(.caption)
+                }
+            } footer: {
+                betterVoices
             }
         }
         .formStyle(.grouped)
         .navigationTitle("Voice")
         .onAppear { miSpeaks.refresh() }
-        .onDisappear { preview.stopSpeaking(at: .immediate) }
+        .onDisappear {
+            preview.stopSpeaking(at: .immediate)
+            player?.stop()
+        }
     }
 
-    private func row(for voice: AVSpeechSynthesisVoice) -> some View {
-        Button {
+    // MARK: Rows
+
+    private func studioRow(_ voice: MiSpeaksBridge.Voice) -> some View {
+        row(
+            id: voice.id,
+            name: voice.name,
+            detail: Locale.current.localizedString(forIdentifier: voice.language ?? "en-US") ?? "Neural",
+            badge: "Studio",
+            selected: chosenMiSpeaksVoice == voice.id
+                || (chosenMiSpeaksVoice.isEmpty && voice.id == miSpeaks.voices.first?.id),
+            busy: renderingPreview == voice.id
+        ) {
+            chosenMiSpeaksVoice = voice.id
+        } play: {
+            previewStudio(voice)
+        }
+    }
+
+    private func systemRow(_ voice: AVSpeechSynthesisVoice) -> some View {
+        row(
+            id: voice.identifier,
+            name: voice.name,
+            detail: Locale.current.localizedString(forIdentifier: voice.language) ?? voice.language,
+            badge: quality(voice),
+            selected: chosenVoice == voice.identifier,
+            busy: false
+        ) {
             chosenVoice = voice.identifier
             // The resolved voice is cached for the life of the process, so a
             // new choice would otherwise take a relaunch to be heard.
             SpeechManager.forgetResolvedVoice()
-            speak(voice)
-        } label: {
+        } play: {
+            speakSystem(voice)
+        }
+    }
+
+    /// One row, the same shape whichever engine owns the voice — the badge is
+    /// what distinguishes them, not a different layout.
+    private func row(
+        id: String,
+        name: String,
+        detail: String,
+        badge: String?,
+        selected: Bool,
+        busy: Bool,
+        choose: @escaping () -> Void,
+        play: @escaping () -> Void
+    ) -> some View {
+        Button(action: choose) {
             HStack(spacing: 10) {
-                Image(systemName: chosenVoice == voice.identifier
-                      ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(chosenVoice == voice.identifier ? Color.accentColor : .secondary)
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(voice.name)
-                    Text(Locale.current.localizedString(forIdentifier: voice.language) ?? voice.language)
+                    HStack(spacing: 6) {
+                        Text(name)
+                        if let badge {
+                            Text(badge)
+                                .font(.system(size: 9, weight: .semibold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(.quaternary))
+                        }
+                    }
+                    Text(detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 0)
 
-                Button {
-                    speak(voice)
-                } label: {
-                    Image(systemName: previewing == voice.identifier
-                          ? "stop.circle" : "play.circle")
-                        .font(.title3)
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button(action: play) {
+                        Image(systemName: previewing == id ? "stop.circle" : "play.circle")
+                            .font(.title3)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Hear it")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help("Hear it")
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 
-    private func speak(_ voice: AVSpeechSynthesisVoice) {
+    private func quality(_ voice: AVSpeechSynthesisVoice) -> String? {
+        switch voice.quality {
+        case .premium: return "Premium"
+        case .enhanced: return "Enhanced"
+        default: return nil
+        }
+    }
+
+    // MARK: Previews
+
+    private func speakSystem(_ voice: AVSpeechSynthesisVoice) {
+        player?.stop()
         if previewing == voice.identifier {
             preview.stopSpeaking(at: .immediate)
             previewing = nil
@@ -136,23 +225,48 @@ struct VoicePickerView: View {
         previewing = voice.identifier
     }
 
+    /// A Studio preview is a real render in another app, so it takes a second
+    /// or two and the row says so rather than appearing to do nothing.
+    private func previewStudio(_ voice: MiSpeaksBridge.Voice) {
+        preview.stopSpeaking(at: .immediate)
+        if previewing == voice.id {
+            player?.stop()
+            previewing = nil
+            return
+        }
+        renderingPreview = voice.id
+        Task {
+            defer { renderingPreview = nil }
+            do {
+                let url = try await MiSpeaksBridge.shared.speak(
+                    Self.sample, voiceID: voice.id, rate: rate
+                )
+                let sound = try AVAudioPlayer(contentsOf: url)
+                player?.stop()
+                player = sound
+                sound.play()
+                previewing = voice.id
+            } catch {
+                previewing = nil
+            }
+        }
+    }
+
     /// The part almost nobody finds on their own.
     private var betterVoices: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Better voices are a free download", systemImage: "arrow.down.circle")
+            Label("Better system voices are a free download", systemImage: "arrow.down.circle")
                 .font(.callout.weight(.medium))
             #if os(macOS)
             Text("System Settings → Accessibility → Spoken Content → System Voice → Manage Voices. The ones marked Premium are much better than anything installed by default, and work offline once downloaded.")
-            #else
-            Text("Settings → Accessibility → Spoken Content → Voices. The ones marked Premium are much better than anything installed by default, and work offline once downloaded.")
-            #endif
-            #if os(macOS)
             Button("Open System Settings") {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.universalaccess?SpeakableItems") {
                     NSWorkspace.shared.open(url)
                 }
             }
             .controlSize(.small)
+            #else
+            Text("Settings → Accessibility → Spoken Content → Voices. The ones marked Premium are much better than anything installed by default, and work offline once downloaded.")
             #endif
         }
         .font(.caption)
@@ -227,6 +341,8 @@ struct NarrationVoiceControl: View {
     var sample: String = "The gryphon turned once, and the valley opened up beneath it."
 
     @State private var previewing = false
+    @State private var rendering = false
+    @State private var player: AVAudioPlayer?
     private let synthesizer = AVSpeechSynthesizer()
 
     private var usingMiSpeaks: Bool {
@@ -280,14 +396,18 @@ struct NarrationVoiceControl: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
 
-                Button {
-                    preview()
-                } label: {
-                    Image(systemName: previewing ? "stop.circle" : "play.circle")
+                if rendering {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button {
+                        preview()
+                    } label: {
+                        Image(systemName: previewing ? "stop.circle" : "play.circle")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("Hear this voice")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help("Hear this voice")
 
                 Spacer(minLength: 0)
             }
@@ -302,13 +422,7 @@ struct NarrationVoiceControl: View {
                     .foregroundStyle(.secondary)
             }
 
-            if usingMiSpeaks {
-                Label("Mi Speaks renders these; the preview here uses a system voice.",
-                      systemImage: "info.circle")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+
         }
         .onAppear { bridge.refresh() }
         .onDisappear { synthesizer.stopSpeaking(at: .immediate) }
@@ -323,20 +437,50 @@ struct NarrationVoiceControl: View {
         }
     }
 
-    /// Previews with the system synthesiser even when Mi Speaks will do the
-    /// real render: a Mi Speaks preview is a round trip through another app for
-    /// one sentence, which is slower than the decision it is meant to inform.
+    /// Previews in the voice that will actually read the line.
+    ///
+    /// This used the system synthesiser even when a Studio voice was selected,
+    /// on the reasoning that a round trip to another app is slower than the
+    /// decision it informs. That was wrong: a preview exists to answer "what
+    /// will this sound like", and answering it in a different voice entirely
+    /// answers nothing. Two seconds and a spinner is the honest cost.
     private func preview() {
+        synthesizer.stopSpeaking(at: .immediate)
         if previewing {
-            synthesizer.stopSpeaking(at: .immediate)
+            player?.stop()
             previewing = false
             return
         }
-        synthesizer.stopSpeaking(at: .immediate)
-        let utterance = AVSpeechUtterance(string: sample)
-        if !chosenVoice.isEmpty { utterance.voice = AVSpeechSynthesisVoice(identifier: chosenVoice) }
-        utterance.rate = Float(rate)
-        synthesizer.speak(utterance)
-        previewing = true
+
+        guard usingMiSpeaks else {
+            let utterance = AVSpeechUtterance(string: sample)
+            if !chosenVoice.isEmpty { utterance.voice = AVSpeechSynthesisVoice(identifier: chosenVoice) }
+            utterance.rate = Float(rate)
+            synthesizer.speak(utterance)
+            previewing = true
+            return
+        }
+
+        let voiceID = chosenMiSpeaksVoice.isEmpty ? bridge.voices.first?.id : chosenMiSpeaksVoice
+        rendering = true
+        Task {
+            defer { rendering = false }
+            do {
+                let url = try await MiSpeaksBridge.shared.speak(
+                    sample, voiceID: voiceID, rate: rate
+                )
+                let sound = try AVAudioPlayer(contentsOf: url)
+                player?.stop()
+                player = sound
+                sound.play()
+                previewing = true
+            } catch {
+                // Rather than silence, say it in whatever voice is to hand.
+                let utterance = AVSpeechUtterance(string: sample)
+                utterance.rate = Float(rate)
+                synthesizer.speak(utterance)
+                previewing = true
+            }
+        }
     }
 }

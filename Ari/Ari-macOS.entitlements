@@ -26,15 +26,6 @@
 	</array>
 	<key>com.apple.developer.kernel.increased-memory-limit</key>
 	<true/>
-	<key>com.apple.security.application-groups</key>
-	<array>
-		<!-- Shared with Mi Speaks so its Studio Voices can narrate a film.
-		     Xcode's Signing & Capabilities edits only the entitlements file
-		     for the destination selected at the time, and macOS uses this one
-		     via CODE_SIGN_ENTITLEMENTS[sdk=macosx*] — so ticking the box on an
-		     iOS destination adds it to Ari.entitlements and silently not here. -->
-		<string>group.com.blaineam.Mi-Speaks</string>
-	</array>
 	<key>com.apple.developer.siri</key>
 	<true/>
 	<key>com.apple.developer.ubiquity-container-identifiers</key>
@@ -43,6 +34,19 @@
 	</array>
 	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
 	<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<!-- Xcode's Signing & Capabilities edits only the entitlements file
+		     for the destination selected at the time, and macOS uses this one
+		     via CODE_SIGN_ENTITLEMENTS[sdk=macosx*] — so ticking a box on an
+		     iOS destination adds the group to Ari.entitlements and silently
+		     not here. Both files have to be edited; keep them in sync. -->
+		<!-- Shared with Mi Speaks so its Studio Voices can narrate a film. -->
+		<string>group.com.blaineam.Mi-Speaks</string>
+		<!-- Shared with Luma Editor, which hands photographs to Photo Studio
+		     for the edits that invent content rather than adjust it. -->
+		<string>group.com.blainemiller.photostudio</string>
+	</array>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)$(TeamIdentifierPrefix)com.blainemiller.Ari</string>
