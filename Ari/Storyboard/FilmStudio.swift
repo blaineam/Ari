@@ -413,8 +413,12 @@ private struct FilmStage: View {
             #endif
             return
         }
-        let name = "shot-\(shotID.uuidString)-\(Int(Date().timeIntervalSince1970)).mp4"
-        let destination = store.folder(for: film).appendingPathComponent(name)
+        let take = ShotTake(
+            filename: "shot-\(shotID.uuidString)-clean-\(UUID().uuidString.prefix(8)).mp4",
+            engine: "Cleaned up",
+            prompt: shot.prompt
+        )
+        let destination = store.folder(for: film).appendingPathComponent(take.filename)
         do {
             try? FileManager.default.removeItem(at: destination)
             try FileManager.default.moveItem(at: finished, to: destination)
@@ -422,17 +426,17 @@ private struct FilmStage: View {
             note = error.localizedDescription
             return
         }
-        let previous = shot.clipFilename
-        shot.clipFilename = name
+        // Kept alongside the render it came from rather than replacing it: a
+        // clean-up can overdo it, and the version before is the only honest
+        // way to tell.
+        var takes = shot.takes
+        takes.append(take)
+        shot.takes = takes
+        shot.clipFilename = take.filename
         shot.state = .ready
         var updated = film
         updated.replace(shot)
         store.update(updated)
-        if let previous {
-            try? FileManager.default.removeItem(
-                at: store.folder(for: film).appendingPathComponent(previous)
-            )
-        }
         note = "Cleaned up shot \((film.segments.firstIndex { $0.id == shotID } ?? 0) + 1)."
     }
 
@@ -970,6 +974,26 @@ private struct ShotInspector: View {
                         .foregroundStyle(.secondary)
                 }
 
+                if shot.takes.count > 1 {
+                    group("Takes") {
+                        Text("Every render is kept. Pick the one that goes in the film.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ForEach(Array(shot.takes.enumerated().reversed()), id: \.element.id) { index, take in
+                            TakeRow(
+                                take: take,
+                                number: index + 1,
+                                isCurrent: take.filename == shot.clipFilename,
+                                url: store.url(of: take, in: film)
+                            ) {
+                                store.select(take: take, of: shot.id, in: film)
+                            } discard: {
+                                store.discard(take: take, of: shot.id, in: film)
+                            }
+                        }
+                    }
+                }
+
                 group("Seed") {
                     // A shot someone likes is worth being able to vary on
                     // purpose rather than losing to the next random draw.
@@ -1054,6 +1078,69 @@ private struct ShotInspector: View {
                 store.update(board)
             }
         )
+    }
+}
+
+/// One render in the takes list.
+private struct TakeRow: View {
+
+    let take: ShotTake
+    let number: Int
+    let isCurrent: Bool
+    let url: URL
+    let choose: () -> Void
+    let discard: () -> Void
+
+    @StateObject private var poster = PosterFrame()
+
+    var body: some View {
+        Button(action: choose) {
+            HStack(spacing: 9) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 5).fill(Color.black.opacity(0.85))
+                    if let image = poster.image {
+                        Image(decorative: image, scale: 1)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                    }
+                }
+                .frame(width: 54, height: 34)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(
+                            isCurrent ? Color.accentColor : .primary.opacity(0.12),
+                            lineWidth: isCurrent ? 2 : 1
+                        )
+                }
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(take.label(number: number))
+                        .font(.caption.weight(isCurrent ? .semibold : .regular))
+                    Text(take.createdAt == .distantPast
+                         ? "Before takes were kept"
+                         : take.createdAt.formatted(date: .omitted, time: .shortened))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 0)
+
+                if isCurrent {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.accentColor)
+                        .font(.caption)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button("Put this one in the film", action: choose)
+            Divider()
+            Button("Delete this take", role: .destructive, action: discard)
+        }
+        .task(id: take.filename) { await poster.load(url, ready: true) }
     }
 }
 

@@ -243,8 +243,11 @@ final class StoryboardStore: ObservableObject {
             run?.currentStartedAt = startedAt
 
             do {
-                let clip = try await render(segment, in: working)
-                segment.clipFilename = clip
+                let take = try await render(segment, in: working)
+                var takes = segment.takes
+                takes.append(take)
+                segment.takes = takes
+                segment.clipFilename = take.filename
                 segment.state = .ready
             } catch is CancellationError {
                 segment.state = .draft
@@ -307,7 +310,7 @@ final class StoryboardStore: ObservableObject {
     /// one and continuity is a property of the film rather than of the
     /// generator — a shot that opens on the last frame of the one before it
     /// reads as the same film whether Draw Things or Veo made it.
-    private func render(_ segment: StoryboardSegment, in storyboard: Storyboard) async throws -> String {
+    private func render(_ segment: StoryboardSegment, in storyboard: Storyboard) async throws -> ShotTake {
         var startFrame: Data?
         if storyboard.continuous,
            let previous = storyboard.segment(before: segment.id),
@@ -332,11 +335,21 @@ final class StoryboardStore: ObservableObject {
             )
         }
 
-        let name = "shot-\(segment.id.uuidString).mp4"
-        let destination = folder(for: storyboard).appendingPathComponent(name)
+        // A filename per take, not per shot. Writing every render to
+        // shot-<id>.mp4 meant the bytes changed and the name did not — so the
+        // player, which keys its rebuild on the name, kept showing the previous
+        // version, and the previous version was gone anyway because the new one
+        // had just overwritten it. Unique names fix both at once.
+        let take = ShotTake(
+            filename: "shot-\(segment.id.uuidString)-\(UUID().uuidString.prefix(8)).mp4",
+            engine: engine == .drawThings ? FilmEngine.drawThings.label : engine.label,
+            seed: segment.seed,
+            prompt: segment.prompt
+        )
+        let destination = folder(for: storyboard).appendingPathComponent(take.filename)
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: movie, to: destination)
-        return name
+        return take
     }
 
     /// Speaks a shot's narration to a file beside its clip.
@@ -379,6 +392,42 @@ final class StoryboardStore: ObservableObject {
 
         update(working)
         return spoken
+    }
+
+    /// Puts a different take of a shot into the cut.
+    func select(take: ShotTake, of segmentID: UUID, in storyboard: Storyboard) {
+        guard var segment = storyboard.segments.first(where: { $0.id == segmentID }),
+              segment.takes.contains(where: { $0.id == take.id }) else { return }
+        segment.clipFilename = take.filename
+        segment.state = .ready
+        var updated = storyboard
+        updated.replace(segment)
+        update(updated)
+    }
+
+    /// Throws a take away, and its file with it.
+    ///
+    /// Refuses to remove the last one: a shot with no takes is a shot with no
+    /// clip, and "delete" should not quietly mean "un-render".
+    func discard(take: ShotTake, of segmentID: UUID, in storyboard: Storyboard) {
+        guard var segment = storyboard.segments.first(where: { $0.id == segmentID }) else { return }
+        var takes = segment.takes
+        guard takes.count > 1, let index = takes.firstIndex(where: { $0.id == take.id }) else { return }
+        takes.remove(at: index)
+        segment.takes = takes
+        if segment.clipFilename == take.filename {
+            segment.clipFilename = takes.last?.filename
+        }
+        try? FileManager.default.removeItem(
+            at: folder(for: storyboard).appendingPathComponent(take.filename)
+        )
+        var updated = storyboard
+        updated.replace(segment)
+        update(updated)
+    }
+
+    func url(of take: ShotTake, in storyboard: Storyboard) -> URL {
+        folder(for: storyboard).appendingPathComponent(take.filename)
     }
 
     func narrationURL(for segment: StoryboardSegment, in storyboard: Storyboard) -> URL? {

@@ -45,15 +45,19 @@ enum FilmEngine: String, Codable, CaseIterable, Identifiable, Sendable {
 
     /// Whether putting dialogue in the prompt actually produces spoken words.
     ///
-    /// Only Veo and Sora document it. xAI's video documentation describes no
-    /// audio control of any kind for `grok-imagine-video` — the clips come back
-    /// with a soundtrack, but nothing in the prompt directs what is said — and
-    /// Draw Things generates no audio at all. Offering "described to the model"
-    /// without saying that is offering a setting that silently does nothing.
+    /// Grok Imagine is on this list because it was observed doing it, not
+    /// because xAI documents it — their video guide describes no audio control
+    /// at all, and I marked it as unsupported on that basis and was wrong. The
+    /// clip spoke the line. Absence from a doc is not evidence of absence from
+    /// the model, and a warning that contradicts what the user just watched is
+    /// worse than no warning.
+    ///
+    /// Draw Things stays off it for a reason that cannot be argued with: it
+    /// returns frames, and frames have no sound.
     var speaksFromPrompt: Bool {
         switch self {
-        case .veo, .sora: return true
-        case .drawThings, .grokImagine, .followsChat: return false
+        case .veo, .sora, .grokImagine: return true
+        case .drawThings, .followsChat: return false
         }
     }
 

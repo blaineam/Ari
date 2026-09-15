@@ -17,6 +17,31 @@
 
 import Foundation
 
+/// One render of one shot.
+///
+/// Kept rather than overwritten, because the second attempt at a shot is very
+/// often worse than the first and there was no way back: each render wrote to
+/// the same filename, so the previous version was gone the moment a new one
+/// finished. Keeping them is nearly free — the file is already on disk — and
+/// turns "try it again" from a gamble into a comparison.
+struct ShotTake: Identifiable, Codable, Equatable, Sendable {
+    var id: UUID = UUID()
+    /// Relative to the storyboard's folder.
+    var filename: String
+    var createdAt: Date = Date()
+    /// What made it, and what it was asked for, so a take you like can be
+    /// recreated or varied rather than merely admired.
+    var engine: String?
+    var seed: Int?
+    var prompt: String?
+
+    /// "Take 3 · Grok Imagine" — what the list shows.
+    func label(number: Int) -> String {
+        guard let engine else { return "Take \(number)" }
+        return "Take \(number) · \(engine)"
+    }
+}
+
 /// One shot.
 struct StoryboardSegment: Identifiable, Codable, Equatable, Sendable {
 
@@ -48,8 +73,31 @@ struct StoryboardSegment: Identifiable, Codable, Equatable, Sendable {
     var framesPerSecond: Int = 16
 
     var state: State = .draft
-    /// The clip as generated, relative to the storyboard's folder.
+    /// The clip currently in the cut, relative to the storyboard's folder.
+    ///
+    /// Always one of `takes`' filenames once anything has been rendered; kept as
+    /// its own field because everything downstream — the player, the timeline,
+    /// the assembler — asks "what is in this shot right now" and should not
+    /// have to know that a shot has a history.
     var clipFilename: String?
+
+    /// Every render of this shot that is still on disk, oldest first.
+    ///
+    /// Optional in storage, like the other fields added after the format
+    /// existed: Swift's synthesized decoder throws on a missing key for a
+    /// non-optional, and `load()` swallows that, so a plain default would empty
+    /// the library on the first launch after this update.
+    var takesStorage: [ShotTake]?
+    var takes: [ShotTake] {
+        get {
+            if let takesStorage, !takesStorage.isEmpty { return takesStorage }
+            // A shot rendered before takes existed has exactly one, and it is
+            // whatever is in the cut.
+            guard let clipFilename else { return [] }
+            return [ShotTake(filename: clipFilename, createdAt: Date.distantPast)]
+        }
+        set { takesStorage = newValue }
+    }
     /// Why it failed, when it did.
     var failureReason: String?
     /// The seed that produced the current clip, so a shot someone likes can be
