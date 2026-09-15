@@ -21,6 +21,7 @@
 
 import Foundation
 import CoreGraphics
+import SwiftUI
 
 enum PhotoInfillEngine: String, Codable, CaseIterable, Identifiable, Sendable {
 
@@ -82,6 +83,12 @@ enum PhotoGenerativeInfill {
     /// Why this engine cannot run right now, if it cannot.
     static var unavailableReason: (@MainActor (PhotoInfillEngine) -> String?)?
 
+    /// The controls for it — the prompt field, the engine and model pickers,
+    /// and the button. Host-supplied for the same reason the work is: the
+    /// pickers are populated from the app's own model catalogue and its stored
+    /// credentials, neither of which exists in the extension.
+    static var panel: (@MainActor (PhotoCanvas) -> AnyView)?
+
     /// Whether to offer the tool at all.
-    static var isAvailable: Bool { repaint != nil }
+    static var isAvailable: Bool { repaint != nil && panel != nil }
 }

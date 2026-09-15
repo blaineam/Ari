@@ -138,8 +138,12 @@
 		0DAA70030000000000000300 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
 		0DAA70050000000000000500 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
 		0DAA702F0000000000002F00 /* PhotoStudioHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */; };
+		0DAA70510000000000005100 /* DownloadProgressDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70500000000000005000 /* DownloadProgressDelegate.swift */; };
+		0DAA70410000000000004100 /* PhotoGenerativeInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */; };
 		0DAA70060000000000000600 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
 		0DAA70300000000000003000 /* PhotoStudioHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */; };
+		0DAA70520000000000005200 /* DownloadProgressDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70500000000000005000 /* DownloadProgressDelegate.swift */; };
+		0DAA70420000000000004200 /* PhotoGenerativeInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */; };
 		0DAA70110000000000001100 /* LiveLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70100000000000001000 /* LiveLookCoordinator.swift */; };
 		0DAA70120000000000001200 /* LiveLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70100000000000001000 /* LiveLookCoordinator.swift */; };
 		0DAA70140000000000001400 /* FilmStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70130000000000001300 /* FilmStudio.swift */; };
@@ -581,6 +585,8 @@
 		0DAA70010000000000000100 /* LiveCameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraSession.swift; path = Camera/LiveCameraSession.swift; sourceTree = "<group>"; };
 		0DAA70040000000000000400 /* LiveCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraView.swift; path = Camera/LiveCameraView.swift; sourceTree = "<group>"; };
 		0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoStudioHandoff.swift; path = Media/PhotoStudioHandoff.swift; sourceTree = "<group>"; };
+		0DAA70500000000000005000 /* DownloadProgressDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadProgressDelegate.swift; sourceTree = "<group>"; };
+		0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoGenerativeInfill.swift; path = Media/PhotoGenerativeInfill.swift; sourceTree = "<group>"; };
 		0DAA70100000000000001000 /* LiveLookCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLookCoordinator.swift; path = Camera/LiveLookCoordinator.swift; sourceTree = "<group>"; };
 		0DAA70130000000000001300 /* FilmStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmStudio.swift; path = Storyboard/FilmStudio.swift; sourceTree = "<group>"; };
 		0DAA70160000000000001600 /* PhotoCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoCanvas.swift; path = Media/PhotoCanvas.swift; sourceTree = "<group>"; };
@@ -861,6 +867,8 @@
 				0DAA80010000000000000100 /* PhotoRestorer.swift */,
 				0DAA70040000000000000400 /* LiveCameraView.swift */,
 				0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */,
+				0DAA70500000000000005000 /* DownloadProgressDelegate.swift */,
+				0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */,
 				0DAA702B0000000000002B00 /* VoicePickerView.swift */,
 				0DAA70280000000000002800 /* MiSpeaksBridge.swift */,
 				0DAA70250000000000002500 /* PhotoInfill.swift */,
@@ -1573,6 +1581,8 @@
 				0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */,
 				0DAA70050000000000000500 /* LiveCameraView.swift in Sources */,
 				0DAA702F0000000000002F00 /* PhotoStudioHandoff.swift in Sources */,
+				0DAA70510000000000005100 /* DownloadProgressDelegate.swift in Sources */,
+				0DAA70410000000000004100 /* PhotoGenerativeInfill.swift in Sources */,
 				0DAA702C0000000000002C00 /* VoicePickerView.swift in Sources */,
 				0DAA70290000000000002900 /* MiSpeaksBridge.swift in Sources */,
 				0DAA70260000000000002600 /* PhotoInfill.swift in Sources */,
@@ -1743,6 +1753,8 @@
 				0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */,
 				0DAA70060000000000000600 /* LiveCameraView.swift in Sources */,
 				0DAA70300000000000003000 /* PhotoStudioHandoff.swift in Sources */,
+				0DAA70520000000000005200 /* DownloadProgressDelegate.swift in Sources */,
+				0DAA70420000000000004200 /* PhotoGenerativeInfill.swift in Sources */,
 				0DAA702D0000000000002D00 /* VoicePickerView.swift in Sources */,
 				0DAA702A0000000000002A00 /* MiSpeaksBridge.swift in Sources */,
 				0DAA70270000000000002700 /* PhotoInfill.swift in Sources */,

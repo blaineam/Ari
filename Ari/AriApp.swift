@@ -241,6 +241,11 @@ struct AriApp: App {
     #endif
 
     init() {
+        // Teaches the Photo Studio how to repaint from a description. The
+        // canvas leaves that as a hole so the Photos editing extension can host
+        // it without dragging the cloud stack along; this is the app filling it.
+        PhotoInfillInstaller.install()
+
         #if DEBUG
         // Build marker: proves which binary is actually running on the device,
         // and arms the main-thread stall reporter so UI freezes name themselves.

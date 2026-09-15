@@ -77,10 +77,8 @@ struct PhotoStudioView: View {
     @State private var zoom: Double = 1
     @State private var pan: CGSize = .zero
     @State private var panAnchor: CGSize = .zero
-    @State private var prompt = ""
     /// The model chosen in this window. Nil means "whatever the catalog
     /// resolves to", which is how it starts.
-    @State private var chosenModel: String?
     /// Where the cursor is over the canvas, for drawing the brush outline.
     @State private var hover: CGPoint?
     /// Where this picture was last written, so ⌘S after the first save writes
@@ -146,7 +144,6 @@ struct PhotoStudioView: View {
         #if os(macOS)
         .frame(minWidth: 940, minHeight: 620)
         #endif
-        .onChange(of: canvas.infillEngine) { _, _ in chosenModel = nil }
         .task(id: canvas.maskVersion) { await refreshOverlay() }
         .task(id: canvas.cursor) { await refreshOverlay() }
         .toolbar {
@@ -532,92 +529,13 @@ struct PhotoStudioView: View {
                     action(.upscale, detail: "Four times the size, with detail invented to match.")
                 }
 
-                group("Generate") {
-                    TextField("Describe what should be there", text: $prompt, axis: .vertical)
-                        .textFieldStyle(.roundedBorder)
-                        .lineLimit(2...5)
-
-                    Picker("", selection: $canvas.infillEngine) {
-                        ForEach(PhotoInfillEngine.allCases) { option in
-                            Text(option == .followsChat
-                                 ? PhotoInfillResolver.description(of: .followsChat)
-                                 : option.label)
-                                .tag(option)
-                        }
-                    }
-                    .labelsHidden()
-
-                    // Which model, not only which provider — a checkpoint that
-                    // inpaints well is not the one that answers questions, and
-                    // leaving the window to change it defeats the point of
-                    // having a window.
-                    let models = PhotoModelCatalog.choices(for: canvas.infillEngine)
-                    if models.count > 1 {
-                        Picker("", selection: Binding(
-                            get: {
-                                // Only ever a value this engine actually offers,
-                                // or the control renders empty.
-                                let wanted = chosenModel
-                                    ?? PhotoModelCatalog.selected(for: canvas.infillEngine)
-                                if let wanted, models.contains(where: { $0.id == wanted }) { return wanted }
-                                return models.first?.id ?? ""
-                            },
-                            set: { value in
-                                chosenModel = value
-                                PhotoModelCatalog.choose(value, for: canvas.infillEngine)
-                            }
-                        )) {
-                            ForEach(models) { model in
-                                Text(model.name).tag(model.id)
-                            }
-                        }
-                        .labelsHidden()
-                    } else if models.isEmpty,
-                              PhotoInfillResolver.resolve(canvas.infillEngine) == .drawThings {
-                        Text("No Draw Things models found — open Draw Things, or check the server address in Settings.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Button {
-                        Task { await canvas.apply(.generative(prompt)) }
-                    } label: {
-                        Label("Repaint the selection", systemImage: "sparkles")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(
-                        canvas.busy != nil
-                        || prompt.trimmingCharacters(in: .whitespaces).isEmpty
-                    )
-
-                    Text(infillNote)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    if let reason = PhotoInfillResolver.unavailableReason(for: canvas.infillEngine) {
-                        Label(reason, systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                if let panel = PhotoGenerativeInfill.panel {
+                    group("Generate") { panel(canvas) }
                 }
             }
             .padding(14)
         }
         .background(.background)
-    }
-
-    /// What the chosen engine will actually do, since the two behaviours differ
-    /// enough to change how you'd mark the picture.
-    private var infillNote: String {
-        let resolved = PhotoInfillResolver.resolve(canvas.infillEngine)
-        if resolved.takesAMask {
-            return "\(resolved.label) repaints inside the selection and keeps the rest of the region as context."
-        }
-        return "\(resolved.label) redraws what it is sent rather than painting inside a mask, so only the marked area is sent — and the result is blended back through the brush's edge. Mark a little more than you need."
     }
 
     private var selectionSummary: some View {

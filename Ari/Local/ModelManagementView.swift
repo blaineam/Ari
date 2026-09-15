@@ -1758,32 +1758,6 @@ struct ModelParamTuningView: View {
     }
 }
 
-class DownloadProgressDelegate: NSObject, URLSessionDataDelegate {
-    var progressHandler: ((Float) -> Void)?
-    private var expectedContentLength: Int64 = 0
-    private var totalBytesReceived: Int64 = 0
-    
-    init(progressHandler: @escaping (Float) -> Void) {
-        self.progressHandler = progressHandler
-    }
-    
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        expectedContentLength = response.expectedContentLength
-        totalBytesReceived = 0
-        completionHandler(.allow)
-    }
-    
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        totalBytesReceived += Int64(data.count)
-        if expectedContentLength > 0 {
-            let progress = Float(totalBytesReceived) / Float(expectedContentLength)
-            DispatchQueue.main.async {
-                self.progressHandler?(progress)
-            }
-        }
-    }
-}
-
 class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
     var progressHandler: ((Float) -> Void)?
     var completionHandler: (() -> Void)?

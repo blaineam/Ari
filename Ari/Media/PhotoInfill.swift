@@ -21,6 +21,8 @@
 
 import Foundation
 import CoreGraphics
+import ImageIO
+import SwiftUI
 
 enum PhotoInfillResolver {
 
@@ -185,5 +187,237 @@ enum PhotoModelCatalog {
 
     static func choose(_ id: String, for engine: PhotoInfillEngine) {
         UserDefaults.standard.set(id, forKey: storageKey(for: engine))
+    }
+}
+
+// MARK: - Filling the hole the canvas leaves
+
+/// Teaches the studio how to repaint from a description.
+///
+/// Called once at launch by the app. The Photos editing extension deliberately
+/// never calls it: everything reached from here — credentials, four providers'
+/// request building, a Draw Things connection — is the part of Ari that cannot
+/// follow the canvas into an extension.
+@MainActor
+enum PhotoInfillInstaller {
+
+    static func install() {
+        PhotoGenerativeInfill.resolve = { PhotoInfillResolver.resolve($0) }
+        PhotoGenerativeInfill.describe = { PhotoInfillResolver.description(of: $0) }
+        PhotoGenerativeInfill.unavailableReason = { PhotoInfillResolver.unavailableReason(for: $0) }
+        PhotoGenerativeInfill.repaint = { prompt, source, area, mask, engine in
+            try await repaint(prompt: prompt, source: source, area: area, mask: mask, engine: engine)
+        }
+        PhotoGenerativeInfill.panel = { AnyView(PhotoGeneratePanel(canvas: $0)) }
+    }
+
+    /// Whichever image model is selected, local or hosted. Draw Things is sent
+    /// the mask and repaints inside it; the hosted editors that take no mask are
+    /// sent the marked region on its own and their answer is composited back
+    /// through the brush's soft edge, so the change still lands only where it
+    /// was asked for.
+    private static func repaint(
+        prompt: String, source: CGImage, area: CGRect, mask: PhotoMask, engine: PhotoInfillEngine
+    ) async throws -> CGImage {
+        guard let crop = PhotoCompositor.crop(source, to: area),
+              let cropPNG = PhotoCompositor.png(crop)
+        else {
+            throw MediaEnhancementError.processingFailed("couldn't prepare the region")
+        }
+
+        let resolved = PhotoInfillResolver.resolve(engine)
+        if let reason = PhotoInfillResolver.unavailableReason(for: resolved) {
+            throw MediaEnhancementError.unsupported(reason)
+        }
+
+        let produced: Data
+        if resolved == .drawThings {
+            guard let maskPNG = PhotoCompositor.maskPNG(mask, cropped: area) else {
+                throw MediaEnhancementError.processingFailed("couldn't prepare the mask")
+            }
+            var request = CloudModelClient.drawThingsRequest(
+                prompt: prompt,
+                model: PhotoModelCatalog.selected(for: engine),
+                inputImage: cropPNG
+            )
+            request.maskImage = maskPNG
+            request.maskBlur = 4
+            request.numFrames = nil
+            // Diffusion models work in multiples of 64; asking for the crop's
+            // exact size gets it rounded anyway, and the composite rescales.
+            request.width = max(384, (Int(area.width) / 64) * 64)
+            request.height = max(384, (Int(area.height) / 64) * 64)
+
+            let client = CloudModelClient.drawThingsClient()
+            var frame: Data?
+            for try await event in client.generate(request) {
+                if case .completed(let result) = event { frame = result.frames.first }
+            }
+            guard let frame else {
+                throw MediaEnhancementError.processingFailed("the generator returned nothing usable")
+            }
+            produced = frame
+        } else {
+            guard let provider = PhotoInfillResolver.provider(for: resolved),
+                  let key = PhotoInfillResolver.credential(for: resolved), !key.isEmpty else {
+                throw MediaEnhancementError.unsupported("No credentials for \(resolved.label).")
+            }
+            let client = CloudModelClient()
+            // `generateImage` reads the app's global selection for its model, so
+            // the studio's own choice is written there for the call and put back
+            // afterwards. Not elegant; the alternative is a second copy of four
+            // providers' request-building, which is the thing that drifts.
+            let restore = overrideSelection(for: resolved)
+            defer { restore() }
+            guard let url = await client.generateImage(
+                from: prompt, apiKey: key, provider: provider, inputImageDataArray: [cropPNG]
+            ), let data = try? Data(contentsOf: url) else {
+                throw MediaEnhancementError.processingFailed(
+                    client.lastImageGenerationError ?? "\(resolved.label) returned nothing usable."
+                )
+            }
+            produced = data
+        }
+
+        guard let decoded = decode(produced) else {
+            throw MediaEnhancementError.processingFailed("couldn't read what the generator returned")
+        }
+
+        guard let merged = await Task.detached(priority: .userInitiated, operation: {
+            PhotoCompositor.merge(original: source, processed: decoded, into: area, mask: mask)
+        }).value else {
+            throw MediaEnhancementError.processingFailed("couldn't composite the result")
+        }
+        return merged
+    }
+
+    /// Points the app's global model default at the studio's choice for the
+    /// duration of one call, and hands back the undo.
+    private nonisolated static func overrideSelection(
+        for engine: PhotoInfillEngine
+    ) -> @Sendable () -> Void {
+        let key: String
+        switch engine {
+        case .openAI: key = "SelectedOpenAIModel"
+        case .grok: key = "SelectedGrokModel"
+        case .gemini: key = "SelectedGeminiModel"
+        case .drawThings, .followsChat: return {}
+        }
+        guard let wanted = PhotoModelCatalog.selected(for: engine) else { return {} }
+        let previous = UserDefaults.standard.string(forKey: key)
+        UserDefaults.standard.set(wanted, forKey: key)
+        // `UserDefaults` is not Sendable, so the closure reaches for the shared
+        // instance again rather than capturing it.
+        return {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+    }
+
+    /// Whatever the server sent back. It says PNG and usually means it, but a
+    /// decoder that only speaks one format turns a working generation into an
+    /// error message for no reason.
+    private nonisolated static func decode(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0 else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+}
+
+// MARK: - The controls, which only the app can populate
+
+/// The generative panel: a prompt, which engine, which model, and the button.
+///
+/// It lives here rather than in the studio because every control on it is
+/// filled from something app-only — the model catalogue, the stored
+/// credentials, the Draw Things connection. The studio asks
+/// `PhotoGenerativeInfill.panel` for it and shows nothing if there is nothing
+/// to show, which is what the Photos editing extension gets.
+struct PhotoGeneratePanel: View {
+
+    @ObservedObject var canvas: PhotoCanvas
+    @State private var prompt = ""
+    @State private var chosenModel: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Describe what should be there", text: $prompt, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(2...5)
+
+            Picker("", selection: $canvas.infillEngine) {
+                ForEach(PhotoInfillEngine.allCases) { option in
+                    Text(option == .followsChat
+                         ? PhotoInfillResolver.description(of: .followsChat)
+                         : option.label)
+                        .tag(option)
+                }
+            }
+            .labelsHidden()
+
+            // Which model, not only which provider — a checkpoint that inpaints
+            // well is not the one that answers questions, and leaving the window
+            // to change it defeats the point of having a window.
+            let models = PhotoModelCatalog.choices(for: canvas.infillEngine)
+            if models.count > 1 {
+                Picker("", selection: Binding(
+                    get: {
+                        // Only ever a value this engine actually offers, or the
+                        // control renders empty.
+                        let wanted = chosenModel
+                            ?? PhotoModelCatalog.selected(for: canvas.infillEngine)
+                        if let wanted, models.contains(where: { $0.id == wanted }) { return wanted }
+                        return models.first?.id ?? ""
+                    },
+                    set: { value in
+                        chosenModel = value
+                        PhotoModelCatalog.choose(value, for: canvas.infillEngine)
+                    }
+                )) {
+                    ForEach(models) { model in
+                        Text(model.name).tag(model.id)
+                    }
+                }
+                .labelsHidden()
+            } else if models.isEmpty,
+                      PhotoInfillResolver.resolve(canvas.infillEngine) == .drawThings {
+                Text("No Draw Things models found — open Draw Things, or check the server address in Settings.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button {
+                Task { await canvas.apply(.generative(prompt)) }
+            } label: {
+                Label("Repaint the selection", systemImage: "sparkles")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(canvas.busy != nil || prompt.trimmingCharacters(in: .whitespaces).isEmpty)
+
+            Text(note)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let reason = PhotoInfillResolver.unavailableReason(for: canvas.infillEngine) {
+                Label(reason, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onChange(of: canvas.infillEngine) { _, _ in chosenModel = nil }
+    }
+
+    /// What the chosen engine will actually do, since the two behaviours differ
+    /// enough to change how you'd mark the picture.
+    private var note: String {
+        let resolved = PhotoInfillResolver.resolve(canvas.infillEngine)
+        if resolved.takesAMask {
+            return "\(resolved.label) repaints inside the selection and keeps the rest of the region as context."
+        }
+        return "\(resolved.label) redraws what it is sent rather than painting inside a mask, so only the marked area is sent — and the result is blended back through the brush's edge. Mark a little more than you need."
     }
 }
