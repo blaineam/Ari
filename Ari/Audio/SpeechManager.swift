@@ -27,13 +27,86 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     // arriving in a far better voice — a trade worth offering, and worth being
     // able to turn off, which is what the setting is for.
 
-    /// Chunks accumulated while a reply streams in, awaiting one render.
-    private var heldReply = ""
+    /// Text that is not yet a whole sentence, so cannot be rendered yet.
+    private var pendingText = ""
+    /// Whole sentences waiting their turn to be rendered, in order.
+    private var renderQueue: [String] = []
+    /// Rendered clips waiting to be played, in order.
+    private var playQueue: [URL] = []
+    private var renderTask: Task<Void, Never>?
+    private var replyFinished = false
+    /// Set when a render fails: the rest of this reply is spoken live rather
+    /// than half of it arriving in one voice and half in another.
+    private var abandonedNeural = false
     private var replyPlayer: AVAudioPlayer?
-    /// Where the rendered reply is written. One file, reused: a spoken reply is
-    /// worth nothing once it has been heard.
-    private static var replyFile: URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("ari-spoken-reply.caf")
+    /// A file per sentence, because several exist at once now: one playing
+    /// while the next is still being rendered. Each is deleted the moment it
+    /// has been heard.
+    private static func replyFile() -> URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("ari-reply-\(UUID().uuidString).caf")
+    }
+
+    /// Splits off every complete sentence, leaving the rest in the buffer.
+    ///
+    /// Waiting for the whole reply before speaking any of it put a pause at the
+    /// front of every answer. Rendering sentence by sentence and playing the
+    /// first while the second is still being made removes almost all of it: the
+    /// only wait left is for one sentence, and the rest is hidden behind
+    /// playback — the same trick Mi Speaks uses on its own documents.
+    ///
+    /// Deliberately conservative about what ends a sentence, because the cost
+    /// of being wrong is a sentence cut in half and read as two — which sounds
+    /// worse than starting slightly later. A terminator must be followed by
+    /// whitespace, which takes care of "3.5"; and the word it ends must not be
+    /// an abbreviation, which takes care of "e.g. this one" — tested, because
+    /// the first version of this split that into "Use a tool, e.g." and "this
+    /// one." and the comment claiming otherwise was simply wrong.
+    private static func drainSentences(from buffer: inout String) -> [String] {
+        var sentences: [String] = []
+        var start = buffer.startIndex
+        var index = buffer.startIndex
+
+        while index < buffer.endIndex {
+            let character = buffer[index]
+            let next = buffer.index(after: index)
+            if character == "." || character == "!" || character == "?" || character == "\n" {
+                let atEnd = next == buffer.endIndex
+                let followedByBreak = !atEnd && (buffer[next].isWhitespace)
+                if followedByBreak, !Self.endsInAbbreviation(buffer[start...index]) {
+                    let sentence = String(buffer[start...index])
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !sentence.isEmpty { sentences.append(sentence) }
+                    start = next
+                }
+            }
+            index = next
+        }
+        buffer = String(buffer[start...])
+        return sentences
+    }
+
+    /// Whether the full stop just seen belongs to an abbreviation rather than
+    /// to the end of a sentence.
+    ///
+    /// Two tests, both cheap. A word carrying an internal full stop — "e.g.",
+    /// "i.e.", "U.S." — is an abbreviation by construction. The rest is a short
+    /// list of the titles and units that end in a period and are followed by
+    /// more of the same sentence.
+    private static let abbreviations: Set<String> = [
+        "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "mt",
+        "vs", "etc", "fig", "no", "approx", "est", "inc", "ltd", "co"
+    ]
+
+    private static func endsInAbbreviation(_ candidate: Substring) -> Bool {
+        let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasSuffix(".") else { return false }
+        guard let word = trimmed.split(separator: " ").last else { return false }
+        let body = word.dropLast()
+        if body.contains(".") { return true }
+        return abbreviations.contains(
+            body.lowercased().trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        )
     }
 
     static let neuralRepliesKey = "Speech_NeuralReplies"
@@ -71,13 +144,14 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
 
     func setAIResponseComplete(_ complete: Bool) {
         aiResponseComplete = complete
-        // The reply is finished: everything held while it streamed is now one
-        // piece of text, which is exactly what a renderer needs.
-        if complete, !heldReply.isEmpty {
-            let reply = heldReply
-            heldReply = ""
-            Task { await speakNeurally(reply) }
-        }
+        guard complete else { return }
+        replyFinished = true
+        // Whatever never reached a full stop is still worth saying.
+        let tail = pendingText.trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingText = ""
+        if !tail.isEmpty { renderQueue.append(tail) }
+        pumpRenderQueue()
+        finishIfDone()
     }
 
     // MARK: - Voice selection (cached)
@@ -165,11 +239,14 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     func speak(_ text: String, completion: (() -> Void)? = nil) {
         guard !text.isEmpty else { return }
 
-        if usesNeuralReplies {
-            // Held, not spoken. `setAIResponseComplete(true)` releases it.
-            heldReply += (heldReply.isEmpty ? "" : " ") + text
+        if usesNeuralReplies, !abandonedNeural {
+            // Queued sentence by sentence, so the first one can be rendered and
+            // played while the rest is still arriving.
+            pendingText += (pendingText.isEmpty ? "" : " ") + text
+            renderQueue.append(contentsOf: Self.drainSentences(from: &pendingText))
             isSpeaking = true
             completionHandler = completion
+            pumpRenderQueue()
             return
         }
 
@@ -188,38 +265,83 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
 
     func stopSpeaking() {
         synthesizer.stopSpeaking(at: .immediate)
+        renderTask?.cancel()
+        renderTask = nil
         replyPlayer?.stop()
         replyPlayer = nil
-        heldReply = ""
+        for file in playQueue { try? FileManager.default.removeItem(at: file) }
+        playQueue.removeAll()
+        renderQueue.removeAll()
+        pendingText = ""
+        replyFinished = false
+        abandonedNeural = false
         isSpeaking = false
     }
 
-    /// Renders a finished reply through Mi Speaks and plays it.
+    /// Renders queued sentences one at a time, in order.
     ///
-    /// Falls back to speaking it live on any failure — Mi Speaks missing, the
-    /// subscription lapsed, a render that times out. A reply read in a plainer
-    /// voice is worth immeasurably more than a reply nobody hears, and this is
-    /// the path a conversation depends on to know when to listen again.
-    private func speakNeurally(_ reply: String) async {
-        do {
-            let rendered = try await MiSpeaksBridge.shared.speak(
-                reply,
-                voiceID: UserDefaults.standard.string(forKey: "Speech_MiSpeaksVoice"),
-                rate: UserDefaults.standard.object(forKey: "Speech_Rate") as? Double ?? 0.5
-            )
-            let destination = Self.replyFile
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: rendered, to: destination)
+    /// Serial on purpose: Mi Speaks renders one thing at a time anyway, and
+    /// parallel requests would only race to arrive out of order.
+    private func pumpRenderQueue() {
+        guard renderTask == nil, !renderQueue.isEmpty, !abandonedNeural else { return }
+        renderTask = Task { [weak self] in
+            await self?.renderLoop()
+            await MainActor.run { self?.renderTask = nil }
+            await MainActor.run { self?.pumpRenderQueue() }
+            await MainActor.run { self?.finishIfDone() }
+        }
+    }
 
-            let player = try AVAudioPlayer(contentsOf: destination)
+    private func renderLoop() async {
+        while !renderQueue.isEmpty, !abandonedNeural {
+            let sentence = renderQueue.removeFirst()
+            do {
+                let rendered = try await MiSpeaksBridge.shared.speak(
+                    sentence,
+                    voiceID: UserDefaults.standard.string(forKey: "Speech_MiSpeaksVoice"),
+                    rate: UserDefaults.standard.object(forKey: "Speech_Rate") as? Double ?? 0.5
+                )
+                let destination = Self.replyFile()
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: rendered, to: destination)
+                playQueue.append(destination)
+                playNextIfIdle()
+            } catch {
+                // One voice per reply: rather than finish the answer in a
+                // different voice from the one it started in, everything still
+                // unsaid is handed to the system synthesiser together.
+                print("Neural reply unavailable, speaking the rest live: \(error.localizedDescription)")
+                abandonedNeural = true
+                let remaining = ([sentence] + renderQueue).joined(separator: " ")
+                renderQueue.removeAll()
+                if !remaining.isEmpty { speakLive(remaining) }
+                return
+            }
+        }
+    }
+
+    private func playNextIfIdle() {
+        guard replyPlayer == nil, !playQueue.isEmpty else { return }
+        let next = playQueue.removeFirst()
+        do {
+            let player = try AVAudioPlayer(contentsOf: next)
             player.delegate = self
             replyPlayer = player
             isSpeaking = true
             player.play()
         } catch {
-            print("Neural reply unavailable, speaking it live: \(error.localizedDescription)")
-            speakLive(reply)
+            try? FileManager.default.removeItem(at: next)
+            playNextIfIdle()
         }
+    }
+
+    /// The turn is over only when nothing is left to render, play or say.
+    private func finishIfDone() {
+        guard replyFinished, replyPlayer == nil, playQueue.isEmpty,
+              renderQueue.isEmpty, renderTask == nil, !synthesizer.isSpeaking else { return }
+        replyFinished = false
+        abandonedNeural = false
+        finishedSpeaking()
     }
 
     /// The system synthesiser, bypassing the hold.
@@ -270,6 +392,13 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
     /// The same finish handling the synthesiser's delegate does, for a reply
     /// that was played from a file instead. Conversation mode waits on this to
     /// know its turn is over, so a rendered reply must report it too.
+    private func clipFinished() {
+        if let played = replyPlayer?.url { try? FileManager.default.removeItem(at: played) }
+        replyPlayer = nil
+        playNextIfIdle()
+        finishIfDone()
+    }
+
     private func finishedSpeaking() {
         replyPlayer = nil
         isSpeaking = false
@@ -294,10 +423,10 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AV
 
 extension SpeechManager {
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in finishedSpeaking() }
+        Task { @MainActor in clipFinished() }
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
-        Task { @MainActor in finishedSpeaking() }
+        Task { @MainActor in clipFinished() }
     }
 }
