@@ -360,6 +360,21 @@ configure it.
   like an ordinary brush. Measured on a test picture: nothing crosses a hard edge
   20 pixels from a 40-pixel brush, and on a flat picture the spread matches the
   outline drawn under the cursor.
+* Choosing a voice is its own page, with previews. The old control was a list of
+  names, and a name cannot tell you which of two voices called Samantha is the
+  premium one — which is the only reason anyone opens the list. Voices are now
+  grouped by quality, show their language, and every one can be heard before you
+  pick it. There is a speed control beside them.
+* Ari now says how to get better voices. The good system voices are a free
+  download sitting three levels deep in System Settings that almost nobody
+  finds; the voice page names the exact path and, on the Mac, opens it for you.
+* Mi Speaks narration. If Mi Speaks is installed and subscribed, a film's spoken
+  narration is rendered in its neural voices instead of the system's — Ari ships
+  no weights and no second copy of a speech pipeline, it asks the app that
+  already has them. Every reason it might not work is stated plainly rather than
+  discovered by listening: not installed, not subscribed, or the shared container
+  not reachable. All three fall back to a system voice, because a narration that
+  is merely less good is worth more than none.
 6.0.0
 --------------------
 Apple Intelligence sees your images on OS 27, remote dispatch waits its turn, and
