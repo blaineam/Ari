@@ -168,6 +168,29 @@ configure it.
 * Apple's upscaler and frame interpolator no longer break the build in the
   Simulator. They exist only on real hardware, and the Simulator now says so
   instead of failing to compile.
+* The Film Studio cleans up video, not just generated shots. A Clean up menu in
+  the toolbar runs the whole restoration stack over one shot, over the finished
+  cut, or over any video file you open — upscaling, grain removal, de-interlacing,
+  deblurring, noise reduction, colour and extra frames, stacked in one pass, in
+  the only order that makes sense. A cleaned shot replaces itself in the timeline
+  and the player picks it up immediately.
+* Film grain removal, which is new and needs no download. Grain is the one kind
+  of noise that is easier to remove from moving pictures than from stills: it
+  differs between neighbouring frames while the picture underneath does not, so
+  nothing has to guess which detail is grain. Measured on a test scene it takes
+  about a third of the grain out, and it leaves no trail behind anything that
+  moves — where the frames disagree because something moved, that pixel is left
+  exactly as it was.
+* Films is now Film Studio, and the picture editor has its own menu entry —
+  Photo Studio — instead of living only behind a right-click. It can open a
+  picture from disk when it has none.
+* A film renders on the model you actually picked. The studio always used Draw
+  Things, whatever the menu said; a film now follows the app's own model
+  selection, so Veo, Grok Imagine and Sora render shots too, each taking a
+  shot's length in whole seconds because that is what they accept.
+* Shot descriptions have room to write in. The inspector put each one in a
+  narrow right-hand column that clipped a sentence after a few words; they are
+  now full-width, scrollable fields.
 
 6.0.0
 --------------------
