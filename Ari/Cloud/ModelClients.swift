@@ -4019,55 +4019,117 @@ extension CloudModelClient {
 }
 
 // MARK: - API Key Validation
+
+/// What asking the provider about a key actually told us.
+///
+/// A boolean cannot carry the difference between "the provider rejected this
+/// key" and "we never reached the provider", and collapsing the two tells
+/// someone their key is bad when their Wi-Fi is. Both of those get shown
+/// differently now.
+enum APIKeyCheck: Equatable {
+    case valid
+    /// The provider answered, and said no.
+    case rejected(String)
+    /// We never got an answer worth believing.
+    case unreachable(String)
+
+    var isValid: Bool { self == .valid }
+
+    var explanation: String? {
+        switch self {
+        case .valid: return nil
+        case .rejected(let why): return why
+        case .unreachable(let why): return "Couldn't check: \(why)"
+        }
+    }
+}
+
 extension CloudModelClient {
-    /// Validate an OpenAI API key by making a lightweight models list request
-    func validateOpenAIKey(_ key: String) async -> Bool {
-        guard let url = URL(string: "https://api.openai.com/v1/models") else { return false }
+
+    /// Asks a provider whether it accepts this key.
+    ///
+    /// The key is trimmed here, at the boundary, and not only where it is
+    /// saved. A key copied out of a provider's console almost always arrives
+    /// with a trailing newline; the settings screen was stripping that before
+    /// writing to the keychain but validating the raw field, so the chat worked
+    /// on the clean key while the badge beside it said "API key invalid" —
+    /// which is a good way to make somebody re-issue a key that was fine.
+    private func check(
+        _ url: String,
+        key: String,
+        headers: (inout URLRequest, String) -> Void
+    ) async -> APIKeyCheck {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .rejected("No key entered.") }
+        guard let url = URL(string: url) else { return .unreachable("bad URL") }
+
         var request = URLRequest(url: url)
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        headers(&request, trimmed)
         request.timeoutInterval = 10
+
         do {
-            let (_, response) = try await PinnedSession.shared.data(for: request)
-            return (response as? HTTPURLResponse)?.statusCode == 200
-        } catch { return false }
+            let (data, response) = try await PinnedSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return .unreachable("no response")
+            }
+            switch http.statusCode {
+            case 200:
+                return .valid
+            case 401, 403:
+                return .rejected(Self.providerMessage(data) ?? "The provider rejected this key.")
+            case 429:
+                return .unreachable("rate limited — try again in a moment")
+            default:
+                let detail = Self.providerMessage(data).map { " — \($0)" } ?? ""
+                return .unreachable("the provider answered \(http.statusCode)\(detail)")
+            }
+        } catch {
+            return .unreachable(error.localizedDescription)
+        }
     }
 
-    /// Validate a Grok API key
-    func validateGrokKey(_ key: String) async -> Bool {
-        guard let url = URL(string: "https://api.x.ai/v1/models") else { return false }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 10
-        do {
-            let (_, response) = try await PinnedSession.shared.data(for: request)
-            return (response as? HTTPURLResponse)?.statusCode == 200
-        } catch { return false }
+    /// The provider's own words, when the body carries any.
+    private static func providerMessage(_ data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        if let error = object["error"] as? String { return error }
+        if let error = object["error"] as? [String: Any],
+           let message = error["message"] as? String { return message }
+        if let message = object["message"] as? String { return message }
+        return nil
     }
 
-    /// Validate an Anthropic API key
-    func validateAnthropicKey(_ key: String) async -> Bool {
-        guard let url = URL(string: "https://api.anthropic.com/v1/models") else { return false }
-        var request = URLRequest(url: url)
-        request.setValue(key, forHTTPHeaderField: "x-api-key")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        request.timeoutInterval = 10
-        do {
-            let (_, response) = try await PinnedSession.shared.data(for: request)
-            return (response as? HTTPURLResponse)?.statusCode == 200
-        } catch { return false }
+    func checkOpenAIKey(_ key: String) async -> APIKeyCheck {
+        await check("https://api.openai.com/v1/models", key: key) { request, key in
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
     }
 
-    /// Validate a Gemini API key
-    func validateGeminiKey(_ key: String) async -> Bool {
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models") else { return false }
-        var request = URLRequest(url: url)
-        request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-        request.timeoutInterval = 10
-        do {
-            let (_, response) = try await PinnedSession.shared.data(for: request)
-            return (response as? HTTPURLResponse)?.statusCode == 200
-        } catch { return false }
+    func checkGrokKey(_ key: String) async -> APIKeyCheck {
+        await check("https://api.x.ai/v1/models", key: key) { request, key in
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
     }
+
+    func checkAnthropicKey(_ key: String) async -> APIKeyCheck {
+        await check("https://api.anthropic.com/v1/models", key: key) { request, key in
+            request.setValue(key, forHTTPHeaderField: "x-api-key")
+            request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        }
+    }
+
+    func checkGeminiKey(_ key: String) async -> APIKeyCheck {
+        await check("https://generativelanguage.googleapis.com/v1beta/models", key: key) { request, key in
+            request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+        }
+    }
+
+    // Boolean forms, kept so existing call sites read unchanged.
+    func validateOpenAIKey(_ key: String) async -> Bool { await checkOpenAIKey(key).isValid }
+    func validateGrokKey(_ key: String) async -> Bool { await checkGrokKey(key).isValid }
+    func validateAnthropicKey(_ key: String) async -> Bool { await checkAnthropicKey(key).isValid }
+    func validateGeminiKey(_ key: String) async -> Bool { await checkGeminiKey(key).isValid }
 
     /// Validate AWS Bedrock credentials by calling ListFoundationModels
     func validateBedrockCredentials(_ credentials: AWSCredentials, region: AWSBedrockRegion) async -> Bool {

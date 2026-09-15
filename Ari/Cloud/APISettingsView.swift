@@ -158,6 +158,8 @@ struct APISettingsViewiOS: View {
     // Validation state
     @State private var openAIKeyValid: Bool? = nil
     @State private var grokKeyValid: Bool? = nil
+    /// Why a key was refused, or why we couldn't tell, keyed by provider.
+    @State private var keyIssues: [String: String] = [:]
     @State private var anthropicKeyValid: Bool? = nil
     @State private var geminiKeyValid: Bool? = nil
     @State private var bedrockCredsValid: Bool? = nil
@@ -342,9 +344,13 @@ struct APISettingsViewiOS: View {
                         } else if let valid = openAIKeyValid {
                             Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .foregroundColor(valid ? .green : .red)
-                            Text(valid ? "API key valid" : "API key invalid")
+                            // The provider's own words when there are any: a bare
+                            // "invalid" sends people off to re-issue a key that
+                            // was never the problem.
+                            Text(valid ? "API key valid" : (keyIssues["openAI"] ?? "API key invalid"))
                                 .font(.caption)
                                 .foregroundColor(valid ? .green : .red)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
                                 .foregroundColor(.yellow)
@@ -356,7 +362,9 @@ struct APISettingsViewiOS: View {
                     .onTapGesture {
                         Task {
                             isValidatingOpenAI = true
-                            openAIKeyValid = await CloudModelClient().validateOpenAIKey(openAIKey)
+                            let check = await CloudModelClient().checkOpenAIKey(openAIKey)
+                            openAIKeyValid = check.isValid
+                            keyIssues["openAI"] = check.explanation
                             isValidatingOpenAI = false
                         }
                     }
@@ -442,9 +450,13 @@ struct APISettingsViewiOS: View {
                         } else if let valid = grokKeyValid {
                             Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .foregroundColor(valid ? .green : .red)
-                            Text(valid ? "API key valid" : "API key invalid")
+                            // The provider's own words when there are any: a bare
+                            // "invalid" sends people off to re-issue a key that
+                            // was never the problem.
+                            Text(valid ? "API key valid" : (keyIssues["grok"] ?? "API key invalid"))
                                 .font(.caption)
                                 .foregroundColor(valid ? .green : .red)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
                                 .foregroundColor(.yellow)
@@ -456,7 +468,9 @@ struct APISettingsViewiOS: View {
                     .onTapGesture {
                         Task {
                             isValidatingGrok = true
-                            grokKeyValid = await CloudModelClient().validateGrokKey(grokKey)
+                            let check = await CloudModelClient().checkGrokKey(grokKey)
+                            grokKeyValid = check.isValid
+                            keyIssues["grok"] = check.explanation
                             isValidatingGrok = false
                         }
                     }
@@ -534,9 +548,13 @@ struct APISettingsViewiOS: View {
                         } else if let valid = anthropicKeyValid {
                             Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .foregroundColor(valid ? .green : .red)
-                            Text(valid ? "API key valid" : "API key invalid")
+                            // The provider's own words when there are any: a bare
+                            // "invalid" sends people off to re-issue a key that
+                            // was never the problem.
+                            Text(valid ? "API key valid" : (keyIssues["anthropic"] ?? "API key invalid"))
                                 .font(.caption)
                                 .foregroundColor(valid ? .green : .red)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
                                 .foregroundColor(.yellow)
@@ -548,7 +566,9 @@ struct APISettingsViewiOS: View {
                     .onTapGesture {
                         Task {
                             isValidatingAnthropic = true
-                            anthropicKeyValid = await CloudModelClient().validateAnthropicKey(anthropicKey)
+                            let check = await CloudModelClient().checkAnthropicKey(anthropicKey)
+                            anthropicKeyValid = check.isValid
+                            keyIssues["anthropic"] = check.explanation
                             isValidatingAnthropic = false
                         }
                     }
@@ -625,9 +645,13 @@ struct APISettingsViewiOS: View {
                         } else if let valid = geminiKeyValid {
                             Image(systemName: valid ? "checkmark.circle.fill" : "xmark.circle.fill")
                                 .foregroundColor(valid ? .green : .red)
-                            Text(valid ? "API key valid" : "API key invalid")
+                            // The provider's own words when there are any: a bare
+                            // "invalid" sends people off to re-issue a key that
+                            // was never the problem.
+                            Text(valid ? "API key valid" : (keyIssues["gemini"] ?? "API key invalid"))
                                 .font(.caption)
                                 .foregroundColor(valid ? .green : .red)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Image(systemName: "questionmark.circle.fill")
                                 .foregroundColor(.yellow)
@@ -639,7 +663,9 @@ struct APISettingsViewiOS: View {
                     .onTapGesture {
                         Task {
                             isValidatingGemini = true
-                            geminiKeyValid = await CloudModelClient().validateGeminiKey(geminiKey)
+                            let check = await CloudModelClient().checkGeminiKey(geminiKey)
+                            geminiKeyValid = check.isValid
+                            keyIssues["gemini"] = check.explanation
                             isValidatingGemini = false
                         }
                     }
@@ -1558,6 +1584,8 @@ struct APISettingsViewMacOS: View {
     // Validation state
     @State private var openAIKeyValid: Bool? = nil
     @State private var grokKeyValid: Bool? = nil
+    /// Why a key was refused, or why we couldn't tell, keyed by provider.
+    @State private var keyIssues: [String: String] = [:]
     @State private var anthropicKeyValid: Bool? = nil
     @State private var geminiKeyValid: Bool? = nil
     @State private var bedrockCredsValid: Bool? = nil
@@ -1844,7 +1872,9 @@ struct APISettingsViewMacOS: View {
                 .onTapGesture {
                     Task {
                         isValidatingOpenAI = true
-                        openAIKeyValid = await CloudModelClient().validateOpenAIKey(openAIKey)
+                        let check = await CloudModelClient().checkOpenAIKey(openAIKey)
+                            openAIKeyValid = check.isValid
+                            keyIssues["openAI"] = check.explanation
                         isValidatingOpenAI = false
                     }
                 }
@@ -1940,7 +1970,9 @@ struct APISettingsViewMacOS: View {
                 .onTapGesture {
                     Task {
                         isValidatingGrok = true
-                        grokKeyValid = await CloudModelClient().validateGrokKey(grokKey)
+                        let check = await CloudModelClient().checkGrokKey(grokKey)
+                            grokKeyValid = check.isValid
+                            keyIssues["grok"] = check.explanation
                         isValidatingGrok = false
                     }
                 }
@@ -2028,7 +2060,9 @@ struct APISettingsViewMacOS: View {
                 .onTapGesture {
                     Task {
                         isValidatingAnthropic = true
-                        anthropicKeyValid = await CloudModelClient().validateAnthropicKey(anthropicKey)
+                        let check = await CloudModelClient().checkAnthropicKey(anthropicKey)
+                            anthropicKeyValid = check.isValid
+                            keyIssues["anthropic"] = check.explanation
                         isValidatingAnthropic = false
                     }
                 }
@@ -2116,7 +2150,9 @@ struct APISettingsViewMacOS: View {
                 .onTapGesture {
                     Task {
                         isValidatingGemini = true
-                        geminiKeyValid = await CloudModelClient().validateGeminiKey(geminiKey)
+                        let check = await CloudModelClient().checkGeminiKey(geminiKey)
+                            geminiKeyValid = check.isValid
+                            keyIssues["gemini"] = check.explanation
                         isValidatingGemini = false
                     }
                 }
