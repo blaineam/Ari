@@ -177,7 +177,7 @@ struct VideoPipelineSheet: View {
                                         .foregroundColor(.secondary)
                                         .monospacedDigit()
                                 } else if let remaining = pipeline.remaining, remaining > 1 {
-                                    Text("\(DrawThingsProgress.format(remaining)) left in this step")
+                                    Text("\(ShortDuration.text(remaining)) left in this step")
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                         .monospacedDigit()

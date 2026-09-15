@@ -212,12 +212,11 @@ struct DrawThingsProgress: Sendable {
         return text
     }
 
+    /// Kept as the name the rest of the app already calls it by; the
+    /// arithmetic lives in ShortDuration so things that are not gRPC clients
+    /// can use it too.
     static func format(_ seconds: TimeInterval) -> String {
-        let total = Int(seconds.rounded())
-        if total < 60 { return "\(max(1, total))s" }
-        let minutes = total / 60
-        let remainder = total % 60
-        return remainder == 0 ? "\(minutes)m" : "\(minutes)m \(remainder)s"
+        ShortDuration.text(seconds)
     }
 }
 
