@@ -327,6 +327,14 @@ configure it.
   context, while Grok and Gemini redraw what they are sent, so only the marked
   area goes and the result is blended back through the brush's edge.
 
+* Both studios let you choose the model, not just the provider. The Photo Studio
+  lists the image models the chosen provider offers — every Draw Things
+  checkpoint the server has, or the provider's image line — and remembers the
+  choice per provider without touching the model selected for chat. The Film
+  Studio does the same for video, which also means a film's Draw Things
+  checkpoint is finally changeable: it used to be fixed at the moment the film
+  was created, read silently from a global default, with no way to change it
+  short of starting the film again.
 6.0.0
 --------------------
 Apple Intelligence sees your images on OS 27, remote dispatch waits its turn, and
