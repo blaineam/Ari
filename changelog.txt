@@ -1,9 +1,11 @@
 Ari Changelog
 =============
 
-6.0.1
+7.0.0
 --------------------
-Draw Things video generation works again, and stops asking you to configure it.
+Ari makes pictures and films on its own now, and cleans up the ones you already
+have. Draw Things video generation works again, and stops asking you to
+configure it.
 * Ari now knows what each model wants. Picking a video model used to hand it
   whatever sampler, size and step count had last been set for an image — which
   is a combination no video model can produce anything from, and no amount of
@@ -42,6 +44,10 @@ Draw Things video generation works again, and stops asking you to configure it.
   down — which is the difference between a diagonal and a staircase. On a moving
   diagonal that is 62% closer to the true frame than a plain vertical average;
   where nothing moves the frame comes back exact. No model, no download.
+* Pictures without Draw Things. Ari can now generate on its own, on the device,
+  with nothing else installed and nothing leaving the machine — Stable Diffusion
+  2.1 for something quick, or SDXL when it matters. Draw Things is still there
+  and still does more; it is simply no longer required.
 * Films. A new entry in the menu: write a film as a list of shots, generate them,
   and assemble them into one video. The point is that each shot is its own
   generation — you can keep the nine that worked and redo the tenth without
