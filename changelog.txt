@@ -399,6 +399,15 @@ configure it.
   narration; spoken replies in chat still use a system voice, because a reply is
   read as it streams in and a rendered voice cannot start until the whole
   sentence exists.
+* Chat replies can be read in a Mi Speaks voice too. A reply normally streams in
+  and is read a sentence at a time, which a renderer cannot do — it needs the
+  whole sentence before it can start. With this on, the sentences are held as
+  they arrive and the finished reply is rendered once and played: a short pause
+  first, then a far better voice. It is a toggle because which of those matters
+  more is not something the app can decide for you, and it falls back to reading
+  aloud live if Mi Speaks is unavailable — a plainer voice is worth more than a
+  reply nobody hears, and conversation mode depends on knowing when the turn
+  ended.
 6.0.0
 --------------------
 Apple Intelligence sees your images on OS 27, remote dispatch waits its turn, and
