@@ -255,6 +255,12 @@ configure it.
   rejecting the key, the provider being unreachable, a rate limit and a server
   error alike — so a Wi-Fi problem read as a bad key. Each now reads
   differently, quoting the provider's own words when it sends any.
+* An account out of credit is no longer reported as a bad API key. xAI answers
+  403 when a team has spent its limit, OpenAI answers 429, Anthropic 400 — and
+  all of them used to come out as "API key invalid", which is an instruction to
+  go and issue a new key that will fail in exactly the same way. The badge now
+  shows the provider's own explanation in orange, beside a card icon, and keeps
+  the key marked good.
 
 6.0.0
 --------------------
