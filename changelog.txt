@@ -261,6 +261,12 @@ configure it.
   go and issue a new key that will fail in exactly the same way. The badge now
   shows the provider's own explanation in orange, beside a card icon, and keeps
   the key marked good.
+* A film keeps the sound its shots were generated with. Draw Things returns
+  frames and nothing else, so a cut built from video alone was right for as
+  long as it was the only generator — but Grok Imagine and Veo return finished
+  clips with audio, and the player and the export were both dropping it. A
+  silent shot between two that have sound holds its own place, so nothing after
+  it plays early.
 
 6.0.0
 --------------------

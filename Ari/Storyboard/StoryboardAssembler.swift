@@ -82,6 +82,13 @@ enum StoryboardAssembler {
         ) else {
             throw StoryboardError.exportFailed("couldn't create a video track")
         }
+        // Shots have sound now. Draw Things returns frames and nothing else, so
+        // a video-only composition was right for as long as it was the only
+        // generator — but Grok Imagine and Veo return a finished clip with an
+        // audio track, and a cut built without one plays and exports silent.
+        // Added lazily: a film with no sound anywhere should not carry an empty
+        // audio track into its export.
+        var audio: AVMutableCompositionTrack?
 
         var cursor = CMTime.zero
         var ranges: [(id: UUID, range: CMTimeRange)] = []
@@ -99,6 +106,27 @@ enum StoryboardAssembler {
             if cursor == .zero {
                 track.preferredTransform = try await source.load(.preferredTransform)
             }
+
+            if let sound = try await asset.loadTracks(withMediaType: .audio).first {
+                if audio == nil {
+                    audio = composition.addMutableTrack(
+                        withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid
+                    )
+                }
+                // Clamped to the picture's length: a generated clip's audio can
+                // run a few frames past its video, and letting it would push
+                // every later shot out of sync with its own sound.
+                let available = try await sound.load(.timeRange).duration
+                try? audio?.insertTimeRange(
+                    CMTimeRange(start: .zero, duration: CMTimeMinimum(duration, available)),
+                    of: sound, at: cursor
+                )
+            } else if let audio {
+                // A silent shot between two that have sound still has to take up
+                // its own time, or everything after it plays early.
+                audio.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: duration))
+            }
+
             ranges.append((segment.id, CMTimeRange(start: cursor, duration: duration)))
             cursor = CMTimeAdd(cursor, duration)
         }
