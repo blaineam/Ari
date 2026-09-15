@@ -17,7 +17,20 @@ struct MediaModelSettingsView: View {
     @ObservedObject private var store = MediaModelStore.shared
     @State private var failure: String?
 
+    @AppStorage(InvisibleWatermark.settingsKey) private var watermarkEnabled = true
+
     var body: some View {
+        Section {
+            Toggle("Mark generated pictures", isOn: $watermarkEnabled)
+            Text("An invisible mark in the picture itself, so it can be recognised as generated "
+                 + "after it has been saved and re-saved. It survives ordinary compression, and it "
+                 + "says the picture came from Ari — not who made it.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        } header: {
+            Text("Provenance")
+        }
+
         Section {
             ForEach(MediaModelCatalog.all) { model in
                 row(for: model)

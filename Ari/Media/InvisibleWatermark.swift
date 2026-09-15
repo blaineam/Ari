@@ -25,6 +25,7 @@
 
 import Foundation
 import CoreGraphics
+import ImageIO
 
 struct WatermarkPayload: Equatable, Sendable {
     /// Identifies the scheme and tells a detector it has found a real mark
@@ -69,6 +70,33 @@ enum InvisibleWatermark {
     /// the difference is a fraction of a level once it is spread back over 64
     /// pixels. Raising it buys robustness and costs invisibility.
     private static let strength: Float = 16
+
+    /// Whether newly generated pictures are marked. On by default: a mark
+    /// nobody remembers to enable is a mark that isn't there when it matters.
+    static let settingsKey = "Watermark_GeneratedImages"
+
+    static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: settingsKey) as? Bool ?? true
+    }
+
+    /// Marks encoded image data on its way to disk, or hands it back unchanged.
+    ///
+    /// Never fails a generation: an image that couldn't be marked — one smaller
+    /// than a block, an encoder that declined — is still the image the user
+    /// asked for, and losing it to a provenance feature would be the wrong
+    /// trade entirely.
+    static func markIfEnabled(_ encoded: Data, identifier: UInt32? = nil) -> Data {
+        guard isEnabled,
+              let source = CGImageSourceCreateWithData(encoded as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let marked = embed(
+                WatermarkPayload(identifier: identifier ?? UInt32.random(in: 1...UInt32.max)),
+                into: image
+              ),
+              let data = marked.drawThingsPNGData()
+        else { return encoded }
+        return data
+    }
 
     // MARK: Embedding
 

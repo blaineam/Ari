@@ -3514,7 +3514,7 @@ extension CloudModelClient {
             // this fixed name and reports the real error if it still fails.
             let candidate = TempFileManager.shared.createTempURL(filename: "drawthings_image", ext: "png")
             return try TempFileManager.shared.write(
-                first,
+                InvisibleWatermark.markIfEnabled(first),
                 to: candidate,
                 options: [.atomic, .completeFileProtection]
             )

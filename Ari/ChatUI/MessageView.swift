@@ -875,6 +875,12 @@ struct MessageView: View {
 
                             Divider()
 
+                            Button(action: { checkWatermark(imageURL) }) {
+                                Label("Check for Ari's mark", systemImage: "checkmark.seal")
+                            }
+
+                            Divider()
+
                             ForEach(MediaModelRole.allCases, id: \.rawValue) { role in
                                 let models = MediaModelCatalog.models(for: role)
                                 if models.count == 1, let model = models.first {
@@ -1308,6 +1314,35 @@ struct MessageView: View {
                 await openImagePreview(url: destination)
             } catch {
                 await MainActor.run { upscaleError = error.localizedDescription }
+            }
+        }
+    }
+
+    /// Reports whether a picture carries Ari's invisible mark.
+    ///
+    /// Deliberately says what a negative means: the mark is lost by heavy
+    /// re-compression and by cropping, so "not found" is not the same as
+    /// "definitely not generated", and a tool that blurred those two would be
+    /// worse than none.
+    private func checkWatermark(_ url: URL) {
+        Task {
+            guard let data = LocalImageView.plaintextData(url: url, isPrivate: isPrivate),
+                  let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                await MainActor.run { upscaleError = "Couldn't read that image." }
+                return
+            }
+            let found = InvisibleWatermark.detect(in: image)
+            await MainActor.run {
+                if let found {
+                    upscaleError = String(
+                        format: "Ari's mark is present (id %08X, %.0f%% of blocks agree).",
+                        found.payload.identifier, found.confidence * 100
+                    )
+                } else {
+                    upscaleError = "No mark found. Heavy compression or cropping removes it, "
+                        + "so this doesn't prove the picture wasn't generated."
+                }
             }
         }
     }

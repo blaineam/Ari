@@ -21,6 +21,11 @@ Draw Things video generation works again, and stops asking you to configure it.
   because the network only sees one tile at a time and butting them edge to edge
   leaves a visible grid. Models are listed with their size, source and licence,
   and can be removed again.
+* You can check any picture for the mark, from its menu — and so can anyone
+  else, at wemiller.com/apps/ari-helper/watermark/, which runs in the browser
+  and never uploads what you drop on it. Both say plainly what a negative means:
+  a mark that is found is reliable, a mark that is missing proves much less,
+  because compression and cropping destroy it.
 * Generated pictures can carry an invisible mark. It lives in the image itself
   rather than in metadata, because metadata is gone the moment anything re-saves
   the file — and a mark that disappears by accident is no use when it matters.
