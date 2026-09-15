@@ -313,7 +313,7 @@ private struct FilmStage: View {
             ToolbarItemGroup {
                 Button {
                     if store.generating == nil {
-                        Task { await store.generate(film) }
+                        store.beginGenerate(film)
                     } else {
                         store.cancel()
                     }
@@ -623,7 +623,7 @@ private struct FilmTimeline: View {
                         }
                         .contextMenu {
                             Button(shot.isReady ? "Re-render this shot" : "Render this shot") {
-                                Task { await store.generate(film, only: shot.id) }
+                                store.beginGenerate(film, only: shot.id)
                             }
                             .disabled(store.generating != nil || shot.description.trimmingCharacters(in: .whitespaces).isEmpty)
                             Divider()
@@ -926,6 +926,7 @@ private struct ShotInspector: View {
     let shot: StoryboardSegment
 
     @ObservedObject private var store = StoryboardStore.shared
+    @State private var importing = false
 
     private var index: Int {
         (film.segments.firstIndex { $0.id == shot.id } ?? 0) + 1
@@ -974,8 +975,23 @@ private struct ShotInspector: View {
                         .foregroundStyle(.secondary)
                 }
 
+                group("Takes") {
+                    if shot.takes.count <= 1 {
+                        Text("Every render is kept from now on. A clip you already have elsewhere can be brought in as a take.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button {
+                        importing = true
+                    } label: {
+                        Label("Add a take from a file…", systemImage: "square.and.arrow.down")
+                    }
+                    .controlSize(.small)
+                }
+
                 if shot.takes.count > 1 {
-                    group("Takes") {
+                    group("Renders") {
                         Text("Every render is kept. Pick the one that goes in the film.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -1006,7 +1022,7 @@ private struct ShotInspector: View {
                 }
 
                 Button {
-                    Task { await store.generate(film, only: shot.id) }
+                    store.beginGenerate(film, only: shot.id)
                 } label: {
                     Label(shot.isReady ? "Re-render this shot" : "Render this shot",
                           systemImage: "arrow.trianglehead.clockwise")
@@ -1024,6 +1040,16 @@ private struct ShotInspector: View {
                 }
             }
             .padding(16)
+        }
+        .fileImporter(
+            isPresented: $importing,
+            allowedContentTypes: [.movie, .video],
+            allowsMultipleSelection: false
+        ) { result in
+            guard let url = try? result.get().first else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            store.importTake(from: url, into: shot.id, of: film)
         }
     }
 

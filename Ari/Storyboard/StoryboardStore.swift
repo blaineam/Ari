@@ -34,6 +34,8 @@ final class StoryboardStore: ObservableObject {
     @Published private(set) var run: RenderRun?
 
     private var cancelled = false
+    /// The run in flight, held so Stop can actually stop it.
+    private var renderTask: Task<Void, Never>?
 
     // MARK: - What a render run knows about itself
 
@@ -198,7 +200,29 @@ final class StoryboardStore: ObservableObject {
 
     // MARK: Generating
 
-    func cancel() { cancelled = true }
+    /// Starts a run and keeps hold of it.
+    ///
+    /// Callers used to spawn their own `Task { await generate(...) }`, which
+    /// left nothing to cancel: `cancel()` set a flag that is only read between
+    /// shots, so pressing Stop during a cloud render — a single await that can
+    /// last minutes — did nothing at all, and the shot arrived and was billed
+    /// long after the user had asked for it to stop.
+    func beginGenerate(_ storyboard: Storyboard, only segmentID: UUID? = nil) {
+        renderTask?.cancel()
+        renderTask = Task { [weak self] in
+            await self?.generate(storyboard, only: segmentID)
+            await MainActor.run { self?.renderTask = nil }
+        }
+    }
+
+    /// Stops the run: the flag for the gap between shots, and the task itself
+    /// for the request in flight. `Task.sleep` in a provider's poll loop throws
+    /// the moment the task is cancelled, so a hosted render stops at its next
+    /// suspension rather than running to completion unwatched.
+    func cancel() {
+        cancelled = true
+        renderTask?.cancel()
+    }
 
     func clearError() { lastError = nil }
 
@@ -250,6 +274,14 @@ final class StoryboardStore: ObservableObject {
                 segment.clipFilename = take.filename
                 segment.state = .ready
             } catch is CancellationError {
+                segment.state = .draft
+                working.replace(segment)
+                update(working)
+                break
+            } catch let error as URLError where error.code == .cancelled {
+                // URLSession reports a cancelled request as its own error
+                // rather than as CancellationError, and it was being shown as a
+                // failed render with a networking message.
                 segment.state = .draft
                 working.replace(segment)
                 update(working)
@@ -425,6 +457,38 @@ final class StoryboardStore: ObservableObject {
         var updated = storyboard
         updated.replace(segment)
         update(updated)
+    }
+
+    /// Brings a clip from elsewhere in as a take of a shot.
+    ///
+    /// Written because renders made before takes existed were overwritten in
+    /// place and are simply gone — but anything that was exported, shared or
+    /// copied out still exists somewhere, and there was no way to put it back.
+    @discardableResult
+    func importTake(from source: URL, into segmentID: UUID, of storyboard: Storyboard) -> Bool {
+        guard var segment = storyboard.segments.first(where: { $0.id == segmentID }) else { return false }
+        let take = ShotTake(
+            filename: "shot-\(segmentID.uuidString)-imported-\(UUID().uuidString.prefix(8)).\(source.pathExtension.isEmpty ? "mp4" : source.pathExtension)",
+            engine: "Imported",
+            prompt: segment.prompt
+        )
+        let destination = folder(for: storyboard).appendingPathComponent(take.filename)
+        do {
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.copyItem(at: source, to: destination)
+        } catch {
+            lastError = "Couldn't import that clip: \(error.localizedDescription)"
+            return false
+        }
+        var takes = segment.takes
+        takes.append(take)
+        segment.takes = takes
+        segment.clipFilename = take.filename
+        segment.state = .ready
+        var updated = storyboard
+        updated.replace(segment)
+        update(updated)
+        return true
     }
 
     func url(of take: ShotTake, in storyboard: Storyboard) -> URL {

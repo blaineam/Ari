@@ -72,6 +72,12 @@ struct PhotoStudioView: View {
     /// The model chosen in this window. Nil means "whatever the catalog
     /// resolves to", which is how it starts.
     @State private var chosenModel: String?
+    /// Where the cursor is over the canvas, for drawing the brush outline.
+    @State private var hover: CGPoint?
+    /// Where this picture was last written, so ⌘S after the first save writes
+    /// straight back there instead of asking again.
+    @State private var savedTo: URL?
+    @State private var saving = false
     @State private var overlay: CGImage?
     /// The stroke being drawn right now, in image coordinates. Drawn directly
     /// rather than baked into the mask per touch: baking is a pass over a
@@ -142,11 +148,16 @@ struct PhotoStudioView: View {
                 Button { canvas.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                     .disabled(!canvas.canRedo)
                     .keyboardShortcut("z", modifiers: [.command, .shift])
-                Button("Save") {
-                    onSave?(canvas.image)
-                    dismiss()
-                }
-                .disabled(!canvas.canUndo)
+                // Save is not "finish". An editor that closes on save turns
+                // "keep this, then carry on" into "keep this, reopen, find the
+                // file, start again" — and every edit after the first one is
+                // the point of having a history.
+                Button("Save") { save(askingWhere: savedTo == nil) }
+                    .disabled(!canvas.canUndo || saving)
+                    .keyboardShortcut("s", modifiers: .command)
+                Button("Save As…") { save(askingWhere: true) }
+                    .disabled(saving)
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
             }
         }
     }
@@ -176,16 +187,17 @@ struct PhotoStudioView: View {
 
             if tool.paints {
                 Divider().frame(width: 28)
-                VStack(spacing: 3) {
-                    Slider(value: $brushRadius, in: 4...140)
-                        .frame(height: 90)
+                VStack(spacing: 4) {
+                    Slider(value: $brushRadius, in: 4...240)
+                        .frame(width: 150)
                         .rotationEffect(.degrees(-90))
-                        .frame(width: 34, height: 96)
+                        .frame(width: 34, height: 150)
                     Text("\(Int(brushRadius))")
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.primary)
+                        .frame(width: 34)
                 }
-                .help("Brush size")
+                .help("Brush size — hold ⌥ and scroll over the picture to change it without coming back here")
 
                 Button {
                     snapToEdges.toggle()
@@ -255,6 +267,23 @@ struct PhotoStudioView: View {
 
                 livePreview(layout)
 
+                // The brush, drawn where the cursor is and at the size it will
+                // actually paint. A number beside a slider does not tell anyone
+                // whether 28 is the right radius for this crease at this zoom;
+                // a ring over the picture does, and it scales with the zoom
+                // because the brush works in image pixels and the eye does not.
+                if tool.paints, let hover {
+                    Circle()
+                        .strokeBorder(Color.white.opacity(0.9), lineWidth: 1)
+                        .background(Circle().strokeBorder(Color.black.opacity(0.55), lineWidth: 2.5))
+                        .frame(
+                            width: brushRadius * 2 * layout.scale,
+                            height: brushRadius * 2 * layout.scale
+                        )
+                        .position(hover)
+                        .allowsHitTesting(false)
+                }
+
                 if let busy = canvas.busy {
                     VStack(spacing: 8) {
                         ProgressView().controlSize(.large)
@@ -270,6 +299,12 @@ struct PhotoStudioView: View {
             // underneath the photograph and unreachable.
             .clipped()
             .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location): hover = location
+                case .ended: hover = nil
+                }
+            }
             .gesture(drag(layout))
             .onTapGesture(count: 2) { zoom = 1; pan = .zero }
             .onTapGesture { location in
@@ -408,6 +443,48 @@ struct PhotoStudioView: View {
             canvas.select(polygon: live, erasing: false)
         case .pan:
             break
+        }
+    }
+
+    /// Writes the picture out, asking where when it needs to.
+    private func save(askingWhere: Bool) {
+        let image = canvas.image
+        guard askingWhere || savedTo == nil else {
+            write(image, to: savedTo!)
+            return
+        }
+        #if os(macOS)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = savedTo?.lastPathComponent ?? "Edited.png"
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        write(image, to: url)
+        #else
+        // iOS has no save panel; the caller's own handler decides where an
+        // edited picture belongs.
+        onSave?(image)
+        canvas.note = "Saved."
+        #endif
+    }
+
+    private func write(_ image: CGImage, to url: URL) {
+        saving = true
+        defer { saving = false }
+        guard let png = PhotoCompositor.png(image) else {
+            canvas.note = "Couldn't encode the picture."
+            return
+        }
+        do {
+            try png.write(to: url, options: .atomic)
+            savedTo = url
+            canvas.note = "Saved to \(url.lastPathComponent). Keep editing — ⌘S writes here again."
+            // The conversation's own handler still runs, so an image edited from
+            // a message lands back in the chat as well as on disk.
+            onSave?(image)
+        } catch {
+            canvas.note = error.localizedDescription
         }
     }
 
