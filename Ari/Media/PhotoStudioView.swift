@@ -51,6 +51,15 @@ final class PhotoStudioCoordinator: ObservableObject {
     func open(_ image: CGImage, onSave: @escaping (CGImage) -> Void) {
         pending = EditablePicture(image: image, onSave: onSave)
     }
+
+    /// Lets go of the picture once the studio closes.
+    ///
+    /// iOS presents the studio as a sheet bound to `pending`, so dismissing
+    /// it has to clear this or the sheet cannot be closed — and the image
+    /// would be held for the life of the process.
+    func clear() {
+        pending = nil
+    }
 }
 
 struct PhotoStudioView: View {

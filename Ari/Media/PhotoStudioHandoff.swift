@@ -1,0 +1,154 @@
+//
+//  PhotoStudioHandoff.swift
+//  Ari
+//
+//  Receiving a photograph from Luma Editor.
+//
+//  The two apps do different jobs, and the split is deliberate. Luma is a
+//  developing room: every edit there is a parameter that can be read back,
+//  changed and reversed, and nothing it does invents content. Taking a whole
+//  object out of a picture means inventing what was behind it, which makes
+//  the photograph a different kind of object — so that operation lives here,
+//  on the other side of an app boundary, where the distinction is visible
+//  rather than buried in a slider.
+//
+//  Luma writes the frame and a manifest into a container both apps carry and
+//  opens `ari://photo-studio?handoff=<id>`. This reads the pair, copies it
+//  somewhere Ari owns, and hands it to the studio.
+//
+//  The contract lives in Luma's repo as docs-photo-studio-handoff.md.
+//
+
+import Foundation
+import CoreGraphics
+import ImageIO
+import Photos
+import os
+
+private let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.blainemiller.Ari",
+                            category: "PhotoStudioHandoff")
+
+enum PhotoStudioHandoff {
+
+    /// The container both apps carry.
+    ///
+    /// Neither app's own group would do — Ari's belongs to Mi Speaks and
+    /// Luma's is its own — so this is a third, named for what it carries.
+    static let sharedGroup = "group.com.blainemiller.photostudio"
+    private static let folder = "PhotoStudioHandoff"
+
+    /// What Luma writes beside the image.
+    struct Manifest: Codable {
+        var sourceApp: String?
+        /// The Photos asset it came from, when it came from the library.
+        /// A hint: the frame already has Luma's edit baked in, so writing
+        /// back replaces that asset's rendered content.
+        var assetIdentifier: String?
+        var intent: Intent?
+        var createdAt: Date?
+
+        enum Intent: String, Codable {
+            case removeObject
+            case open
+        }
+    }
+
+    struct Delivery {
+        let image: CGImage
+        let manifest: Manifest
+    }
+
+    /// Reads a handover and takes ownership of it.
+    ///
+    /// The files are removed once read, not left for Luma's sweep: a shared
+    /// container is the user's disk, and photographs are large. Reading
+    /// first and deleting after means a failure here leaves the pair for a
+    /// retry rather than losing the picture.
+    static func claim(_ id: String) -> Delivery? {
+        guard isSafe(id) else {
+            logger.error("Refused a handoff id that is not a plain identifier")
+            return nil
+        }
+        guard let container = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: sharedGroup) else {
+            logger.error("Shared container is missing — is the App Group on this target?")
+            return nil
+        }
+
+        let directory = container.appendingPathComponent(folder, isDirectory: true)
+        let imageURL = directory.appendingPathComponent("\(id).heic")
+        let manifestURL = directory.appendingPathComponent("\(id).json")
+
+        guard let data = try? Data(contentsOf: imageURL),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            logger.error("Handoff image could not be read")
+            return nil
+        }
+
+        // A missing or unreadable manifest is not fatal: the picture is the
+        // part that matters, and defaults cover the rest.
+        let manifest = (try? Data(contentsOf: manifestURL))
+            .flatMap { try? JSONDecoder.handoff.decode(Manifest.self, from: $0) }
+            ?? Manifest()
+
+        try? FileManager.default.removeItem(at: imageURL)
+        try? FileManager.default.removeItem(at: manifestURL)
+
+        return Delivery(image: image, manifest: manifest)
+    }
+
+    /// Only a plain identifier, never a path.
+    ///
+    /// The id arrives from a URL that any app on the device can open, so it
+    /// is untrusted input. Without this check a crafted `handoff=../../…`
+    /// would read and then DELETE a file elsewhere in the container.
+    private static func isSafe(_ id: String) -> Bool {
+        !id.isEmpty
+            && id.count <= 64
+            && id.allSatisfy { $0.isHexDigit || $0 == "-" }
+    }
+}
+
+// MARK: - Giving it back
+
+extension PhotoStudioHandoff {
+
+    /// Writes an edited handover back to the Photos library.
+    ///
+    /// A new asset rather than a replacement, even when the manifest names
+    /// the original. The picture that arrived already had Luma's edit baked
+    /// into it, so writing over the source would collapse two apps' work
+    /// into one irreversible result — and neither app asked the person
+    /// whether they wanted to lose the version they came from.
+    static func saveToPhotos(_ image: CGImage) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else {
+                logger.error("Not allowed to add the edited picture to the library")
+                return
+            }
+            let data = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(
+                data, "public.heic" as CFString, 1, nil) else { return }
+            CGImageDestinationAddImage(destination, image, nil)
+            guard CGImageDestinationFinalize(destination) else { return }
+
+            PHPhotoLibrary.shared().performChanges {
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: .photo, data: data as Data, options: nil)
+            } completionHandler: { success, error in
+                if !success {
+                    logger.error("Couldn't save the edited picture: \(error?.localizedDescription ?? "unknown", privacy: .public)")
+                }
+            }
+        }
+    }
+}
+
+private extension JSONDecoder {
+    static let handoff: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }()
+}

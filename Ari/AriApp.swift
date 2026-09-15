@@ -459,6 +459,21 @@ struct AriApp: App {
         await signalService.setup()
     }
 
+    /// Opens a picture Luma handed over.
+    ///
+    /// Saving goes back to the Photos library rather than into a
+    /// conversation: the picture came from someone's library by way of an
+    /// editor, and that is where they are expecting to find it again.
+    private func openHandedOverPicture(_ url: URL) {
+        guard let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "handoff" })?.value,
+              let delivery = PhotoStudioHandoff.claim(id) else { return }
+
+        PhotoStudioCoordinator.shared.open(delivery.image) { edited in
+            PhotoStudioHandoff.saveToPhotos(edited)
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -480,10 +495,26 @@ struct AriApp: App {
                     switch url.host() ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
                     case "look", "camera":
                         LiveLookLaunch.request()
+                    case "photo-studio":
+                        // Handed over from Luma Editor. Luma does the work
+                        // that adjusts a photograph; anything that invents
+                        // content in one belongs here, and the split is what
+                        // keeps the difference visible.
+                        openHandedOverPicture(url)
                     default:
                         break
                     }
                 }
+                #if !os(macOS)
+                // macOS has a Photo Studio window that watches the
+                // coordinator; iOS needs somewhere for a handed-over picture
+                // to appear, and the root is the only view guaranteed to be
+                // on screen when a URL arrives.
+                .sheet(item: Binding(get: { PhotoStudioCoordinator.shared.pending },
+                                     set: { if $0 == nil { PhotoStudioCoordinator.shared.clear() } })) { picture in
+                    PhotoStudioView(image: picture.image, onSave: picture.onSave)
+                }
+                #endif
                 // Spotlight result tapped → deep-link into that conversation.
                 // Only regular conversations are ever indexed (see
                 // ConversationSpotlightIndexer.shouldIndex), so this can never

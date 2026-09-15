@@ -22,41 +22,12 @@
 import Foundation
 import CoreGraphics
 
-enum PhotoInfillEngine: String, Codable, CaseIterable, Identifiable, Sendable {
+enum PhotoInfillResolver {
 
-    case followsChat
-    case drawThings
-    case openAI
-    case grok
-    case gemini
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .followsChat: return "Selected model"
-        case .drawThings: return "Draw Things"
-        case .openAI: return "GPT Image"
-        case .grok: return "Grok Imagine"
-        case .gemini: return "Gemini Image"
-        }
-    }
-
-    /// Whether the provider repaints inside a mask, or replaces what it is sent.
-    ///
-    /// The difference is not cosmetic: a masked repaint sees the whole region
-    /// and changes only the marked part of it, so a patched sky matches the sky
-    /// around it. A whole-image edit sees only what it is given, so the crop is
-    /// the entire world as far as the model is concerned.
-    var takesAMask: Bool {
-        switch self {
-        case .drawThings, .openAI: return true
-        case .grok, .gemini, .followsChat: return false
-        }
-    }
-
-    var provider: ModelProvider? {
-        switch self {
+    /// Which cloud provider an engine speaks to. App-only: naming the engines
+    /// is shared with the Photos extension, reaching them is not.
+    static func provider(for engine: PhotoInfillEngine) -> ModelProvider? {
+        switch engine {
         case .openAI: return .openai
         case .grok: return .grok
         case .gemini: return .gemini
@@ -64,9 +35,6 @@ enum PhotoInfillEngine: String, Codable, CaseIterable, Identifiable, Sendable {
         case .followsChat: return nil
         }
     }
-}
-
-enum PhotoInfillResolver {
 
     static func resolve(_ engine: PhotoInfillEngine) -> PhotoInfillEngine {
         guard engine == .followsChat else { return engine }

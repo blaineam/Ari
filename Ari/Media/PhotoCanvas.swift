@@ -760,121 +760,20 @@ final class PhotoCanvas: ObservableObject {
 
     /// The generative edit: repaint what is marked, from a description.
     ///
-    /// Whichever image model is selected, local or hosted. Draw Things is sent
-    /// the mask and repaints inside it; the hosted editors that take no mask are
-    /// sent the marked region on its own and their answer is composited back
-    /// through the brush's soft edge, so the change still lands only where it
-    /// was asked for.
+    /// The work itself is installed by the host — see PhotoGenerativeInfill.
+    /// It is the only operation here that needs credentials and a provider's
+    /// request building, and keeping it behind that seam is what lets the same
+    /// canvas run inside the Photos editing extension, where it is absent.
     private func generate(prompt: String, from source: CGImage, region: CGRect?) async throws -> CGImage {
+        guard let repaint = PhotoGenerativeInfill.repaint else {
+            throw MediaEnhancementError.unsupported(
+                "Repainting from a description isn't available here. Open the picture in Ari for that."
+            )
+        }
         let area = region ?? CGRect(x: 0, y: 0, width: source.width, height: source.height)
-        guard let crop = PhotoCompositor.crop(source, to: area),
-              let cropPNG = PhotoCompositor.png(crop)
-        else {
-            throw MediaEnhancementError.processingFailed("couldn't prepare the region")
-        }
-
-        let resolved = PhotoInfillResolver.resolve(infillEngine)
-        if let reason = PhotoInfillResolver.unavailableReason(for: resolved) {
-            throw MediaEnhancementError.unsupported(reason)
-        }
-
-        let produced: Data
-        if resolved == .drawThings {
-            guard let maskPNG = PhotoCompositor.maskPNG(mask, cropped: area) else {
-                throw MediaEnhancementError.processingFailed("couldn't prepare the mask")
-            }
-            var request = CloudModelClient.drawThingsRequest(
-                prompt: prompt,
-                model: PhotoModelCatalog.selected(for: infillEngine),
-                inputImage: cropPNG
-            )
-            request.maskImage = maskPNG
-            request.maskBlur = 4
-            request.numFrames = nil
-            // Diffusion models work in multiples of 64; asking for the crop's
-            // exact size gets it rounded anyway, and the composite rescales.
-            request.width = max(384, (Int(area.width) / 64) * 64)
-            request.height = max(384, (Int(area.height) / 64) * 64)
-
-            let client = CloudModelClient.drawThingsClient()
-            var frame: Data?
-            for try await event in client.generate(request) {
-                if case .completed(let result) = event { frame = result.frames.first }
-            }
-            guard let frame else {
-                throw MediaEnhancementError.processingFailed("the generator returned nothing usable")
-            }
-            produced = frame
-        } else {
-            guard let provider = resolved.provider,
-                  let key = PhotoInfillResolver.credential(for: resolved), !key.isEmpty else {
-                throw MediaEnhancementError.unsupported("No credentials for \(resolved.label).")
-            }
-            let client = CloudModelClient()
-            // `generateImage` reads the app's global selection for its model, so
-            // the studio's own choice is written there for the call and put back
-            // afterwards. Not elegant; the alternative is a second copy of four
-            // providers' request-building, which is the thing that drifts.
-            let restore = Self.overrideSelection(for: resolved)
-            defer { restore() }
-            guard let url = await client.generateImage(
-                from: prompt, apiKey: key, provider: provider, inputImageDataArray: [cropPNG]
-            ), let data = try? Data(contentsOf: url) else {
-                throw MediaEnhancementError.processingFailed(
-                    client.lastImageGenerationError ?? "\(resolved.label) returned nothing usable."
-                )
-            }
-            produced = data
-        }
-
-        guard let decoded = Self.decode(produced) else {
-            throw MediaEnhancementError.processingFailed("couldn't read what the generator returned")
-        }
-
-        let snapshot = mask
-        guard let merged = await Self.offMain({
-            PhotoCompositor.merge(
-                original: source, processed: decoded, into: area, mask: snapshot
-            )
-        }) else {
-            throw MediaEnhancementError.processingFailed("couldn't composite the result")
-        }
-        return merged
+        return try await repaint(prompt, source, area, mask, infillEngine)
     }
 
-    /// Points the app's global model default at the studio's choice for the
-    /// duration of one call, and hands back the undo.
-    private nonisolated static func overrideSelection(
-        for engine: PhotoInfillEngine
-    ) -> @Sendable () -> Void {
-        let key: String
-        switch engine {
-        case .openAI: key = "SelectedOpenAIModel"
-        case .grok: key = "SelectedGrokModel"
-        case .gemini: key = "SelectedGeminiModel"
-        case .drawThings, .followsChat: return {}
-        }
-        guard let wanted = PhotoModelCatalog.selected(for: engine) else { return {} }
-        let previous = UserDefaults.standard.string(forKey: key)
-        UserDefaults.standard.set(wanted, forKey: key)
-        // `UserDefaults` is not Sendable, so the closure reaches for the shared
-        // instance again rather than capturing it.
-        return {
-            if let previous { UserDefaults.standard.set(previous, forKey: key) }
-            else { UserDefaults.standard.removeObject(forKey: key) }
-        }
-    }
-
-    /// Whatever the server sent back. It says PNG and usually means it, but a
-    /// decoder that only speaks one format turns a working generation into an
-    /// error message for no reason.
-    private static func decode(_ data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              CGImageSourceGetCount(source) > 0 else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
-    }
-
-    /// The selection, cut down to a region and addressed from its own origin.
     /// Grows a rectangle to a square without leaving the picture.
     ///
     /// Centres where it can and slides inwards where it cannot, so a selection
