@@ -33,6 +33,14 @@ struct LocalDiffusionModel: Identifiable, Sendable, Equatable {
     /// on the Neural Engine; `original` is faster on the GPU of a Mac with one
     /// worth using.
     var variant: String
+    /// Path inside the repository holding the compiled resources.
+    ///
+    /// Stored rather than derived from the variant, because the repositories
+    /// don't agree: 2.1 keeps them at `split_einsum/compiled`, while XL has no
+    /// variant folder at all and puts `compiled` at the top. A formula would
+    /// have been right for one of them and silently downloaded nothing for the
+    /// other.
+    var resourcePath: String
     var approximateGigabytes: Double
     var nativeSize: Int
     var licence: String
@@ -49,6 +57,7 @@ enum LocalDiffusionCatalog {
         summary: "512-pixel pictures in a few seconds. About 2.5 GB.",
         repository: "apple/coreml-stable-diffusion-2-1-base",
         variant: "split_einsum",
+        resourcePath: "split_einsum/compiled",
         approximateGigabytes: 2.5,
         nativeSize: 512,
         licence: "CreativeML Open RAIL++-M"
@@ -61,6 +70,7 @@ enum LocalDiffusionCatalog {
         summary: "1024-pixel pictures, slower, and about 6 GB.",
         repository: "apple/coreml-stable-diffusion-xl-base",
         variant: "original",
+        resourcePath: "compiled",
         approximateGigabytes: 6,
         nativeSize: 1024,
         licence: "CreativeML Open RAIL++-M"
@@ -160,13 +170,13 @@ final class LocalDiffusion: ObservableObject {
         let repo = Hub.Repo(id: model.repository)
         do {
             let downloaded = try await hub.snapshot(
-                from: repo, matching: ["\(model.variant)/*"]
+                from: repo, matching: ["\(model.resourcePath)/*"]
             ) { fraction in
                 Task { @MainActor in self.progress = fraction.fractionCompleted }
             }
             // The resources land under the variant folder; the pipeline wants
             // them at the top of the model's own directory.
-            let variantFolder = downloaded.appendingPathComponent(model.variant)
+            let variantFolder = downloaded.appendingPathComponent(model.resourcePath)
             if FileManager.default.fileExists(atPath: variantFolder.path) {
                 for item in try FileManager.default.contentsOfDirectory(
                     at: variantFolder, includingPropertiesForKeys: nil
@@ -175,7 +185,21 @@ final class LocalDiffusion: ObservableObject {
                     try? FileManager.default.removeItem(at: target)
                     try FileManager.default.moveItem(at: item, to: target)
                 }
-                try? FileManager.default.removeItem(at: variantFolder)
+                // Everything the download left behind: the repository's own
+                // wrapper folder, and Hub's `models/<owner>/<repo>` tree with
+                // its .cache of per-file metadata. Small, but it is the sort of
+                // residue that makes a model look installed twice and makes
+                // "how much is this taking up" answer wrongly.
+                try? FileManager.default.removeItem(at: downloaded)
+                var prune = downloaded.deletingLastPathComponent()
+                while prune.path.hasPrefix(destination.path), prune.path != destination.path {
+                    let remaining = (try? FileManager.default.contentsOfDirectory(
+                        atPath: prune.path
+                    )) ?? []
+                    guard remaining.isEmpty else { break }
+                    try? FileManager.default.removeItem(at: prune)
+                    prune = prune.deletingLastPathComponent()
+                }
             }
         } catch {
             throw LocalDiffusionError.pipelineFailed(error.localizedDescription)
