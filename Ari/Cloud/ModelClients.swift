@@ -4028,18 +4028,42 @@ extension CloudModelClient {
 /// differently now.
 enum APIKeyCheck: Equatable {
     case valid
-    /// The provider answered, and said no.
+    /// The provider answered, and said this key is not one of theirs.
     case rejected(String)
+    /// The key is fine; the account behind it has run out of credit or hit a
+    /// spending limit.
+    ///
+    /// Worth its own case rather than folding into `rejected`, because the two
+    /// call for opposite actions and the wrong one costs real effort: a red
+    /// cross beside a key is an instruction to go and issue a new key, and a
+    /// new key from the same exhausted account fails in exactly the same way.
+    case outOfCredit(String)
     /// We never got an answer worth believing.
     case unreachable(String)
 
     var isValid: Bool { self == .valid }
 
+    /// True when the key itself is good, whatever else is wrong.
+    var keyIsGood: Bool {
+        if case .outOfCredit = self { return true }
+        return isValid
+    }
+
     var explanation: String? {
         switch self {
         case .valid: return nil
         case .rejected(let why): return why
+        case .outOfCredit(let why): return why
         case .unreachable(let why): return "Couldn't check: \(why)"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .valid: return "checkmark.circle.fill"
+        case .rejected: return "xmark.circle.fill"
+        case .outOfCredit: return "creditcard.trianglebadge.exclamationmark"
+        case .unreachable: return "exclamationmark.circle.fill"
         }
     }
 }
@@ -4076,16 +4100,40 @@ extension CloudModelClient {
             case 200:
                 return .valid
             case 401, 403:
-                return .rejected(Self.providerMessage(data) ?? "The provider rejected this key.")
+                let message = Self.providerMessage(data)
+                if let message, Self.readsAsBilling(message) { return .outOfCredit(message) }
+                return .rejected(message ?? "The provider rejected this key.")
             case 429:
+                // A 429 is usually a rate limit, but OpenAI also answers it for
+                // an exhausted quota — the body is the only way to tell.
+                if let message = Self.providerMessage(data), Self.readsAsBilling(message) {
+                    return .outOfCredit(message)
+                }
                 return .unreachable("rate limited — try again in a moment")
             default:
-                let detail = Self.providerMessage(data).map { " — \($0)" } ?? ""
+                let message = Self.providerMessage(data)
+                if let message, Self.readsAsBilling(message) { return .outOfCredit(message) }
+                let detail = message.map { " — \($0)" } ?? ""
                 return .unreachable("the provider answered \(http.statusCode)\(detail)")
             }
         } catch {
             return .unreachable(error.localizedDescription)
         }
+    }
+
+    /// Whether a refusal is about money rather than about the key.
+    ///
+    /// Matched on the message because no two providers agree on the status
+    /// code: xAI says 403 for an exhausted team, OpenAI says 429, Anthropic
+    /// says 400. The words they use are more consistent than the numbers.
+    private static func readsAsBilling(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        return lower.contains("credit")
+            || lower.contains("spending limit")
+            || lower.contains("quota")
+            || lower.contains("billing")
+            || lower.contains("payment")
+            || lower.contains("balance is too low")
     }
 
     /// The provider's own words, when the body carries any.
