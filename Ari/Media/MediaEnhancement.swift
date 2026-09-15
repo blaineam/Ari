@@ -300,6 +300,15 @@ final class MediaEnhancementService: ObservableObject {
         progress = 0
         defer { stage = nil; progress = nil }
 
+        // Colour is its own shape of model — one channel in, two out, and it
+        // must see the whole picture rather than a tile. See Colorizer.
+        if descriptor.role == .colorize {
+            let colorizer = try await Colorizer.make(descriptor)
+            let result = try await colorizer.colorize(image)
+            progress = 1
+            return result
+        }
+
         let processor = try await CoreMLImageProcessor.make(descriptor)
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in self?.progress = fraction }

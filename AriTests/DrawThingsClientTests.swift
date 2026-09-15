@@ -876,6 +876,83 @@ final class InvisibleWatermarkTests: XCTestCase {
     }
 }
 
+final class ColorizerTests: XCTestCase {
+
+    /// Lab is only useful here if it round-trips: a colour that shifts on the
+    /// way out would show up as a cast over the whole picture rather than as an
+    /// obvious failure.
+    func testLabRoundTripsThroughRGB() {
+        let samples: [(UInt8, UInt8, UInt8)] = [
+            (0, 0, 0), (255, 255, 255), (128, 128, 128),
+            (220, 30, 40), (20, 120, 200), (90, 200, 90), (250, 200, 40)
+        ]
+        for (r, g, b) in samples {
+            let l = Colorizer.lightness(r, g, b)
+            // The model supplies a and b; here they come from the same
+            // conversion, so a faithful round trip must return the original.
+            let (ar, ag, ab) = labComponents(r, g, b)
+            _ = ar
+            let (r2, g2, b2) = Colorizer.rgb(l: l, a: ag, b: ab)
+            XCTAssertLessThanOrEqual(abs(Int(r) - Int(r2)), 2, "red drifted for \(r),\(g),\(b)")
+            XCTAssertLessThanOrEqual(abs(Int(g) - Int(g2)), 2, "green drifted for \(r),\(g),\(b)")
+            XCTAssertLessThanOrEqual(abs(Int(b) - Int(b2)), 2, "blue drifted for \(r),\(g),\(b)")
+        }
+    }
+
+    /// Reference sRGB→Lab, used only to produce the a and b the model would.
+    private func labComponents(_ r8: UInt8, _ g8: UInt8, _ b8: UInt8) -> (Float, Float, Float) {
+        func linear(_ c: Float) -> Float { c <= 0.04045 ? c / 12.92 : powf((c + 0.055) / 1.055, 2.4) }
+        func pivot(_ t: Float) -> Float { t > 0.008856 ? powf(t, 1.0 / 3) : (7.787 * t + 16.0 / 116) }
+        let r = linear(Float(r8) / 255), g = linear(Float(g8) / 255), b = linear(Float(b8) / 255)
+        let x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        let z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+        let fx = pivot(x), fy = pivot(y), fz = pivot(z)
+        return (116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz))
+    }
+
+    /// Lightness has to match the definition the network was trained on, or
+    /// every prediction is made from the wrong input.
+    func testLightnessSpansTheFullRange() {
+        XCTAssertEqual(Colorizer.lightness(0, 0, 0), 0, accuracy: 0.01)
+        XCTAssertEqual(Colorizer.lightness(255, 255, 255), 100, accuracy: 0.01)
+        XCTAssertGreaterThan(Colorizer.lightness(255, 255, 255), Colorizer.lightness(128, 128, 128))
+    }
+
+    /// Colour is returned at the model's size and has to be stretched back over
+    /// the original picture. The corners must land on the corners, or the whole
+    /// image is tinted with a shifted copy of itself.
+    func testResamplingKeepsTheCorners() {
+        let source: [Float] = [0, 10, 20, 30]  // 2x2
+        let bigger = Colorizer.resample(source, from: (2, 2), to: (5, 5))
+        XCTAssertEqual(bigger.first!, 0, accuracy: 0.001)
+        XCTAssertEqual(bigger.last!, 30, accuracy: 0.001)
+        XCTAssertEqual(bigger[4], 10, accuracy: 0.001, "top-right corner")
+        XCTAssertEqual(bigger[20], 20, accuracy: 0.001, "bottom-left corner")
+
+        let same = Colorizer.resample(source, from: (2, 2), to: (2, 2))
+        XCTAssertEqual(same, source)
+    }
+
+    /// Shrinking and growing both have to work — one direction for the input,
+    /// the other for the colour coming back.
+    func testResamplingBothWays() {
+        var gradient = [Float](repeating: 0, count: 64 * 64)
+        for row in 0..<64 {
+            for column in 0..<64 { gradient[row * 64 + column] = Float(column) }
+        }
+        let small = Colorizer.resample(gradient, from: (64, 64), to: (16, 16))
+        XCTAssertEqual(small.count, 256)
+        XCTAssertEqual(small[0], 0, accuracy: 0.001)
+        XCTAssertEqual(small[15], 63, accuracy: 0.001)
+
+        let back = Colorizer.resample(small, from: (16, 16), to: (64, 64))
+        XCTAssertEqual(back.count, 4096)
+        XCTAssertEqual(back[0], 0, accuracy: 0.001)
+        XCTAssertEqual(back[63], 63, accuracy: 0.001)
+    }
+}
+
 final class DispatchQueueETATests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)

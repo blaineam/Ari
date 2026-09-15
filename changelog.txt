@@ -42,6 +42,11 @@ Draw Things video generation works again, and stops asking you to configure it.
   down — which is the difference between a diagonal and a staircase. On a moving
   diagonal that is 62% closer to the true frame than a plain vertical average;
   where nothing moves the frame comes back exact. No model, no download.
+* Colour for a black-and-white photograph, from the same menu. Unlike the other
+  models this one reads only lightness and predicts the colour, so nothing sharp
+  is touched — and it looks at the whole picture at once rather than in pieces,
+  because colour is guessed from context and a picture handled in squares would
+  come back with a different palette in each one.
 * Noise reduction and face restoration, from the same menu. Both are small
   models — one is a megabyte — and both leave the picture the size it was.
 * Smoothing for a generated clip, from the menu on the video: twice or four

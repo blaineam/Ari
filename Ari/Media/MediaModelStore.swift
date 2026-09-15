@@ -45,12 +45,14 @@ enum MediaModelRole: String, Sendable, CaseIterable {
     case upscale
     case denoise
     case restoreFaces
+    case colorize
 
     var label: String {
         switch self {
         case .upscale: return "Upscale"
         case .denoise: return "Reduce noise"
         case .restoreFaces: return "Restore faces"
+        case .colorize: return "Add colour"
         }
     }
 
@@ -59,6 +61,7 @@ enum MediaModelRole: String, Sendable, CaseIterable {
         case .upscale: return "arrow.up.left.and.arrow.down.right"
         case .denoise: return "wand.and.sparkles"
         case .restoreFaces: return "person.crop.square"
+        case .colorize: return "paintpalette"
         }
     }
 }
@@ -130,8 +133,21 @@ enum MediaModelCatalog {
         role: .restoreFaces
     )
 
+    /// Colour for a black-and-white picture. Reads lightness and predicts the
+    /// two colour channels; it does not see or change detail.
+    static let colorizer = MediaModel(
+        id: "siggraph17-colorizer",
+        displayName: "Colourise",
+        purpose: "Guesses colour for a black-and-white photograph.",
+        downloadURL: URL(string: "https://huggingface.co/c2p-cmd/bw_colorizer_coreml/resolve/main/SIGGraph17Colorizer.mlpackage.zip")!,
+        archiveBytes: 62_902_523,
+        sourcePage: URL(string: "https://huggingface.co/c2p-cmd/bw_colorizer_coreml")!,
+        licence: "MIT (Zhang et al. colorization)",
+        role: .colorize
+    )
+
     static let all: [MediaModel] = [
-        realESRGANx4, realESRGANAnime, dnCNNColor, nafnet, faceRestore
+        realESRGANx4, realESRGANAnime, dnCNNColor, nafnet, faceRestore, colorizer
     ]
 
     static func models(for role: MediaModelRole) -> [MediaModel] {
