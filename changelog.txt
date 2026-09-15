@@ -348,6 +348,18 @@ configure it.
   on Command-S, and Save As picks somewhere new.
 * A clip from elsewhere can be brought in as a take of a shot, which is the only
   way back for renders made before takes were kept.
+* Snapping the brush to an edge now does something, and no longer beachballs.
+  The first version moved the stroke's centre line onto the nearest strong
+  gradient, which cannot stop a brush painting across a boundary — and it read
+  the luminance of the entire photograph on every stroke, ninety megabytes of it
+  for a 24-megapixel picture. It now treats the stroke as a seed and grows
+  coverage outward up to the brush size, stopping where the picture changes
+  sharply, and works only inside the stroke's own bounding box. Brush along the
+  top of a wall and the selection fills the wall and halts at the skyline; brush
+  across open sky, where there is no boundary, and it spreads the full radius
+  like an ordinary brush. Measured on a test picture: nothing crosses a hard edge
+  20 pixels from a 40-pixel brush, and on a flat picture the spread matches the
+  outline drawn under the cursor.
 6.0.0
 --------------------
 Apple Intelligence sees your images on OS 27, remote dispatch waits its turn, and
