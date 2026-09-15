@@ -64,7 +64,7 @@ enum VideoOperation: Identifiable, Hashable, Sendable {
         case .deinterlace: return 0
         case .model(let id):
             switch MediaModelCatalog.model(id: id)?.role {
-            case .denoise, .restoreFaces: return 1
+            case .denoise, .deblur, .restoreFaces: return 1
             case .upscale: return 3
             default: return 2
             }

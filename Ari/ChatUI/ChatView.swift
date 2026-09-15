@@ -786,6 +786,7 @@ struct ChatView: View {
     @State private var showingAPISettings = false
     @State private var showingDocumentation = false
     @State private var showingStoryboards = false
+    @State private var showingLiveCamera = false
     // Support/rating lives on its own sheet rather than only at the bottom of
     // the API-key form: a user looking for "how do I contact the developer"
     // never thinks to scroll a thousand points of provider credentials.
@@ -2116,6 +2117,16 @@ struct ChatView: View {
                 APISettingsView()
             }
         }
+        .sheet(isPresented: $showingLiveCamera) {
+            PrivacyBlurWrapper {
+                LiveCameraView(
+                    latestAnswer: latestAssistantReply,
+                    isAnswering: isAnsweringNow,
+                    onAsk: { frame, question in askAboutFrame(frame, question: question) },
+                    voice: voiceManager
+                )
+            }
+        }
         .sheet(isPresented: $showingStoryboards) {
             PrivacyBlurWrapper {
                 NavigationStack { StoryboardListView() }
@@ -2623,6 +2634,10 @@ struct ChatView: View {
             // download pill and the screenshot scene still present it directly.
             Button(action: { showingAPISettings = true }) {
                 Label("Settings", systemImage: "gearshape")
+            }
+
+            Button(action: { showingLiveCamera = true }) {
+                Label("Look at something", systemImage: "camera.viewfinder")
             }
 
             Button(action: { showingStoryboards = true }) {
@@ -14500,6 +14515,39 @@ struct ChatView: View {
     /// Conversations whose prompts are being executed on another device, so we
     /// poll for their progress rather than showing a bare queue position.
     @MainActor
+    /// Whether a reply is in flight, which is what paces the camera's loop.
+    private var isAnsweringNow: Bool {
+        loading || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false)
+    }
+
+    /// The most recent thing the assistant said, for the camera's caption.
+    private var latestAssistantReply: String? {
+        guard let message = chatModel.current?.messages.last(where: { !$0.isCurrentUser }) else {
+            return nil
+        }
+        let text = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
+    /// Sends a camera frame and a question through the ordinary chat path.
+    ///
+    /// Deliberately not a second route to the models: attaching the frame the
+    /// way the image picker does and calling `queryLLM()` means the camera
+    /// inherits the selected provider, the conversation's history, spoken
+    /// replies and everything else, and none of it has to be repeated here.
+    private func askAboutFrame(_ frame: CGImage, question: String) {
+        #if os(macOS)
+        let attachment = NSImage(
+            cgImage: frame, size: NSSize(width: frame.width, height: frame.height)
+        )
+        #else
+        let attachment = UIImage(cgImage: frame)
+        #endif
+        selectedImages = [attachment]
+        inputText = question
+        queryLLM()
+    }
+
     private func refreshImageProgressWatch() {
         let remoteConversations = Set(
             dispatchProcessor.queueItems

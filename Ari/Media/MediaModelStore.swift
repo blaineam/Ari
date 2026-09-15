@@ -49,6 +49,7 @@ struct MediaModel: Identifiable, Sendable, Equatable {
 enum MediaModelRole: String, Sendable, CaseIterable {
     case upscale
     case denoise
+    case deblur
     case restoreFaces
     case colorize
 
@@ -56,6 +57,7 @@ enum MediaModelRole: String, Sendable, CaseIterable {
         switch self {
         case .upscale: return "Upscale"
         case .denoise: return "Reduce noise"
+        case .deblur: return "Sharpen motion blur"
         case .restoreFaces: return "Restore faces"
         case .colorize: return "Add colour"
         }
@@ -65,6 +67,7 @@ enum MediaModelRole: String, Sendable, CaseIterable {
         switch self {
         case .upscale: return "arrow.up.left.and.arrow.down.right"
         case .denoise: return "wand.and.sparkles"
+        case .deblur: return "camera.filters"
         case .restoreFaces: return "person.crop.square"
         case .colorize: return "paintpalette"
         }
@@ -125,6 +128,21 @@ enum MediaModelCatalog {
         role: .denoise
     )
 
+    /// The same network as the denoiser, trained on camera shake rather than
+    /// sensor noise. Deblurring and denoising are the same shape of problem and
+    /// a different shape of damage, which is why they are two models and not
+    /// one setting.
+    static let nafnetDeblur = MediaModel(
+        id: "nafnet-gopro",
+        displayName: "NAFNet (motion blur)",
+        purpose: "Sharpens a photograph blurred by movement.",
+        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/NAFNet-GoPro.mlmodel.zip")!,
+        archiveBytes: 31_756_529,
+        sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
+        licence: "MIT (NAFNet)",
+        role: .deblur
+    )
+
     /// Faces are where an upscaler's guesses are most obvious, so they get
     /// their own pass.
     static let faceRestore = MediaModel(
@@ -152,7 +170,8 @@ enum MediaModelCatalog {
     )
 
     static let all: [MediaModel] = [
-        realESRGANx4, realESRGANAnime, dnCNNColor, nafnet, faceRestore, colorizer
+        realESRGANx4, realESRGANAnime, dnCNNColor, nafnet, nafnetDeblur,
+        faceRestore, colorizer
     ]
 
     static func models(for role: MediaModelRole) -> [MediaModel] {

@@ -11,6 +11,7 @@
 //
 
 import SwiftUI
+import AVFoundation
 
 struct MediaModelSettingsView: View {
 
@@ -19,7 +20,24 @@ struct MediaModelSettingsView: View {
 
     @AppStorage(InvisibleWatermark.settingsKey) private var watermarkEnabled = true
 
+    @AppStorage(SpeechManager.chosenVoiceKey) private var chosenVoice = ""
+
     var body: some View {
+        Section {
+            Picker("Spoken replies use", selection: $chosenVoice) {
+                Text("Best available").tag("")
+                ForEach(SpeechManager.availableVoices(), id: \.identifier) { voice in
+                    Text("\(voice.name) — \(voice.language)").tag(voice.identifier)
+                }
+            }
+            .onChange(of: chosenVoice) { _, _ in SpeechManager.forgetResolvedVoice() }
+            Text("More voices can be added in System Settings › Accessibility › Spoken Content.")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        } header: {
+            Text("Voice")
+        }
+
         Section {
             Toggle("Mark generated pictures", isOn: $watermarkEnabled)
             Text("An invisible mark in the picture itself, so it can be recognised as generated "

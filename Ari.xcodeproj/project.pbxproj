@@ -49,6 +49,8 @@
 		0DAA111A00000000000000A5 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
 		0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
 		0DAA60020000000000000200 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
+		0DAA70050000000000000500 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
+		0DAA70020000000000000200 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
 		0DAA60050000000000000500 /* VideoPipelineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60040000000000000400 /* VideoPipelineSheet.swift */; };
 		0DAA112A00000000000000C2 /* StoryboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112900000000000000C1 /* StoryboardView.swift */; };
 		0DAA112700000000000000B8 /* StoryboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112600000000000000B7 /* StoryboardStore.swift */; };
@@ -231,6 +233,8 @@
 		0DAA111B00000000000000A6 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
 		0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
 		0DAA60030000000000000300 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
+		0DAA70060000000000000600 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
+		0DAA70030000000000000300 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
 		0DAA60060000000000000600 /* VideoPipelineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60040000000000000400 /* VideoPipelineSheet.swift */; };
 		0DAA112B00000000000000C3 /* StoryboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112900000000000000C1 /* StoryboardView.swift */; };
 		0DAA112800000000000000B9 /* StoryboardStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112600000000000000B7 /* StoryboardStore.swift */; };
@@ -468,6 +472,8 @@
 		0DAA111900000000000000A1 /* Colorizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Colorizer.swift; path = Media/Colorizer.swift; sourceTree = "<group>"; };
 		0DAA5F010000000000000100 /* LocalDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalDiffusion.swift; path = Media/LocalDiffusion.swift; sourceTree = "<group>"; };
 		0DAA60010000000000000100 /* VideoPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipeline.swift; path = Media/VideoPipeline.swift; sourceTree = "<group>"; };
+		0DAA70040000000000000400 /* LiveCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraView.swift; path = Camera/LiveCameraView.swift; sourceTree = "<group>"; };
+		0DAA70010000000000000100 /* LiveCameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraSession.swift; path = Camera/LiveCameraSession.swift; sourceTree = "<group>"; };
 		0DAA60040000000000000400 /* VideoPipelineSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipelineSheet.swift; path = Media/VideoPipelineSheet.swift; sourceTree = "<group>"; };
 		0DAA112900000000000000C1 /* StoryboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardView.swift; path = Storyboard/StoryboardView.swift; sourceTree = "<group>"; };
 		0DAA112600000000000000B7 /* StoryboardStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardStore.swift; path = Storyboard/StoryboardStore.swift; sourceTree = "<group>"; };
@@ -788,6 +794,8 @@
 				0DAA111900000000000000A1 /* Colorizer.swift */,
 				0DAA5F010000000000000100 /* LocalDiffusion.swift */,
 				0DAA60010000000000000100 /* VideoPipeline.swift */,
+				0DAA70040000000000000400 /* LiveCameraView.swift */,
+				0DAA70010000000000000100 /* LiveCameraSession.swift */,
 				0DAA60040000000000000400 /* VideoPipelineSheet.swift */,
 				0DAA112900000000000000C1 /* StoryboardView.swift */,
 				0DAA112600000000000000B7 /* StoryboardStore.swift */,
@@ -1458,6 +1466,8 @@
 				0DAA111A00000000000000A5 /* Colorizer.swift in Sources */,
 				0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */,
 				0DAA60020000000000000200 /* VideoPipeline.swift in Sources */,
+				0DAA70050000000000000500 /* LiveCameraView.swift in Sources */,
+				0DAA70020000000000000200 /* LiveCameraSession.swift in Sources */,
 				0DAA60050000000000000500 /* VideoPipelineSheet.swift in Sources */,
 				0DAA112A00000000000000C2 /* StoryboardView.swift in Sources */,
 				0DAA112700000000000000B8 /* StoryboardStore.swift in Sources */,
@@ -1614,6 +1624,8 @@
 				0DAA111B00000000000000A6 /* Colorizer.swift in Sources */,
 				0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */,
 				0DAA60030000000000000300 /* VideoPipeline.swift in Sources */,
+				0DAA70060000000000000600 /* LiveCameraView.swift in Sources */,
+				0DAA70030000000000000300 /* LiveCameraSession.swift in Sources */,
 				0DAA60060000000000000600 /* VideoPipelineSheet.swift in Sources */,
 				0DAA112B00000000000000C3 /* StoryboardView.swift in Sources */,
 				0DAA112800000000000000B9 /* StoryboardStore.swift in Sources */,

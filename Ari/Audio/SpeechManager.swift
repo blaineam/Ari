@@ -59,14 +59,45 @@ class SpeechManager: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     nonisolated(unsafe) private static var cachedVoice: AVSpeechSynthesisVoice?
     nonisolated(unsafe) private static var voiceResolved = false
 
+    /// The identifier of a voice the user picked, if they picked one.
+    nonisolated static let chosenVoiceKey = "Speech_VoiceIdentifier"
+
+    /// Voices worth offering, best first.
+    ///
+    /// Sorted by quality rather than alphabetically because the difference
+    /// between a premium voice and a compact one is the whole reason anyone
+    /// opens this list.
+    nonisolated static func availableVoices() -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices().sorted { lhs, rhs in
+            if lhs.quality.rawValue != rhs.quality.rawValue {
+                return lhs.quality.rawValue > rhs.quality.rawValue
+            }
+            return lhs.name < rhs.name
+        }
+    }
+
     nonisolated private static func resolveVoice() -> AVSpeechSynthesisVoice? {
-        AVSpeechSynthesisVoice.speechVoices().filter {
+        // A voice the user chose wins, when it is still installed — voices can
+        // be removed in System Settings after being picked here.
+        if let chosen = UserDefaults.standard.string(forKey: chosenVoiceKey),
+           let voice = AVSpeechSynthesisVoice(identifier: chosen) {
+            return voice
+        }
+        return AVSpeechSynthesisVoice.speechVoices().filter {
             $0.language.contains("en")
         }.sorted { lhs, rhs in
             lhs.language.count < rhs.language.count
         }.sorted { lhs, rhs in
             lhs.quality.rawValue > rhs.quality.rawValue
         }.first ?? AVSpeechSynthesisVoice(language: UserDefaults.standard.stringArray(forKey: "AppleLanguages")?.first)
+    }
+
+    /// Drops the cached voice so a new choice takes effect without a relaunch.
+    nonisolated static func forgetResolvedVoice() {
+        voiceLock.lock()
+        cachedVoice = nil
+        voiceResolved = false
+        voiceLock.unlock()
     }
 
     nonisolated static func preferredVoice() -> AVSpeechSynthesisVoice? {

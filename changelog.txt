@@ -36,6 +36,16 @@ configure it.
   above about 40 is past the threshold of noticing. An unmarked picture reports
   nothing rather than guessing. What it tells you is that a picture carries
   Ari's mark; it is not a signature and does not claim to say who made it.
+* Look at something — point the camera at whatever you're wondering about and
+  ask. The question goes to whichever model you already have selected, cloud or
+  local or on your network, and the answer appears under the picture. Turn on
+  "keep looking" and it asks again each time an answer comes back, so it keeps
+  pace with however fast your model is instead of piling up questions about a
+  scene that has moved on. Turn on "talk to it" and you can just say what you
+  want to know.
+* You can choose the voice for spoken replies, in Settings under Local Models.
+  Ari used to pick the best one it could find and give you no say.
+* Sharpening for photographs blurred by movement, beside the other repairs.
 * Process video… on any clip's menu: pick what you want done and Ari runs it all
   in one pass. De-interlace, clean up noise, restore faces, add colour, upscale
   and add frames — any combination. You don't order them; Ari does, and shows
