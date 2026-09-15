@@ -86,4 +86,4 @@ new_territories: yes
 
 ## price
 <!-- Base-territory (USA) customer price — applied by: rocket price "Ari" --apply -->
-14.99
+24.99
