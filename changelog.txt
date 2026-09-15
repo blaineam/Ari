@@ -135,6 +135,39 @@ configure it.
   fine for an image, where a step takes about two seconds, and wrong for every
   video, where a step can take minutes. How long counts as too long now follows
   the pace of the run itself.
+* Films is a studio now, not a form. There is a player showing the cut as it
+  currently stands, a timeline of the shots with their own poster frames and
+  their real lengths, a sidebar for whichever shot is selected, and a library of
+  films down the left. Re-rendering shot four updates the player without
+  exporting anything first, because the cut is assembled in memory rather than
+  written to disk to be watched.
+* A rendering film says how much longer. Each shot draws its own progress and
+  time remaining on its own card in the timeline, and a bar across the bottom
+  gives the same for the whole run — counted from how long the shots that have
+  already finished actually took, rather than from a guess that never improves.
+* Look at Something no longer asks the same question over and over. Speech
+  recognition reports a sentence a dozen times while it is being spoken, and
+  every one of those was being sent as a new question the moment the last answer
+  landed. A spoken question is now submitted once, when you stop talking, and
+  the next one waits for both the answer to finish and for you to say something
+  new.
+* Look at Something looks like a viewfinder. The camera fills the window, the
+  answer and the controls float over it, and on the Mac it opens as a window of
+  its own so it can sit beside the conversation it is feeding rather than on top
+  of it.
+* A camera button sits next to the microphone, so the fastest thing in Ari to
+  use is no longer the hardest one to reach. It is also on Siri, the Action
+  Button, and any Lock Screen or Control Centre button, through a new Ari
+  control and the ari://look link.
+* Pictures have an editor. Brush over a crease and heal it, lasso a face and
+  sharpen it, select nothing and treat the whole photograph — repair, denoise,
+  deblur, restore faces, colourise, upscale, or describe what should be there
+  and have it repainted. Every step is kept, so going back three edits is one
+  click, and each one is composited through the brush's own soft edge rather
+  than pasted as a rectangle.
+* Apple's upscaler and frame interpolator no longer break the build in the
+  Simulator. They exist only on real hardware, and the Simulator now says so
+  instead of failing to compile.
 
 6.0.0
 --------------------

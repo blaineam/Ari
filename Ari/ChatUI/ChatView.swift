@@ -787,6 +787,11 @@ struct ChatView: View {
     @State private var showingDocumentation = false
     @State private var showingStoryboards = false
     @State private var showingLiveCamera = false
+    #if os(macOS)
+    // Both of these open windows rather than sheets on the Mac; the booleans
+    // above are what the iOS covers bind to.
+    @Environment(\.openWindow) private var openWindow
+    #endif
     // Support/rating lives on its own sheet rather than only at the bottom of
     // the API-key form: a user looking for "how do I contact the developer"
     // never thinks to scroll a thousand points of provider credentials.
@@ -931,7 +936,7 @@ struct ChatView: View {
         case normalQuery(text: String)
     }
 
-    @StateObject private var voiceManager = VoiceManager()
+    @StateObject private var voiceManager = VoiceManager.shared
     @StateObject private var speechManager = SpeechManager()
     #if os(iOS)
     @State private var selectedImages: [UIImage] = []
@@ -1324,6 +1329,11 @@ struct ChatView: View {
             // ChatModel loads automatically in init, don't reload here
             setupInitialState()
             setupVoiceManager()
+            setupLiveLook()
+            // A launch that asked for the camera — from the Lock Screen, the
+            // Action Button or Siri — gets it as soon as there is an interface
+            // to put it in.
+            if LiveLookLaunch.takePending() { presentLiveLook() }
 
             // Start remote dispatch monitoring
             dispatchRegistry.start()
@@ -2117,22 +2127,35 @@ struct ChatView: View {
                 APISettingsView()
             }
         }
-        .sheet(isPresented: $showingLiveCamera) {
+        // The camera is a viewfinder, not a dialog. On macOS it gets a window of
+        // its own so it can sit beside the conversation it is feeding; on iOS it
+        // takes the whole screen for the same reason a camera app does.
+        #if !os(macOS)
+        .fullScreenCover(isPresented: $showingLiveCamera) {
             PrivacyBlurWrapper {
-                LiveCameraView(
-                    latestAnswer: latestAssistantReply,
-                    isAnswering: isAnsweringNow,
-                    onAsk: { frame, question in askAboutFrame(frame, question: question) },
-                    voice: voiceManager
-                )
+                LiveCameraView(voice: voiceManager)
             }
         }
+        #endif
+        // The viewfinder reads these rather than being handed them, because on
+        // the Mac it is a different scene and there is no view tree between us.
+        // The same request arriving while the app is already running.
+        .onReceive(NotificationCenter.default.publisher(for: LiveLookLaunch.notification)) { _ in
+            if LiveLookLaunch.takePending() { presentLiveLook() }
+        }
+        .onChange(of: isAnsweringNow, initial: true) { _, answering in
+            LiveLookCoordinator.shared.isAnswering = answering
+        }
+        .onChange(of: latestAssistantReply, initial: true) { _, reply in
+            LiveLookCoordinator.shared.latestAnswer = reply
+        }
+        #if !os(macOS)
         .sheet(isPresented: $showingStoryboards) {
             PrivacyBlurWrapper {
                 NavigationStack { StoryboardListView() }
-                    .frame(minWidth: 480, minHeight: 520)
             }
         }
+        #endif
         .sheet(isPresented: $showingDocumentation) {
             PrivacyBlurWrapper {
                 DocumentationView()
@@ -2636,11 +2659,11 @@ struct ChatView: View {
                 Label("Settings", systemImage: "gearshape")
             }
 
-            Button(action: { showingLiveCamera = true }) {
+            Button(action: { presentLiveLook() }) {
                 Label("Look at something", systemImage: "camera.viewfinder")
             }
 
-            Button(action: { showingStoryboards = true }) {
+            Button(action: { presentFilms() }) {
                 Label("Films", systemImage: "film.stack")
             }
 
@@ -6283,6 +6306,22 @@ struct ChatView: View {
                     }
                     #endif
                 
+                // Viewfinder button. Sits next to the microphone because it is
+                // the same kind of thing — a way to hand Ari something that
+                // isn't typed — and because burying it in a menu made the
+                // fastest way to use the app the hardest one to reach.
+                Button(action: { presentLiveLook() }) {
+                    Image(systemName: "camera.viewfinder")
+                        .font(.system(size: 22))
+                        .foregroundColor(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .glassEffect(.regular, in: .circle)
+                .buttonStyle(PlainButtonStyle())
+                .help("Look at something with the camera")
+                .accessibilityLabel("Look at something")
+
                 // Microphone button
                 #if os(iOS)
                 Button(action: {
@@ -7778,6 +7817,18 @@ struct ChatView: View {
         return ChatBackendSelector.foundationModelsBackend()?.imageSupport.userExplanation
     }
 
+    /// Hands the viewfinder its one route back into the chat.
+    ///
+    /// Deliberately the same route the image picker takes: attach the frame,
+    /// set the text, send. The camera window therefore inherits the selected
+    /// provider, the conversation history and spoken replies without knowing
+    /// that any of those exist.
+    private func setupLiveLook() {
+        LiveLookCoordinator.shared.onAsk = { frame, question in
+            askAboutFrame(frame, question: question)
+        }
+    }
+
     private func setupVoiceManager() {
         speechManager.setVoiceManager(voiceManager)
         speechManager.onAllSpeechComplete = {
@@ -7786,6 +7837,10 @@ struct ChatView: View {
         
         voiceManager.onTranscriptionComplete = { transcribedText in
             guard !transcribedText.isEmpty else { return }
+            // While the viewfinder is up it owns the microphone turn: it pairs
+            // the words with a frame and submits them itself. Sending them from
+            // here as well would ask the same question twice, once blind.
+            guard !LiveLookCoordinator.shared.isPresented else { return }
 
             // Store the transcribed text and process it immediately to avoid race conditions
             let finalText = transcribedText
@@ -7839,6 +7894,10 @@ struct ChatView: View {
         }
         voiceManager.onRealTimeTranscription = { transcribedText in
             DispatchQueue.main.async {
+                // Same reason as above: the viewfinder shows the partial itself,
+                // and filling the chat's input field behind it would leave a
+                // half-spoken sentence sitting there when the window closes.
+                guard !LiveLookCoordinator.shared.isPresented else { return }
                 // Only update during active listening, not when processing a completed transcription
                 if !self.loading && self.voiceManager.isListening && self.voiceManager.conversationMode && !self.isProcessingTranscription {
                     self.inputText = transcribedText
@@ -14515,6 +14574,23 @@ struct ChatView: View {
     /// Conversations whose prompts are being executed on another device, so we
     /// poll for their progress rather than showing a bare queue position.
     @MainActor
+    /// Opens the viewfinder: a window on the Mac, the whole screen on iOS.
+    private func presentLiveLook() {
+        #if os(macOS)
+        openWindow(id: LiveLookCoordinator.windowID)
+        #else
+        showingLiveCamera = true
+        #endif
+    }
+
+    private func presentFilms() {
+        #if os(macOS)
+        openWindow(id: FilmStudioWindow.windowID)
+        #else
+        showingStoryboards = true
+        #endif
+    }
+
     /// Whether a reply is in flight, which is what paces the camera's loop.
     private var isAnsweringNow: Bool {
         loading || (chatModel.current.map { conversationBots[$0.id]?.working ?? false } ?? false)

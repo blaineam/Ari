@@ -512,6 +512,10 @@ struct MessageView: View {
 
     /// The clip a processing sheet is open for.
     @State private var pipelineSource: URL?
+    @State private var editingPicture: EditablePicture?
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
 
     /// The in-flight preview for this message — from this device when it's the
@@ -669,6 +673,9 @@ struct MessageView: View {
                 conversationID: livePreviewConversationID,
                 anchoredToUserMessage: currentMessage.isCurrentUser
             )
+            .sheet(item: $editingPicture) { picture in
+                PhotoStudioView(image: picture.image, onSave: picture.onSave)
+            }
             .sheet(item: $pipelineSource) { source in
                 VideoPipelineSheet(source: source) { finished in
                     #if os(macOS)
@@ -886,6 +893,10 @@ struct MessageView: View {
                             Label(formatTimestamp(currentMessage.timestamp), systemImage: "clock")
 
                             Divider()
+
+                            Button(action: { edit(imageURL) }) {
+                                Label("Edit…", systemImage: "slider.horizontal.below.square.filled.and.square")
+                            }
 
                             Button(action: { checkWatermark(imageURL) }) {
                                 Label("Check for Ari's mark", systemImage: "checkmark.seal")
@@ -1293,6 +1304,55 @@ struct MessageView: View {
     /// The work happens off the main actor; only the decrypt and the preview
     /// touch it. A private image is decrypted through the same path the view
     /// uses, so nothing writes plaintext anywhere the original wasn't already.
+    /// Opens the picture in the canvas editor.
+    ///
+    /// A window on the Mac, where an editor wants the screen and wants to stay
+    /// open next to the conversation it came from; a sheet on iOS, where it
+    /// takes the screen anyway.
+    private func edit(_ url: URL) {
+        guard let data = LocalImageView.plaintextData(url: url, isPrivate: isPrivate),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            upscaleError = "Couldn't read that image."
+            return
+        }
+        let keep: (CGImage) -> Void = { edited in save(edited, basedOn: url) }
+        #if os(macOS)
+        PhotoStudioCoordinator.shared.open(image, onSave: keep)
+        openWindow(id: PhotoStudioWindow.windowID)
+        #else
+        editingPicture = EditablePicture(image: image, onSave: keep)
+        #endif
+    }
+
+    /// Writes an edited picture out beside the original and shows it.
+    ///
+    /// Beside, never over: the conversation's copy is the record of what the
+    /// model produced, and an editor that silently rewrote it would make that
+    /// record unreliable for the one thing it is for.
+    private func save(_ image: CGImage, basedOn url: URL) {
+        Task {
+            do {
+                let destination = TempFileManager.shared.createTempURL(
+                    filename: "edited", ext: "png"
+                )
+                guard let png = image.drawThingsPNGData() else {
+                    throw MediaEnhancementError.processingFailed("couldn't encode the result")
+                }
+                // Same rule as the enhancement path: a private conversation's
+                // images are encrypted at rest, and every reader decrypts based
+                // on `isPrivate` rather than on what the file turns out to hold.
+                let payload = isPrivate ? try EncryptionManager.shared.encrypt(png) : png
+                _ = try TempFileManager.shared.write(
+                    payload, to: destination, options: [.atomic, .completeFileProtection]
+                )
+                await openImagePreview(url: destination)
+            } catch {
+                await MainActor.run { upscaleError = error.localizedDescription }
+            }
+        }
+    }
+
     private func enhance(_ url: URL, with model: MediaModel) {
         Task {
             guard let data = LocalImageView.plaintextData(url: url, isPrivate: isPrivate),

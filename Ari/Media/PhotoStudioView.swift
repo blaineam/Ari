@@ -1,0 +1,579 @@
+//
+//  PhotoStudioView.swift
+//  Ari
+//
+//  A room for working on one picture.
+//
+//  The arrangement is the ordinary one — tools down the left, the picture in
+//  the middle, what you can do to it on the right, what you have already done
+//  along the bottom — for the ordinary reason: it is the one where marking an
+//  area and running something on it is two gestures rather than a trip through
+//  a menu per attempt. The work here is iterative by nature, so the cost that
+//  matters is the cost of the second attempt, not the first.
+//
+
+import SwiftUI
+import CoreGraphics
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+enum PhotoStudioWindow {
+    static let windowID = "ari.photo-studio"
+}
+
+/// A picture with an identity, so it can be handed to `.sheet(item:)`.
+///
+/// Presenting on a boolean and reading the picture from a separate optional is
+/// a race that shows an empty sheet whenever the optional lands second.
+struct EditablePicture: Identifiable {
+    let id = UUID()
+    let image: CGImage
+    let onSave: (CGImage) -> Void
+}
+
+/// Holds the picture the macOS studio window is meant to open.
+///
+/// A window scene cannot be handed a `CGImage` the way a sheet can — the value
+/// a `WindowGroup` carries has to be codable, and an image is not. So the
+/// window reads the pending picture from here instead.
+@MainActor
+final class PhotoStudioCoordinator: ObservableObject {
+    static let shared = PhotoStudioCoordinator()
+    private init() {}
+
+    @Published private(set) var pending: EditablePicture?
+
+    func open(_ image: CGImage, onSave: @escaping (CGImage) -> Void) {
+        pending = EditablePicture(image: image, onSave: onSave)
+    }
+}
+
+struct PhotoStudioView: View {
+
+    @StateObject private var canvas: PhotoCanvas
+    @Environment(\.dismiss) private var dismiss
+
+    /// Where an edited picture goes when the user keeps it.
+    private let onSave: ((CGImage) -> Void)?
+
+    @State private var tool: Tool = .brush
+    @State private var brushRadius: Double = 28
+    @State private var zoom: Double = 1
+    @State private var pan: CGSize = .zero
+    @State private var panAnchor: CGSize = .zero
+    @State private var prompt = ""
+    @State private var overlay: CGImage?
+    /// The stroke being drawn right now, in image coordinates. Drawn directly
+    /// rather than baked into the mask per touch: baking is a pass over a
+    /// megabyte and the overlay it produces is a second one, neither of which
+    /// belongs at gesture rate.
+    @State private var live: [CGPoint] = []
+    @State private var dragStart: CGPoint?
+
+    enum Tool: String, CaseIterable, Identifiable {
+        case brush, erase, rectangle, lasso, pan
+        var id: String { rawValue }
+
+        var symbol: String {
+            switch self {
+            case .brush: return "paintbrush.pointed.fill"
+            case .erase: return "eraser.fill"
+            case .rectangle: return "rectangle.dashed"
+            case .lasso: return "lasso"
+            case .pan: return "hand.draw"
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .brush: return "Brush"
+            case .erase: return "Erase"
+            case .rectangle: return "Rectangle"
+            case .lasso: return "Lasso"
+            case .pan: return "Pan"
+            }
+        }
+
+        var erases: Bool { self == .erase }
+        var paints: Bool { self == .brush || self == .erase }
+    }
+
+    init(image: CGImage, onSave: ((CGImage) -> Void)? = nil) {
+        _canvas = StateObject(wrappedValue: PhotoCanvas(image: image))
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                toolRail
+                Divider()
+                stage
+                Divider()
+                operations
+                    .frame(width: 250)
+            }
+            Divider()
+            historyStrip
+        }
+        #if os(macOS)
+        .frame(minWidth: 940, minHeight: 620)
+        #endif
+        .task(id: canvas.maskVersion) { await refreshOverlay() }
+        .task(id: canvas.cursor) { await refreshOverlay() }
+        .toolbar {
+            ToolbarItemGroup {
+                Button { canvas.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                    .disabled(!canvas.canUndo)
+                    .keyboardShortcut("z", modifiers: .command)
+                Button { canvas.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                    .disabled(!canvas.canRedo)
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                Button("Save") {
+                    onSave?(canvas.image)
+                    dismiss()
+                }
+                .disabled(!canvas.canUndo)
+            }
+        }
+    }
+
+    // MARK: Tools
+
+    private var toolRail: some View {
+        VStack(spacing: 12) {
+            ForEach(Tool.allCases) { option in
+                Button {
+                    tool = option
+                } label: {
+                    Image(systemName: option.symbol)
+                        .font(.system(size: 15))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(tool == option ? Color.accentColor : Color.secondary)
+                .background {
+                    if tool == option {
+                        RoundedRectangle(cornerRadius: 7).fill(Color.accentColor.opacity(0.15))
+                    }
+                }
+                .help(option.label)
+            }
+
+            if tool.paints {
+                Divider().frame(width: 28)
+                VStack(spacing: 3) {
+                    Slider(value: $brushRadius, in: 4...140)
+                        .frame(height: 90)
+                        .rotationEffect(.degrees(-90))
+                        .frame(width: 34, height: 96)
+                    Text("\(Int(brushRadius))")
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                .help("Brush size")
+            }
+
+            Spacer()
+
+            Button { canvas.selectAll() } label: { Image(systemName: "square.dashed.inset.filled") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Select the whole picture")
+            Button { canvas.invertSelection() } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Invert the selection")
+            Button { canvas.selectNone() } label: { Image(systemName: "xmark.square") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Clear the selection")
+        }
+        .padding(.vertical, 12)
+        .frame(width: 52)
+    }
+
+    // MARK: Stage
+
+    private var stage: some View {
+        GeometryReader { geometry in
+            let layout = CanvasLayout(
+                image: canvas.image, container: geometry.size, zoom: zoom, pan: pan
+            )
+
+            ZStack {
+                Color(white: 0.12)
+
+                Image(decorative: canvas.image, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: layout.rect.width, height: layout.rect.height)
+                    .position(x: layout.rect.midX, y: layout.rect.midY)
+
+                if let overlay {
+                    Image(decorative: overlay, scale: 1)
+                        .resizable()
+                        .interpolation(.none)
+                        .frame(width: layout.rect.width, height: layout.rect.height)
+                        .position(x: layout.rect.midX, y: layout.rect.midY)
+                        .allowsHitTesting(false)
+                }
+
+                livePreview(layout)
+
+                if let busy = canvas.busy {
+                    VStack(spacing: 8) {
+                        ProgressView().controlSize(.large)
+                        Text("\(busy)…").font(.callout)
+                    }
+                    .padding(22)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(drag(layout))
+            .onTapGesture(count: 2) { zoom = 1; pan = .zero }
+        }
+        .overlay(alignment: .bottomTrailing) { zoomControls }
+        .overlay(alignment: .top) { noteBanner }
+    }
+
+    @ViewBuilder
+    private func livePreview(_ layout: CanvasLayout) -> some View {
+        if !live.isEmpty {
+            Path { path in
+                let points = live.map(layout.point(fromImage:))
+                switch tool {
+                case .brush, .erase:
+                    path.addLines(points)
+                case .lasso:
+                    path.addLines(points)
+                    path.closeSubpath()
+                case .rectangle:
+                    if let first = points.first, let last = points.last {
+                        path.addRect(CGRect(
+                            x: min(first.x, last.x), y: min(first.y, last.y),
+                            width: abs(last.x - first.x), height: abs(last.y - first.y)
+                        ))
+                    }
+                case .pan:
+                    break
+                }
+            }
+            .stroke(
+                tool.erases ? Color.white.opacity(0.9) : Color.red.opacity(0.75),
+                style: StrokeStyle(
+                    lineWidth: tool.paints ? brushRadius * 2 * layout.scale : 1.5,
+                    lineCap: .round,
+                    lineJoin: .round,
+                    dash: tool.paints ? [] : [5, 4]
+                )
+            )
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var zoomControls: some View {
+        HStack(spacing: 6) {
+            Button { zoom = max(0.2, zoom / 1.4) } label: { Image(systemName: "minus.magnifyingglass") }
+            Text("\(Int(zoom * 100))%")
+                .font(.system(size: 11, design: .monospaced))
+                .frame(width: 44)
+            Button { zoom = min(8, zoom * 1.4) } label: { Image(systemName: "plus.magnifyingglass") }
+            Button("Fit") { zoom = 1; pan = .zero }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white.opacity(0.85))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .glassEffect(.regular, in: .capsule)
+        .padding(12)
+    }
+
+    @ViewBuilder
+    private var noteBanner: some View {
+        if let note = canvas.note {
+            Text(note)
+                .font(.callout)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.top, 12)
+                .onTapGesture { canvas.note = nil }
+                .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
+    private func drag(_ layout: CanvasLayout) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                guard canvas.busy == nil else { return }
+                if tool == .pan {
+                    pan = CGSize(
+                        width: panAnchor.width + value.translation.width,
+                        height: panAnchor.height + value.translation.height
+                    )
+                    return
+                }
+                let point = layout.imagePoint(from: value.location)
+                if live.isEmpty { dragStart = point }
+                if tool == .rectangle {
+                    live = [dragStart ?? point, point]
+                } else {
+                    live.append(point)
+                }
+            }
+            .onEnded { _ in
+                defer { live = []; dragStart = nil }
+                if tool == .pan {
+                    panAnchor = pan
+                    return
+                }
+                bake()
+            }
+    }
+
+    /// Turns the gesture just finished into mask bytes. Done once, at the end,
+    /// for the reason given where `live` is declared.
+    private func bake() {
+        guard !live.isEmpty else { return }
+        switch tool {
+        case .brush, .erase:
+            if live.count == 1 {
+                canvas.paint(from: live[0], to: live[0], radius: brushRadius, erasing: tool.erases)
+            } else {
+                for index in 1..<live.count {
+                    canvas.paint(
+                        from: live[index - 1], to: live[index],
+                        radius: brushRadius, erasing: tool.erases
+                    )
+                }
+            }
+        case .rectangle:
+            guard let first = live.first, let last = live.last else { return }
+            canvas.select(
+                rect: CGRect(
+                    x: min(first.x, last.x), y: min(first.y, last.y),
+                    width: abs(last.x - first.x), height: abs(last.y - first.y)
+                ),
+                erasing: false
+            )
+        case .lasso:
+            canvas.select(polygon: live, erasing: false)
+        case .pan:
+            break
+        }
+    }
+
+    private func refreshOverlay() async {
+        let mask = canvas.mask
+        overlay = await Task.detached(priority: .userInitiated) {
+            mask.isEmpty ? nil : mask.overlayImage()
+        }.value
+    }
+
+    // MARK: Operations
+
+    private var operations: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                selectionSummary
+
+                group("Repair") {
+                    action(.heal, detail: "Fills in what you've brushed over, from what surrounds it.")
+                    action(.autoRepair, detail: "Finds scratches and spots itself, across the whole picture.")
+                }
+
+                group("Clean up") {
+                    action(.denoise, detail: "Removes sensor noise and compression speckle.")
+                    action(.deblur, detail: "Sharpens movement blur.")
+                    action(.faceRestore, detail: "Rebuilds faces that came out soft.")
+                }
+
+                group("Whole picture") {
+                    action(.colourise, detail: "Guesses colour for a black-and-white photograph.")
+                    action(.upscale, detail: "Four times the size, with detail invented to match.")
+                }
+
+                group("Generate") {
+                    TextField("Describe what should be there", text: $prompt, axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
+                        .lineLimit(2...5)
+                    Button {
+                        Task { await canvas.apply(.generative(prompt)) }
+                    } label: {
+                        Label("Repaint the selection", systemImage: "sparkles")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(
+                        canvas.busy != nil
+                        || prompt.trimmingCharacters(in: .whitespaces).isEmpty
+                    )
+                    Text("Uses the Draw Things model you have selected, and repaints only what's marked.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(14)
+        }
+    }
+
+    private var selectionSummary: some View {
+        HStack(spacing: 6) {
+            Image(systemName: canvas.mask.isEmpty ? "square.dashed" : "square.dashed.inset.filled")
+            Text(canvas.mask.isEmpty
+                 ? "Nothing selected — edits apply to the whole picture"
+                 : "\(Int(canvas.mask.coverage * 100))% selected")
+                .font(.caption)
+            Spacer()
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func group<Content: View>(
+        _ title: String, @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    private func action(_ operation: PhotoCanvas.Operation, detail: String) -> some View {
+        Button {
+            Task { await canvas.apply(operation) }
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: operation.symbol)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(operation.label)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(canvas.busy != nil)
+    }
+
+    // MARK: History
+
+    private var historyStrip: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Array(canvas.history.enumerated()), id: \.element.id) { index, step in
+                    Button {
+                        canvas.revert(to: step)
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(decorative: step.image, scale: 1)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: 62, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 5))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 5)
+                                        .strokeBorder(
+                                            index == canvas.cursor ? Color.accentColor : .primary.opacity(0.12),
+                                            lineWidth: index == canvas.cursor ? 2 : 1
+                                        )
+                                }
+                                .opacity(index <= canvas.cursor ? 1 : 0.4)
+                            Text(step.label)
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+        }
+        .frame(height: 78)
+        .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+// MARK: - Coordinates
+
+/// Where the picture sits on screen, and how to get between the two spaces.
+///
+/// One struct rather than scattered arithmetic because every gesture needs the
+/// mapping in both directions, and a pan offset applied in one place and not
+/// the other is a brush that paints somewhere other than the cursor.
+private struct CanvasLayout {
+
+    let rect: CGRect
+    let scale: Double
+
+    init(image: CGImage, container: CGSize, zoom: Double, pan: CGSize) {
+        let fit = min(
+            container.width / Double(max(1, image.width)),
+            container.height / Double(max(1, image.height))
+        )
+        let scale = max(0.001, fit * zoom)
+        let width = Double(image.width) * scale
+        let height = Double(image.height) * scale
+        self.scale = scale
+        self.rect = CGRect(
+            x: (container.width - width) / 2 + pan.width,
+            y: (container.height - height) / 2 + pan.height,
+            width: width,
+            height: height
+        )
+    }
+
+    func imagePoint(from view: CGPoint) -> CGPoint {
+        CGPoint(x: (view.x - rect.minX) / scale, y: (view.y - rect.minY) / scale)
+    }
+
+    func point(fromImage point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x * scale + rect.minX, y: point.y * scale + rect.minY)
+    }
+}
+
+#if os(macOS)
+/// The contents of the editor window: whichever picture was last handed to the
+/// coordinator, or an explanation of how to get one there.
+///
+/// Keyed by the picture's identity so opening a second picture rebuilds the
+/// canvas — without that, the window would keep the first picture's history and
+/// quietly apply the next edit to the wrong photograph.
+struct PhotoStudioHost: View {
+
+    @ObservedObject private var coordinator = PhotoStudioCoordinator.shared
+
+    var body: some View {
+        if let picture = coordinator.pending {
+            PhotoStudioView(image: picture.image, onSave: picture.onSave)
+                .id(picture.id)
+        } else {
+            VStack(spacing: 8) {
+                Image(systemName: "photo.badge.plus")
+                    .font(.system(size: 38, weight: .thin))
+                Text("No picture open")
+                    .font(.title3)
+                Text("Right-click any image in a conversation and choose Edit.")
+                    .font(.callout)
+            }
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+#endif

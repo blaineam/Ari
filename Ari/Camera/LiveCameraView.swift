@@ -10,6 +10,11 @@
 //  knowing which model is selected or how to reach it. It hands over a frame
 //  and a question; everything else is already built.
 //
+//  The layout is a viewfinder, not a form: the frame fills the surface and
+//  everything else floats over it. On macOS that surface is a window of its own
+//  (see `LiveLookScene`), so the camera can sit beside the conversation rather
+//  than on top of it.
+//
 
 import SwiftUI
 import AVFoundation
@@ -21,145 +26,326 @@ import UIKit
 
 struct LiveCameraView: View {
 
-    /// The most recent thing the model said, shown as the caption.
-    let latestAnswer: String?
-    /// True while an answer is in flight, which is also what paces the loop.
-    let isAnswering: Bool
-    /// Hands a frame and a question to whatever is already wired up.
-    var onAsk: (CGImage, String) -> Void
     /// The app's one speech manager, passed in rather than made here: a second
     /// instance would be a second thing holding the microphone.
     @ObservedObject var voice: VoiceManager
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var camera = LiveCameraSession()
+    @ObservedObject private var look = LiveLookCoordinator.shared
 
     @AppStorage("LiveCamera_Continuous") private var continuous = false
     @AppStorage("LiveCamera_Question") private var standingQuestion = "What am I looking at?"
 
-    @State private var spokenQuestion = ""
+    // MARK: Turn taking
+    //
+    // Three rules, and every one of them exists because breaking it produced a
+    // loop:
+    //
+    //  1. A spoken question is submitted when the speaker *stops*, never while
+    //     they are still talking. Partial recognition results arrive a dozen
+    //     times a sentence; submitting on each one submits a dozen fragments.
+    //  2. Nothing is submitted while an answer is in flight. A question that
+    //     arrives mid-answer waits its turn rather than being dropped or piled
+    //     on top.
+    //  3. An answer coming back is not, by itself, permission to ask again.
+    //     Something new has to have been said first — or "keep looking" has to
+    //     be on, which is the explicit opt-in to exactly that behaviour.
+
+    /// A finished utterance waiting for the model to stop talking.
+    @State private var pending: VoiceManager.Utterance?
+    /// The last utterance acted on, so the same turn is never taken twice.
+    @State private var handled: UUID?
+    /// The question currently being answered, shown above the caption so the
+    /// answer has something to be an answer *to*.
+    @State private var askedQuestion: String?
 
     var body: some View {
-        VStack(spacing: 0) {
-            preview
+        ZStack {
+            viewfinder
+            VStack(spacing: 0) {
+                topBar
+                Spacer(minLength: 0)
+                bottomStack
+            }
+        }
+        .background(Color.black)
+        .frame(minWidth: 520, minHeight: 560)
+        #if os(macOS)
+        .ignoresSafeArea(.container, edges: .top)
+        #endif
+        .task {
+            look.isPresented = true
+            await camera.start()
+        }
+        .onDisappear {
+            camera.stop()
+            look.isPresented = false
+            if voice.conversationMode { voice.stopConversationMode() }
+        }
+        // Rule 1: a *finished* utterance, not a transcript that keeps changing.
+        .onChange(of: voice.completedUtterance) { _, utterance in
+            guard let utterance, utterance.id != handled else { return }
+            handled = utterance.id
+            let text = utterance.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            pending = utterance
+            flush()
+        }
+        // Rules 2 and 3: the answer landing releases a held question, and only
+        // re-asks on its own when the user has asked for that.
+        .onChange(of: look.isAnswering) { _, answering in
+            guard !answering else { return }
+            if pending != nil {
+                flush()
+            } else if continuous, !voice.conversationMode {
+                ask(standingQuestion)
+            }
+        }
+    }
+
+    // MARK: Viewfinder
+
+    private var viewfinder: some View {
+        ZStack {
+            CameraPreview(session: camera.session)
+                .opacity(camera.hasFrame ? 1 : 0)
+                .animation(.easeOut(duration: 0.35), value: camera.hasFrame)
+
+            if !camera.hasFrame { placeholder }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var placeholder: some View {
+        VStack(spacing: 10) {
+            switch camera.availability {
+            case .denied:
+                Image(systemName: "video.slash.fill").font(.system(size: 40, weight: .light))
+                Text("Ari doesn't have permission to use the camera.")
+                    .font(.headline)
+                #if os(macOS)
+                Text("Grant it in System Settings › Privacy & Security › Camera.")
+                    .font(.callout)
+                #else
+                Text("Grant it in Settings › Privacy & Security › Camera.")
+                    .font(.callout)
+                #endif
+            case .unavailable(let reason):
+                Image(systemName: "video.slash.fill").font(.system(size: 40, weight: .light))
+                Text(reason).font(.headline)
+            default:
+                ProgressView().controlSize(.large)
+                Text("Starting the camera…").font(.callout)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(.white.opacity(0.65))
+        .padding(32)
+    }
+
+    // MARK: Top bar
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            statusPill
+            Spacer(minLength: 0)
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 30, height: 30)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .glassEffect(.regular, in: .circle)
+            .help("Close")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+    }
+
+    private var statusPill: some View {
+        HStack(spacing: 7) {
+            if look.isAnswering {
+                ProgressView().controlSize(.small).tint(.white)
+                Text("Looking…")
+            } else if voice.conversationMode {
+                Image(systemName: voice.isListening ? "waveform" : "waveform.slash")
+                    .symbolEffect(.variableColor.iterative, isActive: voice.isListening)
+                Text(voice.isListening ? "Listening" : "Your turn in a moment")
+            } else if continuous {
+                Image(systemName: "eye")
+                Text("Keeping watch")
+            } else if camera.hasFrame {
+                Image(systemName: "camera.viewfinder")
+                Text("Ready")
+            } else {
+                EmptyView()
+            }
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .glassEffect(.regular, in: .capsule)
+        .animation(.easeInOut(duration: 0.2), value: look.isAnswering)
+        .animation(.easeInOut(duration: 0.2), value: voice.isListening)
+    }
+
+    // MARK: Bottom
+
+    private var bottomStack: some View {
+        VStack(spacing: 12) {
+            if voice.conversationMode, voice.isListening, !voice.transcribedText.isEmpty {
+                heardSoFar
+            }
             caption
             controls
         }
-        .frame(minWidth: 480, minHeight: 520)
-        .task { await camera.start() }
-        .onDisappear {
-            camera.stop()
-            if voice.conversationMode { voice.stopConversationMode() }
-        }
-        // The loop is paced by the answers, not by a timer: the next question
-        // is asked when the last one has been answered, so a slow model looks
-        // rarely and a fast one looks often without either falling behind.
-        .onChange(of: isAnswering) { _, answering in
-            guard !answering, continuous else { return }
-            ask(standingQuestion)
-        }
-        .onChange(of: voice.transcribedText) { _, text in
-            let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard voice.conversationMode, !spoken.isEmpty, spoken != spokenQuestion else { return }
-            spokenQuestion = spoken
-            ask(spoken)
-        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
     }
 
-    // MARK: Pieces
-
-    private var preview: some View {
-        ZStack {
-            CameraPreview(session: camera.session)
-                .aspectRatio(4 / 3, contentMode: .fit)
-                .background(Color.black)
-
-            if !camera.hasFrame {
-                VStack(spacing: 8) {
-                    if case .denied = camera.availability {
-                        Image(systemName: "video.slash").font(.largeTitle)
-                        Text("Ari doesn't have permission to use the camera.")
-                        Text("Grant it in System Settings › Privacy & Security › Camera.")
-                            .font(.caption)
-                    } else if case .unavailable(let reason) = camera.availability {
-                        Image(systemName: "video.slash").font(.largeTitle)
-                        Text(reason)
-                    } else {
-                        ProgressView()
-                        Text("Starting the camera…").font(.caption)
-                    }
-                }
-                .foregroundColor(.secondary)
-                .padding()
-            }
+    /// What the microphone has picked up so far. Shown while it is still being
+    /// spoken so the user can see they are being heard — and deliberately not
+    /// treated as a question until they stop.
+    private var heardSoFar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "waveform")
+                .symbolEffect(.variableColor.iterative)
+            Text(voice.transcribedText)
+                .lineLimit(2)
         }
+        .font(.callout)
+        .foregroundStyle(.white.opacity(0.8))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glassEffect(.regular, in: .rect(cornerRadius: 14))
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
     private var caption: some View {
-        ScrollView {
-            HStack(alignment: .top, spacing: 8) {
-                if isAnswering {
-                    ProgressView().controlSize(.small)
-                }
-                Text(latestAnswer ?? "Ask about whatever is in front of the camera.")
-                    .font(.callout)
-                    .foregroundColor(latestAnswer == nil ? .secondary : .primary)
+        VStack(alignment: .leading, spacing: 6) {
+            if let askedQuestion {
+                Text(askedQuestion)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .lineLimit(1)
+            }
+            ScrollView {
+                Text(look.latestAnswer ?? "Ask about whatever is in front of the camera.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(look.latestAnswer == nil ? .white.opacity(0.5) : .white)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(12)
+            .frame(maxHeight: 132)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .frame(height: 120)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .animation(.easeInOut(duration: 0.25), value: look.latestAnswer)
     }
 
     private var controls: some View {
-        VStack(spacing: 10) {
-            HStack {
-                TextField("What should Ari look for?", text: $standingQuestion)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { ask(standingQuestion) }
-                Button("Ask") { ask(standingQuestion) }
-                    .disabled(!camera.hasFrame || isAnswering)
-            }
+        HStack(spacing: 10) {
+            TextField("Ask about what you see", text: $standingQuestion)
+                .textFieldStyle(.plain)
+                .font(.system(size: 15))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .glassEffect(.regular, in: .capsule)
+                .onSubmit { ask(standingQuestion) }
 
-            HStack {
-                Toggle("Keep looking", isOn: $continuous)
-                    .help("Asks again each time an answer comes back, rather than on a timer.")
-                    .onChange(of: continuous) { _, on in
-                        if on, !isAnswering { ask(standingQuestion) }
-                    }
-
-                Spacer()
-
-                Toggle("Talk to it", isOn: Binding(
-                    get: { voice.conversationMode },
-                    set: { on in
-                        if on { voice.startConversationMode() } else { voice.stopConversationMode() }
-                    }
-                ))
-                .help("Speak a question instead of typing it.")
-
-                Button("Done") { dismiss() }
-            }
-
-            if voice.conversationMode, voice.isListening {
-                HStack(spacing: 6) {
-                    Image(systemName: "waveform")
-                    Text(voice.transcribedText.isEmpty ? "Listening…" : voice.transcribedText)
-                        .lineLimit(1)
+            pill("eye", label: "Keep looking", on: continuous) {
+                continuous.toggle()
+                if continuous {
+                    // "Keep looking" and a spoken conversation are two different
+                    // ways of deciding when to ask; running both means each one
+                    // interrupting the other's turn.
+                    if voice.conversationMode { voice.stopConversationMode() }
+                    if !look.isAnswering { ask(standingQuestion) }
                 }
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .help("Asks again each time an answer comes back, rather than on a timer.")
+
+            pill("mic.fill", label: "Talk to it", on: voice.conversationMode) {
+                if voice.conversationMode {
+                    voice.stopConversationMode()
+                } else {
+                    continuous = false
+                    voice.requestPermissionsIfNeeded()
+                    voice.startConversationMode()
+                }
+            }
+            .help("Speak a question instead of typing it. Ari answers, then listens again.")
+
+            Button {
+                ask(standingQuestion)
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 15, weight: .semibold))
+                    .frame(width: 38, height: 38)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(canAsk ? .white : .white.opacity(0.35))
+            .glassEffect(.regular, in: .circle)
+            .disabled(!canAsk)
+            .help("Ask now")
         }
-        .padding(12)
+    }
+
+    private func pill(
+        _ symbol: String,
+        label: String,
+        on: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                Text(label).font(.system(size: 13, weight: .medium))
+            }
+            .padding(.horizontal, 13)
+            .frame(height: 38)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(on ? Color.black : Color.white)
+        .background {
+            if on { Capsule().fill(.white) }
+        }
+        .glassEffect(on ? .clear : .regular, in: .capsule)
+        .animation(.easeInOut(duration: 0.15), value: on)
+    }
+
+    // MARK: Asking
+
+    private var canAsk: Bool {
+        camera.hasFrame
+            && !look.isAnswering
+            && !standingQuestion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Releases a held question once the model has stopped answering.
+    private func flush() {
+        guard !look.isAnswering, let utterance = pending else { return }
+        pending = nil
+        ask(utterance.text)
     }
 
     private func ask(_ question: String) {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !isAnswering, let frame = camera.currentFrame() else { return }
-        onAsk(frame, trimmed)
+        guard !trimmed.isEmpty, !look.isAnswering, let frame = camera.currentFrame() else { return }
+        askedQuestion = trimmed
+        look.ask(frame: frame, question: trimmed)
     }
 }
 
@@ -178,7 +364,7 @@ extension CameraPreview: NSViewRepresentable {
         let view = NSView()
         view.wantsLayer = true
         let layer = AVCaptureVideoPreviewLayer(session: session)
-        layer.videoGravity = .resizeAspect
+        layer.videoGravity = .resizeAspectFill
         view.layer = layer
         return view
     }
@@ -197,7 +383,7 @@ extension CameraPreview: UIViewRepresentable {
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
         view.previewLayer.session = session
-        view.previewLayer.videoGravity = .resizeAspect
+        view.previewLayer.videoGravity = .resizeAspectFill
         return view
     }
 

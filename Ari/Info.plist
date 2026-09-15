@@ -10,23 +10,10 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<!-- Silent CloudKit pushes carry remote-dispatch signals (queue changes,
-	     assistant stream deltas, code-session progress). Without this key iOS
-	     never delivers `didReceiveRemoteNotification` unless the app happens to
-	     be foregrounded, which left every cross-device update stuck behind the
-	     iCloud Drive file poll — and those Timers are suspended in the
-	     background too. Ignored on macOS.
-
-	     NOTE: set here rather than via INFOPLIST_KEY_UIBackgroundModes — that
-	     build setting does not propagate into the merged plist when an explicit
-	     INFOPLIST_FILE is used (same trap documented in AriWatch/Info.plist). -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
 	</array>
-	<!-- Direct LAN peer transport (LANPeerTransport). Bonjour service must be
-	     declared or NWBrowser/NWListener are blocked by the local-network
-	     privacy gate on iOS 14+ / macOS 15+. -->
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_ari-dispatch._tcp</string>
@@ -60,5 +47,18 @@
 			<string>Any</string>
 		</dict>
 	</dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.blaineam.Ari</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ari</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

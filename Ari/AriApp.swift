@@ -471,6 +471,19 @@ struct AriApp: App {
                 // the running build, and on the launch path that trap is a
                 // crash-on-open with no UI ever shown (build 602).
                 .task { await AriApp.startRemoteSignalServices() }
+                // ari://look — the camera, from wherever a link can be put:
+                // a Lock Screen control, the Action Button, Back Tap, a
+                // shortcut. Deliberately a URL rather than another intent so
+                // nothing outside the app needs to share code with it.
+                .onOpenURL { url in
+                    guard url.scheme == "ari" else { return }
+                    switch url.host() ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")) {
+                    case "look", "camera":
+                        LiveLookLaunch.request()
+                    default:
+                        break
+                    }
+                }
                 // Spotlight result tapped → deep-link into that conversation.
                 // Only regular conversations are ever indexed (see
                 // ConversationSpotlightIndexer.shouldIndex), so this can never
@@ -494,5 +507,34 @@ struct AriApp: App {
                     ChatModel.shared.openConversation(withID: conversationID)
                 }
         }
+
+        #if os(macOS)
+        // Two things that are not dialogs and should never have been sheets:
+        // a viewfinder you want beside the conversation it is feeding, and an
+        // editing room you want as big as the screen will allow.
+        Window("Look at Something", id: LiveLookCoordinator.windowID) {
+            PrivacyBlurWrapper {
+                LiveCameraView(voice: VoiceManager.shared)
+            }
+        }
+        .defaultSize(width: 760, height: 820)
+        .windowResizability(.contentMinSize)
+
+        Window("Films", id: FilmStudioWindow.windowID) {
+            PrivacyBlurWrapper {
+                FilmStudioView()
+            }
+        }
+        .defaultSize(width: 1180, height: 760)
+        .windowResizability(.contentMinSize)
+
+        Window("Edit Picture", id: PhotoStudioWindow.windowID) {
+            PrivacyBlurWrapper {
+                PhotoStudioHost()
+            }
+        }
+        .defaultSize(width: 1100, height: 740)
+        .windowResizability(.contentMinSize)
+        #endif
     }
 }

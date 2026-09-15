@@ -125,11 +125,26 @@ enum MediaEnhancementLimits {
     /// only 4× is available in the first revision, and asking for 2× is
     /// refused outright.
     static var upscaleScaleFactors: [Int] {
+        #if targetEnvironment(simulator)
+        return []
+        #else
         guard VTSuperResolutionScalerConfiguration.isSupported else { return [] }
         return VTSuperResolutionScalerConfiguration.supportedScaleFactors
+        #endif
     }
 
     static var preferredScaleFactor: Int { upscaleScaleFactors.first ?? 4 }
+
+    /// Why none of this works in the simulator.
+    ///
+    /// `VTFrameProcessor` is device-only, and not in the usual sense of running
+    /// slowly or falling back: the symbols are absent from the simulator SDK
+    /// entirely, so every use of them has to be compiled out rather than merely
+    /// guarded at run time. Saying so plainly beats a silent nil — someone
+    /// testing upscaling on a simulator should learn that in a sentence rather
+    /// than from an empty result.
+    static let simulatorExplanation =
+        "Apple's upscaler and frame interpolator only exist on a real device, not in the Simulator."
 }
 
 // MARK: - Service
@@ -163,6 +178,9 @@ final class MediaEnhancementService: ObservableObject {
         height: Int,
         isVideo: Bool
     ) -> MediaEnhancementAvailability {
+        #if targetEnvironment(simulator)
+        return .unavailable(MediaEnhancementLimits.simulatorExplanation)
+        #else
         guard VTSuperResolutionScalerConfiguration.isSupported else {
             return .unavailable("This Mac's upscaler isn't available.")
         }
@@ -188,9 +206,13 @@ final class MediaEnhancementService: ObservableObject {
         @unknown default:
             return .ready
         }
+        #endif
     }
 
     nonisolated static func interpolateAvailability(width: Int, height: Int) -> MediaEnhancementAvailability {
+        #if targetEnvironment(simulator)
+        return .unavailable(MediaEnhancementLimits.simulatorExplanation)
+        #else
         guard VTFrameRateConversionConfiguration.isSupported else {
             return .unavailable("Frame interpolation isn't available on this Mac.")
         }
@@ -201,8 +223,10 @@ final class MediaEnhancementService: ObservableObject {
             )
         }
         return .ready
+        #endif
     }
 
+    #if !targetEnvironment(simulator)
     private nonisolated static func makeUpscaleConfiguration(
         width: Int,
         height: Int,
@@ -218,6 +242,7 @@ final class MediaEnhancementService: ObservableObject {
             revision: VTSuperResolutionScalerConfiguration.defaultRevision
         )
     }
+    #endif
 
     // MARK: Apple's model
 
@@ -227,6 +252,9 @@ final class MediaEnhancementService: ObservableObject {
     /// caller that wants certainty should check availability again afterwards
     /// rather than trusting the absence of an error.
     func downloadUpscalingModel(width: Int = 1280, height: Int = 704, isVideo: Bool = true) async throws {
+        #if targetEnvironment(simulator)
+        throw MediaEnhancementError.unsupported(MediaEnhancementLimits.simulatorExplanation)
+        #else
         guard let configuration = Self.makeUpscaleConfiguration(
             width: width, height: height, isVideo: isVideo
         ) else {
@@ -265,6 +293,7 @@ final class MediaEnhancementService: ObservableObject {
         if configuration.configurationModelStatus != .ready {
             Self.modelKnownUnavailable = true
         }
+        #endif
     }
 
     // MARK: Stills
@@ -300,6 +329,15 @@ final class MediaEnhancementService: ObservableObject {
         progress = 0
         defer { stage = nil; progress = nil }
 
+        // Damage repair is two steps, not one — find the damage, then fill it
+        // — and it needs the whole picture to find it. See PhotoRestorer.
+        if descriptor.role == .repairDamage {
+            let restorer = try await PhotoRestorer.make(descriptor)
+            let (repaired, _) = try await restorer.restore(image)
+            progress = 1
+            return repaired
+        }
+
         // Colour is its own shape of model — one channel in, two out, and it
         // must see the whole picture rather than a tile. See Colorizer.
         if descriptor.role == .colorize {
@@ -318,6 +356,9 @@ final class MediaEnhancementService: ObservableObject {
 
     /// Upscales one image through Apple's processor specifically.
     func upscale(image: CGImage) async throws -> CGImage {
+        #if targetEnvironment(simulator)
+        throw MediaEnhancementError.unsupported(MediaEnhancementLimits.simulatorExplanation)
+        #else
         let width = image.width, height = image.height
         switch Self.upscaleAvailability(width: width, height: height, isVideo: false) {
         case .unavailable(let reason):
@@ -376,6 +417,7 @@ final class MediaEnhancementService: ObservableObject {
             throw MediaEnhancementError.processingFailed("couldn't read the result back")
         }
         return output
+        #endif
     }
 
     // MARK: Video
@@ -394,6 +436,9 @@ final class MediaEnhancementService: ObservableObject {
         to destination: URL,
         multiplier: Int
     ) async throws -> URL {
+        #if targetEnvironment(simulator)
+        throw MediaEnhancementError.unsupported(MediaEnhancementLimits.simulatorExplanation)
+        #else
         guard multiplier > 1 else { return source }
 
         let asset = AVURLAsset(url: source)
@@ -513,11 +558,13 @@ final class MediaEnhancementService: ObservableObject {
         }
         progress = 1
         return destination
+        #endif
     }
 
     /// Decodes the whole clip up front. These are short generated clips — tens
     /// of frames — and holding them beats interleaving a reader with a
     /// processor that wants both neighbours of every pair.
+    #if !targetEnvironment(simulator)
     private static func readFrames(
         track: AVAssetTrack,
         asset: AVAsset,
@@ -540,6 +587,7 @@ final class MediaEnhancementService: ObservableObject {
         }
         return frames
     }
+    #endif
 
     private static func makeWriter(
         destination: URL,

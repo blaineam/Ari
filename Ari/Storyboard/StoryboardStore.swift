@@ -24,8 +24,92 @@ final class StoryboardStore: ObservableObject {
     @Published private(set) var generating: UUID?
     @Published private(set) var progress: DrawThingsProgress?
     @Published private(set) var lastError: String?
+    /// The run in flight, which is what a progress bar for the whole film is
+    /// drawn from. Nil when nothing is rendering.
+    @Published private(set) var run: RenderRun?
 
     private var cancelled = false
+
+    // MARK: - What a render run knows about itself
+
+    /// Enough bookkeeping to answer "how long until the film is done".
+    ///
+    /// The server reports progress for one shot at a time, which answers a
+    /// smaller question than the one people actually ask. Estimating the rest
+    /// needs two more things: how many shots are still queued, and how long a
+    /// shot of this storyboard's shape has been taking — so both are kept here,
+    /// measured rather than assumed, and the estimate improves as the run goes.
+    struct RenderRun: Equatable {
+        var storyboardID: UUID
+        /// The shots this run will render, in the order it will render them.
+        var queue: [UUID]
+        /// Shots this run has finished, successfully or not.
+        var finished: Set<UUID> = []
+        var current: UUID?
+        var currentStartedAt: Date?
+        /// Wall-clock time each finished shot took, which is the only honest
+        /// basis for predicting the next one.
+        var observed: [TimeInterval] = []
+
+        var total: Int { queue.count }
+        var completed: Int { finished.count }
+
+        /// Time a shot of this storyboard tends to take, or nil before any
+        /// have finished.
+        var typicalShotDuration: TimeInterval? {
+            guard !observed.isEmpty else { return nil }
+            return observed.reduce(0, +) / Double(observed.count)
+        }
+    }
+
+    // MARK: Estimates
+
+    /// Seconds left on the shot being rendered, when the server has said enough
+    /// to know. Nil rather than a guess: a made-up number that keeps moving is
+    /// worse than no number.
+    var currentShotRemaining: TimeInterval? {
+        guard let eta = progress?.estimatedTimeRemaining, eta > 0.5 else { return nil }
+        return eta
+    }
+
+    /// Seconds left on the whole run.
+    ///
+    /// The shot in flight contributes its own estimate; the ones still queued
+    /// contribute the average of what finished shots actually took, falling back
+    /// to however long the current shot is turning out to be when nothing has
+    /// finished yet.
+    var runRemaining: TimeInterval? {
+        guard let run else { return nil }
+        let remainingShots = max(0, run.total - run.completed)
+        guard remainingShots > 0 else { return nil }
+
+        let current = currentShotRemaining
+        let elapsedOnCurrent = run.currentStartedAt.map { Date().timeIntervalSince($0) }
+
+        // What a whole shot costs: measured if any have finished, otherwise
+        // inferred from the one in flight (elapsed plus what's left).
+        let perShot: TimeInterval?
+        if let typical = run.typicalShotDuration {
+            perShot = typical
+        } else if let current, let elapsedOnCurrent {
+            perShot = elapsedOnCurrent + current
+        } else {
+            perShot = nil
+        }
+
+        let queuedAfterCurrent = max(0, remainingShots - (run.current == nil ? 0 : 1))
+        guard let perShot else { return current }
+        return (current ?? perShot) + Double(queuedAfterCurrent) * perShot
+    }
+
+    /// How far through the run we are, counting the shot in flight by its own
+    /// progress rather than as all-or-nothing — otherwise a three-shot film
+    /// sits at 0% for a third of its life.
+    var runFraction: Double {
+        guard let run, run.total > 0 else { return 0 }
+        let partial = run.current == nil ? 0 : (progress?.fractionCompleted ?? 0)
+        return min(1, (Double(run.completed) + partial) / Double(run.total))
+    }
 
     private init() { load() }
 
@@ -108,6 +192,19 @@ final class StoryboardStore: ObservableObject {
             return !segment.isReady
         }
 
+        run = RenderRun(storyboardID: working.id, queue: targets.map(\.id))
+
+        // Shots not yet reached are marked queued up front, so the timeline
+        // shows the whole plan rather than revealing it one shot at a time.
+        for target in targets where target.id != targets.first?.id {
+            if var segment = working.segments.first(where: { $0.id == target.id }) {
+                segment.state = .queued
+                segment.failureReason = nil
+                working.replace(segment)
+            }
+        }
+        update(working)
+
         for target in targets {
             if cancelled { break }
             guard var segment = working.segments.first(where: { $0.id == target.id }) else { continue }
@@ -117,6 +214,9 @@ final class StoryboardStore: ObservableObject {
             working.replace(segment)
             update(working)
             generating = segment.id
+            run?.current = segment.id
+            let startedAt = Date()
+            run?.currentStartedAt = startedAt
 
             do {
                 let clip = try await render(segment, in: working)
@@ -135,10 +235,27 @@ final class StoryboardStore: ObservableObject {
 
             working.replace(segment)
             update(working)
+            run?.finished.insert(segment.id)
+            if segment.state == .ready {
+                run?.observed.append(Date().timeIntervalSince(startedAt))
+            }
+            run?.current = nil
+            run?.currentStartedAt = nil
         }
+
+        // Anything the run never reached goes back to draft rather than sitting
+        // marked "queued" forever after a cancel.
+        for id in run?.queue ?? [] where !(run?.finished.contains(id) ?? true) {
+            if var segment = working.segments.first(where: { $0.id == id }), segment.state == .queued {
+                segment.state = .draft
+                working.replace(segment)
+            }
+        }
+        update(working)
 
         generating = nil
         progress = nil
+        run = nil
     }
 
     /// One shot, through the ordinary generation path so it picks up the

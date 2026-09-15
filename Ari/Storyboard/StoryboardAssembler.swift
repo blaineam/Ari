@@ -41,6 +41,35 @@ enum StoryboardAssembler {
         clips: [UUID: URL],
         to destination: URL
     ) async throws -> URL {
+        let cut = try await compose(storyboard, clips: clips)
+
+        try? FileManager.default.removeItem(at: destination)
+        guard let export = AVAssetExportSession(
+            asset: cut.composition, presetName: AVAssetExportPresetHighestQuality
+        ) else {
+            throw StoryboardError.exportFailed("couldn't create an export session")
+        }
+        try await export.export(to: destination, as: .mp4)
+        return destination
+    }
+
+    /// The current cut, as something a player can play right now.
+    ///
+    /// Split out from `assemble` because watching the film and exporting it are
+    /// different acts: a composition costs nothing to build and can be handed
+    /// straight to `AVPlayer`, so the studio's player shows the film as it
+    /// stands after every regenerated shot without anyone waiting on an export.
+    /// The time ranges come back with it because the timeline needs to know
+    /// which shot the playhead is inside, and recomputing that from durations
+    /// would be the same arithmetic done twice.
+    struct Cut {
+        var composition: AVComposition
+        /// Each included shot and where it sits in the cut, in order.
+        var ranges: [(id: UUID, range: CMTimeRange)]
+        var duration: CMTime
+    }
+
+    static func compose(_ storyboard: Storyboard, clips: [UUID: URL]) async throws -> Cut {
         let ordered = storyboard.segments.compactMap { segment -> (StoryboardSegment, URL)? in
             guard segment.isReady, let url = clips[segment.id] else { return nil }
             return (segment, url)
@@ -55,6 +84,7 @@ enum StoryboardAssembler {
         }
 
         var cursor = CMTime.zero
+        var ranges: [(id: UUID, range: CMTimeRange)] = []
         for (segment, url) in ordered {
             let asset = AVURLAsset(url: url)
             guard let source = try await asset.loadTracks(withMediaType: .video).first else {
@@ -69,17 +99,30 @@ enum StoryboardAssembler {
             if cursor == .zero {
                 track.preferredTransform = try await source.load(.preferredTransform)
             }
+            ranges.append((segment.id, CMTimeRange(start: cursor, duration: duration)))
             cursor = CMTimeAdd(cursor, duration)
         }
 
-        try? FileManager.default.removeItem(at: destination)
-        guard let export = AVAssetExportSession(
-            asset: composition, presetName: AVAssetExportPresetHighestQuality
-        ) else {
-            throw StoryboardError.exportFailed("couldn't create an export session")
-        }
-        try await export.export(to: destination, as: .mp4)
-        return destination
+        return Cut(composition: composition, ranges: ranges, duration: cursor)
+    }
+
+    /// A poster frame from the middle of a clip, for the timeline.
+    ///
+    /// The middle rather than the first frame: generated clips very often open
+    /// on the handed-over frame from the shot before, so a strip of first
+    /// frames is a strip of the previous shots.
+    static func posterFrame(of url: URL, maximumWidth: CGFloat = 320) async -> CGImage? {
+        let asset = AVURLAsset(url: url)
+        guard let duration = try? await asset.load(.duration), duration.seconds > 0 else { return nil }
+
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maximumWidth, height: maximumWidth)
+        generator.requestedTimeToleranceBefore = CMTime(seconds: 0.4, preferredTimescale: 600)
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.4, preferredTimescale: 600)
+
+        let middle = CMTimeMultiplyByFloat64(duration, multiplier: 0.5)
+        return try? await generator.image(at: middle).image
     }
 
     /// The last frame of a clip, for handing to the next shot as its opening

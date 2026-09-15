@@ -1178,6 +1178,46 @@ struct OpenConversation: AppIntent {
     }
 }
 
+// MARK: - Look at Something
+
+/// Opens the camera viewfinder.
+///
+/// A request rather than a direct presentation, because the intent can run
+/// before there is any interface to present into — from the Lock Screen, from
+/// the Action Button, from Siri while the app is cold. The flag survives that
+/// gap; the chat picks it up as soon as it exists.
+@MainActor
+enum LiveLookLaunch {
+
+    static let notification = Notification.Name("ari.live-look.requested")
+    private static var pending = false
+
+    static func request() {
+        pending = true
+        NotificationCenter.default.post(name: notification, object: nil)
+    }
+
+    /// True once, for whoever is ready to act on it.
+    static func takePending() -> Bool {
+        defer { pending = false }
+        return pending
+    }
+}
+
+struct LookAtSomething: AppIntent {
+    static let title: LocalizedStringResource = "Look at Something"
+    static let description = IntentDescription(
+        "Opens Ari's camera so you can ask about whatever is in front of it."
+    )
+    static let openAppWhenRun: Bool = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        LiveLookLaunch.request()
+        return .result()
+    }
+}
+
 // MARK: - Ask Ari Intent
 
 struct AskAri: AppIntent {
@@ -2516,6 +2556,16 @@ final class AppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Start Conversation",
             systemImageName: "plus.bubble"
+        )
+        AppShortcut(
+            intent: LookAtSomething(),
+            phrases: [
+                "Look at something with \(.applicationName)",
+                "Open \(.applicationName)'s camera",
+                "\(.applicationName) look at this"
+            ],
+            shortTitle: "Look at Something",
+            systemImageName: "camera.viewfinder"
         )
         AppShortcut(
             intent: OpenConversation(),

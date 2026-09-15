@@ -12,11 +12,34 @@ import AVFoundation
 
 @MainActor
 class VoiceManager: NSObject, ObservableObject {
+
+    /// The one microphone.
+    ///
+    /// A second instance is a second thing installing a tap on the input node
+    /// and a second speech recognition task competing for the same words. That
+    /// stayed theoretical while everything lived inside one view; the camera
+    /// window on macOS is a separate scene, and it needs to reach the same
+    /// object the chat is using rather than make its own.
+    static let shared = VoiceManager()
+
     @Published var isListening = false
     @Published var isRecording = false
     @Published var transcribedText = ""
     @Published var conversationMode = false
     @Published var hasMicrophonePermission = false
+
+    /// One finished utterance, published exactly once.
+    ///
+    /// `transcribedText` changes on every partial recognition result — a dozen
+    /// times while a single sentence is being spoken — so anything that submits
+    /// on a change to it submits a dozen half-sentences. Observers that want a
+    /// *turn* want this instead: a fresh identity only when the speaker has
+    /// actually stopped talking.
+    struct Utterance: Identifiable, Equatable {
+        let id = UUID()
+        let text: String
+    }
+    @Published private(set) var completedUtterance: Utterance?
     private var hasCompletedFirstInteraction = false
 
     private var audioEngine = AVAudioEngine()
@@ -364,7 +387,9 @@ class VoiceManager: NSObject, ObservableObject {
         conversationTimeoutTimer?.invalidate() // Stop timeout while AI is responding
         conversationTimeoutTimer = nil // Make sure it's really gone
         stopListening()
-        onTranscriptionComplete?(transcribedText)
+        let finished = transcribedText
+        completedUtterance = Utterance(text: finished)
+        onTranscriptionComplete?(finished)
         transcribedText = ""
     }
     
@@ -393,6 +418,7 @@ class VoiceManager: NSObject, ObservableObject {
     private func completeRecording() {
         stopListening()
         if !transcribedText.isEmpty {
+            completedUtterance = Utterance(text: transcribedText)
             onTranscriptionComplete?(transcribedText)
         }
     }

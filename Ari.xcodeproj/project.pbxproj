@@ -49,7 +49,12 @@
 		0DAA111A00000000000000A5 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
 		0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
 		0DAA60020000000000000200 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
+		0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
 		0DAA70050000000000000500 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
+		0DAA701A0000000000001A00 /* PhotoStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70190000000000001900 /* PhotoStudioView.swift */; };
+		0DAA70170000000000001700 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
+		0DAA70140000000000001400 /* FilmStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70130000000000001300 /* FilmStudio.swift */; };
+		0DAA70110000000000001100 /* LiveLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70100000000000001000 /* LiveLookCoordinator.swift */; };
 		0DAA70020000000000000200 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
 		0DAA60050000000000000500 /* VideoPipelineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60040000000000000400 /* VideoPipelineSheet.swift */; };
 		0DAA112A00000000000000C2 /* StoryboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112900000000000000C1 /* StoryboardView.swift */; };
@@ -233,7 +238,12 @@
 		0DAA111B00000000000000A6 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
 		0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
 		0DAA60030000000000000300 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
+		0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
 		0DAA70060000000000000600 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
+		0DAA701B0000000000001B00 /* PhotoStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70190000000000001900 /* PhotoStudioView.swift */; };
+		0DAA70180000000000001800 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
+		0DAA70150000000000001500 /* FilmStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70130000000000001300 /* FilmStudio.swift */; };
+		0DAA70120000000000001200 /* LiveLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70100000000000001000 /* LiveLookCoordinator.swift */; };
 		0DAA70030000000000000300 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
 		0DAA60060000000000000600 /* VideoPipelineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60040000000000000400 /* VideoPipelineSheet.swift */; };
 		0DAA112B00000000000000C3 /* StoryboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA112900000000000000C1 /* StoryboardView.swift */; };
@@ -350,6 +360,8 @@
 		WA00009900000011WPROD002 /* AriWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = WA00009900000001WPROD001 /* AriWatch.app */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		WG00000100000011WWIDG002 /* AriWatchWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = WG00000100000001WWIDG001 /* AriWatchWidget.swift */; };
 		WG00009900000011WXPRD002 /* AriWatchWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = WG00009900000001WXPRD001 /* AriWatchWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		CT00000000000000000011 /* AriControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = CT00000000000000000001 /* AriControls.swift */; };
+		CT00000000000000000012 /* AriControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CT00000000000000000003 /* AriControls.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		WR00000100000011WRELAY02 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
 		WR00000100000012WRELAY03 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
 		WR00000100000013WRELAY04 /* WatchRelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = WR00000100000001WRELAY01 /* WatchRelayProtocol.swift */; };
@@ -360,6 +372,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		CTPROXY00000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CTTARGET000000000000001;
+			remoteInfo = AriControls;
+		};
 		0DDC13C92F0274000066727E /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
@@ -422,6 +441,17 @@
 			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CTEMBED00000000000000001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				CT00000000000000000012 /* AriControls.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		WGEMBED00000000000000001 /* Embed Foundation Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
@@ -472,7 +502,15 @@
 		0DAA111900000000000000A1 /* Colorizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Colorizer.swift; path = Media/Colorizer.swift; sourceTree = "<group>"; };
 		0DAA5F010000000000000100 /* LocalDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalDiffusion.swift; path = Media/LocalDiffusion.swift; sourceTree = "<group>"; };
 		0DAA60010000000000000100 /* VideoPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipeline.swift; path = Media/VideoPipeline.swift; sourceTree = "<group>"; };
+		0DAA80010000000000000100 /* PhotoRestorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoRestorer.swift; path = Media/PhotoRestorer.swift; sourceTree = "<group>"; };
 		0DAA70040000000000000400 /* LiveCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraView.swift; path = Camera/LiveCameraView.swift; sourceTree = "<group>"; };
+		CT00000000000000000001 /* AriControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriControls.swift; sourceTree = "<group>"; };
+		CT00000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		CT00000000000000000003 /* AriControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AriControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		0DAA70190000000000001900 /* PhotoStudioView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoStudioView.swift; path = Media/PhotoStudioView.swift; sourceTree = "<group>"; };
+		0DAA70160000000000001600 /* PhotoCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoCanvas.swift; path = Media/PhotoCanvas.swift; sourceTree = "<group>"; };
+		0DAA70130000000000001300 /* FilmStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmStudio.swift; path = Storyboard/FilmStudio.swift; sourceTree = "<group>"; };
+		0DAA70100000000000001000 /* LiveLookCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLookCoordinator.swift; path = Camera/LiveLookCoordinator.swift; sourceTree = "<group>"; };
 		0DAA70010000000000000100 /* LiveCameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraSession.swift; path = Camera/LiveCameraSession.swift; sourceTree = "<group>"; };
 		0DAA60040000000000000400 /* VideoPipelineSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipelineSheet.swift; path = Media/VideoPipelineSheet.swift; sourceTree = "<group>"; };
 		0DAA112900000000000000C1 /* StoryboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StoryboardView.swift; path = Storyboard/StoryboardView.swift; sourceTree = "<group>"; };
@@ -703,6 +741,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CTFRAMEWK00000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		WGFRAMEWK000000000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -719,6 +764,7 @@
 				0D0ED0AE2BB2894F009D69C2 /* Ari */,
 				WAGROUP00000000000000001 /* AriWatch */,
 				WGGROUP00000000000000001 /* AriWatchWidget */,
+				CTGROUP00000000000001 /* AriControls */,
 				0DDC13C62F0274000066727E /* AriTests */,
 				0DDC13F22F0274130066727E /* AriUITests */,
 				0D0ED0AD2BB2894F009D69C2 /* Products */,
@@ -736,6 +782,7 @@
 				0DFFAA5F2FD006BE00286A0D /* AriScreenshots.app */,
 				WA00009900000001WPROD001 /* AriWatch.app */,
 				WG00009900000001WXPRD001 /* AriWatchWidgetExtension.appex */,
+				CT00000000000000000003 /* AriControls.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -794,7 +841,12 @@
 				0DAA111900000000000000A1 /* Colorizer.swift */,
 				0DAA5F010000000000000100 /* LocalDiffusion.swift */,
 				0DAA60010000000000000100 /* VideoPipeline.swift */,
+				0DAA80010000000000000100 /* PhotoRestorer.swift */,
 				0DAA70040000000000000400 /* LiveCameraView.swift */,
+				0DAA70190000000000001900 /* PhotoStudioView.swift */,
+				0DAA70160000000000001600 /* PhotoCanvas.swift */,
+				0DAA70130000000000001300 /* FilmStudio.swift */,
+				0DAA70100000000000001000 /* LiveLookCoordinator.swift */,
 				0DAA70010000000000000100 /* LiveCameraSession.swift */,
 				0DAA60040000000000000400 /* VideoPipelineSheet.swift */,
 				0DAA112900000000000000C1 /* StoryboardView.swift */,
@@ -1011,6 +1063,15 @@
 			path = AriWatch;
 			sourceTree = "<group>";
 		};
+		CTGROUP00000000000001 /* AriControls */ = {
+			isa = PBXGroup;
+			children = (
+				CT00000000000000000001 /* AriControls.swift */,
+				CT00000000000000000002 /* Info.plist */,
+			);
+			path = AriControls;
+			sourceTree = "<group>";
+		};
 		WGGROUP00000000000000001 /* AriWatchWidget */ = {
 			isa = PBXGroup;
 			children = (
@@ -1043,11 +1104,13 @@
 				0D0ED0AA2BB2894F009D69C2 /* Resources */,
 				0D15940D2F3D0C8700B38D52 /* Embed Frameworks */,
 				WAEMBED00000000000000001 /* Embed Watch Content */,
+				CTEMBED00000000000000001 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				WADEP0000000000000000001 /* PBXTargetDependency */,
+				CTDEP000000000000000001 /* PBXTargetDependency */,
 			);
 			name = Ari;
 			packageProductDependencies = (
@@ -1181,6 +1244,22 @@
 			productReference = WA00009900000001WPROD001 /* AriWatch.app */;
 			productType = "com.apple.product-type.application";
 		};
+		CTTARGET000000000000001 /* AriControls */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CTCONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriControls" */;
+			buildPhases = (
+				CTSOURCES00000000000001 /* Sources */,
+				CTFRAMEWK00000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AriControls;
+			productName = AriControls;
+			productReference = CT00000000000000000003 /* AriControls.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		WGTARGET0000000000000001 /* AriWatchWidgetExtension */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = WGCONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriWatchWidgetExtension" */;
@@ -1265,6 +1344,7 @@
 				0DFFA9C32FD006BE00286A0D /* AriScreenshots */,
 				WATARGET0000000000000001 /* AriWatch */,
 				WGTARGET0000000000000001 /* AriWatchWidgetExtension */,
+				CTTARGET000000000000001 /* AriControls */,
 			);
 		};
 /* End PBXProject section */
@@ -1466,7 +1546,12 @@
 				0DAA111A00000000000000A5 /* Colorizer.swift in Sources */,
 				0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */,
 				0DAA60020000000000000200 /* VideoPipeline.swift in Sources */,
+				0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */,
 				0DAA70050000000000000500 /* LiveCameraView.swift in Sources */,
+				0DAA701A0000000000001A00 /* PhotoStudioView.swift in Sources */,
+				0DAA70170000000000001700 /* PhotoCanvas.swift in Sources */,
+				0DAA70140000000000001400 /* FilmStudio.swift in Sources */,
+				0DAA70110000000000001100 /* LiveLookCoordinator.swift in Sources */,
 				0DAA70020000000000000200 /* LiveCameraSession.swift in Sources */,
 				0DAA60050000000000000500 /* VideoPipelineSheet.swift in Sources */,
 				0DAA112A00000000000000C2 /* StoryboardView.swift in Sources */,
@@ -1624,7 +1709,12 @@
 				0DAA111B00000000000000A6 /* Colorizer.swift in Sources */,
 				0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */,
 				0DAA60030000000000000300 /* VideoPipeline.swift in Sources */,
+				0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */,
 				0DAA70060000000000000600 /* LiveCameraView.swift in Sources */,
+				0DAA701B0000000000001B00 /* PhotoStudioView.swift in Sources */,
+				0DAA70180000000000001800 /* PhotoCanvas.swift in Sources */,
+				0DAA70150000000000001500 /* FilmStudio.swift in Sources */,
+				0DAA70120000000000001200 /* LiveLookCoordinator.swift in Sources */,
 				0DAA70030000000000000300 /* LiveCameraSession.swift in Sources */,
 				0DAA60060000000000000600 /* VideoPipelineSheet.swift in Sources */,
 				0DAA112B00000000000000C3 /* StoryboardView.swift in Sources */,
@@ -1648,6 +1738,14 @@
 				WA00000400000011WSPKR002 /* WatchSpeaker.swift in Sources */,
 				WR00000100000013WRELAY04 /* WatchRelayProtocol.swift in Sources */,
 				WR00000300000013SPKENG04 /* SpokenReplyEngine.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CTSOURCES00000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CT00000000000000000011 /* AriControls.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1677,6 +1775,12 @@
 			platformFilter = ios;
 			target = WATARGET0000000000000001 /* AriWatch */;
 			targetProxy = WAPROXY010000000000000001 /* PBXContainerItemProxy */;
+		};
+		CTDEP000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilter = ios;
+			target = CTTARGET000000000000001 /* AriControls */;
+			targetProxy = CTPROXY00000000000001 /* PBXContainerItemProxy */;
 		};
 		WGDEP0000000000000000001 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -2594,6 +2698,90 @@
 			};
 			name = "Release-Direct";
 		};
+		CTCONFIG0000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 662;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				MARKETING_VERSION = 7.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Debug";
+		};
+		CTCONFIG0000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 662;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				MARKETING_VERSION = 7.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Release";
+		};
+		CTCONFIG0000000000000003 /* Release-Direct */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 662;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				MARKETING_VERSION = 7.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriControls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Release-Direct";
+		};
 		WGCONFIG0000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -2734,6 +2922,16 @@
 				WACONFIG0000000000000001 /* Debug */,
 				WACONFIG0000000000000002 /* Release */,
 				WACONFIG0000000000000003 /* Release-Direct */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CTCONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriControls" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CTCONFIG0000000000000001 /* Debug */,
+				CTCONFIG0000000000000002 /* Release */,
+				CTCONFIG0000000000000003 /* Release-Direct */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -563,9 +563,24 @@ final class MediaModelTests: XCTestCase {
     /// that can never install.
     func testCatalogEntriesAreComplete() {
         for model in MediaModelCatalog.all {
-            XCTAssertGreaterThan(model.archiveBytes, 0, "\(model.id) has no size")
+            XCTAssertGreaterThan(
+                model.source.approximateBytes, 0, "\(model.id) has no size"
+            )
             XCTAssertFalse(model.licence.isEmpty, "\(model.id) has no licence")
-            XCTAssertEqual(model.downloadURL.scheme, "https")
+            // A zip's size is checked exactly on arrival, so it has to be the
+            // real byte count rather than a figure rounded off a web page —
+            // four of these were wrong that way and could never install.
+            if case .zip(let url, let bytes) = model.source {
+                XCTAssertEqual(url.scheme, "https")
+                XCTAssertNotEqual(
+                    bytes % 100_000, 0,
+                    "\(model.id)'s size looks rounded rather than exact"
+                )
+            }
+            if case .repositoryFolder(let repository, let matching, _) = model.source {
+                XCTAssertFalse(repository.isEmpty)
+                XCTAssertTrue(matching.contains("*"), "\(model.id) matches no files")
+            }
         }
         XCTAssertEqual(MediaModelCatalog.model(id: "realesrgan-x4plus")?.role, .upscale)
         XCTAssertNil(MediaModelCatalog.model(id: "nonexistent"))
@@ -1150,6 +1165,91 @@ final class VideoPipelineTests: XCTestCase {
         ])
         XCTAssertEqual(ordered.first?.id, "model-facerestore-lite")
         XCTAssertEqual(ordered.last?.id, "model-realesrgan-x4plus")
+    }
+}
+
+final class PhotoRestorerTests: XCTestCase {
+
+    private let width = 128
+    private let height = 128
+
+    /// Flat sky with a thin bright scratch through it.
+    private func scratched() -> [UInt8] {
+        var rgba = [UInt8](repeating: 255, count: width * height * 4)
+        for index in 0..<(width * height) {
+            for channel in 0..<3 { rgba[index * 4 + channel] = 120 }
+        }
+        for y in 0..<height {
+            let x = width / 3 + y / 8
+            guard x < width else { continue }
+            for channel in 0..<3 { rgba[(y * width + x) * 4 + channel] = 250 }
+        }
+        return rgba
+    }
+
+    /// Dense texture and no damage at all — the case the first version of this
+    /// detector failed, flagging a quarter of the picture as scratches.
+    private func textured() -> [UInt8] {
+        var rgba = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let value = UInt8((x &* 37 &+ y &* 61) % 256)
+                for channel in 0..<3 { rgba[(y * width + x) * 4 + channel] = value }
+            }
+        }
+        return rgba
+    }
+
+    private func flaggedFraction(_ rgba: [UInt8], _ sensitivity: RestorationSensitivity) -> Float {
+        let mask = PhotoRestorer.damageMask(
+            rgba: rgba, width: width, height: height, sensitivity: sensitivity
+        )
+        return Float(mask.reduce(0) { $0 + ($1 > 127 ? 1 : 0) }) / Float(width * height)
+    }
+
+    func testAScratchInFlatSkyIsFound() {
+        let mask = PhotoRestorer.damageMask(
+            rgba: scratched(), width: width, height: height, sensitivity: .normal
+        )
+        var found = 0
+        for y in 0..<height {
+            let x = width / 3 + y / 8
+            guard x < width else { continue }
+            if mask[y * width + x] > 127 { found += 1 }
+        }
+        XCTAssertGreaterThan(Float(found) / Float(height), 0.8, "most of the scratch should be found")
+    }
+
+    /// The regression that matters: texture is not damage. An absolute
+    /// threshold called a quarter of a photograph damaged, and inpainting that
+    /// left the result further from the original than the damage had.
+    func testTextureIsNotMistakenForDamage() {
+        for sensitivity in RestorationSensitivity.allCases {
+            let fraction = flaggedFraction(textured(), sensitivity)
+            XCTAssertLessThan(
+                fraction, 0.05,
+                "\(sensitivity.rawValue) called \(Int(fraction * 100))% of clean texture damaged"
+            )
+        }
+    }
+
+    /// An undamaged flat area gives the inpainter nothing to do.
+    func testCleanFlatAreasAreLeftAlone() {
+        var flat = [UInt8](repeating: 255, count: width * height * 4)
+        for index in 0..<(width * height) {
+            for channel in 0..<3 { flat[index * 4 + channel] = 128 }
+        }
+        XCTAssertLessThan(flaggedFraction(flat, .heavy), 0.01)
+    }
+
+    /// The sensitivities have to mean something, in the order they are offered.
+    func testHeavierSettingsFlagMore() {
+        let rgba = scratched()
+        let light = flaggedFraction(rgba, .light)
+        let normal = flaggedFraction(rgba, .normal)
+        let heavy = flaggedFraction(rgba, .heavy)
+        XCTAssertLessThanOrEqual(light, normal)
+        XCTAssertLessThanOrEqual(normal, heavy)
     }
 }
 

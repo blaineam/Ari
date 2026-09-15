@@ -18,6 +18,7 @@
 import Foundation
 import CoreML
 import Compression
+import Hub
 
 // MARK: - Catalog
 
@@ -27,21 +28,39 @@ struct MediaModel: Identifiable, Sendable, Equatable {
     var displayName: String
     /// What it does, in the user's terms.
     var purpose: String
-    var downloadURL: URL
-    /// Bytes of the archive, exactly.
-    ///
-    /// Checked on arrival, so a rounded figure here makes the model
-    /// permanently uninstallable rather than merely imprecise — which is how
-    /// four of these were wrong until a pipeline run tried to fetch one. Read
-    /// them from the repository's blob listing, never from the displayed size.
-    var archiveBytes: Int
+    var source: MediaModelSource
     /// Where the model came from, so its terms are findable.
     var sourcePage: URL
     var licence: String
     /// What the model is for, which decides where it appears in a menu.
     var role: MediaModelRole
 
-    var approximateMegabytes: Int { archiveBytes / 1_000_000 }
+    var approximateMegabytes: Int { source.approximateBytes / 1_000_000 }
+}
+
+/// Where a model's files come from.
+///
+/// Two shapes, because the publishers disagree: most of these are a single zip
+/// holding an `.mlpackage`, but some are the package's loose files sitting in a
+/// repository. Pretending there is one shape means one of the two silently
+/// downloads nothing.
+enum MediaModelSource: Sendable, Equatable {
+    /// A zip holding the package. `bytes` is checked exactly on arrival, so a
+    /// figure rounded off a web page makes the model permanently uninstallable
+    /// rather than merely imprecise — which is how four of these were wrong
+    /// until a pipeline run tried to fetch one. Read it from the repository's
+    /// blob listing, never from the displayed size.
+    case zip(URL, bytes: Int)
+    /// Loose files in a Hugging Face repository, pulled as a snapshot. No exact
+    /// total is knowable up front, so this one is only an estimate for display.
+    case repositoryFolder(repository: String, matching: String, approximateBytes: Int)
+
+    var approximateBytes: Int {
+        switch self {
+        case .zip(_, let bytes): return bytes
+        case .repositoryFolder(_, _, let bytes): return bytes
+        }
+    }
 }
 
 /// What a model is for. The shape and precision come from the model itself;
@@ -52,6 +71,7 @@ enum MediaModelRole: String, Sendable, CaseIterable {
     case deblur
     case restoreFaces
     case colorize
+    case repairDamage
 
     var label: String {
         switch self {
@@ -60,6 +80,7 @@ enum MediaModelRole: String, Sendable, CaseIterable {
         case .deblur: return "Sharpen motion blur"
         case .restoreFaces: return "Restore faces"
         case .colorize: return "Add colour"
+        case .repairDamage: return "Repair damage"
         }
     }
 
@@ -70,6 +91,7 @@ enum MediaModelRole: String, Sendable, CaseIterable {
         case .deblur: return "camera.filters"
         case .restoreFaces: return "person.crop.square"
         case .colorize: return "paintpalette"
+        case .repairDamage: return "bandage"
         }
     }
 }
@@ -83,8 +105,7 @@ enum MediaModelCatalog {
         id: "realesrgan-x4plus",
         displayName: "Real-ESRGAN ×4",
         purpose: "Upscales photographs and rendered frames four times.",
-        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/RealESRGAN-x4plus.mlmodel.zip")!,
-        archiveBytes: 31_030_120,
+        source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/RealESRGAN-x4plus.mlmodel.zip")!, bytes: 31_030_120),
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "BSD-3-Clause (Real-ESRGAN)",
         role: .upscale
@@ -96,8 +117,7 @@ enum MediaModelCatalog {
         id: "realesrgan-anime",
         displayName: "Real-ESRGAN ×4 (illustration)",
         purpose: "Upscales drawings and flat-shaded art four times.",
-        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/RealESRGAN-anime.mlmodel.zip")!,
-        archiveBytes: 8_306_306,
+        source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/RealESRGAN-anime.mlmodel.zip")!, bytes: 8_306_306),
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "BSD-3-Clause (Real-ESRGAN)",
         role: .upscale
@@ -109,8 +129,7 @@ enum MediaModelCatalog {
         id: "dncnn-color",
         displayName: "DnCNN",
         purpose: "Removes sensor noise and compression speckle.",
-        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/DnCNN-color.mlmodel.zip")!,
-        archiveBytes: 1_224_755,
+        source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/DnCNN-color.mlmodel.zip")!, bytes: 1_224_755),
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "GPL-3.0 (DnCNN)",
         role: .denoise
@@ -121,8 +140,7 @@ enum MediaModelCatalog {
         id: "nafnet-sidd",
         displayName: "NAFNet",
         purpose: "Cleans up heavy noise in photographs.",
-        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/NAFNet-SIDD.mlmodel.zip")!,
-        archiveBytes: 53_819_532,
+        source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/NAFNet-SIDD.mlmodel.zip")!, bytes: 53_819_532),
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "MIT (NAFNet)",
         role: .denoise
@@ -136,8 +154,7 @@ enum MediaModelCatalog {
         id: "nafnet-gopro",
         displayName: "NAFNet (motion blur)",
         purpose: "Sharpens a photograph blurred by movement.",
-        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/NAFNet-GoPro.mlmodel.zip")!,
-        archiveBytes: 31_756_529,
+        source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/NAFNet-GoPro.mlmodel.zip")!, bytes: 31_756_529),
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "MIT (NAFNet)",
         role: .deblur
@@ -149,8 +166,7 @@ enum MediaModelCatalog {
         id: "facerestore-lite",
         displayName: "Face restoration",
         purpose: "Rebuilds faces that came out soft or distorted.",
-        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/FaceRestore-lite.mlmodel.zip")!,
-        archiveBytes: 3_565_183,
+        source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/FaceRestore-lite.mlmodel.zip")!, bytes: 3_565_183),
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "Apache-2.0 (GFPGAN lineage)",
         role: .restoreFaces
@@ -162,16 +178,33 @@ enum MediaModelCatalog {
         id: "siggraph17-colorizer",
         displayName: "Colourise",
         purpose: "Guesses colour for a black-and-white photograph.",
-        downloadURL: URL(string: "https://huggingface.co/c2p-cmd/bw_colorizer_coreml/resolve/main/SIGGraph17Colorizer.mlpackage.zip")!,
-        archiveBytes: 62_902_523,
+        source: .zip(URL(string: "https://huggingface.co/c2p-cmd/bw_colorizer_coreml/resolve/main/SIGGraph17Colorizer.mlpackage.zip")!, bytes: 62_902_523),
         sourcePage: URL(string: "https://huggingface.co/c2p-cmd/bw_colorizer_coreml")!,
         licence: "MIT (Zhang et al. colorization)",
         role: .colorize
     )
 
+    /// Fills in scratches, tears, creases and spots on a scanned photograph.
+    ///
+    /// Published as the package's loose files rather than as a zip, which is
+    /// why the store has to know two download shapes.
+    static let inpainter = MediaModel(
+        id: "lama-inpaint",
+        displayName: "Damage repair",
+        purpose: "Fills in scratches, tears and spots on a scanned photograph.",
+        source: .repositoryFolder(
+            repository: "mlboydaisuke/LaMa-CoreML",
+            matching: "LaMa.mlpackage/*",
+            approximateBytes: 216_000_000
+        ),
+        sourcePage: URL(string: "https://huggingface.co/mlboydaisuke/LaMa-CoreML")!,
+        licence: "Apache-2.0 (LaMa)",
+        role: .repairDamage
+    )
+
     static let all: [MediaModel] = [
         realESRGANx4, realESRGANAnime, dnCNNColor, nafnet, nafnetDeblur,
-        faceRestore, colorizer
+        faceRestore, colorizer, inpainter
     ]
 
     static func models(for role: MediaModelRole) -> [MediaModel] {
@@ -260,6 +293,12 @@ final class MediaModelStore: ObservableObject {
         downloadProgress[model.id] = 0
         defer { downloadProgress[model.id] = nil }
 
+        if case .repositoryFolder(let repository, let matching, _) = model.source {
+            try await installFromRepository(model, repository: repository, matching: matching)
+            installedRevision += 1
+            return destination
+        }
+
         let archive: Data
         do {
             archive = try await download(model)
@@ -269,9 +308,9 @@ final class MediaModelStore: ObservableObject {
 
         // A truncated download unpacks into a model that loads and produces
         // nonsense, so the size is checked before anything is written.
-        guard archive.count == model.archiveBytes else {
+        if case .zip(_, let expected) = model.source, archive.count != expected {
             throw MediaModelError.downloadFailed(
-                "expected \(model.archiveBytes) bytes, got \(archive.count)"
+                "expected \(expected) bytes, got \(archive.count)"
             )
         }
 
@@ -302,9 +341,52 @@ final class MediaModelStore: ObservableObject {
         return destination
     }
 
+    /// Pulls a package that is published as loose files.
+    ///
+    /// The snapshot lands under Hub's own `models/<owner>/<repo>` tree, so the
+    /// package is moved up to where the compiler expects it and the wrapper is
+    /// pruned — the same residue that made a diffusion model look installed
+    /// twice until it was cleaned up.
+    private func installFromRepository(
+        _ model: MediaModel, repository: String, matching: String
+    ) async throws {
+        let staging = directory.appendingPathComponent("staging-\(model.id)", isDirectory: true)
+        try? FileManager.default.removeItem(at: staging)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        let hub = HubApi(downloadBase: staging)
+        let downloaded: URL
+        do {
+            downloaded = try await hub.snapshot(
+                from: Hub.Repo(id: repository), matching: [matching]
+            ) { fraction in
+                Task { @MainActor in self.downloadProgress[model.id] = fraction.fractionCompleted }
+            }
+        } catch {
+            throw MediaModelError.downloadFailed(error.localizedDescription)
+        }
+
+        guard let package = Self.findModelPackage(in: downloaded) else {
+            throw MediaModelError.archiveUnreadable("no .mlpackage in \(repository)")
+        }
+        let compiled: URL
+        do {
+            compiled = try await MLModel.compileModel(at: package)
+        } catch {
+            throw MediaModelError.compileFailed(error.localizedDescription)
+        }
+        let destination = compiledURL(for: model)
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.moveItem(at: compiled, to: destination)
+    }
+
     private func download(_ model: MediaModel) async throws -> Data {
-        let (bytes, response) = try await URLSession.shared.bytes(from: model.downloadURL)
-        let expected = max(Int(response.expectedContentLength), model.archiveBytes)
+        guard case .zip(let url, let expectedBytes) = model.source else {
+            throw MediaModelError.downloadFailed("not a zip source")
+        }
+        let (bytes, response) = try await URLSession.shared.bytes(from: url)
+        let expected = max(Int(response.expectedContentLength), expectedBytes)
         var data = Data(capacity: expected)
         var lastPublished = 0
         for try await byte in bytes {
