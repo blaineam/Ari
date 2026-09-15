@@ -62,6 +62,22 @@ struct PhotoMask: Equatable, Sendable {
     /// Recounts after a batch of edits. Callers change many pixels at a time —
     /// a whole brush stroke, a rectangle — so the count is brought up to date
     /// once at the end rather than maintained per pixel.
+    /// Replaces every byte at once, for a mask that came from somewhere else —
+    /// Vision's subject segmenter, say — rather than from a brush.
+    mutating func replace(with newBytes: [UInt8]) {
+        guard newBytes.count == width * height else { return }
+        bytes = newBytes
+        recount()
+    }
+
+    /// Merges another mask into this one, so subject selection can add to a
+    /// hand-drawn selection rather than replacing it.
+    mutating func union(_ other: PhotoMask) {
+        guard other.width == width, other.height == height else { return }
+        for index in bytes.indices { bytes[index] = max(bytes[index], other.bytes[index]) }
+        recount()
+    }
+
     mutating func invert() {
         for index in bytes.indices { bytes[index] = 255 - bytes[index] }
         recount()
@@ -375,7 +391,7 @@ final class PhotoCanvas: ObservableObject {
         case autoRepair
         case denoise
         case deblur
-        case colourise
+        case colorize
         case faceRestore
         case upscale
         case generative(String)
@@ -393,7 +409,7 @@ final class PhotoCanvas: ObservableObject {
             case .autoRepair: return "Repair damage"
             case .denoise: return "Denoise"
             case .deblur: return "Deblur"
-            case .colourise: return "Colourise"
+            case .colorize: return "Colorize"
             case .faceRestore: return "Restore faces"
             case .upscale: return "Upscale"
             case .generative: return "Generate"
@@ -406,7 +422,7 @@ final class PhotoCanvas: ObservableObject {
             case .autoRepair: return "wand.and.sparkles"
             case .denoise: return "circle.grid.3x3"
             case .deblur: return "camera.filters"
-            case .colourise: return "paintpalette"
+            case .colorize: return "paintpalette"
             case .faceRestore: return "person.crop.circle"
             case .upscale: return "arrow.up.left.and.arrow.down.right"
             case .generative: return "sparkles"
@@ -418,7 +434,7 @@ final class PhotoCanvas: ObservableObject {
         /// are confined to what is marked, if anything is.
         var respectsSelection: Bool {
             switch self {
-            case .upscale, .colourise: return false
+            case .upscale, .colorize: return false
             default: return true
             }
         }
@@ -477,6 +493,46 @@ final class PhotoCanvas: ObservableObject {
         maskVersion += 1
     }
 
+    /// Selects every foreground subject Vision can find.
+    func selectSubjects() async {
+        guard busy == nil else { return }
+        busy = "Finding subjects"
+        defer { busy = nil }
+        let picture = image
+        do {
+            let found = try await Self.offMainThrowing { try await PhotoSelection.subjects(in: picture) }
+            mask.replace(with: found.bytes)
+            maskVersion += 1
+        } catch {
+            note = error.localizedDescription
+        }
+    }
+
+    /// Selects the one subject under a point, added to whatever is already
+    /// selected — clicking three things in turn should select three things.
+    func selectSubject(at point: CGPoint) async {
+        guard busy == nil else { return }
+        busy = "Finding the subject"
+        defer { busy = nil }
+        let picture = image
+        do {
+            let found = try await Self.offMainThrowing {
+                try await PhotoSelection.subject(in: picture, at: point)
+            }
+            mask.union(found)
+            maskVersion += 1
+        } catch {
+            note = error.localizedDescription
+        }
+    }
+
+    /// Paints a stroke after pulling it onto the nearest edge.
+    func paint(alongSnapped points: [CGPoint], radius: Double, erasing: Bool) async {
+        let picture = image
+        let snapped = await Self.offMain { PhotoSelection.snap(points, to: picture) }
+        paint(along: snapped, radius: radius, erasing: erasing)
+    }
+
     func selectNone() {
         mask.clear()
         maskVersion += 1
@@ -529,6 +585,26 @@ final class PhotoCanvas: ObservableObject {
 
     // MARK: Applying
 
+    /// Pixel work, off the main actor.
+    ///
+    /// `PhotoCanvas` is `@MainActor` because it publishes to SwiftUI, and every
+    /// static helper it called therefore ran on the main thread too: the crop,
+    /// the mask slice, and a composite that walks tens of millions of pixels
+    /// blending two buffers. That is the beachball during a heal — the model
+    /// itself is an actor and was never the problem, the arithmetic around it
+    /// was. Everything heavy goes through here.
+    private nonisolated static func offMain<T: Sendable>(
+        _ work: @escaping @Sendable () -> T
+    ) async -> T {
+        await Task.detached(priority: .userInitiated, operation: work).value
+    }
+
+    private nonisolated static func offMainThrowing<T: Sendable>(
+        _ work: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await Task.detached(priority: .userInitiated, operation: work).value
+    }
+
     func apply(_ operation: Operation) async {
         guard busy == nil else { return }
 
@@ -558,17 +634,23 @@ final class PhotoCanvas: ObservableObject {
         // speed: these models have fixed input sizes, and giving one the whole
         // photograph to repair a thumbnail-sized crease resamples the crease
         // down to nothing before it is ever seen.
-        let region = operation.respectsSelection && !mask.isEmpty ? mask.bounds() : nil
+        let snapshotForBounds = mask
+        let region = operation.respectsSelection && !mask.isEmpty
+            ? await Self.offMain({ snapshotForBounds.bounds() })
+            : nil
 
         switch operation {
         case .heal:
             let restorer = try await PhotoRestorer.make()
             if let region, let crop = PhotoCompositor.crop(source, to: region) {
-                let localMask = croppedMaskBytes(region)
+                let snapshot = mask
+                let localMask = await Self.offMain { Self.croppedMaskBytes(snapshot, region: region) }
                 let repaired = try await restorer.restore(crop, mask: localMask).image
-                guard let merged = PhotoCompositor.merge(
-                    original: source, processed: repaired, into: region, mask: mask
-                ) else { throw MediaEnhancementError.processingFailed("couldn't composite the repair") }
+                guard let merged = await Self.offMain({
+                    PhotoCompositor.merge(
+                        original: source, processed: repaired, into: region, mask: snapshot
+                    )
+                }) else { throw MediaEnhancementError.processingFailed("couldn't composite the repair") }
                 return merged
             }
             return try await restorer.restore(source, mask: mask.bytes).image
@@ -592,7 +674,7 @@ final class PhotoCanvas: ObservableObject {
         case .faceRestore:
             return try await runModel(MediaModelCatalog.faceRestore, on: source, region: region)
 
-        case .colourise:
+        case .colorize:
             let colorizer = try await Colorizer.make(MediaModelCatalog.colorizer)
             return try await colorizer.colorize(source)
 
@@ -616,9 +698,12 @@ final class PhotoCanvas: ObservableObject {
             return whole
         }
         let processed = try await service.run(descriptor, on: crop)
-        guard let merged = PhotoCompositor.merge(
-            original: source, processed: processed, into: region, mask: mask
-        ) else {
+        let snapshot = mask
+        guard let merged = await Self.offMain({
+            PhotoCompositor.merge(
+                original: source, processed: processed, into: region, mask: snapshot
+            )
+        }) else {
             throw MediaEnhancementError.processingFailed("couldn't composite the result")
         }
         return merged
@@ -659,9 +744,12 @@ final class PhotoCanvas: ObservableObject {
             throw MediaEnhancementError.processingFailed("the generator returned nothing usable")
         }
 
-        guard let merged = PhotoCompositor.merge(
-            original: source, processed: decoded, into: area, mask: mask
-        ) else {
+        let snapshot = mask
+        guard let merged = await Self.offMain({
+            PhotoCompositor.merge(
+                original: source, processed: decoded, into: area, mask: snapshot
+            )
+        }) else {
             throw MediaEnhancementError.processingFailed("couldn't composite the result")
         }
         return merged
@@ -677,7 +765,9 @@ final class PhotoCanvas: ObservableObject {
     }
 
     /// The selection, cut down to a region and addressed from its own origin.
-    private func croppedMaskBytes(_ region: CGRect) -> [UInt8] {
+    private nonisolated static func croppedMaskBytes(
+        _ mask: PhotoMask, region: CGRect
+    ) -> [UInt8] {
         let width = Int(region.width), height = Int(region.height)
         var bytes = [UInt8](repeating: 0, count: width * height)
         for row in 0..<height {

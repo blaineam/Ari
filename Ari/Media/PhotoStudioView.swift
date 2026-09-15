@@ -63,6 +63,8 @@ struct PhotoStudioView: View {
 
     @State private var tool: Tool = .brush
     @State private var brushRadius: Double = 28
+    /// Pulls a hand-drawn stroke onto the nearest strong edge.
+    @AppStorage("PhotoStudio_SnapToEdges") private var snapToEdges = false
     @State private var zoom: Double = 1
     @State private var pan: CGSize = .zero
     @State private var panAnchor: CGSize = .zero
@@ -76,11 +78,12 @@ struct PhotoStudioView: View {
     @State private var dragStart: CGPoint?
 
     enum Tool: String, CaseIterable, Identifiable {
-        case brush, erase, rectangle, lasso, pan
+        case subject, brush, erase, rectangle, lasso, pan
         var id: String { rawValue }
 
         var symbol: String {
             switch self {
+            case .subject: return "person.and.background.dotted"
             case .brush: return "paintbrush.pointed.fill"
             case .erase: return "eraser.fill"
             case .rectangle: return "rectangle.dashed"
@@ -91,6 +94,7 @@ struct PhotoStudioView: View {
 
         var label: String {
             switch self {
+            case .subject: return "Select a subject — click the thing you want"
             case .brush: return "Brush"
             case .erase: return "Erase"
             case .rectangle: return "Rectangle"
@@ -178,9 +182,28 @@ struct PhotoStudioView: View {
                         .foregroundStyle(.secondary)
                 }
                 .help("Brush size")
+
+                Button {
+                    snapToEdges.toggle()
+                } label: {
+                    Image(systemName: snapToEdges ? "point.topleft.filled.down.to.point.bottomright.curvepath" : "point.topleft.down.to.point.bottomright.curvepath")
+                        .font(.system(size: 13))
+                        .frame(width: 30, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(snapToEdges ? Color.accentColor : Color.secondary)
+                .help("Snap the stroke to the nearest edge — for tracing a boundary rather than painting freely")
             }
 
             Spacer()
+
+            Button { Task { await canvas.selectSubjects() } } label: {
+                Image(systemName: "person.and.background.striped.horizontal")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Select every subject in the picture")
 
             Button { canvas.selectAll() } label: { Image(systemName: "square.dashed.inset.filled") }
                 .buttonStyle(.plain)
@@ -197,6 +220,7 @@ struct PhotoStudioView: View {
         }
         .padding(.vertical, 12)
         .frame(width: 52)
+        .background(.background)
     }
 
     // MARK: Stage
@@ -236,10 +260,21 @@ struct PhotoStudioView: View {
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
                 }
             }
+            // Clipped to its own column. A zoomed picture is drawn at whatever
+            // size the zoom asks for, and without this it painted straight over
+            // the tool rail and the panel either side — at 500% the tools were
+            // underneath the photograph and unreachable.
+            .clipped()
             .contentShape(Rectangle())
             .gesture(drag(layout))
             .onTapGesture(count: 2) { zoom = 1; pan = .zero }
+            .onTapGesture { location in
+                guard tool == .subject else { return }
+                let point = layout.imagePoint(from: location)
+                Task { await canvas.selectSubject(at: point) }
+            }
         }
+        .clipped()
         .overlay(alignment: .bottomTrailing) { zoomControls }
         .overlay(alignment: .top) { noteBanner }
     }
@@ -262,7 +297,7 @@ struct PhotoStudioView: View {
                             width: abs(last.x - first.x), height: abs(last.y - first.y)
                         ))
                     }
-                case .pan:
+                case .pan, .subject:
                     break
                 }
             }
@@ -314,6 +349,7 @@ struct PhotoStudioView: View {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 guard canvas.busy == nil else { return }
+                if tool == .subject { return }
                 if tool == .pan {
                     pan = CGSize(
                         width: panAnchor.width + value.translation.width,
@@ -344,8 +380,17 @@ struct PhotoStudioView: View {
     private func bake() {
         guard !live.isEmpty else { return }
         switch tool {
+        case .subject:
+            break
         case .brush, .erase:
-            canvas.paint(along: live, radius: brushRadius, erasing: tool.erases)
+            if snapToEdges {
+                let points = live
+                let radius = brushRadius
+                let erasing = tool.erases
+                Task { await canvas.paint(alongSnapped: points, radius: radius, erasing: erasing) }
+            } else {
+                canvas.paint(along: live, radius: brushRadius, erasing: tool.erases)
+            }
         case .rectangle:
             guard let first = live.first, let last = live.last else { return }
             canvas.select(
@@ -372,6 +417,11 @@ struct PhotoStudioView: View {
     // MARK: Operations
 
     private var operations: some View {
+        // Opaque, deliberately. This sat over the canvas with enough
+        // transparency that a busy photograph showed through the labels and
+        // made them unreadable — a control surface has to be legible against
+        // whatever happens to be behind it, and the picture is exactly what is
+        // behind it.
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 selectionSummary
@@ -388,7 +438,7 @@ struct PhotoStudioView: View {
                 }
 
                 group("Whole picture") {
-                    action(.colourise, detail: "Guesses colour for a black-and-white photograph.")
+                    action(.colorize, detail: "Guesses color for a black-and-white photograph.")
                     action(.upscale, detail: "Four times the size, with detail invented to match.")
                 }
 
@@ -414,6 +464,7 @@ struct PhotoStudioView: View {
             }
             .padding(14)
         }
+        .background(.background)
     }
 
     private var selectionSummary: some View {
@@ -499,6 +550,7 @@ struct PhotoStudioView: View {
         }
         .frame(height: 78)
         .scrollBounceBehavior(.basedOnSize)
+        .background(.background)
     }
 }
 

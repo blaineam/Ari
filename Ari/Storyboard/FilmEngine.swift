@@ -43,6 +43,20 @@ enum FilmEngine: String, Codable, CaseIterable, Identifiable, Sendable {
     /// carry-the-last-frame continuity option depends on.
     var acceptsStartFrame: Bool { true }
 
+    /// Whether putting dialogue in the prompt actually produces spoken words.
+    ///
+    /// Only Veo and Sora document it. xAI's video documentation describes no
+    /// audio control of any kind for `grok-imagine-video` — the clips come back
+    /// with a soundtrack, but nothing in the prompt directs what is said — and
+    /// Draw Things generates no audio at all. Offering "described to the model"
+    /// without saying that is offering a setting that silently does nothing.
+    var speaksFromPrompt: Bool {
+        switch self {
+        case .veo, .sora: return true
+        case .drawThings, .grokImagine, .followsChat: return false
+        }
+    }
+
     /// Whether the engine takes a frame count and rate, or a duration in
     /// seconds. The cloud generators only accept seconds, so a shot's frames
     /// and frame rate become a length rather than a literal request.

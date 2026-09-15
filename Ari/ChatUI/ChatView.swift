@@ -2665,10 +2665,10 @@ struct ChatView: View {
                 Label("Settings", systemImage: "gearshape")
             }
 
-            Button(action: { presentLiveLook() }) {
-                Label("Look at something", systemImage: "camera.viewfinder")
-            }
-
+            // "Look at something" is not here: it is the camera button beside
+            // the microphone, which is where it is actually reached from. A menu
+            // entry for it was a second way to the same place and made the menu
+            // longer for nothing.
             Button(action: { presentFilms() }) {
                 Label("Film Studio", systemImage: "film.stack")
             }

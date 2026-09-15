@@ -39,9 +39,10 @@ enum StoryboardAssembler {
     static func assemble(
         _ storyboard: Storyboard,
         clips: [UUID: URL],
+        narrations: [UUID: URL] = [:],
         to destination: URL
     ) async throws -> URL {
-        let cut = try await compose(storyboard, clips: clips)
+        let cut = try await compose(storyboard, clips: clips, narrations: narrations)
 
         try? FileManager.default.removeItem(at: destination)
         guard let export = AVAssetExportSession(
@@ -69,7 +70,11 @@ enum StoryboardAssembler {
         var duration: CMTime
     }
 
-    static func compose(_ storyboard: Storyboard, clips: [UUID: URL]) async throws -> Cut {
+    static func compose(
+        _ storyboard: Storyboard,
+        clips: [UUID: URL],
+        narrations: [UUID: URL] = [:]
+    ) async throws -> Cut {
         let ordered = storyboard.segments.compactMap { segment -> (StoryboardSegment, URL)? in
             guard segment.isReady, let url = clips[segment.id] else { return nil }
             return (segment, url)
@@ -89,6 +94,7 @@ enum StoryboardAssembler {
         // Added lazily: a film with no sound anywhere should not carry an empty
         // audio track into its export.
         var audio: AVMutableCompositionTrack?
+        var narration: AVMutableCompositionTrack?
 
         var cursor = CMTime.zero
         var ranges: [(id: UUID, range: CMTimeRange)] = []
@@ -125,6 +131,26 @@ enum StoryboardAssembler {
                 // A silent shot between two that have sound still has to take up
                 // its own time, or everything after it plays early.
                 audio.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: duration))
+            }
+
+            // The voice-over rides on its own track, above whatever the shot
+            // already carries — a generated clip's own audio is atmosphere, and
+            // replacing it with the narration would throw that away.
+            if let spoken = narrations[segment.id],
+               let line = try? await AVURLAsset(url: spoken).loadTracks(withMediaType: .audio).first {
+                if narration == nil {
+                    narration = composition.addMutableTrack(
+                        withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid
+                    )
+                }
+                // Clipped to the shot rather than allowed to run into the next
+                // one: a line too long for its shot is the writer's problem to
+                // see, not something to smear across the cut.
+                let spokenLength = try await AVURLAsset(url: spoken).load(.duration)
+                try? narration?.insertTimeRange(
+                    CMTimeRange(start: .zero, duration: CMTimeMinimum(duration, spokenLength)),
+                    of: line, at: cursor
+                )
             }
 
             ranges.append((segment.id, CMTimeRange(start: cursor, duration: duration)))

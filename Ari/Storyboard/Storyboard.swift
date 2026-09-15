@@ -36,10 +36,13 @@ struct StoryboardSegment: Identifiable, Codable, Equatable, Sendable {
     /// because it is the half people forget, and because a redo usually changes
     /// only one of the two.
     var action: String = ""
-    /// Spoken or written narration for this shot. Carried through even though
-    /// nothing generates audio yet, so a storyboard written today is still
-    /// complete when something does.
+    /// Spoken or written narration for this shot. What becomes of it is the
+    /// film's `narrationMode`: read aloud over the shot, handed to the video
+    /// model as dialogue, or kept as notes.
     var narration: String = ""
+    /// The spoken narration as generated, relative to the storyboard's folder.
+    /// Regenerated whenever the line or the chosen voice changes.
+    var narrationFilename: String?
 
     var frames: Int = 33
     var framesPerSecond: Int = 16
@@ -61,6 +64,17 @@ struct StoryboardSegment: Identifiable, Codable, Equatable, Sendable {
         let trimmedAction = action.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedAction.isEmpty else { return description }
         return "\(description), \(trimmedAction)"
+    }
+
+    /// The prompt with the narration attached as dialogue, for engines that
+    /// generate speech.
+    ///
+    /// Quoted, because that is the convention these models are trained on — a
+    /// line in quotes is spoken, the same line without them is described.
+    func prompt(includingNarration include: Bool) -> String {
+        let line = narration.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard include, !line.isEmpty else { return prompt }
+        return "\(prompt). Spoken aloud: \"\(line)\""
     }
 
     var isReady: Bool { state == .ready && clipFilename != nil }
@@ -99,6 +113,20 @@ struct Storyboard: Identifiable, Codable, Equatable, Sendable {
     var engine: FilmEngine {
         get { engineSelection ?? .followsChat }
         set { engineSelection = newValue }
+    }
+
+    /// What happens to each shot's narration. Optional in storage for the same
+    /// reason `engineSelection` is: a film saved before this existed has no
+    /// value for the key, and a non-optional would fail to decode.
+    var narrationModeSelection: FilmNarrationMode?
+    var narrationMode: FilmNarrationMode {
+        get { narrationModeSelection ?? .spoken }
+        set { narrationModeSelection = newValue }
+    }
+
+    /// True when any shot has something to say.
+    var hasNarration: Bool {
+        segments.contains { !$0.narration.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
     /// Carries the last frame of each shot into the next as its opening frame.

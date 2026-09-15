@@ -52,7 +52,7 @@ enum VideoOperation: Identifiable, Hashable, Sendable {
         case .deinterlace(let order): return "De-interlace (\(order.label.lowercased()))"
         case .degrain: return "Remove film grain"
         case .model(let id): return MediaModelCatalog.model(id: id)?.displayName ?? id
-        case .colorize: return "Add colour"
+        case .colorize: return "Add color"
         case .interpolate(let multiplier): return "Interpolate ×\(multiplier)"
         }
     }
@@ -105,6 +105,14 @@ final class VideoPipeline: ObservableObject {
 
     @Published private(set) var stage: String?
     @Published private(set) var progress: Double?
+    /// Which pass of how many, so a three-operation job doesn't look like it
+    /// restarts from zero twice.
+    @Published private(set) var pass: (index: Int, total: Int)?
+    /// Seconds left on the pass in flight, measured from the frames it has
+    /// already done rather than guessed from the file's length.
+    @Published private(set) var remaining: TimeInterval?
+
+    private var passStartedAt: Date?
     private var cancelled = false
 
     private init() {}
@@ -125,10 +133,17 @@ final class VideoPipeline: ObservableObject {
         let perFrame = ordered.filter { !$0.isTemporal }
         let temporal = ordered.filter(\.isTemporal)
 
-        defer { stage = nil; progress = nil }
+        defer { stage = nil; progress = nil; pass = nil; remaining = nil }
+
+        // Interpolation is its own pass; everything else shares one sweep over
+        // the frames, so the count people see matches the work that happens.
+        let passCount = (perFrame.isEmpty ? 0 : 1) + temporal.count
+        var passIndex = 0
 
         var current = source
         if !perFrame.isEmpty {
+            passIndex += 1
+            pass = (passIndex, passCount)
             let intermediate = temporal.isEmpty
                 ? destination
                 : TempFileManager.shared.createTempURL(filename: "pipeline-pass1", ext: "mp4")
@@ -138,6 +153,10 @@ final class VideoPipeline: ObservableObject {
         for operation in temporal {
             guard case .interpolate(let multiplier) = operation else { continue }
             try Task.checkCancellation()
+            passIndex += 1
+            pass = (passIndex, passCount)
+            progress = nil
+            remaining = nil
             stage = operation.label
             current = try await MediaEnhancementService.shared.interpolate(
                 videoAt: current, to: destination, multiplier: multiplier
@@ -177,6 +196,8 @@ final class VideoPipeline: ObservableObject {
         ])
         reader.add(output)
         reader.startReading()
+
+        passStartedAt = Date()
 
         // Prepared lazily: an upscaling step changes the frame size, and the
         // writer has to be told the real one. Waiting for the first finished
@@ -242,7 +263,16 @@ final class VideoPipeline: ObservableObject {
             )
             adaptor.append(outBuffer, withPresentationTime: time)
             index += 1
-            progress = min(1, Double(index) / Double(expectedFrames))
+            let done = min(1, Double(index) / Double(expectedFrames))
+            progress = done
+            // Measured, not modelled: how long the frames so far took, scaled by
+            // how many are left. The first few frames include model loading, so
+            // it settles down rather than being right immediately — which is
+            // still better than a spinner that promises nothing at all.
+            if let startedAt = passStartedAt, done > 0.02 {
+                let elapsed = Date().timeIntervalSince(startedAt)
+                remaining = elapsed / done - elapsed
+            }
         }
 
         guard let writer, let input else {

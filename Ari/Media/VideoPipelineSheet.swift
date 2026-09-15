@@ -87,7 +87,14 @@ struct VideoPipelineSheet: View {
                                 .foregroundColor(.secondary)
                         }
                     }
-                    Toggle("Add colour", isOn: $colorize)
+                    Toggle(isOn: $colorize) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Add color")
+                            Text("For black-and-white footage. Reads lightness and predicts the color; it does not change detail.")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
                 } header: {
                     Text("Picture")
                 }
@@ -121,19 +128,51 @@ struct VideoPipelineSheet: View {
 
                 if running {
                     Section {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text(pipeline.stage ?? "Working")
-                                .font(.callout)
-                            Spacer()
-                            if let progress = pipeline.progress {
-                                Text("\(Int(progress * 100))%")
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
+                                Text(pipeline.stage ?? "Working")
                                     .font(.callout)
-                                    .foregroundColor(.secondary)
-                                    .monospacedDigit()
+                                if let pass = pipeline.pass, pass.total > 1 {
+                                    Text("· step \(pass.index) of \(pass.total)")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                if let progress = pipeline.progress {
+                                    Text("\(Int(progress * 100))%")
+                                        .font(.callout)
+                                        .foregroundColor(.secondary)
+                                        .monospacedDigit()
+                                }
+                            }
+
+                            // A real bar wherever the frame count is known, and
+                            // an honest indeterminate one only while the model
+                            // is still being fetched or opened — which is what
+                            // the spinner used to mean for the whole run.
+                            if let progress = pipeline.progress {
+                                ProgressView(value: progress)
+                            } else {
+                                ProgressView()
+                                    .progressViewStyle(.linear)
+                            }
+
+                            HStack {
+                                if let remaining = pipeline.remaining, remaining > 1 {
+                                    Text("\(DrawThingsProgress.format(remaining)) left in this step")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                        .monospacedDigit()
+                                } else if pipeline.progress == nil {
+                                    Text("Preparing the model…")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                Button("Stop", role: .destructive) { pipeline.cancel() }
+                                    .controlSize(.small)
                             }
                         }
-                        Button("Stop", role: .destructive) { pipeline.cancel() }
                     }
                 }
 

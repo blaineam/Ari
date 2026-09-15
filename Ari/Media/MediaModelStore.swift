@@ -79,7 +79,7 @@ enum MediaModelRole: String, Sendable, CaseIterable {
         case .denoise: return "Reduce noise"
         case .deblur: return "Sharpen motion blur"
         case .restoreFaces: return "Restore faces"
-        case .colorize: return "Add colour"
+        case .colorize: return "Add color"
         case .repairDamage: return "Repair damage"
         }
     }
@@ -176,8 +176,8 @@ enum MediaModelCatalog {
     /// two colour channels; it does not see or change detail.
     static let colorizer = MediaModel(
         id: "siggraph17-colorizer",
-        displayName: "Colourise",
-        purpose: "Guesses colour for a black-and-white photograph.",
+        displayName: "Colorize",
+        purpose: "Guesses color for a black-and-white photograph or film.",
         source: .zip(URL(string: "https://huggingface.co/c2p-cmd/bw_colorizer_coreml/resolve/main/SIGGraph17Colorizer.mlpackage.zip")!, bytes: 62_902_523),
         sourcePage: URL(string: "https://huggingface.co/c2p-cmd/bw_colorizer_coreml")!,
         licence: "MIT (Zhang et al. colorization)",

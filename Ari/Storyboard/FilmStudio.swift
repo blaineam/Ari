@@ -41,6 +41,10 @@ struct FilmStudioView: View {
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var note: String?
     @State private var inspecting = InspectorScope.film
+    /// Set from the library, where cleaning up a file is reachable without
+    /// having a film open at all.
+    @State private var cleaningAFile = false
+    @State private var importedFile: URL?
 
     enum InspectorScope: Hashable { case film, shot }
 
@@ -56,7 +60,7 @@ struct FilmStudioView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            FilmLibrary(selection: $selectedFilmID)
+            FilmLibrary(selection: $selectedFilmID, onCleanUpFile: { cleaningAFile = true })
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)
         } content: {
             Group {
@@ -105,6 +109,29 @@ struct FilmStudioView: View {
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 380)
         }
         .navigationTitle(film?.title ?? "Film Studio")
+        .fileImporter(
+            isPresented: $cleaningAFile,
+            allowedContentTypes: [.movie, .video],
+            allowsMultipleSelection: false
+        ) { result in
+            guard let url = try? result.get().first else { return }
+            // Copied in before the picker's grant lapses: the pipeline reads the
+            // file repeatedly and over a long time.
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent("import-\(UUID().uuidString).\(url.pathExtension)")
+            guard (try? FileManager.default.copyItem(at: url, to: copy)) != nil else { return }
+            importedFile = copy
+        }
+        .sheet(item: $importedFile) { source in
+            VideoPipelineSheet(source: source) { finished in
+                note = "Cleaned up — saved as \(finished.lastPathComponent)"
+                #if os(macOS)
+                NSWorkspace.shared.activateFileViewerSelecting([finished])
+                #endif
+            }
+        }
         #if os(macOS)
         .frame(minWidth: 900, minHeight: 600)
         #endif
@@ -144,6 +171,7 @@ private struct EmptyStage: View {
 private struct FilmLibrary: View {
 
     @Binding var selection: UUID?
+    var onCleanUpFile: () -> Void
     @ObservedObject private var store = StoryboardStore.shared
     @State private var newTitle = ""
 
@@ -163,16 +191,31 @@ private struct FilmLibrary: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            HStack(spacing: 6) {
-                TextField("New film", text: $newTitle)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(create)
+            VStack(spacing: 8) {
+                // Restoring an existing video is half of what this room is for,
+                // and it was reachable only from a submenu behind a toolbar icon
+                // — so somebody who came here to clean up a home movie had to
+                // make a film first to find it.
                 Button {
-                    create()
+                    onCleanUpFile()
                 } label: {
-                    Image(systemName: "plus")
+                    Label("Clean up a video…", systemImage: "wand.and.sparkles")
+                        .frame(maxWidth: .infinity)
                 }
-                .disabled(newTitle.trimmingCharacters(in: .whitespaces).isEmpty)
+                .controlSize(.small)
+                .help("Upscale, de-grain, de-interlace, deblur, denoise, color and smooth any video file")
+
+                HStack(spacing: 6) {
+                    TextField("New film", text: $newTitle)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(create)
+                    Button {
+                        create()
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .disabled(newTitle.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
             }
             .padding(10)
             .background(.bar)
@@ -444,6 +487,29 @@ private struct FilmStage: View {
             Text(FilmTime.clock(projector.duration))
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary)
+
+            // Shots carry sound now — the generator's, and the narration laid
+            // over it — so there has to be a way to turn it down without
+            // turning the whole machine down.
+            Button {
+                projector.toggleMute()
+            } label: {
+                Image(systemName: projector.volumeSymbol)
+                    .frame(width: 16)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help(projector.isMuted ? "Unmute" : "Mute")
+
+            Slider(
+                value: Binding(
+                    get: { Double(projector.volume) },
+                    set: { projector.setVolume(Float($0)) }
+                ),
+                in: 0...1
+            )
+            .frame(width: 80)
+            .help("Volume")
 
             if let note {
                 Text(note)
@@ -1046,6 +1112,46 @@ private struct FilmInspector: View {
 
                 Divider()
 
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Narration")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Picker("", selection: narration) {
+                        ForEach(FilmNarrationMode.allCases) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    Text(film.narrationMode.explanation)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    // Said plainly rather than left to be discovered by
+                    // rendering a shot and hearing nothing.
+                    if film.narrationMode == .prompted,
+                       !FilmEngineResolver.resolve(film.engine).speaksFromPrompt {
+                        Label(
+                            "\(FilmEngineResolver.resolve(film.engine).label) doesn't take spoken direction — the line will be ignored. Choose \"Spoken by Ari\" to hear it.",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    if film.narrationMode == .spoken, film.hasNarration {
+                        Button {
+                            Task { await store.narrate(film) }
+                        } label: {
+                            Label("Re-record the narration", systemImage: "waveform")
+                        }
+                        .help("Speaks every shot's line again — after editing one, or choosing a different voice in Settings.")
+                    }
+                }
+
+                Divider()
+
                 VStack(alignment: .leading, spacing: 5) {
                     LabeledContent("Shots", value: "\(film.segments.count)")
                     LabeledContent("Rendered", value: "\(film.readyCount)")
@@ -1084,6 +1190,22 @@ private struct FilmInspector: View {
                 var updated = film
                 updated.premise = value
                 store.update(updated)
+            }
+        )
+    }
+
+    private var narration: Binding<FilmNarrationMode> {
+        Binding(
+            get: { film.narrationMode },
+            set: { value in
+                var updated = film
+                updated.narrationMode = value
+                store.update(updated)
+                // Choosing "spoken" with lines already written should produce
+                // the voice-over, not wait for the next render of the picture.
+                if value == .spoken, updated.hasNarration {
+                    Task { await store.narrate(updated) }
+                }
             }
         )
     }
@@ -1198,10 +1320,48 @@ final class FilmProjector: ObservableObject {
 
     let player = AVPlayer()
 
+    /// Remembered across films and launches: someone who turned the sound down
+    /// meant it, and a player that comes back at full volume every time is one
+    /// they have to keep correcting.
+    @Published private(set) var volume: Float = {
+        let stored = UserDefaults.standard.object(forKey: volumeKey) as? Float
+        return stored ?? 1
+    }()
+    @Published private(set) var isMuted = false
+
+    private static let volumeKey = "FilmStudio_Volume"
+
+    var volumeSymbol: String {
+        if isMuted || volume == 0 { return "speaker.slash.fill" }
+        if volume < 0.34 { return "speaker.fill" }
+        if volume < 0.67 { return "speaker.wave.1.fill" }
+        return "speaker.wave.2.fill"
+    }
+
+    func setVolume(_ value: Float) {
+        volume = min(1, max(0, value))
+        // Moving the slider off zero is itself an unmute; leaving someone
+        // dragging a live slider against a muted player is a puzzle.
+        if volume > 0 { isMuted = false }
+        applyVolume()
+        UserDefaults.standard.set(volume, forKey: Self.volumeKey)
+    }
+
+    func toggleMute() {
+        isMuted.toggle()
+        applyVolume()
+    }
+
+    private func applyVolume() {
+        player.volume = isMuted ? 0 : volume
+        player.isMuted = isMuted
+    }
+
     private var ranges: [(id: UUID, range: CMTimeRange)] = []
     private var observer: Any?
 
     init() {
+        player.volume = volume
         observer = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.1, preferredTimescale: 600),
             queue: .main
@@ -1232,11 +1392,18 @@ final class FilmProjector: ObservableObject {
     func load(_ film: Storyboard) async {
         let store = StoryboardStore.shared
         var clips: [UUID: URL] = [:]
+        var narrations: [UUID: URL] = [:]
         for segment in film.segments {
             if let url = store.clipURL(for: segment, in: film) { clips[segment.id] = url }
+            if film.narrationMode == .spoken,
+               let url = store.narrationURL(for: segment, in: film) {
+                narrations[segment.id] = url
+            }
         }
 
-        guard let cut = try? await StoryboardAssembler.compose(film, clips: clips) else {
+        guard let cut = try? await StoryboardAssembler.compose(
+            film, clips: clips, narrations: narrations
+        ) else {
             reset()
             return
         }

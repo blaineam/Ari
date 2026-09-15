@@ -54,7 +54,7 @@ actor Colorizer {
         let model = try MLModel(contentsOf: url, configuration: configuration)
         guard let colorizer = Colorizer(model: model) else {
             throw MediaModelError.compileFailed(
-                "\(descriptor.displayName) isn't a lightness-to-colour model"
+                "\(descriptor.displayName) isn't a lightness-to-color model"
             )
         }
         return colorizer

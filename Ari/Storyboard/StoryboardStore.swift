@@ -27,6 +27,8 @@ final class StoryboardStore: ObservableObject {
     /// What a hosted engine says it is doing — "queued", "processing" — since
     /// they report a state rather than a step count.
     @Published private(set) var cloudStage: String?
+    /// A word for whatever the run is doing that isn't sampling.
+    @Published private(set) var stage: String?
     /// The run in flight, which is what a progress bar for the whole film is
     /// drawn from. Nil when nothing is rendering.
     @Published private(set) var run: RenderRun?
@@ -274,6 +276,14 @@ final class StoryboardStore: ObservableObject {
             run?.currentStartedAt = nil
         }
 
+        // The voice-over is made after the pictures, because it does not depend
+        // on them and a failed render should not cost the narration too.
+        if working.narrationMode == .spoken, !cancelled {
+            stage = "Narrating"
+            _ = await narrate(working, only: segmentID)
+            working = storyboards.first { $0.id == working.id } ?? working
+        }
+
         // Anything the run never reached goes back to draft rather than sitting
         // marked "queued" forever after a cancel.
         for id in run?.queue ?? [] where !(run?.finished.contains(id) ?? true) {
@@ -287,6 +297,7 @@ final class StoryboardStore: ObservableObject {
         generating = nil
         progress = nil
         cloudStage = nil
+        stage = nil
         run = nil
     }
 
@@ -315,7 +326,10 @@ final class StoryboardStore: ObservableObject {
         case .drawThings, .followsChat:
             movie = try await renderWithDrawThings(segment, in: storyboard, startFrame: startFrame)
         case .veo, .grokImagine, .sora:
-            movie = try await renderInTheCloud(segment, engine: engine, startFrame: startFrame)
+            movie = try await renderInTheCloud(
+                segment, engine: engine, startFrame: startFrame,
+                narrating: storyboard.narrationMode == .prompted
+            )
         }
 
         let name = "shot-\(segment.id.uuidString).mp4"
@@ -325,11 +339,59 @@ final class StoryboardStore: ObservableObject {
         return name
     }
 
+    /// Speaks a shot's narration to a file beside its clip.
+    ///
+    /// Separate from the render, and cheap, so changing a line or the chosen
+    /// voice re-narrates without re-rendering the picture — which is the whole
+    /// reason a storyboard keeps its shots apart in the first place.
+    @discardableResult
+    func narrate(_ storyboard: Storyboard, only segmentID: UUID? = nil) async -> Int {
+        guard storyboard.narrationMode == .spoken else { return 0 }
+        var working = storyboard
+        var spoken = 0
+
+        for segment in working.segments where segmentID == nil || segment.id == segmentID {
+            let line = segment.narration.trimmingCharacters(in: .whitespacesAndNewlines)
+            var updated = segment
+            guard !line.isEmpty else {
+                if let stale = segment.narrationFilename {
+                    try? FileManager.default.removeItem(
+                        at: folder(for: working).appendingPathComponent(stale)
+                    )
+                    updated.narrationFilename = nil
+                    working.replace(updated)
+                }
+                continue
+            }
+
+            let name = "narration-\(segment.id.uuidString).caf"
+            let destination = folder(for: working).appendingPathComponent(name)
+            do {
+                if try await FilmNarrator.speak(line, to: destination) != nil {
+                    updated.narrationFilename = name
+                    working.replace(updated)
+                    spoken += 1
+                }
+            } catch {
+                lastError = "Couldn't speak the narration: \(error.localizedDescription)"
+            }
+        }
+
+        update(working)
+        return spoken
+    }
+
+    func narrationURL(for segment: StoryboardSegment, in storyboard: Storyboard) -> URL? {
+        guard let name = segment.narrationFilename else { return nil }
+        let url = folder(for: storyboard).appendingPathComponent(name)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     private func renderWithDrawThings(
         _ segment: StoryboardSegment, in storyboard: Storyboard, startFrame: Data?
     ) async throws -> URL {
         var request = CloudModelClient.drawThingsRequest(
-            prompt: segment.prompt,
+            prompt: segment.prompt(includingNarration: storyboard.narrationMode == .prompted),
             model: storyboard.modelFile,
             inputImage: startFrame
         )
@@ -367,12 +429,14 @@ final class StoryboardStore: ObservableObject {
     /// Their progress is a state name, not a step count, so the bar shows an
     /// indeterminate stage rather than inventing a fraction.
     private func renderInTheCloud(
-        _ segment: StoryboardSegment, engine: FilmEngine, startFrame: Data?
+        _ segment: StoryboardSegment, engine: FilmEngine, startFrame: Data?,
+        narrating: Bool
     ) async throws -> URL {
         let defaults = UserDefaults.standard
         let client = CloudModelClient()
         let model = FilmEngineResolver.modelIdentifier(for: engine)
         let seconds = max(1, Int(segment.duration.rounded()))
+        let prompt = segment.prompt(includingNarration: narrating)
 
         let report: @Sendable (String) -> Void = { [weak self] stage in
             Task { @MainActor in
@@ -393,7 +457,7 @@ final class StoryboardStore: ObservableObject {
                 throw StoryboardError.exportFailed("no Gemini API key — add one in Settings")
             }
             data = try await client.generateGeminiVideoAndWait(
-                prompt: segment.prompt,
+                prompt: prompt,
                 model: model,
                 apiKey: key,
                 aspectRatio: defaults.string(forKey: "VeoAspectRatio") ?? "16:9",
@@ -415,7 +479,7 @@ final class StoryboardStore: ObservableObject {
                 )
             }
             data = try await client.generateGrokVideoAndWait(
-                prompt: segment.prompt,
+                prompt: prompt,
                 apiKey: key,
                 model: model,
                 duration: seconds,
@@ -431,7 +495,7 @@ final class StoryboardStore: ObservableObject {
             }
             let size = SoraVideoSize(rawValue: defaults.string(forKey: "SoraVideoSize") ?? "") ?? .hd720
             data = try await client.generateSoraVideoAndWait(
-                prompt: segment.prompt,
+                prompt: prompt,
                 apiKey: key,
                 model: SoraModel(rawValue: model) ?? .sora2,
                 size: size,
@@ -453,10 +517,17 @@ final class StoryboardStore: ObservableObject {
 
     func assemble(_ storyboard: Storyboard) async throws -> URL {
         var clips: [UUID: URL] = [:]
+        var narrations: [UUID: URL] = [:]
         for segment in storyboard.segments {
             if let url = clipURL(for: segment, in: storyboard) { clips[segment.id] = url }
+            if storyboard.narrationMode == .spoken,
+               let url = narrationURL(for: segment, in: storyboard) {
+                narrations[segment.id] = url
+            }
         }
         let destination = folder(for: storyboard).appendingPathComponent("film.mp4")
-        return try await StoryboardAssembler.assemble(storyboard, clips: clips, to: destination)
+        return try await StoryboardAssembler.assemble(
+            storyboard, clips: clips, narrations: narrations, to: destination
+        )
     }
 }
