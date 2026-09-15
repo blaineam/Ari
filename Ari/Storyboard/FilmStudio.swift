@@ -956,6 +956,27 @@ private struct ShotInspector: View {
                     minHeight: 62
                 )
 
+                // The voice belongs beside the line it reads. Previewing here
+                // uses this shot's own words rather than a stock sentence,
+                // which is the only way to judge whether a voice suits it.
+                if film.narrationMode == .spoken {
+                    NarrationVoiceControl(
+                        sample: shot.narration.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? "The gryphon turned once, and the valley opened up beneath it."
+                            : shot.narration
+                    )
+
+                    if !shot.narration.trimmingCharacters(in: .whitespaces).isEmpty {
+                        Button {
+                            Task { await store.narrate(film, only: shot.id) }
+                        } label: {
+                            Label("Re-record this line", systemImage: "waveform")
+                        }
+                        .controlSize(.small)
+                        .disabled(store.generating != nil)
+                    }
+                }
+
                 group("Length") {
                     LabeledContent("Frames") {
                         Picker("", selection: number(\.frames)) {

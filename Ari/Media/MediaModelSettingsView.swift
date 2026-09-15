@@ -21,6 +21,7 @@ struct MediaModelSettingsView: View {
     @AppStorage(InvisibleWatermark.settingsKey) private var watermarkEnabled = true
 
     @AppStorage(SpeechManager.chosenVoiceKey) private var chosenVoice = ""
+    @State private var choosingVoice = false
 
     private var chosenVoiceName: String {
         guard !chosenVoice.isEmpty,
@@ -36,14 +37,36 @@ struct MediaModelSettingsView: View {
             // called Samantha was the premium one, and offered no way to hear
             // either. The chooser is its own page now, with previews and the
             // quality shown.
-            NavigationLink {
-                VoicePickerView()
+            // A sheet, not a NavigationLink. The macOS settings window is an
+            // HStack of a sidebar and a detail view with no NavigationStack
+            // anywhere in it, so a link had nothing to push into and simply did
+            // nothing when clicked — which is indistinguishable from the app
+            // having no voice chooser at all.
+            Button {
+                choosingVoice = true
             } label: {
-                LabeledContent("Spoken replies use", value: chosenVoiceName)
+                LabeledContent("Spoken replies use") {
+                    HStack(spacing: 4) {
+                        Text(chosenVoiceName)
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
             MiSpeaksRow()
         } header: {
             Text("Voice")
+        }
+        .sheet(isPresented: $choosingVoice) {
+            VoicePickerView()
+                .frame(minWidth: 460, minHeight: 520)
+                .overlay(alignment: .topTrailing) {
+                    Button("Done") { choosingVoice = false }
+                        .padding(12)
+                }
         }
 
         Section {

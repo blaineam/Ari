@@ -182,6 +182,23 @@ struct MiSpeaksRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            // Said plainly, because "uses Mi Speaks voices" reads as "uses them
+            // for everything" and it does not. Film narration is rendered ahead
+            // of time, so a round trip to another app costs nothing anyone
+            // notices. A spoken reply is read as it streams in — sending each
+            // sentence to Mi Speaks and waiting for a file back would put
+            // seconds between the answer appearing and being heard, and bring
+            // that app to the front while it worked.
+            if bridge.availability.isReady {
+                Label(
+                    "Film narration only. Spoken replies in chat still use a system voice, chosen below — they are read as they arrive, which a rendered voice cannot do.",
+                    systemImage: "info.circle"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
             if bridge.availability.isReady, !bridge.voices.isEmpty {
                 Text("\(bridge.voices.count) neural voices available.")
                     .font(.caption)
