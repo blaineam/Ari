@@ -278,7 +278,7 @@ struct APISettingsViewiOS: View {
             drawThingsSection
             localInferenceAPISection
         case .localModels:
-            EmptyView()
+            MediaModelSettingsView()
         case .privacy:
             fortressModeSection
             passphraseSection

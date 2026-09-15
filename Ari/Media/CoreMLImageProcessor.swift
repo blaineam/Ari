@@ -1,14 +1,22 @@
 //
-//  RealESRGANUpscaler.swift
+//  CoreMLImageProcessor.swift
 //  Ari
 //
-//  Four-times upscaling through a fixed-shape Core ML network.
+//  Runs a fixed-shape image-to-image Core ML network over a picture of any size.
 //
-//  The model takes exactly one 512×512 tile and returns 2048×2048, so anything
-//  larger has to be cut up and put back together. Butting tiles edge to edge
-//  leaves a visible grid — each tile is upscaled without knowing what is beside
-//  it, and the seam is where two independent guesses meet — so tiles overlap
-//  and the overlap is cross-faded.
+//  Upscaling, denoising and face restoration are all the same thing from here:
+//  a network that takes one square tile of planar RGB and returns another,
+//  either the same size or a multiple of it. Anything larger than a tile has to
+//  be cut up and put back together, and butting tiles edge to edge leaves a
+//  visible grid — each is processed without knowing what is beside it, and the
+//  seam is where two independent guesses meet — so tiles overlap and the
+//  overlap is cross-faded.
+//
+//  The shape and the precision come from the model itself rather than from the
+//  catalogue: the tile is 512 for Real-ESRGAN and 256 for the restorers, the
+//  scale is 4 or 1, and two of the four ship float16 weights where the others
+//  are float32. Reading that off the description leaves one fewer thing to get
+//  wrong in a table.
 //
 
 import Foundation
@@ -16,35 +24,56 @@ import CoreML
 import CoreGraphics
 import Accelerate
 
-actor RealESRGANUpscaler {
+actor CoreMLImageProcessor {
 
     private let model: MLModel
     private let tile: Int
     private let scale: Int
+    private let inputName: String
+    private let outputName: String
+    private let inputType: MLMultiArrayDataType
     /// Pixels of shared border between neighbouring tiles. A third of this is
     /// enough to hide a seam; the rest is margin for the network's own edge
     /// falloff, which is worst in the outermost few pixels.
     private let overlap = 48
 
-    init(model: MLModel, tileSize: Int = 512, scaleFactor: Int = 4) {
+    init?(model: MLModel) {
+        let description = model.modelDescription
+        guard let input = description.inputDescriptionsByName.first,
+              let output = description.outputDescriptionsByName.first,
+              let inputShape = input.value.multiArrayConstraint?.shape.map(\.intValue),
+              let outputShape = output.value.multiArrayConstraint?.shape.map(\.intValue),
+              inputShape.count == 4, outputShape.count == 4,
+              inputShape[2] > 0, outputShape[2] % inputShape[2] == 0
+        else { return nil }
+
         self.model = model
-        self.tile = tileSize
-        self.scale = scaleFactor
+        self.inputName = input.key
+        self.outputName = output.key
+        self.inputType = input.value.multiArrayConstraint?.dataType ?? .float32
+        self.tile = inputShape[2]
+        self.scale = outputShape[2] / inputShape[2]
     }
 
     /// Loads the model, fetching it first if this is the first use.
-    static func make(_ descriptor: MediaModel = MediaModelCatalog.realESRGANx4) async throws -> RealESRGANUpscaler {
+    static func make(_ descriptor: MediaModel) async throws -> CoreMLImageProcessor {
         let url = try await MediaModelStore.shared.install(descriptor)
         let configuration = MLModelConfiguration()
         configuration.computeUnits = .all
         let model = try MLModel(contentsOf: url, configuration: configuration)
-        return RealESRGANUpscaler(
-            model: model, tileSize: descriptor.tileSize, scaleFactor: descriptor.scaleFactor
-        )
+        guard let processor = CoreMLImageProcessor(model: model) else {
+            throw MediaModelError.compileFailed(
+                "\(descriptor.displayName) isn't a tiled image-to-image model"
+            )
+        }
+        return processor
     }
 
-    /// Upscales an image of any size, reporting 0…1 as tiles complete.
-    func upscale(_ image: CGImage, progress: (@Sendable (Double) -> Void)? = nil) throws -> CGImage {
+    /// What this model does to a picture's dimensions.
+    var scaleFactor: Int { scale }
+
+    /// Processes an image of any size, reporting 0…1 as tiles complete.
+    func process(_ image: CGImage, progress: (@Sendable (Double) -> Void)? = nil) throws -> CGImage {
         let width = image.width, height = image.height
         guard let source = Self.rgbPlanes(from: image) else {
             throw MediaEnhancementError.processingFailed("couldn't read the image")
@@ -102,22 +131,38 @@ actor RealESRGANUpscaler {
         return origins
     }
 
-    /// One tile through the network. The model is NCHW float32 in 0…1.
+    /// One tile through the network, in whatever precision it was trained at.
+    ///
+    /// Two of the four models here are float16 and two are float32. Writing
+    /// float32 into a float16 array silently produces garbage rather than an
+    /// error, so the type comes from the model's own constraint.
     private func run(_ patch: [Float]) throws -> [Float] {
-        let input = try MLMultiArray(
-            shape: [1, 3, NSNumber(value: tile), NSNumber(value: tile)], dataType: .float32
-        )
-        let pointer = input.dataPointer.bindMemory(to: Float.self, capacity: input.count)
-        patch.withUnsafeBufferPointer { pointer.update(from: $0.baseAddress!, count: patch.count) }
+        let shape = [1, 3, NSNumber(value: tile), NSNumber(value: tile)]
+        let input = try MLMultiArray(shape: shape, dataType: inputType)
+        switch inputType {
+        case .float16:
+            let pointer = input.dataPointer.bindMemory(to: Float16.self, capacity: input.count)
+            for index in 0..<patch.count { pointer[index] = Float16(patch[index]) }
+        default:
+            let pointer = input.dataPointer.bindMemory(to: Float.self, capacity: input.count)
+            patch.withUnsafeBufferPointer { pointer.update(from: $0.baseAddress!, count: patch.count) }
+        }
 
-        let features = try MLDictionaryFeatureProvider(dictionary: ["input": input])
+        let features = try MLDictionaryFeatureProvider(dictionary: [inputName: input])
         let output = try model.prediction(from: features)
-        guard let array = output.featureValue(for: "output")?.multiArrayValue else {
+        guard let array = output.featureValue(for: outputName)?.multiArrayValue else {
             throw MediaEnhancementError.processingFailed("the model returned nothing")
         }
+
         let count = array.count
-        let source = array.dataPointer.bindMemory(to: Float.self, capacity: count)
-        return [Float](UnsafeBufferPointer(start: source, count: count))
+        switch array.dataType {
+        case .float16:
+            let source = array.dataPointer.bindMemory(to: Float16.self, capacity: count)
+            return (0..<count).map { Float(source[$0]) }
+        default:
+            let source = array.dataPointer.bindMemory(to: Float.self, capacity: count)
+            return [Float](UnsafeBufferPointer(start: source, count: count))
+        }
     }
 
     // MARK: Pixels

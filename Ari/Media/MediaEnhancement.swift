@@ -290,11 +290,21 @@ final class MediaEnhancementService: ObservableObject {
         progress = 0
         defer { stage = nil; progress = nil }
 
-        let upscaler = try await RealESRGANUpscaler.make(descriptor)
+        return try await run(descriptor, on: image)
+    }
+
+    /// Runs any catalogued image model over a picture, fetching it first if
+    /// this is its first use.
+    func run(_ descriptor: MediaModel, on image: CGImage) async throws -> CGImage {
+        stage = descriptor.role.label
+        progress = 0
+        defer { stage = nil; progress = nil }
+
+        let processor = try await CoreMLImageProcessor.make(descriptor)
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
             Task { @MainActor in self?.progress = fraction }
         }
-        return try await upscaler.upscale(image, progress: report)
+        return try await processor.process(image, progress: report)
     }
 
     /// Upscales one image through Apple's processor specifically.

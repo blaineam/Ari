@@ -21,6 +21,13 @@ Draw Things video generation works again, and stops asking you to configure it.
   because the network only sees one tile at a time and butting them edge to edge
   leaves a visible grid. Models are listed with their size, source and licence,
   and can be removed again.
+* Noise reduction and face restoration, from the same menu. Both are small
+  models — one is a megabyte — and both leave the picture the size it was.
+* Smoothing for a generated clip, from the menu on the video: twice or four
+  times the frames, filled in by the system's optical flow.
+* An Enhancement models list in Settings, under Local Models: what's downloaded,
+  what it takes up, the licence it carries and where it came from, with a way to
+  remove any of it.
 * Frame interpolation, built in. A generated clip is usually short and slow —
   33 frames at 8 fps steps visibly — and Ari can now fill in the frames between
   the ones a model produced, using the system's own optical flow rather than

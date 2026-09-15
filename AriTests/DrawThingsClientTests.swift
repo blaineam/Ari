@@ -563,17 +563,23 @@ final class MediaModelTests: XCTestCase {
     func testCatalogEntriesAreComplete() {
         for model in MediaModelCatalog.all {
             XCTAssertGreaterThan(model.archiveBytes, 0, "\(model.id) has no size")
-            XCTAssertGreaterThan(model.tileSize, 0)
-            XCTAssertGreaterThan(model.scaleFactor, 1)
             XCTAssertFalse(model.licence.isEmpty, "\(model.id) has no licence")
             XCTAssertEqual(model.downloadURL.scheme, "https")
         }
-        XCTAssertEqual(MediaModelCatalog.model(id: "realesrgan-x4plus")?.scaleFactor, 4)
+        XCTAssertEqual(MediaModelCatalog.model(id: "realesrgan-x4plus")?.role, .upscale)
         XCTAssertNil(MediaModelCatalog.model(id: "nonexistent"))
+
+        // Every role a menu can offer needs at least one model behind it.
+        for role in MediaModelRole.allCases {
+            XCTAssertFalse(
+                MediaModelCatalog.models(for: role).isEmpty,
+                "nothing provides \(role.rawValue)"
+            )
+        }
     }
 }
 
-final class RealESRGANTilingTests: XCTestCase {
+final class CoreMLTilingTests: XCTestCase {
 
     /// The network takes one fixed tile, so anything larger is cut up. The
     /// tiles have to cover every pixel and the last one has to end flush rather
@@ -581,7 +587,7 @@ final class RealESRGANTilingTests: XCTestCase {
     func testTilesCoverTheImageAndEndFlush() {
         let tile = 512, overlap = 48
         for (width, height) in [(1280, 704), (1920, 1080), (513, 513), (2048, 1024)] {
-            let origins = RealESRGANUpscaler.tileOrigins(
+            let origins = CoreMLImageProcessor.tileOrigins(
                 width: width, height: height, tile: tile, overlap: overlap
             )
             XCTAssertFalse(origins.isEmpty)
@@ -605,10 +611,10 @@ final class RealESRGANTilingTests: XCTestCase {
     /// An image at or under one tile needs exactly one pass.
     func testSmallImagesAreASingleTile() {
         XCTAssertEqual(
-            RealESRGANUpscaler.tileOrigins(width: 512, height: 512, tile: 512, overlap: 48).count, 1
+            CoreMLImageProcessor.tileOrigins(width: 512, height: 512, tile: 512, overlap: 48).count, 1
         )
         XCTAssertEqual(
-            RealESRGANUpscaler.tileOrigins(width: 200, height: 100, tile: 512, overlap: 48).count, 1
+            CoreMLImageProcessor.tileOrigins(width: 200, height: 100, tile: 512, overlap: 48).count, 1
         )
     }
 
@@ -616,7 +622,7 @@ final class RealESRGANTilingTests: XCTestCase {
     /// and the grid shows.
     func testNeighbouringTilesOverlap() {
         let tile = 512, overlap = 48
-        let origins = RealESRGANUpscaler.tileOrigins(
+        let origins = CoreMLImageProcessor.tileOrigins(
             width: 1280, height: 704, tile: tile, overlap: overlap
         )
         let columns = Set(origins.map(\.x)).sorted()

@@ -875,10 +875,23 @@ struct MessageView: View {
 
                             Divider()
 
-                            Button(action: {
-                                upscale(imageURL)
-                            }) {
-                                Label("Upscale ×4", systemImage: "arrow.up.left.and.arrow.down.right")
+                            ForEach(MediaModelRole.allCases, id: \.rawValue) { role in
+                                let models = MediaModelCatalog.models(for: role)
+                                if models.count == 1, let model = models.first {
+                                    Button(action: { enhance(imageURL, with: model) }) {
+                                        Label(role.label, systemImage: role.symbol)
+                                    }
+                                } else {
+                                    Menu {
+                                        ForEach(models) { model in
+                                            Button(action: { enhance(imageURL, with: model) }) {
+                                                Text(model.displayName)
+                                            }
+                                        }
+                                    } label: {
+                                        Label(role.label, systemImage: role.symbol)
+                                    }
+                                }
                             }
 
                             Divider()
@@ -1013,6 +1026,18 @@ struct MessageView: View {
                     }
                     .contextMenu {
                         Label(formatTimestamp(currentMessage.timestamp), systemImage: "clock")
+                        Divider()
+
+                        // A generated clip is short and steps visibly; filling
+                        // in the frames between the ones a model produced is
+                        // the cheapest thing that makes it watchable.
+                        Button(action: { smooth(videoURL, multiplier: 2) }) {
+                            Label("Smooth — twice the frames", systemImage: "wand.and.rays")
+                        }
+                        Button(action: { smooth(videoURL, multiplier: 4) }) {
+                            Label("Smooth — four times the frames", systemImage: "wand.and.rays")
+                        }
+
                         Divider()
 
                         Button(action: {
@@ -1240,12 +1265,13 @@ struct MessageView: View {
 
     // Helper function to prepare image for preview (with decryption if needed)
     @MainActor
-    /// Upscales a generated image and opens the result.
+    /// Runs one of the catalogued models over a generated image and opens the
+    /// result.
     ///
     /// The work happens off the main actor; only the decrypt and the preview
     /// touch it. A private image is decrypted through the same path the view
     /// uses, so nothing writes plaintext anywhere the original wasn't already.
-    private func upscale(_ url: URL) {
+    private func enhance(_ url: URL, with model: MediaModel) {
         Task {
             guard let data = LocalImageView.plaintextData(url: url, isPrivate: isPrivate),
                   let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -1254,10 +1280,17 @@ struct MessageView: View {
                 return
             }
             do {
-                let result = try await MediaEnhancementService.shared
-                    .upscaleUsingBestAvailable(image: image)
+                let result: CGImage
+                if model.role == .upscale, model.id == MediaModelCatalog.realESRGANx4.id {
+                    // Apple's processor first for the default upscale, since it
+                    // needs no download when its model is present.
+                    result = try await MediaEnhancementService.shared
+                        .upscaleUsingBestAvailable(image: image, preferring: model)
+                } else {
+                    result = try await MediaEnhancementService.shared.run(model, on: image)
+                }
                 let destination = TempFileManager.shared.createTempURL(
-                    filename: "upscaled", ext: "png"
+                    filename: model.id, ext: "png"
                 )
                 guard let png = result.drawThingsPNGData() else {
                     throw MediaEnhancementError.processingFailed("couldn't encode the result")
@@ -1274,6 +1307,54 @@ struct MessageView: View {
                 )
                 await openImagePreview(url: destination)
             } catch {
+                await MainActor.run { upscaleError = error.localizedDescription }
+            }
+        }
+    }
+
+    /// Interpolates a generated clip up to a higher frame rate and reveals it.
+    private func smooth(_ url: URL, multiplier: Int) {
+        Task {
+            let source: URL
+            if isPrivate {
+                // The processor reads the file with AVFoundation, which can't
+                // see through the encryption, so a private clip is decrypted to
+                // a temporary file for the duration.
+                guard let data = LocalImageView.plaintextData(url: url, isPrivate: true) else {
+                    await MainActor.run { upscaleError = "Couldn't read that clip." }
+                    return
+                }
+                let clear = TempFileManager.shared.createTempURL(filename: "clip", ext: "mp4")
+                do {
+                    _ = try TempFileManager.shared.write(
+                        data, to: clear, options: [.atomic, .completeFileProtection]
+                    )
+                } catch {
+                    await MainActor.run { upscaleError = error.localizedDescription }
+                    return
+                }
+                source = clear
+            } else {
+                source = url
+            }
+
+            let destination = TempFileManager.shared.createTempURL(
+                filename: "smoothed", ext: "mp4"
+            )
+            do {
+                try await MediaEnhancementService.shared.interpolate(
+                    videoAt: source, to: destination, multiplier: multiplier
+                )
+                if isPrivate { try? FileManager.default.removeItem(at: source) }
+                await MainActor.run {
+                    #if os(macOS)
+                    _ = NSWorkspace.shared.open(destination)
+                    #else
+                    previewURL = destination
+                    #endif
+                }
+            } catch {
+                if isPrivate { try? FileManager.default.removeItem(at: source) }
                 await MainActor.run { upscaleError = error.localizedDescription }
             }
         }

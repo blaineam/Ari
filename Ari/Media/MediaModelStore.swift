@@ -33,11 +33,34 @@ struct MediaModel: Identifiable, Sendable, Equatable {
     /// Where the model came from, so its terms are findable.
     var sourcePage: URL
     var licence: String
-    /// Side of the square tile the model takes, for a fixed-shape network.
-    var tileSize: Int
-    var scaleFactor: Int
+    /// What the model is for, which decides where it appears in a menu.
+    var role: MediaModelRole
 
     var approximateMegabytes: Int { archiveBytes / 1_000_000 }
+}
+
+/// What a model is for. The shape and precision come from the model itself;
+/// this is only about where it belongs in the interface.
+enum MediaModelRole: String, Sendable, CaseIterable {
+    case upscale
+    case denoise
+    case restoreFaces
+
+    var label: String {
+        switch self {
+        case .upscale: return "Upscale"
+        case .denoise: return "Reduce noise"
+        case .restoreFaces: return "Restore faces"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .upscale: return "arrow.up.left.and.arrow.down.right"
+        case .denoise: return "wand.and.sparkles"
+        case .restoreFaces: return "person.crop.square"
+        }
+    }
 }
 
 enum MediaModelCatalog {
@@ -53,8 +76,7 @@ enum MediaModelCatalog {
         archiveBytes: 31_030_120,
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "BSD-3-Clause (Real-ESRGAN)",
-        tileSize: 512,
-        scaleFactor: 4
+        role: .upscale
     )
 
     /// The same network trained on illustration, which keeps flat colour flat
@@ -67,11 +89,54 @@ enum MediaModelCatalog {
         archiveBytes: 8_300_000,
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "BSD-3-Clause (Real-ESRGAN)",
-        tileSize: 512,
-        scaleFactor: 4
+        role: .upscale
     )
 
-    static let all: [MediaModel] = [realESRGANx4, realESRGANAnime]
+    /// Denoising that doesn't change the size. Small enough that the download
+    /// is over before a progress bar is worth showing.
+    static let dnCNNColor = MediaModel(
+        id: "dncnn-color",
+        displayName: "DnCNN",
+        purpose: "Removes sensor noise and compression speckle.",
+        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/DnCNN-color.mlmodel.zip")!,
+        archiveBytes: 1_200_000,
+        sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
+        licence: "GPL-3.0 (DnCNN)",
+        role: .denoise
+    )
+
+    /// A heavier restorer for real photographic noise.
+    static let nafnet = MediaModel(
+        id: "nafnet-sidd",
+        displayName: "NAFNet",
+        purpose: "Cleans up heavy noise in photographs.",
+        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/NAFNet-SIDD.mlmodel.zip")!,
+        archiveBytes: 53_800_000,
+        sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
+        licence: "MIT (NAFNet)",
+        role: .denoise
+    )
+
+    /// Faces are where an upscaler's guesses are most obvious, so they get
+    /// their own pass.
+    static let faceRestore = MediaModel(
+        id: "facerestore-lite",
+        displayName: "Face restoration",
+        purpose: "Rebuilds faces that came out soft or distorted.",
+        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/FaceRestore-lite.mlmodel.zip")!,
+        archiveBytes: 3_600_000,
+        sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
+        licence: "Apache-2.0 (GFPGAN lineage)",
+        role: .restoreFaces
+    )
+
+    static let all: [MediaModel] = [
+        realESRGANx4, realESRGANAnime, dnCNNColor, nafnet, faceRestore
+    ]
+
+    static func models(for role: MediaModelRole) -> [MediaModel] {
+        all.filter { $0.role == role }
+    }
 
     static func model(id: String) -> MediaModel? { all.first { $0.id == id } }
 }
