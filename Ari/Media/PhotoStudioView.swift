@@ -446,6 +446,17 @@ struct PhotoStudioView: View {
                     TextField("Describe what should be there", text: $prompt, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(2...5)
+
+                    Picker("", selection: $canvas.infillEngine) {
+                        ForEach(PhotoInfillEngine.allCases) { option in
+                            Text(option == .followsChat
+                                 ? PhotoInfillResolver.description(of: .followsChat)
+                                 : option.label)
+                                .tag(option)
+                        }
+                    }
+                    .labelsHidden()
+
                     Button {
                         Task { await canvas.apply(.generative(prompt)) }
                     } label: {
@@ -457,14 +468,33 @@ struct PhotoStudioView: View {
                         canvas.busy != nil
                         || prompt.trimmingCharacters(in: .whitespaces).isEmpty
                     )
-                    Text("Uses the Draw Things model you have selected, and repaints only what's marked.")
+
+                    Text(infillNote)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let reason = PhotoInfillResolver.unavailableReason(for: canvas.infillEngine) {
+                        Label(reason, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             .padding(14)
         }
         .background(.background)
+    }
+
+    /// What the chosen engine will actually do, since the two behaviours differ
+    /// enough to change how you'd mark the picture.
+    private var infillNote: String {
+        let resolved = PhotoInfillResolver.resolve(canvas.infillEngine)
+        if resolved.takesAMask {
+            return "\(resolved.label) repaints inside the selection and keeps the rest of the region as context."
+        }
+        return "\(resolved.label) redraws what it is sent rather than painting inside a mask, so only the marked area is sent — and the result is blended back through the brush's edge. Mark a little more than you need."
     }
 
     private var selectionSummary: some View {

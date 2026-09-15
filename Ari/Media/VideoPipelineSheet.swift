@@ -31,6 +31,13 @@ struct VideoPipelineSheet: View {
     @State private var failure: String?
     @State private var running = false
 
+    /// The model being fetched right now, if any.
+    private var fetching: (name: String, fraction: Double, megabytes: Int)? {
+        guard let entry = models.downloadProgress.first(where: { $0.value < 1 }),
+              let model = MediaModelCatalog.model(id: entry.key) else { return nil }
+        return (model.displayName, entry.value, model.approximateMegabytes)
+    }
+
     private var operations: [VideoOperation] {
         var chosen: [VideoOperation] = []
         if deinterlace { chosen.append(.deinterlace(fieldOrder)) }
@@ -152,13 +159,24 @@ struct VideoPipelineSheet: View {
                             // the spinner used to mean for the whole run.
                             if let progress = pipeline.progress {
                                 ProgressView(value: progress)
+                            } else if let fetching {
+                                // A model coming down is the longest part of a
+                                // first run, and it has a percentage — showing
+                                // a spinner instead was hiding the one number
+                                // that says whether anything is happening.
+                                ProgressView(value: fetching.fraction)
                             } else {
                                 ProgressView()
                                     .progressViewStyle(.linear)
                             }
 
                             HStack {
-                                if let remaining = pipeline.remaining, remaining > 1 {
+                                if let fetching {
+                                    Text("Downloading \(fetching.name) — \(Int(fetching.fraction * 100))% of \(fetching.megabytes) MB")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                        .monospacedDigit()
+                                } else if let remaining = pipeline.remaining, remaining > 1 {
                                     Text("\(DrawThingsProgress.format(remaining)) left in this step")
                                         .font(.caption)
                                         .foregroundColor(.secondary)

@@ -385,20 +385,60 @@ final class MediaModelStore: ObservableObject {
         guard case .zip(let url, let expectedBytes) = model.source else {
             throw MediaModelError.downloadFailed("not a zip source")
         }
-        let (bytes, response) = try await URLSession.shared.bytes(from: url)
-        let expected = max(Int(response.expectedContentLength), expectedBytes)
-        var data = Data(capacity: expected)
-        var lastPublished = 0
-        for try await byte in bytes {
-            data.append(byte)
-            // Publishing every byte would spend more time on SwiftUI than on
-            // the download; a percent at a time is plenty for a progress bar.
-            if data.count - lastPublished > expected / 100 {
-                lastPublished = data.count
-                downloadProgress[model.id] = Double(data.count) / Double(expected)
-            }
+
+        // `URLSession.bytes` yields ONE BYTE at a time. The previous version
+        // appended each of them to a Data in an `await` loop, which for a
+        // 53 MB model is fifty-three million suspensions — it is not a slow
+        // download, it is an unusable one, and it looks exactly like a hang
+        // because the bar only moves once per percent. A download task fetches
+        // the whole file at network speed and reports progress from the
+        // system's own accounting.
+        let progress = Progress(totalUnitCount: Int64(max(expectedBytes, 1)))
+        let observer = progress.observe(\.fractionCompleted) { [weak self] progress, _ in
+            let fraction = progress.fractionCompleted
+            Task { @MainActor in self?.downloadProgress[model.id] = fraction }
         }
+        defer { observer.invalidate() }
+
+        var request = URLRequest(url: url)
+        // A stalled connection has to fail rather than wait forever: the whole
+        // pipeline is blocked behind this, and "preparing the model" with no
+        // end is the worst thing it can say.
+        request.timeoutInterval = 120
+
+        let delegate = DownloadProgressDelegate(progress: progress)
+        let (file, response) = try await URLSession.shared.download(for: request, delegate: delegate)
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            throw MediaModelError.downloadFailed(
+                "\(model.displayName): the server answered \(http.statusCode)"
+            )
+        }
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let data = try Data(contentsOf: file, options: .mappedIfSafe)
+        downloadProgress[model.id] = 1
         return data
+    }
+
+    /// Feeds a download task's byte count into a Progress the UI can watch.
+    private final class DownloadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        let progress: Progress
+        init(progress: Progress) { self.progress = progress }
+
+        func urlSession(
+            _ session: URLSession,
+            downloadTask: URLSessionDownloadTask,
+            didWriteData bytesWritten: Int64,
+            totalBytesWritten: Int64,
+            totalBytesExpectedToWrite: Int64
+        ) {
+            // The server's own figure when it gives one; the catalogue's
+            // estimate otherwise, so the bar still moves for a chunked response.
+            if totalBytesExpectedToWrite > 0 {
+                progress.totalUnitCount = totalBytesExpectedToWrite
+            }
+            progress.completedUnitCount = totalBytesWritten
+        }
     }
 
     private static func findModelPackage(in directory: URL) -> URL? {

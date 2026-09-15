@@ -461,6 +461,10 @@ final class PhotoCanvas: ObservableObject {
     /// says the same thing in a word.
     @Published private(set) var maskVersion = 0
 
+    /// Which image model repaints a selection. Follows the app's own selection
+    /// unless deliberately pinned.
+    @Published var infillEngine: PhotoInfillEngine = .followsChat
+
     var image: CGImage { history[cursor].image }
     var canUndo: Bool { cursor > 0 }
     var canRedo: Bool { cursor < history.count - 1 }
@@ -711,37 +715,65 @@ final class PhotoCanvas: ObservableObject {
 
     /// The generative edit: repaint what is marked, from a description.
     ///
-    /// Goes through the same Draw Things path as everything else rather than a
-    /// second client of its own, and sends the mask so the server inpaints
-    /// instead of redrawing the crop — the difference between changing a sign
-    /// and changing the street it is on.
+    /// Whichever image model is selected, local or hosted. Draw Things is sent
+    /// the mask and repaints inside it; the hosted editors that take no mask are
+    /// sent the marked region on its own and their answer is composited back
+    /// through the brush's soft edge, so the change still lands only where it
+    /// was asked for.
     private func generate(prompt: String, from source: CGImage, region: CGRect?) async throws -> CGImage {
         let area = region ?? CGRect(x: 0, y: 0, width: source.width, height: source.height)
         guard let crop = PhotoCompositor.crop(source, to: area),
-              let cropPNG = PhotoCompositor.png(crop),
-              let maskPNG = PhotoCompositor.maskPNG(mask, cropped: area)
+              let cropPNG = PhotoCompositor.png(crop)
         else {
             throw MediaEnhancementError.processingFailed("couldn't prepare the region")
         }
 
-        var request = CloudModelClient.drawThingsRequest(prompt: prompt, inputImage: cropPNG)
-        request.maskImage = maskPNG
-        request.maskBlur = 4
-        request.numFrames = nil
-        // Diffusion models work in multiples of 64; asking for the crop's exact
-        // size gets it rounded anyway, and the composite rescales regardless.
-        request.width = max(384, (Int(area.width) / 64) * 64)
-        request.height = max(384, (Int(area.height) / 64) * 64)
-
-        let client = CloudModelClient.drawThingsClient()
-        var produced: Data?
-        for try await event in client.generate(request) {
-            if case .completed(let result) = event { produced = result.frames.first }
+        let resolved = PhotoInfillResolver.resolve(infillEngine)
+        if let reason = PhotoInfillResolver.unavailableReason(for: resolved) {
+            throw MediaEnhancementError.unsupported(reason)
         }
-        guard let produced,
-              let decoded = Self.decode(produced)
-        else {
-            throw MediaEnhancementError.processingFailed("the generator returned nothing usable")
+
+        let produced: Data
+        if resolved == .drawThings {
+            guard let maskPNG = PhotoCompositor.maskPNG(mask, cropped: area) else {
+                throw MediaEnhancementError.processingFailed("couldn't prepare the mask")
+            }
+            var request = CloudModelClient.drawThingsRequest(prompt: prompt, inputImage: cropPNG)
+            request.maskImage = maskPNG
+            request.maskBlur = 4
+            request.numFrames = nil
+            // Diffusion models work in multiples of 64; asking for the crop's
+            // exact size gets it rounded anyway, and the composite rescales.
+            request.width = max(384, (Int(area.width) / 64) * 64)
+            request.height = max(384, (Int(area.height) / 64) * 64)
+
+            let client = CloudModelClient.drawThingsClient()
+            var frame: Data?
+            for try await event in client.generate(request) {
+                if case .completed(let result) = event { frame = result.frames.first }
+            }
+            guard let frame else {
+                throw MediaEnhancementError.processingFailed("the generator returned nothing usable")
+            }
+            produced = frame
+        } else {
+            guard let provider = resolved.provider,
+                  let key = PhotoInfillResolver.credential(for: resolved), !key.isEmpty else {
+                throw MediaEnhancementError.unsupported("No credentials for \(resolved.label).")
+            }
+            let client = CloudModelClient()
+            guard let url = await client.generateImage(
+                from: prompt, apiKey: key, provider: provider, inputImageDataArray: [cropPNG]
+            ), let data = try? Data(contentsOf: url) else {
+                throw MediaEnhancementError.processingFailed(
+                    client.lastImageGenerationError ?? "\(resolved.label) returned nothing usable."
+                )
+            }
+            produced = data
+        }
+
+        guard let decoded = Self.decode(produced) else {
+            throw MediaEnhancementError.processingFailed("couldn't read what the generator returned")
         }
 
         let snapshot = mask
