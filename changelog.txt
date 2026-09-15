@@ -375,6 +375,12 @@ configure it.
   discovered by listening: not installed, not subscribed, or the shared container
   not reachable. All three fall back to a system voice, because a narration that
   is merely less good is worth more than none.
+* Voice & Media is a settings page of its own, and everything on it is reachable
+  for the first time. The voice chooser, the enhancement models list and the
+  generated-image mark were all appended to the Local Models page — which never
+  renders them: that category short-circuits to the model manager before the
+  section list is consulted, on both platforms. Every one of them had been
+  written, shipped and unreachable.
 6.0.0
 --------------------
 Apple Intelligence sees your images on OS 27, remote dispatch waits its turn, and
