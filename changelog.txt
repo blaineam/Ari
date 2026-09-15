@@ -386,6 +386,19 @@ configure it.
   reads a line is part of writing it, and sending someone to another window to
   hear a different voice means they keep whichever one they started with. Both
   places write the same setting, so they cannot disagree.
+* The voice chooser in Settings opens. It was a NavigationLink, and the macOS
+  settings window is a sidebar beside a detail view with no navigation stack
+  anywhere in it — so the link had nothing to push into and clicking it did
+  nothing, which is indistinguishable from the app having no voice chooser at
+  all. It opens as a sheet now, on both platforms.
+* The voice control is on the Shot tab too, beside the line it reads, and its
+  preview speaks that shot's own words rather than a stock sentence — the only
+  way to judge whether a voice suits the line. A Re-record this line button sits
+  next to it.
+* Settings now says which voices Mi Speaks actually covers. It renders film
+  narration; spoken replies in chat still use a system voice, because a reply is
+  read as it streams in and a rendered voice cannot start until the whole
+  sentence exists.
 6.0.0
 --------------------
 Apple Intelligence sees your images on OS 27, remote dispatch waits its turn, and
