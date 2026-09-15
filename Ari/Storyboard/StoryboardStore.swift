@@ -24,6 +24,9 @@ final class StoryboardStore: ObservableObject {
     @Published private(set) var generating: UUID?
     @Published private(set) var progress: DrawThingsProgress?
     @Published private(set) var lastError: String?
+    /// What a hosted engine says it is doing — "queued", "processing" — since
+    /// they report a state rather than a step count.
+    @Published private(set) var cloudStage: String?
     /// The run in flight, which is what a progress bar for the whole film is
     /// drawn from. Nil when nothing is rendering.
     @Published private(set) var run: RenderRun?
@@ -138,9 +141,26 @@ final class StoryboardStore: ObservableObject {
     private var indexURL: URL { directory.appendingPathComponent("index.json") }
 
     private func load() {
-        guard let data = try? Data(contentsOf: indexURL),
-              let stored = try? JSONDecoder().decode([Storyboard].self, from: data) else { return }
-        storyboards = stored.sorted { $0.modifiedAt > $1.modifiedAt }
+        guard let data = try? Data(contentsOf: indexURL) else { return }
+        let decoder = JSONDecoder()
+        if let stored = try? decoder.decode([Storyboard].self, from: data) {
+            storyboards = stored.sorted { $0.modifiedAt > $1.modifiedAt }
+            return
+        }
+        // One unreadable film used to take the whole library with it: the array
+        // decode fails as a unit and `try?` turns that into an empty studio with
+        // no explanation. Decode element by element instead, so a film written
+        // by a future version — or corrupted — costs only itself.
+        guard let elements = try? decoder.decode([FailableStoryboard].self, from: data) else { return }
+        storyboards = elements.compactMap(\.value).sorted { $0.modifiedAt > $1.modifiedAt }
+    }
+
+    /// A storyboard that decodes to nil rather than throwing.
+    private struct FailableStoryboard: Decodable {
+        let value: Storyboard?
+        init(from decoder: Decoder) throws {
+            value = try? Storyboard(from: decoder)
+        }
     }
 
     private func save() {
@@ -255,11 +275,16 @@ final class StoryboardStore: ObservableObject {
 
         generating = nil
         progress = nil
+        cloudStage = nil
         run = nil
     }
 
-    /// One shot, through the ordinary generation path so it picks up the
-    /// model's own profile rather than a second set of settings.
+    /// One shot, on whichever engine the film resolves to.
+    ///
+    /// The starting frame is worked out once, here, because every engine takes
+    /// one and continuity is a property of the film rather than of the
+    /// generator — a shot that opens on the last frame of the one before it
+    /// reads as the same film whether Draw Things or Veo made it.
     private func render(_ segment: StoryboardSegment, in storyboard: Storyboard) async throws -> String {
         var startFrame: Data?
         if storyboard.continuous,
@@ -273,6 +298,25 @@ final class StoryboardStore: ObservableObject {
             startFrame = try? Data(contentsOf: handoff)
         }
 
+        let engine = FilmEngineResolver.resolve(storyboard.engine)
+        let movie: URL
+        switch engine {
+        case .drawThings, .followsChat:
+            movie = try await renderWithDrawThings(segment, in: storyboard, startFrame: startFrame)
+        case .veo, .grokImagine, .sora:
+            movie = try await renderInTheCloud(segment, engine: engine, startFrame: startFrame)
+        }
+
+        let name = "shot-\(segment.id.uuidString).mp4"
+        let destination = folder(for: storyboard).appendingPathComponent(name)
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.moveItem(at: movie, to: destination)
+        return name
+    }
+
+    private func renderWithDrawThings(
+        _ segment: StoryboardSegment, in storyboard: Storyboard, startFrame: Data?
+    ) async throws -> URL {
         var request = CloudModelClient.drawThingsRequest(
             prompt: segment.prompt,
             model: storyboard.modelFile,
@@ -296,17 +340,95 @@ final class StoryboardStore: ObservableObject {
         guard frames.count > 1 else {
             throw StoryboardError.segmentUnreadable(segment.description)
         }
-
         guard let movie = await DrawThingsVideoWriter.write(
             frames: frames, framesPerSecond: segment.framesPerSecond
         ) else {
             throw StoryboardError.exportFailed("couldn't write the shot")
         }
-        let name = "shot-\(segment.id.uuidString).mp4"
-        let destination = folder(for: storyboard).appendingPathComponent(name)
-        try? FileManager.default.removeItem(at: destination)
-        try FileManager.default.moveItem(at: movie, to: destination)
-        return name
+        return movie
+    }
+
+    /// A shot on one of the hosted video models.
+    ///
+    /// These return a finished file rather than frames, and take a length in
+    /// seconds rather than a frame count — so the shot's frames and rate are
+    /// read as the duration they describe, rounded to what the service accepts.
+    /// Their progress is a state name, not a step count, so the bar shows an
+    /// indeterminate stage rather than inventing a fraction.
+    private func renderInTheCloud(
+        _ segment: StoryboardSegment, engine: FilmEngine, startFrame: Data?
+    ) async throws -> URL {
+        let defaults = UserDefaults.standard
+        let client = CloudModelClient()
+        let model = FilmEngineResolver.modelIdentifier(for: engine)
+        let seconds = max(1, Int(segment.duration.rounded()))
+
+        let report: @Sendable (String) -> Void = { [weak self] stage in
+            Task { @MainActor in
+                guard let self else { return }
+                var update = DrawThingsProgress()
+                update.stage = .sampling
+                update.isVideo = true
+                self.progress = update
+                self.cloudStage = stage
+            }
+        }
+
+        let data: Data
+        switch engine {
+        case .veo:
+            guard let key = KeychainManager.shared.getString(forKey: KeychainManager.geminiAPIKey),
+                  !key.isEmpty else {
+                throw StoryboardError.exportFailed("no Gemini API key — add one in Settings")
+            }
+            data = try await client.generateGeminiVideoAndWait(
+                prompt: segment.prompt,
+                model: model,
+                apiKey: key,
+                aspectRatio: defaults.string(forKey: "VeoAspectRatio") ?? "16:9",
+                resolution: defaults.string(forKey: "VeoResolution") ?? "720p",
+                durationSeconds: seconds,
+                inputImageData: startFrame,
+                onProgress: report
+            )
+        case .grokImagine:
+            guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey),
+                  !key.isEmpty else {
+                throw StoryboardError.exportFailed("no xAI API key — add one in Settings")
+            }
+            data = try await client.generateGrokVideoAndWait(
+                prompt: segment.prompt,
+                apiKey: key,
+                model: model,
+                duration: seconds,
+                aspectRatio: defaults.string(forKey: "GrokVideoAspectRatio") ?? "16:9",
+                resolution: defaults.string(forKey: "GrokVideoResolution") ?? "720p",
+                inputImageData: startFrame,
+                onProgress: report
+            ).videoData
+        case .sora:
+            guard let key = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey),
+                  !key.isEmpty else {
+                throw StoryboardError.exportFailed("no OpenAI API key — add one in Settings")
+            }
+            let size = SoraVideoSize(rawValue: defaults.string(forKey: "SoraVideoSize") ?? "") ?? .hd720
+            data = try await client.generateSoraVideoAndWait(
+                prompt: segment.prompt,
+                apiKey: key,
+                model: SoraModel(rawValue: model) ?? .sora2,
+                size: size,
+                seconds: seconds,
+                inputImageData: startFrame,
+                onProgress: { _, stage in report(stage) }
+            ).videoData
+        case .drawThings, .followsChat:
+            throw StoryboardError.exportFailed("not a hosted engine")
+        }
+
+        let temporary = FileManager.default.temporaryDirectory
+            .appendingPathComponent("shot-\(UUID().uuidString).mp4")
+        try data.write(to: temporary, options: .atomic)
+        return temporary
     }
 
     // MARK: Assembly

@@ -29,6 +29,10 @@ On Apple Intelligence (iOS 26 / macOS 26 and later), Ari uses the on-device foun
 
 Download on-device models with a tap. First launch can install Google's Gemma 4 vision model sized to your device. Or paste a model URL. Self-host with Ollama or any OpenAI-compatible server — LM Studio, vLLM, llama.cpp, LiteLLM — by entering its address, or generate images with DrawThings over gRPC.
 
+New in Ari 7: Ari makes pictures and films, and repairs the ones you already have. Films is a studio — write a film as a list of shots, render them one at a time, keep the ones that work, and watch the cut come together in a player above the timeline. Pictures get a canvas editor: brush over a crease and heal it, lasso a face and sharpen it, or treat the whole photograph — repair, denoise, deblur, restore faces, colorize, upscale four times. Every restoration model runs on your device and downloads on first use rather than shipping in the app.
+
+Point the camera at something and ask about it. Look at Something sends the frame to whichever model you have selected — on-device, self-hosted or cloud — captions the answer under the picture and speaks it if you like. Talk to it and it listens, answers, then listens again. It sits beside the microphone, and goes on the Lock Screen, Control Center, the Action Button or Siri.
+
 Cloud providers with your own keys: OpenAI (GPT-5 family and GPT Image), xAI Grok (4.5 plus Grok Imagine), Anthropic Claude, Google Gemini (plus Imagen and Veo), and AWS Bedrock. Image-capable models accept photos; import text and source files. Cloud use reminds you each provider's privacy policy applies.
 
 On Mac, open a Code Session on a project folder with Grok for agentic tools — read, edit, search, git, shell, browser, web, and MCP — so Ari's GUI agent matches a terminal coding agent.
@@ -43,26 +47,26 @@ Download Ari and keep your AI assistant at your fingertips!
 GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, api, private llm
 
 ## promotional_text
-One Place for all of your AI Conversations ran locally, self hosted or even leveraging the cloud
+Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-Ari 6: Apple Intelligence sees your images on OS 27, your devices talk over Wi-Fi, and remote dispatch waits its turn.
+Ari 7: it makes pictures and films now, and repairs the ones you already have.
 
-- The Mac app is now Apple silicon only. If you are on an Intel Mac, Ari stays at version 5.12 — it keeps working, but this and later updates need Apple silicon.
-- On iOS 27 and macOS 27, the images you attach go straight to Apple's on-device foundation model, so it reasons over the picture itself rather than a description of it. Up to 8 per message, and nothing leaves the device.
-- On iOS 26 and macOS 26 — or wherever the model can't take images — nothing changes: Ari still describes each image on-device with Vision, and the attachment strip and Settings say which path is in use.
-- Your devices now talk to each other over your own Wi-Fi. When Ari is open on two of them, a conversation — and the pictures in it — arrive in about a second instead of waiting on iCloud. Private conversations stay encrypted the whole way, and iCloud still carries anything that misses the local link.
-- Pausing a queue of dispatched prompts and pressing play now resumes it, and stays resumed.
-- Dispatched queues keep running on a Mac with every window closed.
-- Dispatch Priority, a new setting under Devices & Dispatch, decides when this device runs prompts sent from your other devices: Immediately, When I'm not prompting (the default — your own prompts go first, and a dispatched prompt already running steps aside and re-queues), or Only while this Mac is idle, which waits until the Mac has seen no input for three minutes.
-- Conversations take turns again. A template or repeat batch running in one conversation no longer holds every other conversation's queue until it finishes — batches share the machine one prompt at a time, round-robin.
-- A draft no longer sticks to a conversation after you send it, and clearing the box clears the saved draft too.
-- API Settings is now Settings: a hub of pages — Cloud Providers, Self-Hosted & Network, Local Models, Privacy & Security, Devices & Dispatch — instead of one long scroll. Manage Local Models lives there as its own page.
-- On iPhone and iPad the sandboxed browser is now a sheet you open from the menu while a code session is active, with an address bar, back and forward, the Open Web switch and zoom — drag it to half height or pull it up full screen.
-- The tool-call log on iPhone and iPad is now a sheet you can search, with a page per call showing the parameters, output and any error.
-- Queued prompts from different conversations now take turns properly. A long templated or repeat run no longer holds the device until it finishes while another conversation waits.
-- Fixed a crash that could end the app while it was in the background waiting on iCloud, and stopped the background iCloud polling that caused it.
-- The home screen is translated end to end: the suggested prompts, the greeting and the "New Chat" title now appear in your language.
+FILMS is a studio rather than a form. Write a film as a list of shots and render them one at a time, keeping the ones that work and redoing the rest. A player shows the cut as it currently stands, a timeline shows every shot with its own poster frame and real length, and a sidebar edits whichever shot you pick. Re-render shot four and the player updates without exporting anything first.
+
+A rendering film says how much longer. Each shot draws its own progress and time remaining on its own card in the timeline, and a bar across the bottom does the same for the whole run — counted from how long the shots that already finished actually took, rather than from a guess that never improves.
+
+PICTURES have an editor. Brush over a crease and heal it, lasso a face and sharpen it, or select nothing and treat the whole photograph: repair, denoise, deblur, restore faces, colorize, upscale four times, or describe what should be there and have it repainted. Every step is kept, so going back three edits is one click, and each one blends through the brush's own soft edge rather than landing as a pasted rectangle.
+
+LOOK AT SOMETHING — point the camera at whatever you are wondering about and ask. It goes through whichever model you have selected, on-device, self-hosted or cloud, with the answer captioned under the frame and spoken if you want it. Talk to it and it listens, answers, then listens again — and waits for you to finish your sentence before it asks anything. There is now a camera button beside the microphone, and you can reach it from the Lock Screen, Control Center, the Action Button or Siri.
+
+RESTORATION, all of it on the device, with models downloaded on first use rather than shipped in the app: four-times upscaling, damage repair for scratches, creases and spots, motion-blur sharpening, noise reduction, face restoration, color for a black-and-white photograph, frame interpolation, and de-interlacing for footage that came off tape or a DVD. Stack them over a whole video in one pass with Process video.
+
+GENERATING — Ari now makes still pictures on its own, on the device, with no Draw Things needed. And when you do use Draw Things, Ari knows what each video model wants: sampler, schedule, guidance, size, clip length and frame rate come from the model itself rather than from whatever was last set for an image, which is why Wan and Flux produce video now instead of noise. A video generation shows a live color preview and a step count while it runs, and a long one is no longer mistaken for a dead one.
+
+MARKS — generated pictures can carry an invisible mark that lives in the image itself, not in metadata that any edit would strip. Check any picture from its menu, or at wemiller.com/apps/ari-helper/watermark/, which runs in your browser and uploads nothing. Both say plainly what a negative means: a mark that is found is reliable, a mark that is missing proves much less.
+
+Also: choose the voice for spoken replies, under Settings then Local Models. An Enhancement models list shows what is downloaded, its size, source and license, and lets you remove it again.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

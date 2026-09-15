@@ -85,6 +85,22 @@ struct Storyboard: Identifiable, Codable, Equatable, Sendable {
     var modelFile: String?
     var aspect: DrawThingsAspect = .landscape
 
+    /// What renders the shots. `followsChat` — the default — means whatever the
+    /// app's model selection says, so picking Veo in the menu is picking it
+    /// here too.
+    ///
+    /// Optional in storage, and only in storage. Swift's synthesized decoder
+    /// calls `decode` rather than `decodeIfPresent` for a non-optional property
+    /// and throws when the key is absent — so giving this a plain default would
+    /// have made every film saved before engines existed fail to decode, and
+    /// `load()` swallows that with `try?`. The whole library would have come
+    /// back empty on the first launch after the update.
+    var engineSelection: FilmEngine?
+    var engine: FilmEngine {
+        get { engineSelection ?? .followsChat }
+        set { engineSelection = newValue }
+    }
+
     /// Carries the last frame of each shot into the next as its opening frame.
     ///
     /// This is what makes a sequence read as one film rather than as unrelated

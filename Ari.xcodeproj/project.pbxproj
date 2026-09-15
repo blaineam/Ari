@@ -51,6 +51,7 @@
 		0DAA60020000000000000200 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
 		0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
 		0DAA70050000000000000500 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
+		0DAA701D0000000000001D00 /* FilmEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701C0000000000001C00 /* FilmEngine.swift */; };
 		0DAA701A0000000000001A00 /* PhotoStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70190000000000001900 /* PhotoStudioView.swift */; };
 		0DAA70170000000000001700 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
 		0DAA70140000000000001400 /* FilmStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70130000000000001300 /* FilmStudio.swift */; };
@@ -240,6 +241,7 @@
 		0DAA60030000000000000300 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
 		0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
 		0DAA70060000000000000600 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
+		0DAA701E0000000000001E00 /* FilmEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA701C0000000000001C00 /* FilmEngine.swift */; };
 		0DAA701B0000000000001B00 /* PhotoStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70190000000000001900 /* PhotoStudioView.swift */; };
 		0DAA70180000000000001800 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
 		0DAA70150000000000001500 /* FilmStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70130000000000001300 /* FilmStudio.swift */; };
@@ -504,6 +506,7 @@
 		0DAA60010000000000000100 /* VideoPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipeline.swift; path = Media/VideoPipeline.swift; sourceTree = "<group>"; };
 		0DAA80010000000000000100 /* PhotoRestorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoRestorer.swift; path = Media/PhotoRestorer.swift; sourceTree = "<group>"; };
 		0DAA70040000000000000400 /* LiveCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraView.swift; path = Camera/LiveCameraView.swift; sourceTree = "<group>"; };
+		0DAA701C0000000000001C00 /* FilmEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmEngine.swift; path = Storyboard/FilmEngine.swift; sourceTree = "<group>"; };
 		CT00000000000000000001 /* AriControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriControls.swift; sourceTree = "<group>"; };
 		CT00000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		CT00000000000000000003 /* AriControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AriControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -843,6 +846,7 @@
 				0DAA60010000000000000100 /* VideoPipeline.swift */,
 				0DAA80010000000000000100 /* PhotoRestorer.swift */,
 				0DAA70040000000000000400 /* LiveCameraView.swift */,
+				0DAA701C0000000000001C00 /* FilmEngine.swift */,
 				0DAA70190000000000001900 /* PhotoStudioView.swift */,
 				0DAA70160000000000001600 /* PhotoCanvas.swift */,
 				0DAA70130000000000001300 /* FilmStudio.swift */,
@@ -1548,6 +1552,7 @@
 				0DAA60020000000000000200 /* VideoPipeline.swift in Sources */,
 				0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */,
 				0DAA70050000000000000500 /* LiveCameraView.swift in Sources */,
+				0DAA701D0000000000001D00 /* FilmEngine.swift in Sources */,
 				0DAA701A0000000000001A00 /* PhotoStudioView.swift in Sources */,
 				0DAA70170000000000001700 /* PhotoCanvas.swift in Sources */,
 				0DAA70140000000000001400 /* FilmStudio.swift in Sources */,
@@ -1711,6 +1716,7 @@
 				0DAA60030000000000000300 /* VideoPipeline.swift in Sources */,
 				0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */,
 				0DAA70060000000000000600 /* LiveCameraView.swift in Sources */,
+				0DAA701E0000000000001E00 /* FilmEngine.swift in Sources */,
 				0DAA701B0000000000001B00 /* PhotoStudioView.swift in Sources */,
 				0DAA70180000000000001800 /* PhotoCanvas.swift in Sources */,
 				0DAA70150000000000001500 /* FilmStudio.swift in Sources */,

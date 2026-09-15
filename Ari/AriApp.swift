@@ -520,7 +520,7 @@ struct AriApp: App {
         .defaultSize(width: 760, height: 820)
         .windowResizability(.contentMinSize)
 
-        Window("Films", id: FilmStudioWindow.windowID) {
+        Window("Film Studio", id: FilmStudioWindow.windowID) {
             PrivacyBlurWrapper {
                 FilmStudioView()
             }
@@ -528,7 +528,7 @@ struct AriApp: App {
         .defaultSize(width: 1180, height: 760)
         .windowResizability(.contentMinSize)
 
-        Window("Edit Picture", id: PhotoStudioWindow.windowID) {
+        Window("Photo Studio", id: PhotoStudioWindow.windowID) {
             PrivacyBlurWrapper {
                 PhotoStudioHost()
             }

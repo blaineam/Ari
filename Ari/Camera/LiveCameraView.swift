@@ -71,9 +71,6 @@ struct LiveCameraView: View {
         }
         .background(Color.black)
         .frame(minWidth: 520, minHeight: 560)
-        #if os(macOS)
-        .ignoresSafeArea(.container, edges: .top)
-        #endif
         .task {
             look.isPresented = true
             await camera.start()

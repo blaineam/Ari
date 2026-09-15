@@ -787,6 +787,7 @@ struct ChatView: View {
     @State private var showingDocumentation = false
     @State private var showingStoryboards = false
     @State private var showingLiveCamera = false
+    @State private var showingPhotoStudio = false
     #if os(macOS)
     // Both of these open windows rather than sheets on the Mac; the booleans
     // above are what the iOS covers bind to.
@@ -2155,6 +2156,11 @@ struct ChatView: View {
                 NavigationStack { StoryboardListView() }
             }
         }
+        .sheet(isPresented: $showingPhotoStudio) {
+            PrivacyBlurWrapper {
+                NavigationStack { PhotoStudioHost() }
+            }
+        }
         #endif
         .sheet(isPresented: $showingDocumentation) {
             PrivacyBlurWrapper {
@@ -2664,7 +2670,11 @@ struct ChatView: View {
             }
 
             Button(action: { presentFilms() }) {
-                Label("Films", systemImage: "film.stack")
+                Label("Film Studio", systemImage: "film.stack")
+            }
+
+            Button(action: { presentPhotoStudio() }) {
+                Label("Photo Studio", systemImage: "photo.artframe")
             }
 
             Button(action: { showingDocumentation = true }) {
@@ -14588,6 +14598,16 @@ struct ChatView: View {
         openWindow(id: FilmStudioWindow.windowID)
         #else
         showingStoryboards = true
+        #endif
+    }
+
+    /// Opens the picture editor with nothing in it, so it can be reached
+    /// without first having a picture to right-click. It offers to open one.
+    private func presentPhotoStudio() {
+        #if os(macOS)
+        openWindow(id: PhotoStudioWindow.windowID)
+        #else
+        showingPhotoStudio = true
         #endif
     }
 

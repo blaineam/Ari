@@ -14,6 +14,8 @@
 
 import SwiftUI
 import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 #else
@@ -547,9 +549,8 @@ private struct CanvasLayout {
     }
 }
 
-#if os(macOS)
-/// The contents of the editor window: whichever picture was last handed to the
-/// coordinator, or an explanation of how to get one there.
+/// The contents of the editor: whichever picture was last handed to the
+/// coordinator, or a way to open one.
 ///
 /// Keyed by the picture's identity so opening a second picture rebuilds the
 /// canvas — without that, the window would keep the first picture's history and
@@ -557,23 +558,73 @@ private struct CanvasLayout {
 struct PhotoStudioHost: View {
 
     @ObservedObject private var coordinator = PhotoStudioCoordinator.shared
+    @State private var choosing = false
+    @State private var failure: String?
 
     var body: some View {
         if let picture = coordinator.pending {
             PhotoStudioView(image: picture.image, onSave: picture.onSave)
                 .id(picture.id)
         } else {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 Image(systemName: "photo.badge.plus")
                     .font(.system(size: 38, weight: .thin))
                 Text("No picture open")
                     .font(.title3)
-                Text("Right-click any image in a conversation and choose Edit.")
+                Text("Open one here, or right-click any image in a conversation and choose Edit.")
                     .font(.callout)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 340)
+                Button("Open a Picture…") { choosing = true }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.top, 4)
+                if let failure {
+                    Text(failure).font(.caption).foregroundStyle(.red.opacity(0.8))
+                }
             }
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .fileImporter(
+                isPresented: $choosing,
+                allowedContentTypes: [.image],
+                allowsMultipleSelection: false
+            ) { result in
+                open(result)
+            }
         }
     }
+
+    /// Reads a picture the user picked from disk.
+    ///
+    /// Edits are saved back beside the original rather than over it, the same
+    /// rule the conversation path follows: the file someone opened is theirs,
+    /// and an editor that rewrites it in place makes "undo" mean nothing once
+    /// the window is closed.
+    private func open(_ result: Result<[URL], Error>) {
+        failure = nil
+        guard let url = try? result.get().first else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+        guard let data = try? Data(contentsOf: url),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            failure = "Couldn't read that picture."
+            return
+        }
+        coordinator.open(image) { edited in save(edited, beside: url) }
+    }
+
+    private func save(_ image: CGImage, beside original: URL) {
+        guard let png = PhotoCompositor.png(image) else { return }
+        let destination = original
+            .deletingLastPathComponent()
+            .appendingPathComponent(
+                original.deletingPathExtension().lastPathComponent + "-edited.png"
+            )
+        try? png.write(to: destination, options: .atomic)
+        #if os(macOS)
+        NSWorkspace.shared.activateFileViewerSelecting([destination])
+        #endif
+    }
 }
-#endif

@@ -82,7 +82,7 @@ struct FilmStudioView: View {
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 380)
         }
-        .navigationTitle(film?.title ?? "Films")
+        .navigationTitle(film?.title ?? "Film Studio")
         #if os(macOS)
         .frame(minWidth: 900, minHeight: 600)
         #endif
@@ -623,6 +623,62 @@ private struct RenderStatusBar: View {
 
 // MARK: - Inspectors
 
+/// A field for prose.
+///
+/// The inspector used a `Form`, which puts the label on the left and pushes the
+/// value into a narrow right-hand column — so "the camera follows the gryphon
+/// almost as if it is another bird" came out as three clipped lines ending in
+/// "as if it is an". A shot description is a paragraph, not a setting, and it
+/// gets the width of the pane and room to grow.
+private struct ProseField: View {
+
+    let title: String
+    let placeholder: String
+    @Binding var text: String
+    var minHeight: CGFloat = 76
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(.quaternary.opacity(0.5))
+
+                if text.isEmpty {
+                    Text(placeholder)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 9)
+                        .allowsHitTesting(false)
+                }
+
+                // TextEditor rather than a TextField with `axis: .vertical`: a
+                // vertical TextField grows without bound and never scrolls, so a
+                // long description pushes everything below it off the pane.
+                TextEditor(text: $text)
+                    .focused($focused)
+                    .font(.system(size: 13))
+                    .scrollContentBackground(.hidden)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 3)
+            }
+            .frame(minHeight: minHeight, maxHeight: minHeight * 2.4)
+            .overlay {
+                RoundedRectangle(cornerRadius: 7)
+                    .strokeBorder(
+                        focused ? Color.accentColor : .primary.opacity(0.12),
+                        lineWidth: focused ? 2 : 1
+                    )
+            }
+        }
+    }
+}
+
 private struct ShotInspector: View {
 
     let film: Storyboard
@@ -635,43 +691,68 @@ private struct ShotInspector: View {
     }
 
     var body: some View {
-        Form {
-            Section("Shot \(index)") {
-                TextField("What's in the shot", text: text(\.description), axis: .vertical)
-                    .lineLimit(2...6)
-                TextField("What moves, or how the camera moves", text: text(\.action), axis: .vertical)
-                    .lineLimit(1...4)
-                TextField("Narration", text: text(\.narration), axis: .vertical)
-                    .lineLimit(1...4)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Shot \(index)")
+                    .font(.headline)
 
-            Section("Length") {
-                Picker("Frames", selection: number(\.frames)) {
-                    ForEach([17, 33, 49, 65, 81], id: \.self) { Text("\($0)").tag($0) }
+                ProseField(
+                    title: "What's in the shot",
+                    placeholder: "A gryphon flying over the setting sun behind a mountain range",
+                    text: text(\.description),
+                    minHeight: 92
+                )
+                ProseField(
+                    title: "What moves, or how the camera moves",
+                    placeholder: "The camera follows the gryphon, drifting slowly right",
+                    text: text(\.action)
+                )
+                ProseField(
+                    title: "Narration",
+                    placeholder: "Spoken over the shot. Optional.",
+                    text: text(\.narration),
+                    minHeight: 62
+                )
+
+                group("Length") {
+                    LabeledContent("Frames") {
+                        Picker("", selection: number(\.frames)) {
+                            ForEach([17, 33, 49, 65, 81], id: \.self) { Text("\($0)").tag($0) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 92)
+                    }
+                    LabeledContent("Frame rate") {
+                        Picker("", selection: number(\.framesPerSecond)) {
+                            ForEach([8, 12, 16, 24], id: \.self) { Text("\($0) fps").tag($0) }
+                        }
+                        .labelsHidden()
+                        .frame(width: 92)
+                    }
+                    LabeledContent("Duration", value: FilmTime.short(shot.duration))
+                        .foregroundStyle(.secondary)
                 }
-                Picker("Frame rate", selection: number(\.framesPerSecond)) {
-                    ForEach([8, 12, 16, 24], id: \.self) { Text("\($0) fps").tag($0) }
+
+                group("Seed") {
+                    // A shot someone likes is worth being able to vary on
+                    // purpose rather than losing to the next random draw.
+                    TextField("Random", text: seedText)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(.body, design: .monospaced))
+                    Text("Leave blank for a new random seed each render.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                LabeledContent("Duration", value: FilmTime.short(shot.duration))
-            }
 
-            Section("Seed") {
-                // A shot someone likes is worth being able to vary on purpose
-                // rather than losing to the next random draw.
-                TextField("Random", text: seedText)
-                    .font(.system(.body, design: .monospaced))
-                Text("Leave blank for a new random seed each render.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
                 Button {
                     Task { await store.generate(film, only: shot.id) }
                 } label: {
                     Label(shot.isReady ? "Re-render this shot" : "Render this shot",
                           systemImage: "arrow.trianglehead.clockwise")
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(store.generating != nil
                           || shot.description.trimmingCharacters(in: .whitespaces).isEmpty)
 
@@ -681,8 +762,20 @@ private struct ShotInspector: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .padding(16)
         }
-        .formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private func group<Content: View>(
+        _ title: String, @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            content()
+        }
     }
 
     // MARK: Bindings that write straight through to the store
@@ -735,34 +828,82 @@ private struct FilmInspector: View {
     @ObservedObject private var store = StoryboardStore.shared
 
     var body: some View {
-        Form {
-            Section("Premise") {
-                TextField("What is this film about?", text: premise, axis: .vertical)
-                    .lineLimit(3...8)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                ProseField(
+                    title: "Premise",
+                    placeholder: "What is this film about?",
+                    text: premise,
+                    minHeight: 110
+                )
+
                 // Drafting goes through the chat rather than through a second
                 // model path of its own: every text call in Ari is streaming and
                 // provider-specific, and a parallel one-shot path would be a
                 // second place for provider behaviour to drift.
-                Button("Copy the drafting prompt", action: copyInstruction)
-                    .disabled(film.premise.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Paste a shot list", action: pasteShots)
-                Text("Ask Ari the copied question in any conversation, then paste its answer back here.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+                VStack(alignment: .leading, spacing: 6) {
+                    Button("Copy the drafting prompt", action: copyInstruction)
+                        .disabled(film.premise.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button("Paste a shot list", action: pasteShots)
+                    Text("Ask Ari the copied question in any conversation, then paste its answer back here.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
 
-            Section("Continuity") {
+                Divider()
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Rendered by")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Picker("", selection: engine) {
+                        ForEach(FilmEngine.allCases) { option in
+                            Text(option == .followsChat
+                                 ? FilmEngineResolver.description(of: .followsChat)
+                                 : option.label)
+                                .tag(option)
+                        }
+                    }
+                    .labelsHidden()
+                    Text(engineNote)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Toggle("Carry each shot's last frame into the next", isOn: continuous)
                     .help("Makes the shots read as one film rather than as separate clips.")
-            }
 
-            Section("Film") {
-                LabeledContent("Shots", value: "\(film.segments.count)")
-                LabeledContent("Rendered", value: "\(film.readyCount)")
-                LabeledContent("Length", value: FilmTime.short(film.totalDuration))
+                Divider()
+
+                VStack(alignment: .leading, spacing: 5) {
+                    LabeledContent("Shots", value: "\(film.segments.count)")
+                    LabeledContent("Rendered", value: "\(film.readyCount)")
+                    LabeledContent("Length", value: FilmTime.short(film.totalDuration))
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
             }
+            .padding(16)
         }
-        .formStyle(.grouped)
+    }
+
+    private var engineNote: String {
+        let resolved = FilmEngineResolver.resolve(film.engine)
+        if resolved == .drawThings {
+            return "Draw Things renders locally, and takes the frame count and rate above literally."
+        }
+        return "\(resolved.label) renders in the cloud with your own API key, and takes each shot's length in whole seconds."
+    }
+
+    private var engine: Binding<FilmEngine> {
+        Binding(
+            get: { film.engine },
+            set: { value in
+                var updated = film
+                updated.engine = value
+                store.update(updated)
+            }
+        )
     }
 
     private var premise: Binding<String> {
