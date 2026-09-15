@@ -480,6 +480,60 @@ final class DrawThingsProfileTests: XCTestCase {
     }
 }
 
+final class MediaEnhancementTests: XCTestCase {
+
+    /// `isSupported` says the framework has the processor, not that the weights
+    /// exist — the asset catalog answered "no URL" for the upscaling model on
+    /// the machine this was written on. The availability check has to keep
+    /// those apart or the UI offers a button that always fails.
+    func testModelUnavailableIsNotTheSameAsNotYetDownloaded() {
+        XCTAssertTrue(MediaEnhancementAvailability.modelUnavailable.isUnavailable)
+        XCTAssertFalse(MediaEnhancementAvailability.needsModel(fractionAvailable: 0).isUnavailable)
+        XCTAssertFalse(MediaEnhancementAvailability.ready.isUnavailable)
+        XCTAssertNotNil(MediaEnhancementAvailability.modelUnavailable.explanation)
+        XCTAssertNil(MediaEnhancementAvailability.ready.explanation)
+    }
+
+    /// A frame past the processor's ceiling has to be refused up front rather
+    /// than part-way through a long clip.
+    func testOversizeFramesAreRefusedBeforeAnyWork() {
+        let limit = MediaEnhancementLimits.upscaleMaxSize
+        let availability = MediaEnhancementService.upscaleAvailability(
+            width: limit.width + 1, height: limit.height, isVideo: true
+        )
+        XCTAssertTrue(availability.isUnavailable)
+        XCTAssertNotNil(availability.explanation)
+
+        let interpolation = MediaEnhancementService.interpolateAvailability(
+            width: MediaEnhancementLimits.interpolateMaxSize.width + 1, height: 1080
+        )
+        XCTAssertTrue(interpolation.isUnavailable)
+    }
+
+    /// Interpolation is far more permissive than upscaling, and a clip that
+    /// can't be upscaled can still usually be smoothed.
+    func testInterpolationAcceptsWhatUpscalingRefuses() {
+        let tooBigToUpscale = MediaEnhancementLimits.upscaleMaxSize.width + 640
+        XCTAssertTrue(
+            MediaEnhancementService.upscaleAvailability(
+                width: tooBigToUpscale, height: 1080, isVideo: true
+            ).isUnavailable
+        )
+        XCTAssertFalse(
+            MediaEnhancementService.interpolateAvailability(width: tooBigToUpscale, height: 1080)
+                .isUnavailable
+        )
+    }
+
+    /// Only the factors the machine reports are offered — asking for 2× when
+    /// the revision provides 4× is rejected by the framework outright.
+    func testScaleFactorsComeFromTheFramework() {
+        let factors = MediaEnhancementLimits.upscaleScaleFactors
+        XCTAssertFalse(factors.isEmpty, "this machine reports no scale factors")
+        XCTAssertTrue(factors.contains(MediaEnhancementLimits.preferredScaleFactor))
+    }
+}
+
 final class DispatchQueueETATests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)

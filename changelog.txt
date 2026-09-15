@@ -13,6 +13,10 @@ Draw Things video generation works again, and stops asking you to configure it.
   The settings menu asks only what is genuinely yours to choose — shape, length,
   seed — and everything else moves behind an Advanced switch for anyone who
   wants it back.
+* Frame interpolation, built in. A generated clip is usually short and slow —
+  33 frames at 8 fps steps visibly — and Ari can now fill in the frames between
+  the ones a model produced, using the system's own optical flow rather than
+  anything downloaded. A 512-pixel frame takes about sixty milliseconds.
 * Wan 2.2 A14B runs as the two models it actually is. It ships as a high-noise
   expert and a low-noise expert, each handling one half of the work, and Ari was
   running whichever one you had downloaded for the whole generation — so the
