@@ -335,6 +335,19 @@ configure it.
   checkpoint is finally changeable: it used to be fixed at the moment the film
   was created, read silently from a global default, with no way to change it
   short of starting the film again.
+* Stop stops. Pressing it during a hosted render used to set a flag that is only
+  read between shots, so a cloud render — one await that can last minutes — ran
+  to completion and was billed long after you asked it to stop. The run is now
+  held as a task and cancelled outright, and a cancelled shot goes back to draft
+  rather than being reported as a failure.
+* The brush draws its own outline where the cursor is, at the size and zoom it
+  will actually paint — a number beside a slider never said whether 28 was right
+  for this crease. The size slider is bigger and its number legible.
+* Saving no longer closes the editor. It asks where to put the file the first
+  time, keeps the window open so you can carry on, writes back to the same place
+  on Command-S, and Save As picks somewhere new.
+* A clip from elsewhere can be brought in as a take of a shot, which is the only
+  way back for renders made before takes were kept.
 6.0.0
 --------------------
 Apple Intelligence sees your images on OS 27, remote dispatch waits its turn, and
