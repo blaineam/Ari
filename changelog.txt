@@ -267,6 +267,38 @@ configure it.
   clips with audio, and the player and the export were both dropping it. A
   silent shot between two that have sound holds its own place, so nothing after
   it plays early.
+* Shot narration is finally used for something. The field had been in the model
+  since the storyboard was written and read by no code at all — you could write
+  a line, see it in the inspector, render the shot and hear nothing. A film now
+  chooses what becomes of it: spoken by Ari in the voice picked in Settings and
+  laid over the shot word for word, described to the video model as dialogue,
+  or kept as notes. Where the chosen engine takes no spoken direction — Grok
+  Imagine documents none — it says so rather than letting you find out by
+  listening.
+* Volume on the film player: a mute button and a slider, remembered between
+  films and launches.
+* The Photo Studio stops beachballing on a heal. The model was never the slow
+  part — the compositing around it was running on the main thread, blending
+  tens of millions of pixels while the window tried to draw. It runs off it now.
+* Select a subject by clicking it. Apple's own segmentation model separates
+  foreground subjects from their background, so selecting the dog is a click
+  rather than two minutes of brushwork, and a button beside it selects every
+  subject at once. Nothing to download.
+* Snap the brush to an edge. With snapping on, a stroke drawn roughly along a
+  boundary is pulled onto it, searching only across the line you are drawing so
+  a stroke through open sky stays where you put it.
+* A zoomed picture no longer covers the tools. At 500% it painted straight over
+  the rail and the panel either side, and the panel was transparent enough to be
+  unreadable against a busy photograph. Both fixed.
+* Cleaning up a video is a button in the Film Studio sidebar rather than a
+  submenu behind a toolbar icon — you no longer have to create a film to find it.
+* Video processing shows real progress: which step of how many, a bar rather
+  than a spinner, and the time left in the step measured from the frames already
+  done. The spinner now means only what it says — the model is being prepared.
+* American spelling for colorization throughout, and the option says plainly
+  that it is for black-and-white footage.
+* "Look at something" is no longer in the menu as well as being a button beside
+  the microphone.
 
 6.0.0
 --------------------
