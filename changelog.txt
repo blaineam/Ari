@@ -312,6 +312,20 @@ configure it.
 * Grok Imagine does speak narration, and the warning saying it would not is
   gone. xAI's video documentation describes no audio control at all, and that
   was taken as meaning there is none. The model spoke the line.
+* Downloading an enhancement model is no longer mistaken for a hang. The
+  download read the file one byte at a time through an async sequence — fifty
+  million suspensions for a fifty-megabyte model, which is not a slow download
+  but an unusable one, and it looked exactly like a stall because the bar moved
+  only once per percent. It fetches at network speed now, reports real progress,
+  and gives up with a reason rather than waiting forever on a dead connection.
+* Processing a video says which model it is fetching and how far along it is,
+  instead of "preparing the model" with no end in sight.
+* Repainting a selection in the Photo Studio works on cloud models too, not only
+  Draw Things. It follows the model you have selected — GPT Image, Grok Imagine,
+  Gemini Image or Draw Things — and says which of two things will happen: Draw
+  Things and GPT Image repaint inside the mask and keep the surrounding region as
+  context, while Grok and Gemini redraw what they are sent, so only the marked
+  area goes and the result is blended back through the brush's edge.
 
 6.0.0
 --------------------
