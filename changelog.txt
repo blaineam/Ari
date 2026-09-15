@@ -3,6 +3,20 @@ Ari Changelog
 
 7.0.0
 --------------------
+Photo Studio is a Photos editing extension now. Pick a picture in Photos,
+choose Ari from the editing extensions, and the studio opens on it in place —
+brush and heal, denoise, deblur, restore faces, colorize, upscale — and what
+you keep becomes a new version of that asset with the original still under it.
+Photos hands videos to the same place, so the clean-up tooling is there too:
+de-interlace, remove grain, denoise, deblur, colorize, interpolate, over the
+whole clip. Repainting from a description stays in Ari itself, since it needs
+credentials the extension deliberately doesn't carry.
+
+The restoration models now live in a container the app and the extension
+share, so the first edit inside Photos uses whatever Ari has already
+downloaded instead of fetching its own copy. Anything already downloaded is
+moved across once rather than fetched again.
+
 Brushing over something long and thin — a leash, a wire, a crease — and
 healing it left a smeared version of the thing instead of removing it. Heal
 crops to what you brushed before running the inpainter, and the inpainter

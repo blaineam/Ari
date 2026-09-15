@@ -245,11 +245,62 @@ final class MediaModelStore: ObservableObject {
 
     private init() {}
 
+    /// The container the app and the Photos editing extension share.
+    private static let sharedGroup = "group.com.blainemiller.photostudio"
+    private var didMigrate = false
+
+    /// Where the restoration models live.
+    ///
+    /// The shared group rather than the app's own Application Support, because
+    /// the Photos editing extension is a different process with a different
+    /// container: left where they were, it would re-download every model the
+    /// app already has — several hundred megabytes, on a first edit, looking
+    /// for all the world like a hang. One copy, both hosts.
+    ///
+    /// Application Support stays the fallback for the case where the group is
+    /// unavailable, and anything already downloaded there is moved across once
+    /// rather than fetched again.
     private var directory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let legacy = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Ari/MediaModels", isDirectory: true)
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base
+
+        guard let shared = FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: Self.sharedGroup)?
+            .appendingPathComponent("MediaModels", isDirectory: true)
+        else {
+            try? FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+            return legacy
+        }
+
+        try? FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        if !didMigrate {
+            didMigrate = true
+            migrate(from: legacy, to: shared)
+        }
+        return shared
+    }
+
+    /// Moves an earlier install across, once.
+    ///
+    /// Moved rather than copied: these are hundreds of megabytes and there is
+    /// no reason to hold two of each. A model that somehow exists in both
+    /// places is left alone and the old copy removed — whichever is already at
+    /// the destination is the one in use.
+    private func migrate(from legacy: URL, to shared: URL) {
+        let manager = FileManager.default
+        guard let entries = try? manager.contentsOfDirectory(
+            at: legacy, includingPropertiesForKeys: nil
+        ), !entries.isEmpty else { return }
+
+        for entry in entries {
+            let destination = shared.appendingPathComponent(entry.lastPathComponent)
+            if manager.fileExists(atPath: destination.path) {
+                try? manager.removeItem(at: entry)
+            } else {
+                try? manager.moveItem(at: entry, to: destination)
+            }
+        }
+        try? manager.removeItem(at: legacy)
     }
 
     /// Where the compiled model lands. Core ML wants a compiled `.mlmodelc`;

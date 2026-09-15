@@ -138,10 +138,12 @@
 		0DAA70030000000000000300 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
 		0DAA70050000000000000500 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
 		0DAA702F0000000000002F00 /* PhotoStudioHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */; };
+		0DAA70610000000000006100 /* ShortDuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70600000000000006000 /* ShortDuration.swift */; };
 		0DAA70510000000000005100 /* DownloadProgressDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70500000000000005000 /* DownloadProgressDelegate.swift */; };
 		0DAA70410000000000004100 /* PhotoGenerativeInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */; };
 		0DAA70060000000000000600 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
 		0DAA70300000000000003000 /* PhotoStudioHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */; };
+		0DAA70620000000000006200 /* ShortDuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70600000000000006000 /* ShortDuration.swift */; };
 		0DAA70520000000000005200 /* DownloadProgressDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70500000000000005000 /* DownloadProgressDelegate.swift */; };
 		0DAA70420000000000004200 /* PhotoGenerativeInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */; };
 		0DAA70110000000000001100 /* LiveLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70100000000000001000 /* LiveLookCoordinator.swift */; };
@@ -310,6 +312,7 @@
 		0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSPLASHPROD001F1E96080025 /* Splash */; };
 		0DST00040000000000000001 /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 0DST00030000000000000001 /* Tokenizers */; };
 		0DST00040000000000000003 /* Hub in Frameworks */ = {isa = PBXBuildFile; productRef = 0DST00030000000000000003 /* Hub */; };
+		PEBFHUB0000000000000001 /* Hub in Frameworks */ = {isa = PBXBuildFile; productRef = PEPKGHUB000000000000001 /* Hub */; };
 		0DSWFTGTX002000000000003 /* SwiftGitX in Frameworks */ = {isa = PBXBuildFile; productRef = 0DSWFTGTX002000000000002 /* SwiftGitX */; };
 		0DTESSERA0040000000000001 /* Tessera in Frameworks */ = {isa = PBXBuildFile; productRef = 0DTESSERA0030000000000001 /* Tessera */; };
 		0DTESSERA0050000000000001 /* AriLicenseConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DTESSERA0010000000000001 /* AriLicenseConfig.swift */; };
@@ -369,6 +372,25 @@
 		CC0000010000000BSTALL2 /* MainThreadStallDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */; };
 		CC0000010000000CSTALL3 /* MainThreadStallDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */; };
 		CT00000000000000000011 /* AriControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = CT00000000000000000001 /* AriControls.swift */; };
+		PEBF00000000000000000 /* PhotoEditingViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = PE00000000000000000001 /* PhotoEditingViewController.swift */; };
+		PEBF00000000000000000 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
+		PEBF00000000000000001 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
+		PEBF00000000000000002 /* CoreMLImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110A00000000000000C4 /* CoreMLImageProcessor.swift */; };
+		PEBF00000000000000003 /* MediaEnhancement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110400000000000000B1 /* MediaEnhancement.swift */; };
+		PEBF00000000000000004 /* MediaEnhancementStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110D00000000000000D1 /* MediaEnhancementStatusView.swift */; };
+		PEBF00000000000000005 /* MediaModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110700000000000000C1 /* MediaModelStore.swift */; };
+		PEBF00000000000000006 /* Colorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111900000000000000A1 /* Colorizer.swift */; };
+		PEBF00000000000000007 /* Deinterlacer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA111300000000000000F1 /* Deinterlacer.swift */; };
+		PEBF00000000000000008 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
+		PEBF00000000000000009 /* VideoPipelineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60040000000000000400 /* VideoPipelineSheet.swift */; };
+		PEBF00000000000000010 /* PhotoSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70220000000000002200 /* PhotoSelection.swift */; };
+		PEBF00000000000000011 /* PhotoStudioView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70190000000000001900 /* PhotoStudioView.swift */; };
+		PEBF00000000000000012 /* PhotoGenerativeInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */; };
+		PEBF00000000000000013 /* TempFileManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A1B2C3D4E5F6A7B8C9D0E6F /* TempFileManager.swift */; };
+		PEBF00000000000000014 /* DownloadProgressDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70500000000000005000 /* DownloadProgressDelegate.swift */; };
+		PEBF00000000000000015 /* ShortDuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70600000000000006000 /* ShortDuration.swift */; };
+		PEBF00000000000000016 /* DispatchDiagnosticLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000010000000CDIAGLOG1 /* DispatchDiagnosticLog.swift */; };
+		PE00000000000000000012 /* AriPhotoEditor.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = PE00000000000000000003 /* AriPhotoEditor.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		CT00000000000000000012 /* AriControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CT00000000000000000003 /* AriControls.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D99854C432CA431894E1F594 /* AppStoreRatingManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */; };
 		WA00000100000011WAPP0002 /* AriWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = WA00000100000001WAPP0001 /* AriWatchApp.swift */; };
@@ -390,6 +412,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		PEPROXY00000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = PETARGET000000000000001;
+			remoteInfo = AriPhotoEditor;
+		};
 		0DDC13C92F0274000066727E /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 0D0ED0A42BB2894F009D69C2 /* Project object */;
@@ -455,6 +484,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				CT00000000000000000012 /* AriControls.appex in Embed Foundation Extensions */,
+				PE00000000000000000012 /* AriPhotoEditor.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -585,6 +615,7 @@
 		0DAA70010000000000000100 /* LiveCameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraSession.swift; path = Camera/LiveCameraSession.swift; sourceTree = "<group>"; };
 		0DAA70040000000000000400 /* LiveCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraView.swift; path = Camera/LiveCameraView.swift; sourceTree = "<group>"; };
 		0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoStudioHandoff.swift; path = Media/PhotoStudioHandoff.swift; sourceTree = "<group>"; };
+		0DAA70600000000000006000 /* ShortDuration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortDuration.swift; sourceTree = "<group>"; };
 		0DAA70500000000000005000 /* DownloadProgressDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadProgressDelegate.swift; sourceTree = "<group>"; };
 		0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoGenerativeInfill.swift; path = Media/PhotoGenerativeInfill.swift; sourceTree = "<group>"; };
 		0DAA70100000000000001000 /* LiveLookCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveLookCoordinator.swift; path = Camera/LiveLookCoordinator.swift; sourceTree = "<group>"; };
@@ -651,6 +682,10 @@
 		CC00000100000007CLAUDE7 /* ClaudeAgentSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeAgentSettingsView.swift; sourceTree = "<group>"; };
 		CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainThreadStallDetector.swift; sourceTree = "<group>"; };
 		CT00000000000000000001 /* AriControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AriControls.swift; sourceTree = "<group>"; };
+		PE00000000000000000001 /* PhotoEditingViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoEditingViewController.swift; sourceTree = "<group>"; };
+		PE00000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		PE00000000000000000005 /* AriPhotoEditor.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AriPhotoEditor.entitlements; sourceTree = "<group>"; };
+		PE00000000000000000003 /* AriPhotoEditor.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AriPhotoEditor.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		CT00000000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		CT00000000000000000003 /* AriControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AriControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D6C2EFE200114F1E8D9A9B72 /* AppStoreRatingManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStoreRatingManager.swift; sourceTree = "<group>"; };
@@ -757,6 +792,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		PEFRAMEWK00000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				PEBFHUB0000000000000001 /* Hub in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		CTFRAMEWK00000000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -788,6 +831,7 @@
 				WAGROUP00000000000000001 /* AriWatch */,
 				WGGROUP00000000000000001 /* AriWatchWidget */,
 				CTGROUP00000000000001 /* AriControls */,
+				PEGROUP00000000000001 /* AriPhotoEditor */,
 				0DDC13C62F0274000066727E /* AriTests */,
 				0DDC13F22F0274130066727E /* AriUITests */,
 				0D0ED0AD2BB2894F009D69C2 /* Products */,
@@ -806,6 +850,7 @@
 				WA00009900000001WPROD001 /* AriWatch.app */,
 				WG00009900000001WXPRD001 /* AriWatchWidgetExtension.appex */,
 				CT00000000000000000003 /* AriControls.appex */,
+				PE00000000000000000003 /* AriPhotoEditor.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -867,6 +912,7 @@
 				0DAA80010000000000000100 /* PhotoRestorer.swift */,
 				0DAA70040000000000000400 /* LiveCameraView.swift */,
 				0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */,
+				0DAA70600000000000006000 /* ShortDuration.swift */,
 				0DAA70500000000000005000 /* DownloadProgressDelegate.swift */,
 				0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */,
 				0DAA702B0000000000002B00 /* VoicePickerView.swift */,
@@ -1082,6 +1128,16 @@
 			path = Backends;
 			sourceTree = "<group>";
 		};
+		PEGROUP00000000000001 /* AriPhotoEditor */ = {
+			isa = PBXGroup;
+			children = (
+				PE00000000000000000001 /* PhotoEditingViewController.swift */,
+				PE00000000000000000004 /* Info.plist */,
+				PE00000000000000000005 /* AriPhotoEditor.entitlements */,
+			);
+			path = AriPhotoEditor;
+			sourceTree = "<group>";
+		};
 		CTGROUP00000000000001 /* AriControls */ = {
 			isa = PBXGroup;
 			children = (
@@ -1143,6 +1199,7 @@
 			dependencies = (
 				WADEP0000000000000000001 /* PBXTargetDependency */,
 				CTDEP000000000000000001 /* PBXTargetDependency */,
+				PEDEP0000000000000001 /* PBXTargetDependency */,
 			);
 			name = Ari;
 			packageProductDependencies = (
@@ -1256,6 +1313,25 @@
 			productName = Ari;
 			productReference = 0DFFAA5F2FD006BE00286A0D /* AriScreenshots.app */;
 			productType = "com.apple.product-type.application";
+		};
+		PETARGET000000000000001 /* AriPhotoEditor */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = PECONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriPhotoEditor" */;
+			buildPhases = (
+				PESOURCES00000000000001 /* Sources */,
+				PEFRAMEWK00000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AriPhotoEditor;
+			packageProductDependencies = (
+				PEPKGHUB000000000000001 /* Hub */,
+			);
+			productName = AriPhotoEditor;
+			productReference = PE00000000000000000003 /* AriPhotoEditor.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		CTTARGET000000000000001 /* AriControls */ = {
 			isa = PBXNativeTarget;
@@ -1377,6 +1453,7 @@
 				WATARGET0000000000000001 /* AriWatch */,
 				WGTARGET0000000000000001 /* AriWatchWidgetExtension */,
 				CTTARGET000000000000001 /* AriControls */,
+				PETARGET000000000000001 /* AriPhotoEditor */,
 			);
 		};
 /* End PBXProject section */
@@ -1581,6 +1658,7 @@
 				0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */,
 				0DAA70050000000000000500 /* LiveCameraView.swift in Sources */,
 				0DAA702F0000000000002F00 /* PhotoStudioHandoff.swift in Sources */,
+				0DAA70610000000000006100 /* ShortDuration.swift in Sources */,
 				0DAA70510000000000005100 /* DownloadProgressDelegate.swift in Sources */,
 				0DAA70410000000000004100 /* PhotoGenerativeInfill.swift in Sources */,
 				0DAA702C0000000000002C00 /* VoicePickerView.swift in Sources */,
@@ -1753,6 +1831,7 @@
 				0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */,
 				0DAA70060000000000000600 /* LiveCameraView.swift in Sources */,
 				0DAA70300000000000003000 /* PhotoStudioHandoff.swift in Sources */,
+				0DAA70620000000000006200 /* ShortDuration.swift in Sources */,
 				0DAA70520000000000005200 /* DownloadProgressDelegate.swift in Sources */,
 				0DAA70420000000000004200 /* PhotoGenerativeInfill.swift in Sources */,
 				0DAA702D0000000000002D00 /* VoicePickerView.swift in Sources */,
@@ -1775,6 +1854,31 @@
 				0DFFAA362FD006BE00286A0D /* DrawThingsGRPCClientV2.swift in Sources */,
 				0DFFAA372FD006BE00286A0D /* ModelSelectionHelper.swift in Sources */,
 				0DFFAA382FD006BE00286A0D /* AriLicenseConfig.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		PESOURCES00000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				PEBF00000000000000000 /* PhotoEditingViewController.swift in Sources */,
+				PEBF00000000000000000 /* PhotoCanvas.swift in Sources */,
+				PEBF00000000000000001 /* PhotoRestorer.swift in Sources */,
+				PEBF00000000000000002 /* CoreMLImageProcessor.swift in Sources */,
+				PEBF00000000000000003 /* MediaEnhancement.swift in Sources */,
+				PEBF00000000000000004 /* MediaEnhancementStatusView.swift in Sources */,
+				PEBF00000000000000005 /* MediaModelStore.swift in Sources */,
+				PEBF00000000000000006 /* Colorizer.swift in Sources */,
+				PEBF00000000000000007 /* Deinterlacer.swift in Sources */,
+				PEBF00000000000000008 /* VideoPipeline.swift in Sources */,
+				PEBF00000000000000009 /* VideoPipelineSheet.swift in Sources */,
+				PEBF00000000000000010 /* PhotoSelection.swift in Sources */,
+				PEBF00000000000000011 /* PhotoStudioView.swift in Sources */,
+				PEBF00000000000000012 /* PhotoGenerativeInfill.swift in Sources */,
+				PEBF00000000000000013 /* TempFileManager.swift in Sources */,
+				PEBF00000000000000014 /* DownloadProgressDelegate.swift in Sources */,
+				PEBF00000000000000015 /* ShortDuration.swift in Sources */,
+				PEBF00000000000000016 /* DispatchDiagnosticLog.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1810,6 +1914,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		PEDEP0000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = PETARGET000000000000001 /* AriPhotoEditor */;
+			targetProxy = PEPROXY00000000000001 /* PBXContainerItemProxy */;
+		};
 		0DDC13CA2F0274000066727E /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 0D0ED0AB2BB2894F009D69C2 /* Ari */;
@@ -2661,6 +2770,99 @@
 			};
 			name = "Release-Direct";
 		};
+		PECONFIG0000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 662;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriPhotoEditor/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 7.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriPhotoEditor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		PECONFIG0000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 662;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriPhotoEditor/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 7.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriPhotoEditor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		PECONFIG0000000000000003 /* Release-Direct */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 662;
+				DEVELOPMENT_TEAM = 8ZVSPZYSVF;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = AriPhotoEditor/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ari;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				LM_SKIP_METADATA_EXTRACTION = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 7.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari.AriPhotoEditor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release-Direct;
+		};
 		CTCONFIG0000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -2962,6 +3164,16 @@
 				0DFFAA5C2FD006BE00286A0D /* Debug */,
 				0DFFAA5D2FD006BE00286A0D /* Release */,
 				0DFFAA5E2FD006BE00286A0D /* Release-Direct */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		PECONFLST000000000000001 /* Build configuration list for PBXNativeTarget "AriPhotoEditor" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				PECONFIG0000000000000001 /* Debug */,
+				PECONFIG0000000000000002 /* Release */,
+				PECONFIG0000000000000003 /* Release-Direct */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -3419,6 +3631,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */;
 			productName = Tokenizers;
+		};
+		PEPKGHUB000000000000001 /* Hub */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DMLX00020000000000000099 /* XCRemoteSwiftPackageReference "swift-transformers" */;
+			productName = Hub;
 		};
 		0DST00030000000000000003 /* Hub */ = {
 			isa = XCSwiftPackageProductDependency;
