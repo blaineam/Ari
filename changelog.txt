@@ -231,6 +231,20 @@ configure it.
   failure cleared the run, took the explanation with it and left a red border
   with no way to find out why. It now stays until dismissed, names the engine
   that refused, and no longer reduces to "the operation couldn't be completed".
+* Grok works in the Film Studio. It was reading the console API key straight out
+  of the keychain, so anyone signed in with SuperGrok and no console key was
+  told their key was invalid — because there wasn't one, and the session was
+  never consulted. It goes through Ari's own credential resolver now, the same
+  one the chat uses.
+* The cloud model lists are current again. New: GPT-6 Astra, GPT-5.6 Cyber and
+  GPT Image 2.5 (Sunburst and Flare); Grok 4.6 and Grok Imagine Image 2.0;
+  Claude Opus 5 and Claude Fable 5.1; Gemini 3.8, 3.7 and 3.6 Flash and Gemini
+  3.5 Flash Lite. Auto-select now reaches for GPT-6 Astra, Grok 4.6, Claude
+  Opus 5 and Gemini 3.8 Flash where it used to reach for the previous
+  generation. Your own saved model is left exactly as it was.
+* Code Session cost estimates match the published prices again. GPT-5.6 Terra
+  and Luna were both being charged at the wrong rate — Luna by a factor of five
+  — and Claude Sonnet 5 was estimated at the 4.x price.
 
 6.0.0
 --------------------

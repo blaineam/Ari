@@ -463,10 +463,12 @@ class CodeSessionManager: ObservableObject {
                 switch provider {
                 case "Anthropic":
                     if m.contains("fable") || m.contains("mythos") { return (10.0, 50.0) }
+                    if m.contains("opus-5")   { return (5.0, 25.0) }
                     // Opus 4.6+ dropped to $5/$25; older Opus was $15/$75
                     if m.contains("opus-4-8") || m.contains("opus-4-7") || m.contains("opus-4-6") { return (5.0, 25.0) }
                     if m.contains("opus-4")   { return (15.0, 75.0) }
-                    if m.contains("sonnet-5") { return (3.0, 15.0) }
+                    // Sonnet 5 is $2/$10, not the $3/$15 the 4.x line charged.
+                    if m.contains("sonnet-5") { return (2.0, 10.0) }
                     if m.contains("sonnet-4") { return (3.0, 15.0) }
                     if m.contains("haiku-4")  { return (1.0, 5.0) }
                     if m.contains("opus")     { return (15.0, 75.0) }
@@ -476,9 +478,12 @@ class CodeSessionManager: ObservableObject {
 
                 case "OpenAI":
                     // GPT-5 family
-                    if m.contains("gpt-5.6-terra") { return (2.5, 15.0) }
-                    if m.contains("gpt-5.6-luna") { return (1.0, 6.0) }
-                    if m.contains("gpt-5.6")     { return (5.0, 30.0) }
+                    if m.contains("gpt-6-astra") { return (10.0, 50.0) }
+                    if m.contains("gpt-5.6-cyber") { return (12.5, 75.0) }
+                    if m.contains("gpt-5.6-terra") { return (2.0, 12.0) }
+                    if m.contains("gpt-5.6-luna") { return (0.20, 1.20) }
+                    if m.contains("gpt-5.6-sol")  { return (4.0, 20.0) }
+                    if m.contains("gpt-5.6")     { return (4.0, 20.0) }
                     if m.contains("gpt-5.5-pro") { return (30.0, 180.0) }
                     if m.contains("gpt-5.5")     { return (3.0, 15.0) }
                     if m.contains("gpt-5.4-pro") { return (6.0, 30.0) }
@@ -491,7 +496,7 @@ class CodeSessionManager: ObservableObject {
 
                 case "Grok":
                     // Grok 4.5 flagship: $2/$6 per 1M (long-context tier is higher; estimate uses base)
-                    if m.contains("grok-4.5") { return (2.0, 6.0) }
+                    if m.contains("grok-4.6") || m.contains("grok-4.5") { return (2.0, 6.0) }
                     if m.contains("grok-4.20") { return (1.25, 2.50) }
                     if m.contains("grok-build") { return (1.0, 2.0) }
                     if m.contains("grok-4.3")  { return (1.25, 2.50) }

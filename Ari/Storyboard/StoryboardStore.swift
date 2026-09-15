@@ -403,9 +403,16 @@ final class StoryboardStore: ObservableObject {
                 onProgress: report
             )
         case .grokImagine:
-            guard let key = KeychainManager.shared.getString(forKey: KeychainManager.grokAPIKey),
-                  !key.isEmpty else {
-                throw StoryboardError.exportFailed("no xAI API key — add one in Settings")
+            // Through the app's own resolver, never straight to the keychain.
+            // Grok has two credentials — a console API key and a SuperGrok
+            // OAuth session — and which one applies is a setting. Reading the
+            // API key directly meant anyone signed in with SuperGrok and no
+            // console key was told their key was invalid, because there wasn't
+            // one and the session was never consulted.
+            guard let key = GrokCredentialResolver.bearerTokenSync(), !key.isEmpty else {
+                throw StoryboardError.exportFailed(
+                    "no xAI credentials — add a console API key or sign in with SuperGrok in Settings"
+                )
             }
             data = try await client.generateGrokVideoAndWait(
                 prompt: segment.prompt,

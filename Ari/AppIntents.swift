@@ -93,9 +93,11 @@ enum AppIntentPrivacyPolicy {
 enum ModelDisplayName {
     static func openAI(_ modelId: String) -> String {
         switch modelId {
+        case "gpt-6-astra": return "GPT-6 Astra"
         case "gpt-5.6-sol": return "GPT-5.6 Sol"
         case "gpt-5.6-terra": return "GPT-5.6 Terra"
         case "gpt-5.6-luna": return "GPT-5.6 Luna"
+        case "gpt-5.6-cyber": return "GPT-5.6 Cyber"
         case "gpt-5.5": return "GPT-5.5"
         case "gpt-5.5-pro": return "GPT-5.5 Pro"
         case "gpt-5.4": return "GPT-5.4"
@@ -105,6 +107,8 @@ enum ModelDisplayName {
         case "gpt-5.2": return "GPT-5.2"
         case "gpt-5.2-pro": return "GPT-5.2 Pro"
         case "gpt-5.1": return "GPT-5.1"
+        case "gpt-image-2.5-sunburst": return "GPT Image 2.5 Sunburst"
+        case "gpt-image-2.5-flare": return "GPT Image 2.5 Flare"
         case "gpt-image-2": return "GPT Image 2"
         default: return modelId
         }
@@ -112,12 +116,14 @@ enum ModelDisplayName {
 
     static func grok(_ modelId: String) -> String {
         switch modelId {
+        case "grok-4.6": return "Grok 4.6"
         case "grok-4.5": return "Grok 4.5"
         case "grok-4.3": return "Grok 4.3"
         case "grok-4.20-0309-reasoning": return "Grok 4.20 (Reasoning)"
         case "grok-4.20-0309-non-reasoning": return "Grok 4.20 (Non-Reasoning)"
         case "grok-4.20-multi-agent-0309": return "Grok 4.20 Multi-Agent"
         case "grok-build-0.1": return "Grok Build 0.1 (Coding)"
+        case "grok-imagine-image-2.0": return "Grok Imagine Image 2.0"
         case "grok-imagine-image": return "Grok Imagine Image"
         case "grok-imagine-image-quality": return "Grok Imagine Image (Quality)"
         case "grok-imagine-video": return "Grok Imagine Video"
@@ -128,6 +134,8 @@ enum ModelDisplayName {
 
     static func anthropic(_ modelId: String) -> String {
         switch modelId {
+        case "claude-opus-5": return "Claude Opus 5"
+        case "claude-fable-5-1": return "Claude Fable 5.1"
         case "claude-fable-5": return "Claude Fable 5"
         case "claude-opus-4-8": return "Claude Opus 4.8"
         case "claude-opus-4-7": return "Claude Opus 4.7"
@@ -143,8 +151,12 @@ enum ModelDisplayName {
 
     static func gemini(_ modelId: String) -> String {
         switch modelId {
+        case "gemini-3.8-flash": return "Gemini 3.8 Flash"
+        case "gemini-3.7-flash": return "Gemini 3.7 Flash"
+        case "gemini-3.6-flash": return "Gemini 3.6 Flash"
         case "gemini-3.1-pro-preview": return "Gemini 3.1 Pro (Preview)"
         case "gemini-3.5-flash": return "Gemini 3.5 Flash"
+        case "gemini-3.5-flash-lite": return "Gemini 3.5 Flash Lite"
         case "gemini-3.1-flash-lite": return "Gemini 3.1 Flash Lite"
         case "gemini-3-pro-image": return "Gemini 3 Pro Image"
         case "gemini-3.1-flash-image": return "Gemini 3.1 Flash Image"
@@ -1008,9 +1020,11 @@ enum AIProviderEnum: String, AppEnum {
 }
 
 enum OpenAIModelEnum: String, AppEnum {
+    case gpt6_astra = "gpt-6-astra"
     case gpt5_6_sol = "gpt-5.6-sol"
     case gpt5_6_terra = "gpt-5.6-terra"
     case gpt5_6_luna = "gpt-5.6-luna"
+    case gpt5_6_cyber = "gpt-5.6-cyber"
     case gpt5_5 = "gpt-5.5"
     case gpt5_5_pro = "gpt-5.5-pro"
     case gpt5_4 = "gpt-5.4"
@@ -1024,9 +1038,11 @@ enum OpenAIModelEnum: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "OpenAI Model")
     static var caseDisplayRepresentations: [OpenAIModelEnum: DisplayRepresentation] = [
+        .gpt6_astra: "GPT-6 Astra",
         .gpt5_6_sol: "GPT-5.6 Sol",
         .gpt5_6_terra: "GPT-5.6 Terra",
         .gpt5_6_luna: "GPT-5.6 Luna",
+        .gpt5_6_cyber: "GPT-5.6 Cyber",
         .gpt5_5: "GPT-5.5",
         .gpt5_5_pro: "GPT-5.5 Pro",
         .gpt5_4: "GPT-5.4",
@@ -1041,6 +1057,8 @@ enum OpenAIModelEnum: String, AppEnum {
 }
 
 enum AnthropicModelEnum: String, AppEnum {
+    case opus5 = "claude-opus-5"
+    case fable5_1 = "claude-fable-5-1"
     case fable5 = "claude-fable-5"
     case opus4_8 = "claude-opus-4-8"
     case opus4_7 = "claude-opus-4-7"
@@ -1053,6 +1071,8 @@ enum AnthropicModelEnum: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Anthropic Model")
     static var caseDisplayRepresentations: [AnthropicModelEnum: DisplayRepresentation] = [
+        .opus5: "Claude Opus 5",
+        .fable5_1: "Claude Fable 5.1",
         .fable5: "Claude Fable 5",
         .opus4_8: "Claude Opus 4.8",
         .opus4_7: "Claude Opus 4.7",
@@ -1066,6 +1086,7 @@ enum AnthropicModelEnum: String, AppEnum {
 }
 
 enum GrokModelEnum: String, AppEnum {
+    case grok4_6 = "grok-4.6"
     case grok4_5 = "grok-4.5"
     case grok4_3 = "grok-4.3"
     case grok4_20_reasoning = "grok-4.20-0309-reasoning"
@@ -1075,6 +1096,7 @@ enum GrokModelEnum: String, AppEnum {
 
     static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Grok Model")
     static var caseDisplayRepresentations: [GrokModelEnum: DisplayRepresentation] = [
+        .grok4_6: "Grok 4.6",
         .grok4_5: "Grok 4.5",
         .grok4_3: "Grok 4.3",
         .grok4_20_reasoning: "Grok 4.20 (Reasoning)",
