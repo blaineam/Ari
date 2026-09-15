@@ -213,6 +213,24 @@ configure it.
   changes, a stroke is one edit, the selection overlay is built at screen
   resolution instead of the photograph's, and the history strip keeps small
   thumbnails rather than rescaling full-size copies.
+* Cleaning up a video keeps its soundtrack. The pipeline rebuilds pictures one
+  frame at a time into a file that had only ever held a video track, so a home
+  movie came back silent and stripped of its creation date and camera details —
+  which, for the job people bring a home movie to this for, is not a restoration
+  at all. The original audio and metadata are put back afterwards, copied rather
+  than re-encoded.
+* A portrait video no longer comes out on its side after processing. A phone
+  records landscape pixels and a quarter-turn in the track, and the pipeline's
+  writer was leaving that turn behind.
+* The film's own settings are reachable again after picking a shot. Selecting a
+  clip replaced the film's panel with the shot's and left no way back, so the
+  engine, premise and continuity switch were gone for the rest of the session.
+  A Film/Shot switch at the top of the inspector picks between them.
+* A failed render says what went wrong. The reason was only ever drawn inside
+  the progress bar, and the progress bar disappears when the run ends — so a
+  failure cleared the run, took the explanation with it and left a red border
+  with no way to find out why. It now stays until dismissed, names the engine
+  that refused, and no longer reduces to "the operation couldn't be completed".
 
 6.0.0
 --------------------

@@ -198,6 +198,8 @@ final class StoryboardStore: ObservableObject {
 
     func cancel() { cancelled = true }
 
+    func clearError() { lastError = nil }
+
     /// Generates the shots that need it, in order.
     ///
     /// `only` regenerates a single shot, which is the case this whole structure
@@ -249,8 +251,17 @@ final class StoryboardStore: ObservableObject {
                 break
             } catch {
                 segment.state = .failed
-                segment.failureReason = error.localizedDescription
-                lastError = error.localizedDescription
+                // `localizedDescription` on an un-localised error is the useless
+                // "The operation couldn't be completed" string, which is exactly
+                // what a failed cloud render was reporting. Say which engine, and
+                // fall back to the raw error when there is no description worth
+                // showing.
+                let engine = FilmEngineResolver.resolve(working.engine)
+                let detail = (error as? LocalizedError)?.errorDescription
+                    ?? String(describing: error)
+                let message = "\(engine.label): \(detail)"
+                segment.failureReason = message
+                lastError = message
             }
 
             working.replace(segment)

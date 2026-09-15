@@ -40,6 +40,9 @@ struct FilmStudioView: View {
     @State private var selectedShotID: UUID?
     @State private var columns = NavigationSplitViewVisibility.all
     @State private var note: String?
+    @State private var inspecting = InspectorScope.film
+
+    enum InspectorScope: Hashable { case film, shot }
 
     private var film: Storyboard? {
         guard let selectedFilmID else { return nil }
@@ -71,10 +74,29 @@ struct FilmStudioView: View {
             .navigationSplitViewColumnWidth(min: 460, ideal: 720)
         } detail: {
             Group {
-                if let film, let shot {
-                    ShotInspector(film: film, shot: shot)
-                } else if let film {
-                    FilmInspector(film: film, note: $note)
+                if let film {
+                    // Which of the two the inspector shows is a choice, not a
+                    // consequence of the last thing tapped: selecting a shot used
+                    // to replace the film's settings with no way back, so the
+                    // engine and the premise became unreachable for the rest of
+                    // the session.
+                    VStack(spacing: 0) {
+                        Picker("", selection: $inspecting) {
+                            Text("Film").tag(InspectorScope.film)
+                            Text("Shot").tag(InspectorScope.shot)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .disabled(shot == nil)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 10)
+
+                        if inspecting == .shot, let shot {
+                            ShotInspector(film: film, shot: shot)
+                        } else {
+                            FilmInspector(film: film, note: $note)
+                        }
+                    }
                 } else {
                     Text("Pick a film")
                         .foregroundStyle(.secondary)
@@ -91,7 +113,11 @@ struct FilmStudioView: View {
         }
         .onChange(of: selectedFilmID) { _, _ in
             selectedShotID = nil
+            inspecting = .film
             projector.reset()
+        }
+        .onChange(of: selectedShotID) { _, id in
+            inspecting = id == nil ? .film : .shot
         }
     }
 }
@@ -225,6 +251,7 @@ private struct FilmStage: View {
         VStack(spacing: 0) {
             player
             transport
+            failureBanner
             Divider()
             FilmTimeline(
                 film: film,
@@ -427,6 +454,37 @@ private struct FilmStage: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    /// The last failure, which used to vanish with the thing that reported it.
+    ///
+    /// A render error was only ever shown inside the progress bar, and the
+    /// progress bar is drawn only while a run is in flight — so a shot that
+    /// failed cleared the run, took the bar with it, and left a red border on a
+    /// timeline card with no way to find out what happened.
+    @ViewBuilder
+    private var failureBanner: some View {
+        if let error = store.lastError {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text(error)
+                    .font(.callout)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button {
+                    store.clearError()
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(.orange.opacity(0.12))
+        }
     }
 
     private func export() {

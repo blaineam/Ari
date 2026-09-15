@@ -148,6 +148,11 @@ final class VideoPipeline: ObservableObject {
             try? FileManager.default.removeItem(at: destination)
             try FileManager.default.moveItem(at: current, to: destination)
         }
+
+        // Everything above rebuilds the picture, one frame at a time, into a
+        // file that has never held anything but a video track. Put the rest of
+        // the original back.
+        try await Self.restoreSoundAndMetadata(from: source, onto: destination)
         return destination
     }
 
@@ -164,6 +169,7 @@ final class VideoPipeline: ObservableObject {
         }
         let nominalRate = try await track.load(.nominalFrameRate)
         let rate = Double(nominalRate > 0 ? nominalRate : 30)
+        let transform = (try? await track.load(.preferredTransform)) ?? .identity
 
         let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
@@ -217,7 +223,7 @@ final class VideoPipeline: ObservableObject {
 
             if writer == nil {
                 let prepared = try Self.makeWriter(
-                    destination: destination, width: working.width, height: working.height
+                    destination: destination, width: working.width, height: working.height, transform: transform
                 )
                 writer = prepared.writer
                 input = prepared.input
@@ -354,8 +360,69 @@ final class VideoPipeline: ObservableObject {
         return output
     }
 
+    /// Puts the original soundtrack and metadata back onto a processed file.
+    ///
+    /// The pipeline writes pictures: it reads video samples, rebuilds them and
+    /// writes them out, and an `AVAssetWriter` given one video input produces a
+    /// file with one video track and nothing else. So a home movie came back
+    /// silent, stripped of its creation date and camera information — which for
+    /// the job people actually bring a home movie to this for is not a
+    /// restoration at all.
+    ///
+    /// Done as a pass-through export rather than a re-encode: the audio is
+    /// copied sample for sample and the rebuilt video is not touched a second
+    /// time. If the original has no audio, there is nothing to do and the file
+    /// is left exactly as written.
+    static func restoreSoundAndMetadata(from original: URL, onto processed: URL) async throws {
+        let source = AVURLAsset(url: original)
+        let audioTracks = (try? await source.loadTracks(withMediaType: .audio)) ?? []
+        let metadata = (try? await source.load(.metadata)) ?? []
+        guard !audioTracks.isEmpty || !metadata.isEmpty else { return }
+
+        let result = AVURLAsset(url: processed)
+        guard let videoTrack = try await result.loadTracks(withMediaType: .video).first else { return }
+
+        let composition = AVMutableComposition()
+        guard let video = composition.addMutableTrack(
+            withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid
+        ) else { return }
+
+        let processedDuration = try await result.load(.duration)
+        try video.insertTimeRange(
+            CMTimeRange(start: .zero, duration: processedDuration), of: videoTrack, at: .zero
+        )
+        video.preferredTransform = try await videoTrack.load(.preferredTransform)
+
+        // Interpolation changes the frame count but not the running time, so the
+        // soundtrack still lines up. Clamping to the shorter of the two is
+        // insurance against a codec rounding the last frame rather than a real
+        // expectation that they differ.
+        for track in audioTracks {
+            guard let audio = composition.addMutableTrack(
+                withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid
+            ) else { continue }
+            let available = (try await track.load(.timeRange)).duration
+            let span = CMTimeMinimum(processedDuration, available)
+            try? audio.insertTimeRange(
+                CMTimeRange(start: .zero, duration: span), of: track, at: .zero
+            )
+        }
+
+        guard let export = AVAssetExportSession(
+            asset: composition, presetName: AVAssetExportPresetPassthrough
+        ) else { return }
+        export.metadata = metadata
+
+        let muxed = TempFileManager.shared.createTempURL(filename: "pipeline-muxed", ext: "mp4")
+        try? FileManager.default.removeItem(at: muxed)
+        try await export.export(to: muxed, as: .mp4)
+
+        try? FileManager.default.removeItem(at: processed)
+        try FileManager.default.moveItem(at: muxed, to: processed)
+    }
+
     private static func makeWriter(
-        destination: URL, width: Int, height: Int
+        destination: URL, width: Int, height: Int, transform: CGAffineTransform = .identity
     ) throws -> (writer: AVAssetWriter, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor) {
         try? FileManager.default.removeItem(at: destination)
         let writer = try AVAssetWriter(outputURL: destination, fileType: .mp4)
@@ -364,6 +431,12 @@ final class VideoPipeline: ObservableObject {
             AVVideoWidthKey: width,
             AVVideoHeightKey: height
         ])
+        // The track's rotation, carried over. A phone records landscape pixels
+        // with a quarter-turn in the track's transform, so a writer that leaves
+        // this at identity turns every portrait clip on its side — the same
+        // mistake as ignoring a photograph's EXIF orientation, in the place it
+        // is easiest not to notice.
+        input.transform = transform
         input.expectsMediaDataInRealTime = false
         writer.add(input)
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(
