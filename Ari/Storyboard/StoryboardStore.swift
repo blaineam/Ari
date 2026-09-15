@@ -331,7 +331,8 @@ final class StoryboardStore: ObservableObject {
         case .veo, .grokImagine, .sora:
             movie = try await renderInTheCloud(
                 segment, engine: engine, startFrame: startFrame,
-                narrating: storyboard.narrationMode == .prompted
+                narrating: storyboard.narrationMode == .prompted,
+                storyboardModel: storyboard.engineModel
             )
         }
 
@@ -441,7 +442,7 @@ final class StoryboardStore: ObservableObject {
     ) async throws -> URL {
         var request = CloudModelClient.drawThingsRequest(
             prompt: segment.prompt(includingNarration: storyboard.narrationMode == .prompted),
-            model: storyboard.modelFile,
+            model: storyboard.engineModel ?? storyboard.modelFile,
             inputImage: startFrame
         )
         request.numFrames = segment.frames
@@ -479,11 +480,13 @@ final class StoryboardStore: ObservableObject {
     /// indeterminate stage rather than inventing a fraction.
     private func renderInTheCloud(
         _ segment: StoryboardSegment, engine: FilmEngine, startFrame: Data?,
-        narrating: Bool
+        narrating: Bool, storyboardModel: String?
     ) async throws -> URL {
         let defaults = UserDefaults.standard
         let client = CloudModelClient()
-        let model = FilmEngineResolver.modelIdentifier(for: engine)
+        // The film's own choice first; the app's selection only when it has
+        // not made one.
+        let model = storyboardModel ?? FilmEngineResolver.modelIdentifier(for: engine)
         let seconds = max(1, Int(segment.duration.rounded()))
         let prompt = segment.prompt(includingNarration: narrating)
 

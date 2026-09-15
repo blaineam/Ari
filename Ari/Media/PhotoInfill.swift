@@ -135,3 +135,87 @@ enum PhotoInfillResolver {
         }
     }
 }
+
+// MARK: - Which model, not just which provider
+
+/// The models an engine can be asked for, and the one it will use.
+///
+/// Choosing the provider is not choosing the model. Draw Things may have a
+/// dozen checkpoints installed and only one of them worth using for inpainting;
+/// OpenAI and Google each publish several image models at different prices. The
+/// studios were reading a single global default for each and offering no way to
+/// say otherwise without leaving the window — which is exactly the trip the
+/// studios exist to avoid.
+enum PhotoModelCatalog {
+
+    struct Choice: Identifiable, Hashable {
+        /// What gets sent to the provider.
+        let id: String
+        /// What the picker shows.
+        let name: String
+    }
+
+    static func choices(for engine: PhotoInfillEngine) -> [Choice] {
+        switch PhotoInfillResolver.resolve(engine) {
+        case .drawThings:
+            // Whatever the server actually has. A hard-coded list would go
+            // stale the moment somebody installs a checkpoint.
+            let catalog = DrawThingsGRPCClientV2.cachedCatalog()
+            return (catalog?.models ?? []).map { Choice(id: $0.file, name: $0.name) }
+        case .openAI:
+            return ModelSelectionHelper.openAIModels
+                .filter { $0.hasPrefix("gpt-image-") }
+                .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .openai)) }
+        case .grok:
+            return ModelSelectionHelper.grokModels
+                .filter { $0.hasPrefix("grok-imagine-image") }
+                .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .grok)) }
+        case .gemini:
+            return ModelSelectionHelper.geminiModels
+                .filter { $0.contains("-image") }
+                .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .gemini)) }
+        case .followsChat:
+            return []
+        }
+    }
+
+    /// Where a per-engine choice is remembered.
+    ///
+    /// Its own key rather than the app's global selection: the model you want
+    /// for repainting a crease in a photograph is rarely the one you want for
+    /// answering questions in chat, and overwriting the chat's choice from an
+    /// editor would be a surprise.
+    static func storageKey(for engine: PhotoInfillEngine) -> String {
+        "PhotoStudio_Model_\(PhotoInfillResolver.resolve(engine).rawValue)"
+    }
+
+    /// The model the engine will actually use: the studio's own choice, then
+    /// the app's selection, then whatever the provider lists first.
+    static func selected(for engine: PhotoInfillEngine) -> String? {
+        let resolved = PhotoInfillResolver.resolve(engine)
+        let available = choices(for: engine)
+        let defaults = UserDefaults.standard
+
+        if let stored = defaults.string(forKey: storageKey(for: engine)),
+           available.contains(where: { $0.id == stored }) {
+            return stored
+        }
+        let fallbackKey: String
+        switch resolved {
+        case .drawThings: fallbackKey = "SelectedDrawThingsModel"
+        case .openAI: fallbackKey = "SelectedOpenAIModel"
+        case .grok: fallbackKey = "SelectedGrokModel"
+        case .gemini: fallbackKey = "SelectedGeminiModel"
+        case .followsChat: return nil
+        }
+        if let app = defaults.string(forKey: fallbackKey),
+           available.contains(where: { $0.id == app }) {
+            return app
+        }
+        return available.first?.id
+    }
+
+    static func choose(_ id: String, for engine: PhotoInfillEngine) {
+        UserDefaults.standard.set(id, forKey: storageKey(for: engine))
+    }
+}

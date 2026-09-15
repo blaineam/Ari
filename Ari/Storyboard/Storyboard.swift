@@ -166,6 +166,10 @@ struct Storyboard: Identifiable, Codable, Equatable, Sendable {
     /// What happens to each shot's narration. Optional in storage for the same
     /// reason `engineSelection` is: a film saved before this existed has no
     /// value for the key, and a non-optional would fail to decode.
+    /// The model within the engine — the Draw Things checkpoint, the Veo
+    /// variant. Nil means "whatever the engine resolves to by default".
+    var engineModel: String?
+
     var narrationModeSelection: FilmNarrationMode?
     var narrationMode: FilmNarrationMode {
         get { narrationModeSelection ?? .spoken }

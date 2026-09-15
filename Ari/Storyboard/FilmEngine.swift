@@ -137,3 +137,44 @@ enum FilmEngineResolver {
         }
     }
 }
+
+
+// MARK: - Which model, not just which engine
+
+/// The models a film engine can be asked for.
+///
+/// A film's Draw Things checkpoint was chosen once, silently, from the app's
+/// global default at the moment the film was created — and there was no way to
+/// change it afterwards without deleting the film. Video checkpoints differ
+/// enormously in what they can do, so that is a decision worth being able to
+/// revisit.
+enum FilmModelCatalog {
+
+    struct Choice: Identifiable, Hashable {
+        let id: String
+        let name: String
+    }
+
+    static func choices(for engine: FilmEngine) -> [Choice] {
+        switch FilmEngineResolver.resolve(engine) {
+        case .drawThings:
+            let catalog = DrawThingsGRPCClientV2.cachedCatalog()
+            return (catalog?.models ?? []).map { Choice(id: $0.file, name: $0.name) }
+        case .veo:
+            return ModelSelectionHelper.geminiModels
+                .filter { $0.hasPrefix("veo-") }
+                .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .gemini)) }
+        case .grokImagine:
+            return ModelSelectionHelper.grokModels
+                .filter { $0.hasPrefix("grok-imagine-video") }
+                .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .grok)) }
+        case .sora:
+            return ModelSelectionHelper.openAIModels
+                .filter { $0.hasPrefix("sora") }
+                .map { Choice(id: $0, name: ModelSelectionHelper.getDisplayName(for: $0, provider: .openai)) }
+                + [Choice(id: "sora-2", name: "Sora 2"), Choice(id: "sora-2-pro", name: "Sora 2 Pro")]
+        case .followsChat:
+            return []
+        }
+    }
+}

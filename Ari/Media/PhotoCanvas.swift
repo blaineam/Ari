@@ -738,7 +738,11 @@ final class PhotoCanvas: ObservableObject {
             guard let maskPNG = PhotoCompositor.maskPNG(mask, cropped: area) else {
                 throw MediaEnhancementError.processingFailed("couldn't prepare the mask")
             }
-            var request = CloudModelClient.drawThingsRequest(prompt: prompt, inputImage: cropPNG)
+            var request = CloudModelClient.drawThingsRequest(
+                prompt: prompt,
+                model: PhotoModelCatalog.selected(for: infillEngine),
+                inputImage: cropPNG
+            )
             request.maskImage = maskPNG
             request.maskBlur = 4
             request.numFrames = nil
@@ -762,6 +766,12 @@ final class PhotoCanvas: ObservableObject {
                 throw MediaEnhancementError.unsupported("No credentials for \(resolved.label).")
             }
             let client = CloudModelClient()
+            // `generateImage` reads the app's global selection for its model, so
+            // the studio's own choice is written there for the call and put back
+            // afterwards. Not elegant; the alternative is a second copy of four
+            // providers' request-building, which is the thing that drifts.
+            let restore = Self.overrideSelection(for: resolved)
+            defer { restore() }
             guard let url = await client.generateImage(
                 from: prompt, apiKey: key, provider: provider, inputImageDataArray: [cropPNG]
             ), let data = try? Data(contentsOf: url) else {
@@ -785,6 +795,29 @@ final class PhotoCanvas: ObservableObject {
             throw MediaEnhancementError.processingFailed("couldn't composite the result")
         }
         return merged
+    }
+
+    /// Points the app's global model default at the studio's choice for the
+    /// duration of one call, and hands back the undo.
+    private nonisolated static func overrideSelection(
+        for engine: PhotoInfillEngine
+    ) -> @Sendable () -> Void {
+        let key: String
+        switch engine {
+        case .openAI: key = "SelectedOpenAIModel"
+        case .grok: key = "SelectedGrokModel"
+        case .gemini: key = "SelectedGeminiModel"
+        case .drawThings, .followsChat: return {}
+        }
+        guard let wanted = PhotoModelCatalog.selected(for: engine) else { return {} }
+        let previous = UserDefaults.standard.string(forKey: key)
+        UserDefaults.standard.set(wanted, forKey: key)
+        // `UserDefaults` is not Sendable, so the closure reaches for the shared
+        // instance again rather than capturing it.
+        return {
+            if let previous { UserDefaults.standard.set(previous, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
     }
 
     /// Whatever the server sent back. It says PNG and usually means it, but a

@@ -1189,6 +1189,24 @@ private struct FilmInspector: View {
                         }
                     }
                     .labelsHidden()
+                    // The model inside the engine. A film's Draw Things
+                    // checkpoint used to be fixed at creation with no way back.
+                    let models = FilmModelCatalog.choices(for: film.engine)
+                    if models.count > 1 {
+                        Picker("", selection: engineModel(among: models)) {
+                            ForEach(models) { model in
+                                Text(model.name).tag(model.id)
+                            }
+                        }
+                        .labelsHidden()
+                    } else if models.isEmpty,
+                              FilmEngineResolver.resolve(film.engine) == .drawThings {
+                        Text("No Draw Things models found — open Draw Things, or check the server address in Settings.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     Text(engineNote)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1265,6 +1283,34 @@ private struct FilmInspector: View {
             set: { value in
                 var updated = film
                 updated.engine = value
+                // A model from the previous engine means nothing to the new
+                // one, so it goes rather than being sent somewhere it will be
+                // rejected.
+                updated.engineModel = nil
+                store.update(updated)
+            }
+        )
+    }
+
+    private func engineModel(among models: [FilmModelCatalog.Choice]) -> Binding<String> {
+        Binding(
+            get: {
+                // Only a value that is actually in this engine's list. A film
+                // created against Draw Things carries a checkpoint name in
+                // `modelFile`, and handing that to a Picker full of Veo models
+                // selects nothing at all — which is why the control came up
+                // blank rather than showing a sensible default.
+                let candidates = [film.engineModel, film.modelFile]
+                for candidate in candidates {
+                    if let candidate, models.contains(where: { $0.id == candidate }) {
+                        return candidate
+                    }
+                }
+                return models.first?.id ?? ""
+            },
+            set: { value in
+                var updated = film
+                updated.engineModel = value
                 store.update(updated)
             }
         )

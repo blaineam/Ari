@@ -69,6 +69,9 @@ struct PhotoStudioView: View {
     @State private var pan: CGSize = .zero
     @State private var panAnchor: CGSize = .zero
     @State private var prompt = ""
+    /// The model chosen in this window. Nil means "whatever the catalog
+    /// resolves to", which is how it starts.
+    @State private var chosenModel: String?
     @State private var overlay: CGImage?
     /// The stroke being drawn right now, in image coordinates. Drawn directly
     /// rather than baked into the mask per touch: baking is a pass over a
@@ -128,6 +131,7 @@ struct PhotoStudioView: View {
         #if os(macOS)
         .frame(minWidth: 940, minHeight: 620)
         #endif
+        .onChange(of: canvas.infillEngine) { _, _ in chosenModel = nil }
         .task(id: canvas.maskVersion) { await refreshOverlay() }
         .task(id: canvas.cursor) { await refreshOverlay() }
         .toolbar {
@@ -456,6 +460,39 @@ struct PhotoStudioView: View {
                         }
                     }
                     .labelsHidden()
+
+                    // Which model, not only which provider — a checkpoint that
+                    // inpaints well is not the one that answers questions, and
+                    // leaving the window to change it defeats the point of
+                    // having a window.
+                    let models = PhotoModelCatalog.choices(for: canvas.infillEngine)
+                    if models.count > 1 {
+                        Picker("", selection: Binding(
+                            get: {
+                                // Only ever a value this engine actually offers,
+                                // or the control renders empty.
+                                let wanted = chosenModel
+                                    ?? PhotoModelCatalog.selected(for: canvas.infillEngine)
+                                if let wanted, models.contains(where: { $0.id == wanted }) { return wanted }
+                                return models.first?.id ?? ""
+                            },
+                            set: { value in
+                                chosenModel = value
+                                PhotoModelCatalog.choose(value, for: canvas.infillEngine)
+                            }
+                        )) {
+                            ForEach(models) { model in
+                                Text(model.name).tag(model.id)
+                            }
+                        }
+                        .labelsHidden()
+                    } else if models.isEmpty,
+                              PhotoInfillResolver.resolve(canvas.infillEngine) == .drawThings {
+                        Text("No Draw Things models found — open Draw Things, or check the server address in Settings.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     Button {
                         Task { await canvas.apply(.generative(prompt)) }
