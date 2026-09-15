@@ -190,3 +190,137 @@ struct MiSpeaksRow: View {
         }
     }
 }
+
+// MARK: - Picking a voice where the narration is written
+
+/// The narrator's voice, chosen next to the words it will read.
+///
+/// The full chooser lives in Settings, which is the wrong place to be standing
+/// when you are writing a film: deciding who reads a line is part of writing it,
+/// and sending someone to another window to hear a different voice means they
+/// will keep whichever one they started with. This is the same choice, in the
+/// studio, reading and writing the same defaults — so the two can never drift.
+struct NarrationVoiceControl: View {
+
+    @AppStorage(SpeechManager.chosenVoiceKey) private var chosenVoice = ""
+    @AppStorage("Speech_MiSpeaksVoice") private var chosenMiSpeaksVoice = ""
+    @AppStorage("Speech_Rate") private var rate: Double = 0.5
+    @ObservedObject private var bridge = MiSpeaksBridge.shared
+
+    /// What a preview says, when there is nothing else to say.
+    var sample: String = "The gryphon turned once, and the valley opened up beneath it."
+
+    @State private var previewing = false
+    private let synthesizer = AVSpeechSynthesizer()
+
+    private var usingMiSpeaks: Bool {
+        bridge.availability.isReady && !bridge.voices.isEmpty
+            && (UserDefaults.standard.object(forKey: "Speech_PreferMiSpeaks") as? Bool ?? true)
+    }
+
+    private var currentName: String {
+        if usingMiSpeaks {
+            return bridge.voices.first { $0.id == chosenMiSpeaksVoice }?.name
+                ?? bridge.voices.first?.name ?? "Mi Speaks"
+        }
+        guard !chosenVoice.isEmpty,
+              let voice = AVSpeechSynthesisVoice(identifier: chosenVoice) else {
+            return "Best available"
+        }
+        return voice.name
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 8) {
+                Text("Voice")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Menu {
+                    if usingMiSpeaks {
+                        Section("Mi Speaks") {
+                            ForEach(bridge.voices) { voice in
+                                Button(voice.name) { chosenMiSpeaksVoice = voice.id }
+                            }
+                        }
+                    }
+                    Section(usingMiSpeaks ? "System" : "") {
+                        Button("Best available") {
+                            chosenVoice = ""
+                            SpeechManager.forgetResolvedVoice()
+                        }
+                        ForEach(SpeechManager.availableVoices().prefix(24), id: \.identifier) { voice in
+                            Button(qualityLabel(voice)) {
+                                chosenVoice = voice.identifier
+                                SpeechManager.forgetResolvedVoice()
+                            }
+                        }
+                    }
+                } label: {
+                    Text(currentName)
+                        .lineLimit(1)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+
+                Button {
+                    preview()
+                } label: {
+                    Image(systemName: previewing ? "stop.circle" : "play.circle")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Hear this voice")
+
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "tortoise")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Slider(value: $rate, in: 0.3...0.7)
+                Image(systemName: "hare")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            if usingMiSpeaks {
+                Label("Mi Speaks renders these; the preview here uses a system voice.",
+                      systemImage: "info.circle")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear { bridge.refresh() }
+        .onDisappear { synthesizer.stopSpeaking(at: .immediate) }
+    }
+
+    /// Names alone cannot say which Samantha is the good one.
+    private func qualityLabel(_ voice: AVSpeechSynthesisVoice) -> String {
+        switch voice.quality {
+        case .premium: return "\(voice.name) — Premium"
+        case .enhanced: return "\(voice.name) — Enhanced"
+        default: return voice.name
+        }
+    }
+
+    /// Previews with the system synthesiser even when Mi Speaks will do the
+    /// real render: a Mi Speaks preview is a round trip through another app for
+    /// one sentence, which is slower than the decision it is meant to inform.
+    private func preview() {
+        if previewing {
+            synthesizer.stopSpeaking(at: .immediate)
+            previewing = false
+            return
+        }
+        synthesizer.stopSpeaking(at: .immediate)
+        let utterance = AVSpeechUtterance(string: sample)
+        if !chosenVoice.isEmpty { utterance.voice = AVSpeechSynthesisVoice(identifier: chosenVoice) }
+        utterance.rate = Float(rate)
+        synthesizer.speak(utterance)
+        previewing = true
+    }
+}

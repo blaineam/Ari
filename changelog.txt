@@ -381,6 +381,11 @@ configure it.
   renders them: that category short-circuits to the model manager before the
   section list is consulted, on both platforms. Every one of them had been
   written, shipped and unreachable.
+* The narrator's voice is chosen in the Film Studio, next to the words it reads —
+  with a preview and a speed control — rather than only in Settings. Deciding who
+  reads a line is part of writing it, and sending someone to another window to
+  hear a different voice means they keep whichever one they started with. Both
+  places write the same setting, so they cannot disagree.
 6.0.0
 --------------------
 Apple Intelligence sees your images on OS 27, remote dispatch waits its turn, and

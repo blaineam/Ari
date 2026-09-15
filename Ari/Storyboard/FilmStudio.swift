@@ -1271,13 +1271,25 @@ private struct FilmInspector: View {
                         .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    if film.narrationMode == .spoken, film.hasNarration {
-                        Button {
-                            Task { await store.narrate(film) }
-                        } label: {
-                            Label("Re-record the narration", systemImage: "waveform")
+                    if film.narrationMode == .spoken {
+                        Divider()
+                        // Choosing who reads the line belongs beside the line,
+                        // not in another window. Same defaults as the Settings
+                        // page, so the two cannot disagree.
+                        NarrationVoiceControl(
+                            sample: film.segments.first(where: {
+                                !$0.narration.trimmingCharacters(in: .whitespaces).isEmpty
+                            })?.narration ?? "The gryphon turned once, and the valley opened up beneath it."
+                        )
+
+                        if film.hasNarration {
+                            Button {
+                                Task { await store.narrate(film) }
+                            } label: {
+                                Label("Re-record the narration", systemImage: "waveform")
+                            }
+                            .help("Speaks every shot's line again — after editing one, or choosing a different voice.")
                         }
-                        .help("Speaks every shot's line again — after editing one, or choosing a different voice in Settings.")
                     }
                 }
 
