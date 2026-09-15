@@ -1088,6 +1088,71 @@ final class StoryboardTests: XCTestCase {
     }
 }
 
+final class VideoPipelineTests: XCTestCase {
+
+    /// Order is not the user's problem, so it has to be right whatever order
+    /// the operations were picked in: fields rebuilt while they still exist,
+    /// damage removed before anything magnifies it, invented frames made from
+    /// finished ones.
+    func testOperationsAreSortedIntoTheOnlyOrderThatWorks() {
+        let scrambled: [VideoOperation] = [
+            .interpolate(multiplier: 2),
+            .model(MediaModelCatalog.realESRGANx4.id),
+            .colorize,
+            .model(MediaModelCatalog.dnCNNColor.id),
+            .deinterlace(.topFieldFirst)
+        ]
+        let ordered = orderedForPipeline(scrambled).map(\.id)
+        XCTAssertEqual(ordered, [
+            "deinterlace-topFieldFirst",
+            "model-dncnn-color",
+            "colorize",
+            "model-realesrgan-x4plus",
+            "interpolate-2"
+        ])
+    }
+
+    /// Two operations at the same stage have no principled order between them,
+    /// so they must keep the order they were chosen in rather than being
+    /// rearranged behind the user's back.
+    func testEqualStagesKeepTheOrderTheyWereChosenIn() {
+        let first: [VideoOperation] = [
+            .model(MediaModelCatalog.nafnet.id), .model(MediaModelCatalog.dnCNNColor.id)
+        ]
+        XCTAssertEqual(orderedForPipeline(first).map(\.id),
+                       ["model-nafnet-sidd", "model-dncnn-color"])
+        XCTAssertEqual(orderedForPipeline(first.reversed()).map(\.id),
+                       ["model-dncnn-color", "model-nafnet-sidd"])
+    }
+
+    /// Only interpolation changes how many frames there are, which is what
+    /// makes it a separate pass rather than a step in the frame loop.
+    func testOnlyInterpolationIsTemporal() {
+        XCTAssertTrue(VideoOperation.interpolate(multiplier: 4).isTemporal)
+        for operation: VideoOperation in [
+            .deinterlace(.bottomFieldFirst), .colorize, .model(MediaModelCatalog.faceRestore.id)
+        ] {
+            XCTAssertFalse(operation.isTemporal, "\(operation.label) should not be temporal")
+        }
+    }
+
+    func testEmptyAndSingleOperationLists() {
+        XCTAssertTrue(orderedForPipeline([]).isEmpty)
+        XCTAssertEqual(orderedForPipeline([.colorize]).map(\.id), ["colorize"])
+    }
+
+    /// Upscaling has to run after restoration: magnifying damage makes more
+    /// damage, and no later step removes it.
+    func testUpscalingComesAfterRestoration() {
+        let ordered = orderedForPipeline([
+            .model(MediaModelCatalog.realESRGANx4.id),
+            .model(MediaModelCatalog.faceRestore.id)
+        ])
+        XCTAssertEqual(ordered.first?.id, "model-facerestore-lite")
+        XCTAssertEqual(ordered.last?.id, "model-realesrgan-x4plus")
+    }
+}
+
 final class DispatchQueueETATests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)

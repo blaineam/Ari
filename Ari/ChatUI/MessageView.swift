@@ -510,6 +510,9 @@ struct MessageView: View {
     /// nothing.
     @State private var upscaleError: String?
 
+    /// The clip a processing sheet is open for.
+    @State private var pipelineSource: URL?
+
 
     /// The in-flight preview for this message — from this device when it's the
     /// one generating, or from the executing device on a remote dispatch. Both
@@ -666,6 +669,15 @@ struct MessageView: View {
                 conversationID: livePreviewConversationID,
                 anchoredToUserMessage: currentMessage.isCurrentUser
             )
+            .sheet(item: $pipelineSource) { source in
+                VideoPipelineSheet(source: source) { finished in
+                    #if os(macOS)
+                    _ = NSWorkspace.shared.open(finished)
+                    #else
+                    previewURL = finished
+                    #endif
+                }
+            }
 
             // Display user-provided images if present
             if currentMessage.isCurrentUser, let userImageURLs = currentMessage.getUserImageURLs(isPrivate: isPrivate), !userImageURLs.isEmpty {
@@ -1037,6 +1049,10 @@ struct MessageView: View {
                         // A generated clip is short and steps visibly; filling
                         // in the frames between the ones a model produced is
                         // the cheapest thing that makes it watchable.
+                        Button(action: { pipelineSource = videoURL }) {
+                            Label("Process video…", systemImage: "slider.horizontal.3")
+                        }
+
                         Button(action: { smooth(videoURL, multiplier: 2) }) {
                             Label("Smooth — twice the frames", systemImage: "wand.and.rays")
                         }

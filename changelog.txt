@@ -36,6 +36,12 @@ configure it.
   above about 40 is past the threshold of noticing. An unmarked picture reports
   nothing rather than guessing. What it tells you is that a picture carries
   Ari's mark; it is not a signature and does not claim to say who made it.
+* Process video… on any clip's menu: pick what you want done and Ari runs it all
+  in one pass. De-interlace, clean up noise, restore faces, add colour, upscale
+  and add frames — any combination. You don't order them; Ari does, and shows
+  you the order it chose. Fields are rebuilt first while they still exist,
+  damage is removed before anything magnifies it, and extra frames come last so
+  they're made from finished ones.
 * De-interlacing for footage that came off tape or a DVD. Interlaced video
   carries half the lines of one instant and half of another, and combing is what
   you see when they are shown together. Ari rebuilds the missing lines from the

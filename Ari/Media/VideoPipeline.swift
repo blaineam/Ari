@@ -1,0 +1,375 @@
+//
+//  VideoPipeline.swift
+//  Ari
+//
+//  Running the enhancement tools over a whole video, in the right order.
+//
+//  Every model in Ari worked on a single picture, which is why de-interlacing
+//  and colourising and upscaling were all image-only: nothing read frames,
+//  applied something, and wrote them back. This is that missing piece, and
+//  because a pipeline is a list of operations by construction, stacking comes
+//  free with it.
+//
+//  Order is not the user's problem. De-interlacing has to come first, while the
+//  original fields are still there to reason about; restoration before
+//  upscaling, so the upscaler is given something clean to magnify rather than
+//  magnifying the damage; interpolation last, so the invented frames are
+//  interpolated between finished ones. The pipeline sorts whatever it is given.
+//
+//  Interpolation runs as a second pass over the finished file rather than
+//  inside the frame loop. It needs pairs of frames and its own processor
+//  session, and there is already a verified path for it — reusing that beats a
+//  second implementation inside the loop that would have to be verified again.
+//
+
+import Foundation
+import AVFoundation
+import CoreGraphics
+import CoreVideo
+import VideoToolbox
+
+/// One thing the pipeline can do to a video.
+enum VideoOperation: Identifiable, Hashable, Sendable {
+    case deinterlace(FieldOrder)
+    /// Any catalogued per-frame model — denoise, face restoration, upscaling.
+    case model(String)
+    case colorize
+    case interpolate(multiplier: Int)
+
+    var id: String {
+        switch self {
+        case .deinterlace(let order): return "deinterlace-\(order.rawValue)"
+        case .model(let id): return "model-\(id)"
+        case .colorize: return "colorize"
+        case .interpolate(let multiplier): return "interpolate-\(multiplier)"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .deinterlace(let order): return "De-interlace (\(order.label.lowercased()))"
+        case .model(let id): return MediaModelCatalog.model(id: id)?.displayName ?? id
+        case .colorize: return "Add colour"
+        case .interpolate(let multiplier): return "Interpolate ×\(multiplier)"
+        }
+    }
+
+    /// Where this belongs in the running order. Lower runs first.
+    ///
+    /// The numbers are the argument: fields must be rebuilt before anything
+    /// interprets the picture; damage must be removed before it is magnified;
+    /// invented frames must come last so they are invented from finished ones.
+    var stage: Int {
+        switch self {
+        case .deinterlace: return 0
+        case .model(let id):
+            switch MediaModelCatalog.model(id: id)?.role {
+            case .denoise, .restoreFaces: return 1
+            case .upscale: return 3
+            default: return 2
+            }
+        case .colorize: return 2
+        case .interpolate: return 4
+        }
+    }
+
+    /// True when this changes the number of frames rather than their contents,
+    /// which is what makes it a separate pass.
+    var isTemporal: Bool {
+        if case .interpolate = self { return true }
+        return false
+    }
+}
+
+/// Puts a set of operations into the only order that makes sense.
+func orderedForPipeline(_ operations: [VideoOperation]) -> [VideoOperation] {
+    // Stable within a stage, so two restorers stay in the order they were
+    // chosen — there is no principled ordering between them, and surprising
+    // someone by reordering their own choices is worse than either order.
+    operations.enumerated()
+        .sorted { ($0.element.stage, $0.offset) < ($1.element.stage, $1.offset) }
+        .map(\.element)
+}
+
+@MainActor
+final class VideoPipeline: ObservableObject {
+
+    static let shared = VideoPipeline()
+
+    @Published private(set) var stage: String?
+    @Published private(set) var progress: Double?
+    private var cancelled = false
+
+    private init() {}
+
+    func cancel() { cancelled = true }
+
+    /// Runs the operations over `source` and writes the result to `destination`.
+    @discardableResult
+    func run(
+        source: URL,
+        destination: URL,
+        operations: [VideoOperation]
+    ) async throws -> URL {
+        cancelled = false
+        let ordered = orderedForPipeline(operations)
+        guard !ordered.isEmpty else { return source }
+
+        let perFrame = ordered.filter { !$0.isTemporal }
+        let temporal = ordered.filter(\.isTemporal)
+
+        defer { stage = nil; progress = nil }
+
+        var current = source
+        if !perFrame.isEmpty {
+            let intermediate = temporal.isEmpty
+                ? destination
+                : TempFileManager.shared.createTempURL(filename: "pipeline-pass1", ext: "mp4")
+            current = try await applyPerFrame(perFrame, source: current, destination: intermediate)
+        }
+
+        for operation in temporal {
+            guard case .interpolate(let multiplier) = operation else { continue }
+            try Task.checkCancellation()
+            stage = operation.label
+            current = try await MediaEnhancementService.shared.interpolate(
+                videoAt: current, to: destination, multiplier: multiplier
+            )
+        }
+
+        if current != destination {
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: current, to: destination)
+        }
+        return destination
+    }
+
+    // MARK: One pass over the frames
+
+    private func applyPerFrame(
+        _ operations: [VideoOperation],
+        source: URL,
+        destination: URL
+    ) async throws -> URL {
+        let asset = AVURLAsset(url: source)
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw MediaEnhancementError.noVideoTrack
+        }
+        let nominalRate = try await track.load(.nominalFrameRate)
+        let rate = Double(nominalRate > 0 ? nominalRate : 30)
+
+        let reader = try AVAssetReader(asset: asset)
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ])
+        reader.add(output)
+        reader.startReading()
+
+        // Prepared lazily: an upscaling step changes the frame size, and the
+        // writer has to be told the real one. Waiting for the first finished
+        // frame is how it finds out without guessing.
+        var writer: AVAssetWriter?
+        var input: AVAssetWriterInput?
+        var adaptor: AVAssetWriterInputPixelBufferAdaptor?
+        var index = 0
+
+        let total = try? await asset.load(.duration).seconds
+        let expectedFrames = max(1, Int((total ?? 1) * rate))
+
+        // De-interlacing wants the frames either side, so a small window of
+        // originals is kept alongside the one being written.
+        var window: [[Float]] = []
+        var windowSize = (0, 0)
+        let needsNeighbours = operations.contains { if case .deinterlace = $0 { return true }; return false }
+
+        while let sample = output.copyNextSampleBuffer() {
+            try Task.checkCancellation()
+            if cancelled { break }
+            guard let buffer = CMSampleBufferGetImageBuffer(sample),
+                  let image = FramePixels.image(from: buffer) else { continue }
+
+            var working = image
+            if needsNeighbours {
+                let planes = FramePixels.planes(from: image)
+                window.append(planes)
+                windowSize = (image.width, image.height)
+                if window.count > 3 { window.removeFirst() }
+            }
+
+            for operation in operations {
+                try Task.checkCancellation()
+                working = try await apply(
+                    operation, to: working, window: window, windowSize: windowSize
+                )
+            }
+
+            if writer == nil {
+                let prepared = try Self.makeWriter(
+                    destination: destination, width: working.width, height: working.height
+                )
+                writer = prepared.writer
+                input = prepared.input
+                adaptor = prepared.adaptor
+                prepared.writer.startWriting()
+                prepared.writer.startSession(atSourceTime: .zero)
+            }
+            guard let input, let adaptor, let pool = adaptor.pixelBufferPool,
+                  let outBuffer = FramePixels.buffer(from: working, pool: pool) else { continue }
+
+            while !input.isReadyForMoreMediaData {
+                try? await Task.sleep(nanoseconds: 2_000_000)
+            }
+            let time = CMTime(
+                value: CMTimeValue(Double(index) / rate * 600), timescale: 600
+            )
+            adaptor.append(outBuffer, withPresentationTime: time)
+            index += 1
+            progress = min(1, Double(index) / Double(expectedFrames))
+        }
+
+        guard let writer, let input else {
+            throw MediaEnhancementError.processingFailed("the clip had no readable frames")
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        if let error = writer.error {
+            throw MediaEnhancementError.processingFailed(error.localizedDescription)
+        }
+        return destination
+    }
+
+    private func apply(
+        _ operation: VideoOperation,
+        to image: CGImage,
+        window: [[Float]],
+        windowSize: (Int, Int)
+    ) async throws -> CGImage {
+        stage = operation.label
+        switch operation {
+        case .deinterlace(let order):
+            // The middle of the window is the frame being rebuilt; the ones
+            // either side are what make the temporal half of the decision
+            // possible at all.
+            guard window.count >= 2 else { return image }
+            let middle = window.count >= 3 ? window[1] : window[0]
+            let previous = window.count >= 3 ? window[0] : nil
+            let next = window.count >= 3 ? window[2] : window.last
+            let rebuilt = Deinterlacer.deinterlaceFrame(
+                current: middle, previous: previous, next: next,
+                width: windowSize.0, height: windowSize.1,
+                keepEvenRows: order == .topFieldFirst
+            )
+            return FramePixels.image(
+                fromPlanes: rebuilt, width: windowSize.0, height: windowSize.1
+            ) ?? image
+
+        case .model(let id):
+            guard let descriptor = MediaModelCatalog.model(id: id) else { return image }
+            return try await MediaEnhancementService.shared.run(descriptor, on: image)
+
+        case .colorize:
+            return try await MediaEnhancementService.shared.run(
+                MediaModelCatalog.colorizer, on: image
+            )
+
+        case .interpolate:
+            return image  // handled as its own pass
+        }
+    }
+
+    private static func makeWriter(
+        destination: URL, width: Int, height: Int
+    ) throws -> (writer: AVAssetWriter, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor) {
+        try? FileManager.default.removeItem(at: destination)
+        let writer = try AVAssetWriter(outputURL: destination, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height
+        ])
+        input.expectsMediaDataInRealTime = false
+        writer.add(input)
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: width,
+                kCVPixelBufferHeightKey as String: height
+            ]
+        )
+        return (writer, input, adaptor)
+    }
+}
+
+// MARK: - Frame conversion
+
+/// Moving one frame between the representations the tools want.
+enum FramePixels {
+
+    static func image(from buffer: CVPixelBuffer) -> CGImage? {
+        var image: CGImage?
+        VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
+        return image
+    }
+
+    /// Planar RGB in 0…1 — what the de-interlacer reads.
+    static func planes(from image: CGImage) -> [Float] {
+        let width = image.width, height = image.height
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &rgba, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return [] }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        var out = [Float](repeating: 0, count: width * height * 3)
+        let plane = width * height
+        for index in 0..<plane {
+            out[index] = Float(rgba[index * 4]) / 255
+            out[plane + index] = Float(rgba[index * 4 + 1]) / 255
+            out[2 * plane + index] = Float(rgba[index * 4 + 2]) / 255
+        }
+        return out
+    }
+
+    static func image(fromPlanes planes: [Float], width: Int, height: Int) -> CGImage? {
+        let plane = width * height
+        guard planes.count >= plane * 3 else { return nil }
+        var rgba = [UInt8](repeating: 255, count: plane * 4)
+        for index in 0..<plane {
+            for channel in 0..<3 {
+                let value = planes[channel * plane + index]
+                rgba[index * 4 + channel] = UInt8(max(0, min(255, value * 255)))
+            }
+        }
+        return CGContext(
+            data: &rgba, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )?.makeImage()
+    }
+
+    static func buffer(from image: CGImage, pool: CVPixelBufferPool) -> CVPixelBuffer? {
+        var buffer: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
+                == kCVReturnSuccess, let buffer else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let context = CGContext(
+            data: CVPixelBufferGetBaseAddress(buffer),
+            width: CVPixelBufferGetWidth(buffer),
+            height: CVPixelBufferGetHeight(buffer),
+            bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue
+                | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+        context.draw(
+            image,
+            in: CGRect(x: 0, y: 0, width: context.width, height: context.height)
+        )
+        return buffer
+    }
+}

@@ -28,7 +28,12 @@ struct MediaModel: Identifiable, Sendable, Equatable {
     /// What it does, in the user's terms.
     var purpose: String
     var downloadURL: URL
-    /// Bytes of the archive, for progress and for a sanity check on arrival.
+    /// Bytes of the archive, exactly.
+    ///
+    /// Checked on arrival, so a rounded figure here makes the model
+    /// permanently uninstallable rather than merely imprecise — which is how
+    /// four of these were wrong until a pipeline run tried to fetch one. Read
+    /// them from the repository's blob listing, never from the displayed size.
     var archiveBytes: Int
     /// Where the model came from, so its terms are findable.
     var sourcePage: URL
@@ -89,7 +94,7 @@ enum MediaModelCatalog {
         displayName: "Real-ESRGAN ×4 (illustration)",
         purpose: "Upscales drawings and flat-shaded art four times.",
         downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/RealESRGAN-anime.mlmodel.zip")!,
-        archiveBytes: 8_300_000,
+        archiveBytes: 8_306_306,
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "BSD-3-Clause (Real-ESRGAN)",
         role: .upscale
@@ -102,7 +107,7 @@ enum MediaModelCatalog {
         displayName: "DnCNN",
         purpose: "Removes sensor noise and compression speckle.",
         downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/DnCNN-color.mlmodel.zip")!,
-        archiveBytes: 1_200_000,
+        archiveBytes: 1_224_755,
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "GPL-3.0 (DnCNN)",
         role: .denoise
@@ -114,7 +119,7 @@ enum MediaModelCatalog {
         displayName: "NAFNet",
         purpose: "Cleans up heavy noise in photographs.",
         downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/NAFNet-SIDD.mlmodel.zip")!,
-        archiveBytes: 53_800_000,
+        archiveBytes: 53_819_532,
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "MIT (NAFNet)",
         role: .denoise
@@ -127,7 +132,7 @@ enum MediaModelCatalog {
         displayName: "Face restoration",
         purpose: "Rebuilds faces that came out soft or distorted.",
         downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/FaceRestore-lite.mlmodel.zip")!,
-        archiveBytes: 3_600_000,
+        archiveBytes: 3_565_183,
         sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
         licence: "Apache-2.0 (GFPGAN lineage)",
         role: .restoreFaces

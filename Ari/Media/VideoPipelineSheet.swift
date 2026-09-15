@@ -1,0 +1,170 @@
+//
+//  VideoPipelineSheet.swift
+//  Ari
+//
+//  Choosing what to do to a video, and watching it happen.
+//
+//  The list is deliberately not ordered by the user. Pick whatever applies and
+//  the pipeline runs them in the only order that works; the sheet shows that
+//  order back so nobody has to wonder whether it understood.
+//
+
+import SwiftUI
+import AVKit
+
+struct VideoPipelineSheet: View {
+
+    let source: URL
+    /// Called with the finished file, so the caller decides how to present it.
+    var onFinished: (URL) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var pipeline = VideoPipeline.shared
+    @ObservedObject private var models = MediaModelStore.shared
+
+    @State private var deinterlace = false
+    @State private var fieldOrder: FieldOrder = .topFieldFirst
+    @State private var chosenModels: Set<String> = []
+    @State private var colorize = false
+    @State private var interpolation = 1
+    @State private var failure: String?
+    @State private var running = false
+
+    private var operations: [VideoOperation] {
+        var chosen: [VideoOperation] = []
+        if deinterlace { chosen.append(.deinterlace(fieldOrder)) }
+        chosen.append(contentsOf: chosenModels.sorted().map { VideoOperation.model($0) })
+        if colorize { chosen.append(.colorize) }
+        if interpolation > 1 { chosen.append(.interpolate(multiplier: interpolation)) }
+        return orderedForPipeline(chosen)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Toggle("De-interlace", isOn: $deinterlace)
+                    if deinterlace {
+                        Picker("Fields", selection: $fieldOrder) {
+                            ForEach(FieldOrder.allCases, id: \.rawValue) { order in
+                                Text(order.label).tag(order)
+                            }
+                        }
+                        Text("Footage from tape or DVD carries half the lines of one instant and half of another. If the result looks wrong, it's the other field order.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                } header: {
+                    Text("Fields")
+                }
+
+                Section {
+                    ForEach(MediaModelCatalog.all.filter { $0.role != .colorize }) { model in
+                        Toggle(isOn: Binding(
+                            get: { chosenModels.contains(model.id) },
+                            set: { on in
+                                if on { chosenModels.insert(model.id) }
+                                else { chosenModels.remove(model.id) }
+                            }
+                        )) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(model.displayName)
+                                Text(models.isInstalled(model)
+                                     ? model.purpose
+                                     : "\(model.purpose) Downloads \(model.approximateMegabytes) MB first.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                    Toggle("Add colour", isOn: $colorize)
+                } header: {
+                    Text("Picture")
+                }
+
+                Section {
+                    Picker("Extra frames", selection: $interpolation) {
+                        Text("None").tag(1)
+                        Text("Twice as many").tag(2)
+                        Text("Four times as many").tag(4)
+                    }
+                } header: {
+                    Text("Motion")
+                }
+
+                if !operations.isEmpty {
+                    Section {
+                        ForEach(Array(operations.enumerated()), id: \.element.id) { index, operation in
+                            HStack {
+                                Text("\(index + 1).").foregroundColor(.secondary).monospacedDigit()
+                                Text(operation.label)
+                            }
+                            .font(.callout)
+                        }
+                    } header: {
+                        Text("Running order")
+                    } footer: {
+                        Text("Fields are rebuilt first, damage is removed before anything magnifies it, and extra frames come last so they're made from finished ones.")
+                            .font(.caption)
+                    }
+                }
+
+                if running {
+                    Section {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text(pipeline.stage ?? "Working")
+                                .font(.callout)
+                            Spacer()
+                            if let progress = pipeline.progress {
+                                Text("\(Int(progress * 100))%")
+                                    .font(.callout)
+                                    .foregroundColor(.secondary)
+                                    .monospacedDigit()
+                            }
+                        }
+                        Button("Stop", role: .destructive) { pipeline.cancel() }
+                    }
+                }
+
+                if let failure {
+                    Section { Text(failure).font(.callout).foregroundColor(.secondary) }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Process video")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Run") { run() }
+                        .disabled(operations.isEmpty || running)
+                }
+            }
+        }
+        .frame(minWidth: 460, minHeight: 540)
+    }
+
+    private func run() {
+        running = true
+        failure = nil
+        Task {
+            defer { running = false }
+            let destination = TempFileManager.shared.createTempURL(
+                filename: "processed", ext: "mp4"
+            )
+            do {
+                let result = try await pipeline.run(
+                    source: source, destination: destination, operations: operations
+                )
+                onFinished(result)
+                dismiss()
+            } catch is CancellationError {
+                failure = "Stopped."
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
+    }
+}
