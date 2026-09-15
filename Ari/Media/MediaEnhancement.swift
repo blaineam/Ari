@@ -269,7 +269,35 @@ final class MediaEnhancementService: ObservableObject {
 
     // MARK: Stills
 
-    /// Upscales one image by the machine's scale factor.
+    /// Upscales an image with whatever this machine can actually do.
+    ///
+    /// Apple's processor first when its model is present, because it needs no
+    /// download and no tiling. When the asset catalog has nothing to give — and
+    /// on the machine this was written on it does not — Real-ESRGAN through
+    /// Core ML does the same job for a 31 MB download.
+    func upscaleUsingBestAvailable(
+        image: CGImage,
+        preferring descriptor: MediaModel = MediaModelCatalog.realESRGANx4
+    ) async throws -> CGImage {
+        let system = Self.upscaleAvailability(
+            width: image.width, height: image.height, isVideo: false
+        )
+        if case .ready = system {
+            return try await upscale(image: image)
+        }
+
+        stage = "Upscaling"
+        progress = 0
+        defer { stage = nil; progress = nil }
+
+        let upscaler = try await RealESRGANUpscaler.make(descriptor)
+        let report: @Sendable (Double) -> Void = { [weak self] fraction in
+            Task { @MainActor in self?.progress = fraction }
+        }
+        return try await upscaler.upscale(image, progress: report)
+    }
+
+    /// Upscales one image through Apple's processor specifically.
     func upscale(image: CGImage) async throws -> CGImage {
         let width = image.width, height = image.height
         switch Self.upscaleAvailability(width: width, height: height, isVideo: false) {

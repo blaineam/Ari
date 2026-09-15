@@ -1,0 +1,360 @@
+//
+//  MediaModelStore.swift
+//  Ari
+//
+//  Core ML models Ari fetches when a feature first needs one.
+//
+//  Nothing ships in the app: the weights live on Hugging Face, come down on
+//  first use, and sit in Application Support until the user removes them. That
+//  keeps the binary small, keeps licensing where it belongs — with whoever
+//  publishes the model — and means a model Ari can't reach is a feature that
+//  says so rather than one that crashes.
+//
+//  The archives are zips, and neither platform can open one without help, so
+//  there is a small reader here rather than a package dependency for the two
+//  entry types Apple's own tooling produces.
+//
+
+import Foundation
+import CoreML
+import Compression
+
+// MARK: - Catalog
+
+/// A model Ari knows how to fetch and what to use it for.
+struct MediaModel: Identifiable, Sendable, Equatable {
+    var id: String
+    var displayName: String
+    /// What it does, in the user's terms.
+    var purpose: String
+    var downloadURL: URL
+    /// Bytes of the archive, for progress and for a sanity check on arrival.
+    var archiveBytes: Int
+    /// Where the model came from, so its terms are findable.
+    var sourcePage: URL
+    var licence: String
+    /// Side of the square tile the model takes, for a fixed-shape network.
+    var tileSize: Int
+    var scaleFactor: Int
+
+    var approximateMegabytes: Int { archiveBytes / 1_000_000 }
+}
+
+enum MediaModelCatalog {
+
+    /// Upscaling. Apple's own super-resolution exists but its model asset isn't
+    /// served on every build — see MediaEnhancement — so this is the path that
+    /// actually runs today.
+    static let realESRGANx4 = MediaModel(
+        id: "realesrgan-x4plus",
+        displayName: "Real-ESRGAN ×4",
+        purpose: "Upscales photographs and rendered frames four times.",
+        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/RealESRGAN-x4plus.mlmodel.zip")!,
+        archiveBytes: 31_030_120,
+        sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
+        licence: "BSD-3-Clause (Real-ESRGAN)",
+        tileSize: 512,
+        scaleFactor: 4
+    )
+
+    /// The same network trained on illustration, which keeps flat colour flat
+    /// instead of inventing photographic texture in it.
+    static let realESRGANAnime = MediaModel(
+        id: "realesrgan-anime",
+        displayName: "Real-ESRGAN ×4 (illustration)",
+        purpose: "Upscales drawings and flat-shaded art four times.",
+        downloadURL: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/RealESRGAN-anime.mlmodel.zip")!,
+        archiveBytes: 8_300_000,
+        sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
+        licence: "BSD-3-Clause (Real-ESRGAN)",
+        tileSize: 512,
+        scaleFactor: 4
+    )
+
+    static let all: [MediaModel] = [realESRGANx4, realESRGANAnime]
+
+    static func model(id: String) -> MediaModel? { all.first { $0.id == id } }
+}
+
+// MARK: - Store
+
+enum MediaModelError: LocalizedError {
+    case downloadFailed(String)
+    case archiveUnreadable(String)
+    case compileFailed(String)
+    case notInstalled(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .downloadFailed(let detail): return "Couldn't download the model: \(detail)"
+        case .archiveUnreadable(let detail): return "The downloaded model was unreadable: \(detail)"
+        case .compileFailed(let detail): return "Couldn't prepare the model: \(detail)"
+        case .notInstalled(let name): return "\(name) isn't downloaded yet."
+        }
+    }
+}
+
+/// Downloads, unpacks, compiles and keeps track of the Core ML models.
+@MainActor
+final class MediaModelStore: ObservableObject {
+
+    static let shared = MediaModelStore()
+
+    /// Fraction downloaded per model while one is in flight.
+    @Published private(set) var downloadProgress: [String: Double] = [:]
+    /// Bumped whenever a model is installed or removed, so views refresh.
+    @Published private(set) var installedRevision = 0
+
+    private init() {}
+
+    private var directory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Ari/MediaModels", isDirectory: true)
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        return base
+    }
+
+    /// Where the compiled model lands. Core ML wants a compiled `.mlmodelc`;
+    /// the archive holds an `.mlpackage`, which is the uncompiled form.
+    func compiledURL(for model: MediaModel) -> URL {
+        directory.appendingPathComponent("\(model.id).mlmodelc", isDirectory: true)
+    }
+
+    func isInstalled(_ model: MediaModel) -> Bool {
+        FileManager.default.fileExists(atPath: compiledURL(for: model).path)
+    }
+
+    func installedModels() -> [MediaModel] {
+        MediaModelCatalog.all.filter(isInstalled)
+    }
+
+    /// Bytes currently held on disk, so the user can see what removing one buys.
+    func diskUsage(of model: MediaModel) -> Int {
+        let url = compiledURL(for: model)
+        guard let enumerator = FileManager.default.enumerator(
+            at: url, includingPropertiesForKeys: [.fileSizeKey]
+        ) else { return 0 }
+        var total = 0
+        for case let item as URL in enumerator {
+            total += (try? item.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        }
+        return total
+    }
+
+    func remove(_ model: MediaModel) {
+        try? FileManager.default.removeItem(at: compiledURL(for: model))
+        installedRevision += 1
+    }
+
+    /// Fetches the model if it isn't here, and returns the compiled URL.
+    @discardableResult
+    func install(_ model: MediaModel) async throws -> URL {
+        let destination = compiledURL(for: model)
+        if FileManager.default.fileExists(atPath: destination.path) { return destination }
+
+        downloadProgress[model.id] = 0
+        defer { downloadProgress[model.id] = nil }
+
+        let archive: Data
+        do {
+            archive = try await download(model)
+        } catch {
+            throw MediaModelError.downloadFailed(error.localizedDescription)
+        }
+
+        // A truncated download unpacks into a model that loads and produces
+        // nonsense, so the size is checked before anything is written.
+        guard archive.count == model.archiveBytes else {
+            throw MediaModelError.downloadFailed(
+                "expected \(model.archiveBytes) bytes, got \(archive.count)"
+            )
+        }
+
+        let staging = directory.appendingPathComponent("staging-\(model.id)", isDirectory: true)
+        try? FileManager.default.removeItem(at: staging)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+
+        do {
+            try ZipArchive.extract(archive, to: staging)
+        } catch {
+            throw MediaModelError.archiveUnreadable(error.localizedDescription)
+        }
+
+        guard let package = Self.findModelPackage(in: staging) else {
+            throw MediaModelError.archiveUnreadable("no .mlpackage or .mlmodel inside")
+        }
+
+        let compiled: URL
+        do {
+            compiled = try await MLModel.compileModel(at: package)
+        } catch {
+            throw MediaModelError.compileFailed(error.localizedDescription)
+        }
+        try? FileManager.default.removeItem(at: destination)
+        try FileManager.default.moveItem(at: compiled, to: destination)
+        installedRevision += 1
+        return destination
+    }
+
+    private func download(_ model: MediaModel) async throws -> Data {
+        let (bytes, response) = try await URLSession.shared.bytes(from: model.downloadURL)
+        let expected = max(Int(response.expectedContentLength), model.archiveBytes)
+        var data = Data(capacity: expected)
+        var lastPublished = 0
+        for try await byte in bytes {
+            data.append(byte)
+            // Publishing every byte would spend more time on SwiftUI than on
+            // the download; a percent at a time is plenty for a progress bar.
+            if data.count - lastPublished > expected / 100 {
+                lastPublished = data.count
+                downloadProgress[model.id] = Double(data.count) / Double(expected)
+            }
+        }
+        return data
+    }
+
+    private static func findModelPackage(in directory: URL) -> URL? {
+        guard let entries = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil
+        ) else { return nil }
+        if let package = entries.first(where: { $0.pathExtension == "mlpackage" || $0.pathExtension == "mlmodel" }) {
+            return package
+        }
+        // Some archives wrap everything in a folder.
+        for entry in entries where (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            if let nested = findModelPackage(in: entry) { return nested }
+        }
+        return nil
+    }
+}
+
+// MARK: - Zip
+
+/// Just enough of the zip format to unpack an `.mlpackage`.
+///
+/// Neither platform will open a zip for you, and pulling in a package for two
+/// entry types — stored and deflated, which is all Apple's tooling emits —
+/// is more dependency than it is worth. Deflate comes from `Compression`.
+enum ZipArchive {
+
+    enum Failure: LocalizedError {
+        case notAZip
+        case unsupportedCompression(UInt16)
+        case inflateFailed(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .notAZip: return "not a zip archive"
+            case .unsupportedCompression(let method): return "unsupported compression method \(method)"
+            case .inflateFailed(let name): return "couldn't inflate \(name)"
+            }
+        }
+    }
+
+    /// Whether an entry may be written at all.
+    ///
+    /// Checked on the name rather than on the resulting path. Comparing paths
+    /// looked right and rejected every entry in the archive, because appending
+    /// a component resolved `/tmp` to `/private/tmp` while the bare directory
+    /// URL did not — a guard whose answer depends on which side of a symlink
+    /// each path was built from is not a guard.
+    static func isSafeEntryName(_ name: String) -> Bool {
+        guard !name.isEmpty, !name.hasPrefix("/"), !name.hasPrefix("~") else { return false }
+        let components = name.split(separator: "/", omittingEmptySubsequences: true)
+        return !components.contains("..")
+    }
+
+    private static let endOfCentralDirectorySignature: UInt32 = 0x0605_4b50
+    private static let centralFileHeaderSignature: UInt32 = 0x0201_4b50
+
+    static func extract(_ data: Data, to directory: URL) throws {
+        guard let end = locateEndOfCentralDirectory(data) else { throw Failure.notAZip }
+        let entryCount = Int(data.u16(end + 10))
+        var offset = Int(data.u32(end + 16))
+
+        for _ in 0..<entryCount {
+            guard offset + 46 <= data.count, data.u32(offset) == centralFileHeaderSignature else {
+                throw Failure.notAZip
+            }
+            let method = data.u16(offset + 10)
+            let compressedSize = Int(data.u32(offset + 20))
+            let uncompressedSize = Int(data.u32(offset + 24))
+            let nameLength = Int(data.u16(offset + 28))
+            let extraLength = Int(data.u16(offset + 30))
+            let commentLength = Int(data.u16(offset + 32))
+            let localOffset = Int(data.u32(offset + 42))
+            let name = String(
+                decoding: data[(offset + 46)..<(offset + 46 + nameLength)], as: UTF8.self
+            )
+            offset += 46 + nameLength + extraLength + commentLength
+
+            // The central directory's sizes are authoritative; the local header
+            // may defer them to a trailing descriptor.
+            guard localOffset + 30 <= data.count else { throw Failure.notAZip }
+            let localNameLength = Int(data.u16(localOffset + 26))
+            let localExtraLength = Int(data.u16(localOffset + 28))
+            let start = localOffset + 30 + localNameLength + localExtraLength
+            guard start + compressedSize <= data.count else { throw Failure.notAZip }
+
+            guard isSafeEntryName(name) else { continue }
+            let destination = directory.appendingPathComponent(name)
+            if name.hasSuffix("/") {
+                try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+                continue
+            }
+            try FileManager.default.createDirectory(
+                at: destination.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+
+            let payload = data[start..<(start + compressedSize)]
+            switch method {
+            case 0:
+                try Data(payload).write(to: destination)
+            case 8:
+                guard let inflated = inflate(Data(payload), expecting: uncompressedSize) else {
+                    throw Failure.inflateFailed(name)
+                }
+                try inflated.write(to: destination)
+            default:
+                throw Failure.unsupportedCompression(method)
+            }
+        }
+    }
+
+    /// The end record sits at the tail, after a comment of unknown length.
+    private static func locateEndOfCentralDirectory(_ data: Data) -> Int? {
+        guard data.count >= 22 else { return nil }
+        let lowest = max(0, data.count - 22 - 0xFFFF)
+        var index = data.count - 22
+        while index >= lowest {
+            if data.u32(index) == endOfCentralDirectorySignature { return index }
+            index -= 1
+        }
+        return nil
+    }
+
+    private static func inflate(_ data: Data, expecting size: Int) -> Data? {
+        guard size > 0 else { return Data() }
+        var output = Data(count: size)
+        let written = output.withUnsafeMutableBytes { destination -> Int in
+            data.withUnsafeBytes { source -> Int in
+                compression_decode_buffer(
+                    destination.bindMemory(to: UInt8.self).baseAddress!, size,
+                    source.bindMemory(to: UInt8.self).baseAddress!, data.count,
+                    nil, COMPRESSION_ZLIB
+                )
+            }
+        }
+        return written == size ? output : nil
+    }
+}
+
+private extension Data {
+    func u16(_ offset: Int) -> UInt16 {
+        withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt16.self).littleEndian }
+    }
+    func u32(_ offset: Int) -> UInt32 {
+        withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self).littleEndian }
+    }
+}

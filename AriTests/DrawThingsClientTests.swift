@@ -534,6 +534,99 @@ final class MediaEnhancementTests: XCTestCase {
     }
 }
 
+final class MediaModelTests: XCTestCase {
+
+    /// A zip entry must not be able to write outside the directory it is
+    /// unpacked into. Checked on the name, because the path comparison this
+    /// replaced rejected every legitimate entry: appending a component resolved
+    /// /tmp to /private/tmp while the bare directory URL did not.
+    func testEntryNamesThatEscapeAreRefused() {
+        XCTAssertFalse(ZipArchive.isSafeEntryName("../escape.bin"))
+        XCTAssertFalse(ZipArchive.isSafeEntryName("model/../../escape.bin"))
+        XCTAssertFalse(ZipArchive.isSafeEntryName("/etc/passwd"))
+        XCTAssertFalse(ZipArchive.isSafeEntryName("~/Library/thing"))
+        XCTAssertFalse(ZipArchive.isSafeEntryName(""))
+    }
+
+    func testOrdinaryEntryNamesAreAccepted() {
+        XCTAssertTrue(ZipArchive.isSafeEntryName("RealESRGAN-x4plus.mlpackage/Manifest.json"))
+        XCTAssertTrue(ZipArchive.isSafeEntryName("RealESRGAN-x4plus.mlpackage/Data/"))
+        XCTAssertTrue(
+            ZipArchive.isSafeEntryName("a.mlpackage/Data/com.apple.CoreML/weights/weight.bin"),
+            "a name containing dots in components is not traversal"
+        )
+    }
+
+    /// Every catalog entry has to describe a real archive: the store refuses a
+    /// download whose length doesn't match, so a wrong number here is a feature
+    /// that can never install.
+    func testCatalogEntriesAreComplete() {
+        for model in MediaModelCatalog.all {
+            XCTAssertGreaterThan(model.archiveBytes, 0, "\(model.id) has no size")
+            XCTAssertGreaterThan(model.tileSize, 0)
+            XCTAssertGreaterThan(model.scaleFactor, 1)
+            XCTAssertFalse(model.licence.isEmpty, "\(model.id) has no licence")
+            XCTAssertEqual(model.downloadURL.scheme, "https")
+        }
+        XCTAssertEqual(MediaModelCatalog.model(id: "realesrgan-x4plus")?.scaleFactor, 4)
+        XCTAssertNil(MediaModelCatalog.model(id: "nonexistent"))
+    }
+}
+
+final class RealESRGANTilingTests: XCTestCase {
+
+    /// The network takes one fixed tile, so anything larger is cut up. The
+    /// tiles have to cover every pixel and the last one has to end flush rather
+    /// than hang off the edge.
+    func testTilesCoverTheImageAndEndFlush() {
+        let tile = 512, overlap = 48
+        for (width, height) in [(1280, 704), (1920, 1080), (513, 513), (2048, 1024)] {
+            let origins = RealESRGANUpscaler.tileOrigins(
+                width: width, height: height, tile: tile, overlap: overlap
+            )
+            XCTAssertFalse(origins.isEmpty)
+            for origin in origins {
+                XCTAssertGreaterThanOrEqual(origin.x, 0)
+                XCTAssertGreaterThanOrEqual(origin.y, 0)
+                XCTAssertLessThanOrEqual(origin.x + tile, max(width, tile))
+                XCTAssertLessThanOrEqual(origin.y + tile, max(height, tile))
+            }
+            XCTAssertEqual(
+                origins.map(\.x).max()! + tile, max(width, tile),
+                "\(width)×\(height): the last column doesn't reach the edge"
+            )
+            XCTAssertEqual(
+                origins.map(\.y).max()! + tile, max(height, tile),
+                "\(width)×\(height): the last row doesn't reach the edge"
+            )
+        }
+    }
+
+    /// An image at or under one tile needs exactly one pass.
+    func testSmallImagesAreASingleTile() {
+        XCTAssertEqual(
+            RealESRGANUpscaler.tileOrigins(width: 512, height: 512, tile: 512, overlap: 48).count, 1
+        )
+        XCTAssertEqual(
+            RealESRGANUpscaler.tileOrigins(width: 200, height: 100, tile: 512, overlap: 48).count, 1
+        )
+    }
+
+    /// Neighbours must actually share pixels, or there is nothing to cross-fade
+    /// and the grid shows.
+    func testNeighbouringTilesOverlap() {
+        let tile = 512, overlap = 48
+        let origins = RealESRGANUpscaler.tileOrigins(
+            width: 1280, height: 704, tile: tile, overlap: overlap
+        )
+        let columns = Set(origins.map(\.x)).sorted()
+        XCTAssertGreaterThan(columns.count, 1)
+        for (left, right) in zip(columns, columns.dropFirst()) {
+            XCTAssertLessThan(right - left, tile, "tiles at \(left) and \(right) don't overlap")
+        }
+    }
+}
+
 final class DispatchQueueETATests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
