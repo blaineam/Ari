@@ -505,6 +505,11 @@ struct MessageView: View {
     /// the whole chat.
     var livePreviewConversationID: UUID? = nil
 
+    /// Surfaced when an upscale can't run — a model that won't download, an
+    /// image past the processor's limit — so the menu item doesn't just do
+    /// nothing.
+    @State private var upscaleError: String?
+
 
     /// The in-flight preview for this message — from this device when it's the
     /// one generating, or from the executing device on a remote dispatch. Both
@@ -819,6 +824,14 @@ struct MessageView: View {
             // Display AI-generated image if present
             if let imageURL = currentMessage.getImageURL(isPrivate: isPrivate) {
                 VStack(alignment: .leading, spacing: 8) {
+                    // Its own leaf view — see MediaEnhancementStatusView for why
+                    // this message must not observe the service directly.
+                    MediaEnhancementStatusView()
+                    if let upscaleError {
+                        Text(upscaleError)
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                    }
                     // For local files, use LocalImageView for proper iCloud handling
                     if imageURL.isFileURL || imageURL.scheme == ariScreenshotAssetScheme {
                         LocalImageView(
@@ -859,6 +872,14 @@ struct MessageView: View {
                         .contextMenu {
                             // Timestamp label at the top
                             Label(formatTimestamp(currentMessage.timestamp), systemImage: "clock")
+
+                            Divider()
+
+                            Button(action: {
+                                upscale(imageURL)
+                            }) {
+                                Label("Upscale ×4", systemImage: "arrow.up.left.and.arrow.down.right")
+                            }
 
                             Divider()
 
@@ -1219,6 +1240,45 @@ struct MessageView: View {
 
     // Helper function to prepare image for preview (with decryption if needed)
     @MainActor
+    /// Upscales a generated image and opens the result.
+    ///
+    /// The work happens off the main actor; only the decrypt and the preview
+    /// touch it. A private image is decrypted through the same path the view
+    /// uses, so nothing writes plaintext anywhere the original wasn't already.
+    private func upscale(_ url: URL) {
+        Task {
+            guard let data = LocalImageView.plaintextData(url: url, isPrivate: isPrivate),
+                  let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                await MainActor.run { upscaleError = "Couldn't read that image." }
+                return
+            }
+            do {
+                let result = try await MediaEnhancementService.shared
+                    .upscaleUsingBestAvailable(image: image)
+                let destination = TempFileManager.shared.createTempURL(
+                    filename: "upscaled", ext: "png"
+                )
+                guard let png = result.drawThingsPNGData() else {
+                    throw MediaEnhancementError.processingFailed("couldn't encode the result")
+                }
+                // A private conversation's images are encrypted at rest, and
+                // every reader here — the preview, the sensitive-content guard
+                // — decrypts based on `isPrivate` rather than on what the file
+                // turns out to hold. Writing the upscale as plaintext both
+                // broke the preview and left a clear copy of a private image
+                // sitting in the temporary directory.
+                let payload = isPrivate ? try EncryptionManager.shared.encrypt(png) : png
+                _ = try TempFileManager.shared.write(
+                    payload, to: destination, options: [.atomic, .completeFileProtection]
+                )
+                await openImagePreview(url: destination)
+            } catch {
+                await MainActor.run { upscaleError = error.localizedDescription }
+            }
+        }
+    }
+
     private func openImagePreview(url: URL) async {
         // Sensitive-content guard (USER QA, build 554): the fullscreen
         // QuickLook preview / NSWorkspace open is a media display surface

@@ -13,7 +13,8 @@ Draw Things video generation works again, and stops asking you to configure it.
   The settings menu asks only what is genuinely yours to choose — shape, length,
   seed — and everything else moves behind an Advanced switch for anyone who
   wants it back.
-* Four-times upscaling, built in. The model is Real-ESRGAN, downloaded on first
+* Four-times upscaling, from the menu on any generated image. The model is
+  Real-ESRGAN, downloaded on first
   use rather than shipped in the app, and it runs on the Neural Engine — about a
   second for each 512-pixel tile, so a 1280×704 frame becomes 5120×2816 in five.
   Larger pictures are cut into overlapping tiles and cross-faded back together,
