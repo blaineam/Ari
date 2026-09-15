@@ -67,17 +67,25 @@ enum FilmEngineResolver {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: "UseSelectedModel") else { return .drawThings }
 
-        switch defaults.string(forKey: "SelectedCloudProvider") {
-        case "gemini":
+        // Through the enum, never through its spelling. `@AppStorage` writes a
+        // RawRepresentable's rawValue, and these rawValues are display strings
+        // — "Grok", "Gemini", "OpenAI" — so matching lowercase identifiers
+        // against them silently never matched, and every film quietly fell back
+        // to Draw Things with the picker cheerfully reporting it.
+        guard let raw = defaults.string(forKey: "SelectedCloudProvider"),
+              let provider = ModelProvider(rawValue: raw) else { return .drawThings }
+
+        switch provider {
+        case .gemini:
             // Only Veo makes video; Gemini's text and image models do not, and
             // silently sending a shot to one produces a confusing failure
             // rather than a clip.
             let model = defaults.string(forKey: "SelectedGeminiModel") ?? ""
             return model.hasPrefix("veo-") ? .veo : .drawThings
-        case "grok":
+        case .grok:
             let model = defaults.string(forKey: "SelectedGrokModel") ?? ""
             return model.contains("video") ? .grokImagine : .drawThings
-        case "openai":
+        case .openai:
             let model = defaults.string(forKey: "SelectedOpenAIModel") ?? ""
             return model.hasPrefix("sora") ? .sora : .drawThings
         default:

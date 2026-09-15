@@ -345,16 +345,7 @@ struct PhotoStudioView: View {
         guard !live.isEmpty else { return }
         switch tool {
         case .brush, .erase:
-            if live.count == 1 {
-                canvas.paint(from: live[0], to: live[0], radius: brushRadius, erasing: tool.erases)
-            } else {
-                for index in 1..<live.count {
-                    canvas.paint(
-                        from: live[index - 1], to: live[index],
-                        radius: brushRadius, erasing: tool.erases
-                    )
-                }
-            }
+            canvas.paint(along: live, radius: brushRadius, erasing: tool.erases)
         case .rectangle:
             guard let first = live.first, let last = live.last else { return }
             canvas.select(
@@ -481,7 +472,7 @@ struct PhotoStudioView: View {
                         canvas.revert(to: step)
                     } label: {
                         VStack(spacing: 3) {
-                            Image(decorative: step.image, scale: 1)
+                            Image(decorative: step.thumbnail, scale: 1)
                                 .resizable()
                                 .aspectRatio(contentMode: .fill)
                                 .frame(width: 62, height: 44)
@@ -606,9 +597,7 @@ struct PhotoStudioHost: View {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
-        guard let data = try? Data(contentsOf: url),
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        guard let image = PhotoLoader.image(at: url) else {
             failure = "Couldn't read that picture."
             return
         }

@@ -1311,8 +1311,7 @@ struct MessageView: View {
     /// takes the screen anyway.
     private func edit(_ url: URL) {
         guard let data = LocalImageView.plaintextData(url: url, isPrivate: isPrivate),
-              let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+              let image = PhotoLoader.image(from: data) else {
             upscaleError = "Couldn't read that image."
             return
         }
@@ -1356,8 +1355,7 @@ struct MessageView: View {
     private func enhance(_ url: URL, with model: MediaModel) {
         Task {
             guard let data = LocalImageView.plaintextData(url: url, isPrivate: isPrivate),
-                  let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                  let image = PhotoLoader.image(from: data) else {
                 await MainActor.run { upscaleError = "Couldn't read that image." }
                 return
             }

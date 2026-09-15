@@ -29,7 +29,10 @@ struct PhotoMask: Equatable, Sendable {
 
     var width: Int
     var height: Int
-    var bytes: [UInt8]
+    /// Readable anywhere — the compositor and the inpainter both need it — but
+    /// only writable through the methods below, because `markedPixels` is only
+    /// correct if every write goes past a `recount`.
+    private(set) var bytes: [UInt8]
 
     init(width: Int, height: Int) {
         self.width = width
@@ -37,22 +40,47 @@ struct PhotoMask: Equatable, Sendable {
         self.bytes = [UInt8](repeating: 0, count: max(0, width * height))
     }
 
-    var isEmpty: Bool { !bytes.contains { $0 > 0 } }
+    /// How much is selected, measured when the mask changes rather than when
+    /// somebody asks.
+    ///
+    /// These were computed properties, and the summary line in the inspector
+    /// read both of them — so every SwiftUI body evaluation scanned the whole
+    /// mask two or three times over. On a 24-megapixel photograph that is
+    /// seventy million byte comparisons per frame, which is a beachball with a
+    /// cause rather than a mystery.
+    private(set) var markedPixels = 0
+
+    var isEmpty: Bool { markedPixels == 0 }
 
     /// Fraction of the picture selected, for telling someone they have marked
     /// the whole thing when they meant to mark a crack.
     var coverage: Double {
         guard !bytes.isEmpty else { return 0 }
-        let marked = bytes.reduce(into: 0) { $0 += $1 > 127 ? 1 : 0 }
-        return Double(marked) / Double(bytes.count)
+        return Double(markedPixels) / Double(bytes.count)
+    }
+
+    /// Recounts after a batch of edits. Callers change many pixels at a time —
+    /// a whole brush stroke, a rectangle — so the count is brought up to date
+    /// once at the end rather than maintained per pixel.
+    mutating func invert() {
+        for index in bytes.indices { bytes[index] = 255 - bytes[index] }
+        recount()
+    }
+
+    mutating func recount() {
+        var marked = 0
+        for value in bytes where value > 0 { marked += 1 }
+        markedPixels = marked
     }
 
     mutating func clear() {
         bytes = [UInt8](repeating: 0, count: width * height)
+        markedPixels = 0
     }
 
     mutating func fillAll() {
         bytes = [UInt8](repeating: 255, count: width * height)
+        markedPixels = bytes.count
     }
 
     /// Paints a soft-edged disc. Soft because a hard-edged mask composites as a
@@ -101,6 +129,23 @@ struct PhotoMask: Equatable, Sendable {
         }
     }
 
+    /// A whole gesture, in one pass.
+    ///
+    /// Baking a stroke segment by segment meant one mask mutation — and one
+    /// published change, and one overlay rebuild — per point the finger passed
+    /// through. A two-hundred-point stroke did all of that two hundred times.
+    mutating func stroke(along points: [CGPoint], radius: Double, erasing: Bool) {
+        guard !points.isEmpty else { return }
+        if points.count == 1 {
+            stamp(at: points[0], radius: radius, erasing: erasing)
+        } else {
+            for index in 1..<points.count {
+                stroke(from: points[index - 1], to: points[index], radius: radius, erasing: erasing)
+            }
+        }
+        recount()
+    }
+
     mutating func fill(rect: CGRect, erasing: Bool = false) {
         let clamped = rect.intersection(CGRect(x: 0, y: 0, width: width, height: height))
         guard !clamped.isNull, clamped.width >= 1, clamped.height >= 1 else { return }
@@ -109,6 +154,7 @@ struct PhotoMask: Equatable, Sendable {
                 bytes[y * width + x] = erasing ? 0 : 255
             }
         }
+        recount()
     }
 
     /// Fills a closed polygon, for the lasso. Even-odd crossing test, which is
@@ -140,6 +186,7 @@ struct PhotoMask: Equatable, Sendable {
                 pair += 2
             }
         }
+        recount()
     }
 
     /// The smallest rectangle containing everything selected, padded — a model
@@ -165,20 +212,32 @@ struct PhotoMask: Equatable, Sendable {
         return rect.intersection(CGRect(x: 0, y: 0, width: width, height: height))
     }
 
-    /// A red overlay for showing the selection. Built on demand rather than
-    /// kept in step with every brush stamp: painting happens at gesture rate
-    /// and this is only needed at frame rate.
-    func overlayImage() -> CGImage? {
-        var rgba = [UInt8](repeating: 0, count: width * height * 4)
-        for index in 0..<(width * height) {
-            let coverage = bytes[index]
-            guard coverage > 0 else { continue }
-            rgba[index * 4] = 255
-            rgba[index * 4 + 1] = 60
-            rgba[index * 4 + 2] = 70
-            rgba[index * 4 + 3] = UInt8(Double(coverage) * 0.45)
+    /// A red overlay for showing the selection.
+    ///
+    /// Built at a bounded size rather than the picture's own. This is stretched
+    /// over the canvas either way, so a 24-megapixel overlay costs a hundred
+    /// megabytes to allocate and fill and looks identical to a small one once
+    /// it is scaled to fit — the resolution is spent entirely on the screen's
+    /// behalf and the screen cannot use it.
+    func overlayImage(maximumEdge: Int = 1400) -> CGImage? {
+        let scale = max(1, (max(width, height) + maximumEdge - 1) / maximumEdge)
+        let outWidth = max(1, width / scale)
+        let outHeight = max(1, height / scale)
+
+        var rgba = [UInt8](repeating: 0, count: outWidth * outHeight * 4)
+        for y in 0..<outHeight {
+            let sourceRow = min(height - 1, y * scale) * width
+            for x in 0..<outWidth {
+                let coverage = bytes[sourceRow + min(width - 1, x * scale)]
+                guard coverage > 0 else { continue }
+                let index = (y * outWidth + x) * 4
+                rgba[index] = 255
+                rgba[index + 1] = 60
+                rgba[index + 2] = 70
+                rgba[index + 3] = UInt8(Double(coverage) * 0.45)
+            }
         }
-        return FrameBytes.image(fromRGBA: rgba, width: width, height: height)
+        return FrameBytes.image(fromRGBA: rgba, width: outWidth, height: outHeight)
     }
 }
 
@@ -294,6 +353,20 @@ final class PhotoCanvas: ObservableObject {
         let id = UUID()
         let label: String
         let image: CGImage
+        /// A small copy for the history strip.
+        ///
+        /// Made once, when the step is recorded. SwiftUI was being handed the
+        /// full-resolution master for a 62×44 row and rescaling it on every
+        /// pass — six steps into a session on a large photograph, that is the
+        /// whole history being resampled for a filmstrip.
+        let thumbnail: CGImage
+
+        init(label: String, image: CGImage) {
+            self.label = label
+            self.image = image
+            self.thumbnail = FrameBytes.resized(image, toWidth: 124, height: 88) ?? image
+        }
+
         static func == (a: Step, b: Step) -> Bool { a.id == b.id }
     }
 
@@ -384,8 +457,8 @@ final class PhotoCanvas: ObservableObject {
 
     // MARK: Selection
 
-    func paint(from start: CGPoint, to end: CGPoint, radius: Double, erasing: Bool) {
-        mask.stroke(from: start, to: end, radius: radius, erasing: erasing)
+    func paint(along points: [CGPoint], radius: Double, erasing: Bool) {
+        mask.stroke(along: points, radius: radius, erasing: erasing)
         maskVersion += 1
     }
 
@@ -410,7 +483,7 @@ final class PhotoCanvas: ObservableObject {
     }
 
     func invertSelection() {
-        for index in mask.bytes.indices { mask.bytes[index] = 255 - mask.bytes[index] }
+        mask.invert()
         maskVersion += 1
     }
 
@@ -617,5 +690,48 @@ final class PhotoCanvas: ObservableObject {
             }
         }
         return bytes
+    }
+}
+
+// MARK: - Reading a picture the way it was taken
+
+enum PhotoLoader {
+
+    /// Decodes an image file with its orientation already applied.
+    ///
+    /// `CGImageSourceCreateImageAtIndex` hands back the sensor's pixels and
+    /// leaves the EXIF orientation tag in the metadata for someone else to
+    /// honour — which is why a raw file from a camera held upright opens on its
+    /// side. Every consumer downstream of this (the mask, the compositor, the
+    /// models, the saved PNG) works in pixels and has no metadata to consult, so
+    /// the rotation has to be baked in here, once, or it is wrong everywhere.
+    static func image(from data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0,
+              let decoded = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let raw = (properties?[kCGImagePropertyOrientation] as? UInt32) ?? 1
+        guard let orientation = CGImagePropertyOrientation(rawValue: raw), orientation != .up else {
+            return decoded
+        }
+        return rotated(decoded, to: orientation)
+    }
+
+    static func image(at url: URL) -> CGImage? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return image(from: data)
+    }
+
+    /// Redraws an image with an EXIF orientation applied.
+    ///
+    /// Core Image rather than a hand-rolled CGContext transform: `oriented` knows
+    /// all eight cases including the four mirrored ones, which are the ones
+    /// hand-rolled versions get wrong because they are rare enough never to be
+    /// tested against.
+    static func rotated(_ image: CGImage, to orientation: CGImagePropertyOrientation) -> CGImage {
+        let oriented = CIImage(cgImage: image).oriented(orientation)
+        let context = CIContext(options: [.useSoftwareRenderer: false])
+        return context.createCGImage(oriented, from: oriented.extent) ?? image
     }
 }

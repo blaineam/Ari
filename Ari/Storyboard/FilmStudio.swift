@@ -16,7 +16,6 @@
 //
 
 import SwiftUI
-import AVKit
 import UniformTypeIdentifiers
 import AVFoundation
 import Combine
@@ -373,7 +372,7 @@ private struct FilmStage: View {
         ZStack {
             Color.black
             if projector.hasCut {
-                VideoPlayer(player: projector.player)
+                FilmPlayerLayer(player: projector.player)
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "film")
@@ -1070,6 +1069,57 @@ private struct FilmInspector: View {
         note = "Added \(shots.count) shots."
     }
 }
+
+// MARK: - Player surface
+
+/// The cut, on an `AVPlayerLayer`.
+///
+/// AVKit's `VideoPlayer` would be one line, and it crashed the app on open:
+/// instantiating its representable's generic metadata hit a `getSuperclassMetadata`
+/// fatal error inside `_AVKit_SwiftUI`, which is unrecoverable and takes the
+/// process with it. Nothing here needed AVKit anyway — the transport row below
+/// the player is Ari's own, so the only thing `VideoPlayer` was contributing was
+/// a second set of controls the studio deliberately does not show.
+private struct FilmPlayerLayer {
+    let player: AVPlayer
+}
+
+#if os(macOS)
+extension FilmPlayerLayer: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        let layer = AVPlayerLayer(player: player)
+        layer.videoGravity = .resizeAspect
+        layer.backgroundColor = NSColor.black.cgColor
+        view.layer = layer
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        (view.layer as? AVPlayerLayer)?.player = player
+    }
+}
+#else
+extension FilmPlayerLayer: UIViewRepresentable {
+    final class PlayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> PlayerView {
+        let view = PlayerView()
+        view.playerLayer.player = player
+        view.playerLayer.videoGravity = .resizeAspect
+        view.backgroundColor = .black
+        return view
+    }
+
+    func updateUIView(_ view: PlayerView, context: Context) {
+        view.playerLayer.player = player
+    }
+}
+#endif
 
 // MARK: - Projector
 
