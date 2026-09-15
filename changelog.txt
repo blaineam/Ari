@@ -408,6 +408,12 @@ configure it.
   aloud live if Mi Speaks is unavailable — a plainer voice is worth more than a
   reply nobody hears, and conversation mode depends on knowing when the turn
   ended.
+* A spoken reply now starts almost as fast as it used to. Rather than holding the
+  whole answer, each sentence is rendered as it arrives and the first one plays
+  while the second is still being made — so the only wait is for one sentence,
+  and the rest hides behind playback. If a render fails part-way, everything
+  still unsaid is read aloud live in one go rather than finishing the answer in a
+  different voice from the one it started in.
 6.0.0
 --------------------
 Apple Intelligence sees your images on OS 27, remote dispatch waits its turn, and
