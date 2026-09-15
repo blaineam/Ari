@@ -1086,6 +1086,12 @@ struct ChatView: View {
     @AppStorage("DrawThings_Strength") private var dtStrength = 0.65
     @AppStorage("DrawThings_NumFrames") private var dtNumFrames = 1
     @AppStorage("DrawThings_FPS") private var dtFPS = 16
+    /// Hands the sampler, shift, resolution and the rest back to the pickers.
+    /// Off by default: a model's own published configuration beats whatever was
+    /// last chosen for a different one.
+    @AppStorage("DrawThings_AdvancedSettings") private var dtAdvanced = false
+    /// Empty means "whatever this model is happiest at".
+    @AppStorage("DrawThings_Aspect") private var dtAspect = ""
 
     // Gemini image generation settings
     @AppStorage("GeminiImage_AspectRatio") private var geminiImageAspectRatio = "1:1"
@@ -2697,6 +2703,49 @@ struct ChatView: View {
             // Draw Things image generation settings
             if useSelectedModel && selectedCloudProvider == .drawThings && !selectedDrawThingsModel.isEmpty {
                 Menu {
+                    // A model Ari has a profile for runs on that profile, and
+                    // the only choices left are the ones that are genuinely the
+                    // user's. Everything else stays behind Advanced — those
+                    // pickers hold whatever was last set for some other model,
+                    // and a video model inheriting a still model's sampler and
+                    // size is what turned clips into noise.
+                    if let profile = selectedDrawThingsProfile, !dtAdvanced {
+                        Text(profile.displayName)
+                        Text(drawThingsProfileSummary(profile))
+
+                        Picker("Shape", selection: $dtAspect) {
+                            Text("Default (\(profile.defaultAspect.label))").tag("")
+                            ForEach(DrawThingsAspect.allCases) { aspect in
+                                Text(aspect.label).tag(aspect.rawValue)
+                            }
+                        }
+
+                        if profile.isVideo {
+                            Picker("Length", selection: $dtNumFrames) {
+                                ForEach(profile.frameChoices, id: \.self) { frames in
+                                    Text(drawThingsClipLength(frames, fps: profile.framesPerSecond))
+                                        .tag(frames)
+                                }
+                            }
+                        }
+
+                        Menu {
+                            Button("Random (-1)") { dtSeed = -1 }
+                            Button("0") { dtSeed = 0 }
+                            Button("42") { dtSeed = 42 }
+                            Button("123") { dtSeed = 123 }
+                            Button("1000") { dtSeed = 1000 }
+                        } label: {
+                            Text("Seed: \(dtSeed == -1 ? "Random" : "\(dtSeed)")")
+                        }
+
+                        Divider()
+                        Toggle("Advanced settings", isOn: $dtAdvanced)
+                    } else {
+                    if selectedDrawThingsProfile != nil {
+                        Toggle("Advanced settings", isOn: $dtAdvanced)
+                        Divider()
+                    }
                     Picker("Steps", selection: $dtSteps) {
                         Text("10").tag(10)
                         Text("15").tag(15)
@@ -2776,6 +2825,7 @@ struct ChatView: View {
                             Text("16 fps").tag(16)
                             Text("24 fps").tag(24)
                         }
+                    }
                     }
                 } label: {
                     Label("Draw Things Settings", systemImage: "paintbrush.pointed")
@@ -14407,6 +14457,32 @@ struct ChatView: View {
     /// single image, which is what gates the video controls.
     private var selectedDrawThingsModelIsVideo: Bool {
         availableDrawThingsModels.first { $0.file == selectedDrawThingsModel }?.isVideo ?? false
+    }
+
+    /// The published configuration for the selected model, when Ari knows it.
+    private var selectedDrawThingsProfile: DrawThingsModelProfile? {
+        DrawThingsModelProfiles.profile(
+            for: availableDrawThingsModels.first { $0.file == selectedDrawThingsModel }
+        )
+    }
+
+    /// "33 frames · 1.4s" — a frame count means nothing without the rate.
+    private func drawThingsClipLength(_ frames: Int, fps: Int) -> String {
+        let seconds = Double(frames) / Double(max(1, fps))
+        return String(format: "%d frames · %.1fs", frames, seconds)
+    }
+
+    /// One line describing what the profile will actually do, so the settings
+    /// menu isn't silent about the values it is choosing.
+    private func drawThingsProfileSummary(_ profile: DrawThingsModelProfile) -> String {
+        let aspect = DrawThingsAspect(rawValue: dtAspect) ?? profile.defaultAspect
+        let size = profile.size(for: aspect)
+        var parts = ["\(size.width)×\(size.height)", "\(profile.steps) steps"]
+        if profile.isVideo {
+            let frames = profile.nearestFrameCount(to: dtNumFrames > 1 ? dtNumFrames : profile.defaultFrames)
+            parts.insert("\(frames) frames at \(profile.framesPerSecond) fps", at: 0)
+        }
+        return parts.joined(separator: " · ")
     }
 
 

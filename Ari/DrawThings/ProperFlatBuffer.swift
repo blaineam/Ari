@@ -53,6 +53,11 @@ struct DrawThingsGenerationRequest: Sendable, Equatable {
     /// never the human-readable display name.
     var modelFile: String?
     var refinerModelFile: String?
+    /// Where in the schedule the refiner takes over.
+    var refinerStart: Float?
+    var stage2Steps: Int?
+    var stage2Guidance: Float?
+    var stage2Shift: Float?
 
     var width: Int = 1024
     var height: Int = 1024
@@ -86,6 +91,9 @@ struct DrawThingsGenerationRequest: Sendable, Equatable {
     var resolutionDependentShift: Bool?
     var causalInference: Int?
     var framesPerSecond: Int = 16
+    /// Guidance applied to the frame the clip starts from, for a model that
+    /// conditions on one rather than treating it as an image-to-image seed.
+    var startFrameGuidance: Float?
 
     // Extras
     var loras: [DrawThingsLoRASelection] = []
@@ -215,6 +223,18 @@ enum ProperFlatBufferBuilder {
         }
         if !refinerOffset.isEmptyOffset {
             GenerationConfiguration.add(refinerModel: refinerOffset, &builder)
+            if let refinerStart = request.refinerStart {
+                GenerationConfiguration.add(refinerStart: refinerStart, &builder)
+            }
+            if let stage2Steps = request.stage2Steps {
+                GenerationConfiguration.add(stage2Steps: UInt32(max(1, stage2Steps)), &builder)
+            }
+            if let stage2Guidance = request.stage2Guidance {
+                GenerationConfiguration.add(stage2Cfg: stage2Guidance, &builder)
+            }
+            if let stage2Shift = request.stage2Shift {
+                GenerationConfiguration.add(stage2Shift: stage2Shift, &builder)
+            }
         }
 
         if let numFrames = request.numFrames, numFrames > 1 {
@@ -224,6 +244,9 @@ enum ProperFlatBufferBuilder {
                 GenerationConfiguration.add(causalInferenceEnabled: causal > 0, &builder)
                 GenerationConfiguration.add(causalInference: Int32(causal), &builder)
             }
+        }
+        if let startFrameGuidance = request.startFrameGuidance {
+            GenerationConfiguration.add(startFrameCfg: startFrameGuidance, &builder)
         }
         if let shift = request.shift {
             GenerationConfiguration.add(shift: shift, &builder)

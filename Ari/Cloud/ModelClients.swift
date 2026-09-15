@@ -3287,6 +3287,82 @@ extension CloudModelClient {
     // MARK: - Draw Things Image Generation
 
     /// Builds the generation request from the stored settings, resolving the
+    /// Builds a request from the model's own profile, taking only the choices
+    /// that are genuinely the user's — what to make, how big, how long — from
+    /// settings.
+    private static func profileDrivenRequest(
+        prompt: String,
+        profile: DrawThingsModelProfile,
+        resolved: DrawThingsModel?,
+        catalog: DrawThingsCatalog?,
+        selection: String?,
+        inputImage: Data?,
+        defaults: UserDefaults
+    ) -> DrawThingsGenerationRequest {
+        var request = DrawThingsGenerationRequest()
+        request.prompt = prompt
+        request.negativePrompt = defaults.string(forKey: "DrawThings_NegativePrompt") ?? ""
+        request.modelFile = resolved?.file ?? selection
+
+        request.sampler = profile.sampler
+        request.steps = profile.steps
+        request.guidanceScale = profile.guidanceScale
+        request.shift = profile.shift
+        request.resolutionDependentShift = profile.resolutionDependentShift
+        request.clipSkip = profile.clipSkip
+
+        let storedAspect = defaults.string(forKey: "DrawThings_Aspect")
+        let aspect = storedAspect.flatMap { DrawThingsAspect(rawValue: $0) } ?? profile.defaultAspect
+        let size = profile.size(for: aspect)
+        request.width = size.width
+        request.height = size.height
+
+        if let seed = defaults.object(forKey: "DrawThings_Seed") as? Int, seed != -1 {
+            request.seed = seed
+        }
+        if let lorasData = defaults.data(forKey: "DrawThings_LoRAs"),
+           let loras = try? JSONDecoder().decode([DrawThingsLoRASelection].self, from: lorasData) {
+            request.loras = loras
+        }
+
+        if profile.isVideo, !profile.frameChoices.isEmpty {
+            let requested = defaults.object(forKey: "DrawThings_NumFrames") as? Int
+            request.numFrames = profile.nearestFrameCount(to: requested ?? profile.defaultFrames)
+            request.framesPerSecond = defaults.object(forKey: "DrawThings_FPS") as? Int
+                ?? profile.framesPerSecond
+
+            // Both halves of a two-expert model, when the other half is there.
+            // Only one of them is a "model" in the catalog sense, so the pair
+            // is resolved by name rather than by asking the user.
+            if let pairing = profile.refiner,
+               let file = request.modelFile,
+               let refinerFile = pairing.refinerFile(for: file),
+               catalog?.model(forFile: refinerFile) != nil {
+                request.refinerModelFile = refinerFile
+                request.refinerStart = pairing.start
+                request.stage2Steps = pairing.stage2Steps
+                request.stage2Guidance = pairing.stage2Guidance
+                request.stage2Shift = pairing.stage2Shift
+            }
+        }
+
+        if inputImage != nil {
+            switch profile.imageRole {
+            case .imageToImage(let defaultStrength):
+                request.strength = (defaults.object(forKey: "DrawThings_Strength") as? Double)
+                    .map(Float.init) ?? defaultStrength
+            case .startFrame(let guidance, let strength):
+                request.startFrameGuidance = guidance
+                request.strength = strength
+            case .unsupported:
+                break
+            }
+        }
+
+        request.inputImage = profile.imageRole == .unsupported ? nil : inputImage
+        return request
+    }
+
     /// selected model through the catalog so the server always receives a file
     /// name rather than a display name.
     static func drawThingsRequest(
@@ -3298,6 +3374,25 @@ extension CloudModelClient {
         let catalog = DrawThingsGRPCClientV2.cachedCatalog()
         let selection = model ?? defaults.string(forKey: "SelectedDrawThingsModel")
         let resolved = catalog?.resolve(selection)
+
+        // A recognised model is driven by its own published configuration
+        // unless the user has deliberately taken the wheel. The pickers hold
+        // whatever was last chosen for some other model, and a video model
+        // inheriting a still model's sampler and resolution is how a clip ends
+        // up as noise.
+        let profile = DrawThingsModelProfiles.profile(for: resolved)
+        let advanced = defaults.bool(forKey: "DrawThings_AdvancedSettings")
+        if let profile, !advanced {
+            return profileDrivenRequest(
+                prompt: prompt,
+                profile: profile,
+                resolved: resolved,
+                catalog: catalog,
+                selection: selection,
+                inputImage: inputImage,
+                defaults: defaults
+            )
+        }
 
         var request = DrawThingsGenerationRequest()
         request.prompt = prompt

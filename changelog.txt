@@ -3,7 +3,21 @@ Ari Changelog
 
 6.0.1
 --------------------
-Draw Things video generation works again.
+Draw Things video generation works again, and stops asking you to configure it.
+* Ari now knows what each model wants. Picking a video model used to hand it
+  whatever sampler, size and step count had last been set for an image — which
+  is a combination no video model can produce anything from, and no amount of
+  nudging the sliders finds the right one by accident. Each recognised model now
+  carries its own configuration: sampler, schedule shift, guidance, the
+  resolution it was trained at, the clip lengths it accepts and their frame rate.
+  The settings menu asks only what is genuinely yours to choose — shape, length,
+  seed — and everything else moves behind an Advanced switch for anyone who
+  wants it back.
+* Wan 2.2 A14B runs as the two models it actually is. It ships as a high-noise
+  expert and a low-noise expert, each handling one half of the work, and Ari was
+  running whichever one you had downloaded for the whole generation — so the
+  second half of every clip was produced by a model never trained for it. When
+  both halves are present Ari now pairs them automatically.
 * Video models were being driven with the still-image settings, which meant Wan,
   Hunyuan and the rest came back as coloured noise — or, with a frame count above
   a handful, as recognisable shapes buried under confetti. They are flow-matching

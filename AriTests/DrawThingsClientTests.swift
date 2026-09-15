@@ -382,6 +382,104 @@ final class DrawThingsConfigurationTests: XCTestCase {
     }
 }
 
+final class DrawThingsProfileTests: XCTestCase {
+
+    private func model(file: String, version: String?) -> DrawThingsModel {
+        DrawThingsModel(file: file, name: file, version: version, defaultScale: 12, modifier: nil)
+    }
+
+    /// The version string is the reliable identifier — a file can be renamed to
+    /// anything — so it is tried before the file name.
+    func testProfileMatchesOnTheServersVersionFirst() {
+        let wan = model(file: "something_renamed.ckpt", version: "wan_v2.2_5b")
+        XCTAssertEqual(DrawThingsModelProfiles.profile(for: wan)?.displayName, "Wan 2.2 TI2V 5B")
+
+        let flux = model(file: "flux_1_schnell_q8p.ckpt", version: nil)
+        XCTAssertEqual(DrawThingsModelProfiles.profile(for: flux)?.displayName, "FLUX.1")
+
+        XCTAssertNil(DrawThingsModelProfiles.profile(for: model(file: "mystery.ckpt", version: nil)))
+        XCTAssertNil(DrawThingsModelProfiles.profile(for: nil))
+    }
+
+    /// Wan's schedule is built in blocks of four plus one, so a frame count
+    /// carried over from another model is not a valid clip length.
+    func testFrameCountSnapsToWhatTheModelAccepts() {
+        let profile = DrawThingsModelProfiles.wan22_5b
+        XCTAssertEqual(profile.nearestFrameCount(to: 30), 33)
+        XCTAssertEqual(profile.nearestFrameCount(to: 100), 81, "100 is nearer 81 than 121")
+        XCTAssertEqual(profile.nearestFrameCount(to: 1), 17)
+
+        // A still model has no frames to snap to.
+        XCTAssertEqual(DrawThingsModelProfiles.sdxl.nearestFrameCount(to: 33), 1)
+    }
+
+    /// Every video profile has to carry the three settings whose absence turned
+    /// a clip into noise: a flow sampler, a shift, and no resolution scaling.
+    func testEveryVideoProfileIsFlowMatching() {
+        for profile in DrawThingsModelProfiles.all where profile.isVideo {
+            XCTAssertTrue(
+                DrawThingsGenerationRequest.flowMatchingSamplers.contains(profile.sampler),
+                "\(profile.displayName) would be driven by an epsilon sampler"
+            )
+            XCTAssertNotNil(profile.shift, "\(profile.displayName) has no shift")
+            XCTAssertFalse(
+                profile.resolutionDependentShift,
+                "\(profile.displayName) would have its shift scaled by the frame count"
+            )
+            XCTAssertFalse(profile.frameChoices.isEmpty, "\(profile.displayName) offers no lengths")
+            XCTAssertTrue(
+                profile.frameChoices.contains(profile.defaultFrames),
+                "\(profile.displayName) defaults to a length it does not offer"
+            )
+        }
+    }
+
+    /// Wan 2.2 A14B is two experts and needs both; the pairing is resolved from
+    /// the file name because only one of them is a model in the catalog sense.
+    func testTwoExpertPairingNamesTheOtherHalf() throws {
+        let pairing = try XCTUnwrap(DrawThingsModelProfiles.wan22_a14b.refiner)
+        XCTAssertEqual(
+            pairing.refinerFile(for: "wan_v2.2_a14b_hne_i2v_q6p_svd.ckpt"),
+            "wan_v2.2_a14b_lne_i2v_q6p_svd.ckpt"
+        )
+        // A model that isn't the high-noise half has no other half to find.
+        XCTAssertNil(pairing.refinerFile(for: "wan_v2.2_5b_ti2v_q8p.ckpt"))
+    }
+
+    /// The profile's sizes are the ones the model was trained at, and an
+    /// unlisted aspect falls back rather than inventing a shape.
+    func testSizesComeFromTheProfile() {
+        let profile = DrawThingsModelProfiles.wan22_5b
+        XCTAssertEqual(profile.size(for: .landscape), DrawThingsSize(width: 1280, height: 704))
+        XCTAssertEqual(profile.size(for: .portrait), DrawThingsSize(width: 704, height: 1280))
+    }
+
+    /// The refiner settings have to survive the round trip, or the second
+    /// expert is named and then never configured.
+    func testRefinerSettingsReachTheWire() {
+        var request = DrawThingsGenerationRequest()
+        request.modelFile = "wan_v2.2_a14b_hne_i2v_q6p_svd.ckpt"
+        request.refinerModelFile = "wan_v2.2_a14b_lne_i2v_q6p_svd.ckpt"
+        request.refinerStart = 0.5
+        request.stage2Steps = 10
+        request.stage2Guidance = 3.5
+        request.stage2Shift = 5
+        request.startFrameGuidance = 1.0
+
+        let data = ProperFlatBufferBuilder.build(request)
+        let buffer = ByteBuffer(data: data)
+        let root = buffer.read(def: UInt32.self, position: 0)
+        let config = GenerationConfiguration(buffer, o: Int32(root))
+
+        XCTAssertEqual(config.refinerModel, "wan_v2.2_a14b_lne_i2v_q6p_svd.ckpt")
+        XCTAssertEqual(config.refinerStart, 0.5)
+        XCTAssertEqual(config.stage2Steps, 10)
+        XCTAssertEqual(config.stage2Cfg, 3.5)
+        XCTAssertEqual(config.stage2Shift, 5)
+        XCTAssertEqual(config.startFrameCfg, 1.0)
+    }
+}
+
 final class DispatchQueueETATests: XCTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
