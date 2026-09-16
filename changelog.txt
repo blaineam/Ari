@@ -3,12 +3,50 @@ Ari Changelog
 
 7.0.0
 --------------------
+Private conversations stop going missing. Every device rewrote the shared
+list of conversations from whatever it had loaded, and private ones were only
+ever found through that list — so one device that knew about fewer of them
+removed the rest for everyone. The list now keeps what a device doesn't hold,
+private conversations missing from it are found and listed again, it is never
+written while iCloud is still delivering it, and nothing saves before iCloud is
+ready. When two devices edit the same conversation, iCloud keeps the losing
+copy beside the winner; those copies are now folded back in, so messages only
+one of them had are kept. The encryption key is never replaced while it merely
+can't be read. Private conversations written before 21 August were encrypted
+with a key an earlier release removed while moving keys to the iCloud Keychain;
+they stay on disk, and open again if that key turns up.
+
+Films live in iCloud Drive, so a film started on the Mac opens on the iPhone.
+Each film is its own folder with its own description, clips download when a
+film is opened elsewhere, and the studio picks up changes when it comes back
+into view.
+
+"See what each tool does", in Photo Studio and Film Studio, runs every photo
+and film model on public-domain pictures and film that ship with Ari — NASA,
+the National Park Service and Library of Congress scans — and shows a
+before/after you can drag. Where a sample had nothing to fix, the flaw is added
+first, and the original is there to compare against.
+
+Deblurring and face restoration are not in this release. Checked on real
+pictures, the models behind them returned noise rather than photographs —
+and on the CPU, which the Photos extension uses, the deblurrer returned no
+numbers at all — so they are withheld until working versions are found.
+Noise reduction uses the model that does work.
+
+Photo Studio opened from Luma Editor saves back to Luma: "Save to Luma
+Editor" closes the studio and returns to the edit you left, with your grade
+still applied. Heal in the Photos extension no longer runs out of memory on a
+48-megapixel photo — large pictures are kept in memory-mapped files, the
+screen draws a preview, and each model runs where it needs least memory. A
+brushed selection is tightened onto the object only when that object runs the
+length of the stroke, and the extension saves in the format Photos asks for.
+
 Photo Studio is a Photos editing extension now. Pick a picture in Photos,
 choose Ari from the editing extensions, and the studio opens on it in place —
-brush and heal, denoise, deblur, restore faces, colorize, upscale — and what
+brush and heal, denoise, colorize, upscale — and what
 you keep becomes a new version of that asset with the original still under it.
 Photos hands videos to the same place, so the clean-up tooling is there too:
-de-interlace, remove grain, denoise, deblur, colorize, interpolate, over the
+de-interlace, remove grain, denoise, colorize, interpolate, over the
 whole clip. Repainting from a description stays in Ari itself, since it needs
 credentials the extension deliberately doesn't carry.
 
@@ -76,9 +114,8 @@ configure it.
   want to know.
 * You can choose the voice for spoken replies, in Settings under Local Models.
   Ari used to pick the best one it could find and give you no say.
-* Sharpening for photographs blurred by movement, beside the other repairs.
 * Process video… on any clip's menu: pick what you want done and Ari runs it all
-  in one pass. De-interlace, clean up noise, restore faces, add colour, upscale
+  in one pass. De-interlace, clean up noise, add colour, upscale
   and add frames — any combination. You don't order them; Ari does, and shows
   you the order it chose. Fields are rebuilt first while they still exist,
   damage is removed before anything magnifies it, and extra frames come last so

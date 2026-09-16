@@ -215,9 +215,20 @@ enum MediaModelCatalog {
         role: .repairDamage
     )
 
+    /// What the app offers.
+    ///
+    /// The two NAFNet conversions and face restoration are withheld.
+    /// Measured on 2026-09-16: fed a clean 256-pixel patch in any of the usual
+    /// ranges (0…1, 0…255, −1…1), neither NAFNet returns a picture — the
+    /// denoiser answers in −8…+7 and the deblurrer in −30…+57, and on the CPU
+    /// the deblurrer returns NaN throughout. FaceRestore-lite, given a real
+    /// degraded face, returns values near zero (a grey ghost), and the same
+    /// repository's GFPGAN-working returns a flat colour. Every one of those
+    /// was clamped to black. They stay defined so a working conversion can
+    /// drop straight back in.
     static let all: [MediaModel] = [
-        realESRGANx4, realESRGANAnime, dnCNNColor, nafnet, nafnetDeblur,
-        faceRestore, colorizer, inpainter
+        realESRGANx4, realESRGANAnime, dnCNNColor,
+        colorizer, inpainter
     ]
 
     static func models(for role: MediaModelRole) -> [MediaModel] {

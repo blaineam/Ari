@@ -218,7 +218,7 @@ private struct FilmLibrary: View {
                         .frame(maxWidth: .infinity)
                 }
                 .controlSize(.small)
-                .help("Upscale, de-grain, de-interlace, deblur, denoise, color and smooth any video file")
+                .help("Upscale, de-grain, de-interlace, denoise, color and smooth any video file")
 
                 Button {
                     showingShowcase = true
@@ -366,7 +366,7 @@ private struct FilmStage: View {
                     if selectedShot?.isReady == true { cleanSelectedShot() } else { cleanWholeFilm() }
                 }
                 .disabled(exporting || store.generating != nil)
-                .help("Upscale, de-grain, de-interlace, deblur, denoise, colour and smooth — stacked in one pass")
+                .help("Upscale, de-grain, de-interlace, denoise, colour and smooth — stacked in one pass")
 
                 Button {
                     export()

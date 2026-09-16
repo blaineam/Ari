@@ -61,7 +61,13 @@ struct ModelShowcaseView: View {
             }
             .task {
                 // The automatic part: whatever can run without a download does.
-                await showcase.runWhatIsReady()
+                // `-AriShowcaseRunAll` runs everything, downloads included — for
+                // producing the website's before/afters unattended.
+                if ProcessInfo.processInfo.arguments.contains("-AriShowcaseRunAll") {
+                    await showcase.runEverything()
+                } else {
+                    await showcase.runWhatIsReady()
+                }
             }
         }
     }

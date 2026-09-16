@@ -788,6 +788,8 @@ struct ChatView: View {
     @State private var showingStoryboards = false
     @State private var showingLiveCamera = false
     @State private var showingPhotoStudio = false
+    /// Screenshot scene only; people reach the showcase from the studios.
+    @State private var showingShowcase = false
     #if os(macOS)
     // Both of these open windows rather than sheets on the Mac; the booleans
     // above are what the iOS covers bind to.
@@ -1309,6 +1311,9 @@ struct ChatView: View {
                     case "api-settings":     showingAPISettings = true
                     #if os(iOS)
                     case "browser":          showingBrowserSheet = true
+                    case "photo-studio":     showingPhotoStudio = true
+                    case "film-studio":      showingStoryboards = true
+                    case "showcase":         showingShowcase = true
                     #endif
                     case "gallery":          // QA: open the media gallery grid
                         showMediaGrid = true
@@ -2160,6 +2165,9 @@ struct ChatView: View {
             PrivacyBlurWrapper {
                 NavigationStack { PhotoStudioHost() }
             }
+        }
+        .sheet(isPresented: $showingShowcase) {
+            ModelShowcaseView()
         }
         #endif
         .sheet(isPresented: $showingDocumentation) {

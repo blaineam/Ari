@@ -111,15 +111,6 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
             work: .model(id: "siggraph17-colorizer")
         ),
         ShowcaseDemo(
-            id: "face-restore",
-            title: "Restore a face",
-            detail: "A sharp portrait reduced to a quarter of its resolution with added noise, then restored. Compare the result with the original.",
-            sample: "showcase-sally_ride", sampleExtension: "jpg",
-            credit: "Sally Ride — NASA, 1984. Public domain.",
-            fault: .softFace,
-            work: .model(id: "facerestore-lite")
-        ),
-        ShowcaseDemo(
             id: "upscale",
             title: "Make it bigger",
             detail: "Earthrise shrunk to 320 pixels, then enlarged four times.",
@@ -129,31 +120,13 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
             work: .model(id: "realesrgan-x4plus")
         ),
         ShowcaseDemo(
-            id: "denoise",
-            title: "Remove noise",
-            detail: "Heavy grain added to a clean photograph, then removed.",
-            sample: "showcase-grand_canyon", sampleExtension: "jpg",
-            credit: "Mather Point, Grand Canyon — National Park Service. Public domain.",
-            fault: .noise(amount: 0.22),
-            work: .model(id: "nafnet-sidd")
-        ),
-        ShowcaseDemo(
             id: "denoise-fast",
-            title: "Remove noise, quickly",
-            detail: "The small, fast denoiser on lighter grain.",
+            title: "Remove noise",
+            detail: "Grain added to a clean photograph, then taken out.",
             sample: "showcase-earthrise", sampleExtension: "jpg",
             credit: "Earthrise — NASA, Apollo 8, 1968. Public domain.",
             fault: .noise(amount: 0.12),
             work: .model(id: "dncnn-color")
-        ),
-        ShowcaseDemo(
-            id: "deblur",
-            title: "Undo camera shake",
-            detail: "Motion blur added to a clean photograph, then taken out.",
-            sample: "showcase-grand_canyon", sampleExtension: "jpg",
-            credit: "Mather Point, Grand Canyon — National Park Service. Public domain.",
-            fault: .motionBlur(radius: 12),
-            work: .model(id: "nafnet-gopro")
         ),
         ShowcaseDemo(
             id: "film-cleanup",
