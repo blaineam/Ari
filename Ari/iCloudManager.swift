@@ -57,6 +57,15 @@ class iCloudManager {
         }
     }
 
+    /// True while iCloud is signed in but the container has not been resolved.
+    ///
+    /// In that window `getDocumentsDirectory()` answers with the LOCAL
+    /// Documents folder, so anything written then lands where no other device
+    /// will ever see it. Writers that matter wait this out.
+    var isStillResolving: Bool {
+        isICloudAvailable && !iCloudURLResolved
+    }
+
     // Notification posted when iCloud URL is resolved (for initial load)
     static let iCloudURLResolvedNotification = Notification.Name("iCloudURLResolved")
 

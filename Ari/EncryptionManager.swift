@@ -22,9 +22,26 @@ class EncryptionManager {
     }
 
     /// Synchronous version for compatibility (uses current passphrase only)
-    private func getOrCreateEncryptionKeySync() -> SymmetricKey {
+    private func getOrCreateEncryptionKeySync() throws -> SymmetricKey {
         if let currentKey = PassphraseManager.shared.getCurrentPassphrase() {
             return currentKey
+        }
+
+        // Only a keychain that says "not stored", on a device with no private
+        // conversations, may get a new key. A failed read — locked, syncing —
+        // is not "none"; and with encrypted conversations on disk a new key is
+        // a guarantee they never open again. Refusing costs one save; minting
+        // costs every private conversation, and `setPassphrase` deletes the
+        // stored key as it writes the new one.
+        switch KeychainManager.shared.readData(forKey: KeychainManager.encryptionPassphraseKey) {
+        case .found, .failed:
+            DispatchDiagnosticLog.log("⚠️ Encryption key not readable right now; refusing to create a replacement")
+            throw EncryptionError.keyUnavailable
+        case .notFound:
+            if PassphraseManager.shared.hasExistingPrivateConversations() {
+                DispatchDiagnosticLog.log("⚠️ No encryption key stored, but private conversations exist; waiting for the iCloud Keychain rather than creating one")
+                throw EncryptionError.keyUnavailable
+            }
         }
 
         // Generate new key if none exists.
@@ -46,7 +63,7 @@ class EncryptionManager {
 
     /// Encrypts data using AES-256-GCM
     func encrypt(_ data: Data) throws -> Data {
-        let key = getOrCreateEncryptionKeySync()
+        let key = try getOrCreateEncryptionKeySync()
         let sealedBox = try AES.GCM.seal(data, using: key)
 
         guard let combined = sealedBox.combined else {
@@ -74,7 +91,7 @@ class EncryptionManager {
     func decryptReportingLegacy(_ data: Data) throws -> (data: Data, usedLegacyKey: Bool) {
         // Current key first — the overwhelmingly common case, and the one we
         // want to stay on the fast path.
-        let currentKey = getOrCreateEncryptionKeySync()
+        let currentKey = try getOrCreateEncryptionKeySync()
         if let sealedBox = try? AES.GCM.SealedBox(combined: data),
            let decrypted = try? AES.GCM.open(sealedBox, using: currentKey) {
             return (decrypted, false)
@@ -148,6 +165,9 @@ enum EncryptionError: Error {
     case decryptionFailed
     case invalidData
     case keyGenerationFailed
+    /// The key exists (or may) but cannot be read now. Never answered by
+    /// making a new one.
+    case keyUnavailable
 
     var localizedDescription: String {
         switch self {
@@ -159,6 +179,8 @@ enum EncryptionError: Error {
             return "Invalid data format"
         case .keyGenerationFailed:
             return "Failed to generate encryption key"
+        case .keyUnavailable:
+            return "The encryption key isn't available yet"
         }
     }
 }

@@ -134,6 +134,17 @@ class PassphraseManager {
     func hasExistingPrivateConversations() -> Bool {
         if AriScreenshotMode.isActive { return false }
         let cloudURL = iCloudManager.shared.getDocumentsDirectory()
+
+        // The per-file store, which is where private conversations have lived
+        // since the monolith was retired. Checking only the monolith answered
+        // "none" on every current install, and "none" is what licenses
+        // minting a new key.
+        let perFile = cloudURL.appendingPathComponent("conversations", isDirectory: true)
+        if let names = try? FileManager.default.contentsOfDirectory(atPath: perFile.path),
+           names.contains(where: { $0.hasSuffix(".encrypted") || $0.hasSuffix(".encrypted.icloud") }) {
+            return true
+        }
+
         let privateConversationsURL = cloudURL.appendingPathComponent("private_conversations.encrypted")
 
         // Check if file exists
@@ -278,8 +289,28 @@ class PassphraseManager {
         clearCaches()
 
         // Whatever is readable right now — local item, synced item, or both.
-        let existingHistory = getPassphraseHistory()
+        // ALL of them: reading one and writing it back deletes the rest.
+        let decoder = JSONDecoder()
+        var existingHistory = KeychainManager.shared
+            .readAllData(forKey: KeychainManager.encryptionPassphraseHistoryKey)
+            .flatMap { (try? decoder.decode([PassphraseEntry].self, from: $0)) ?? [] }
+        if existingHistory.isEmpty {
+            existingHistory = getPassphraseHistory()
+        }
         let currentKey = getCurrentPassphrase()
+
+        // Every stored copy of the passphrase itself, too. Any that is not
+        // the one being kept as active goes into the history, inactive.
+        for stored in KeychainManager.shared.readAllData(forKey: KeychainManager.encryptionPassphraseKey) {
+            guard let base64 = String(data: stored, encoding: .utf8),
+                  Data(base64Encoded: base64) != nil else { continue }
+            existingHistory.append(PassphraseEntry(
+                passphraseBase64: base64,
+                createdDate: Date.distantPast,
+                lastUsedDate: Date.distantPast,
+                isActive: false
+            ))
+        }
 
         var merged: [String: PassphraseEntry] = [:]
         for entry in existingHistory {

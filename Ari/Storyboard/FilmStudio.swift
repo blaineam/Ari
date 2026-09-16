@@ -58,6 +58,8 @@ struct FilmStudioView: View {
         return film?.segments.first { $0.id == selectedShotID }
     }
 
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
             FilmLibrary(selection: $selectedFilmID, onCleanUpFile: { cleaningAFile = true })
@@ -136,7 +138,19 @@ struct FilmStudioView: View {
         .frame(minWidth: 900, minHeight: 600)
         #endif
         .onAppear {
+            store.refresh()
             if selectedFilmID == nil { selectedFilmID = store.storyboards.first?.id }
+        }
+        // What the other device did: on the way back to the app, and every so
+        // often while the studio is open.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { store.refresh() }
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                store.refresh()
+            }
         }
         .onChange(of: selectedFilmID) { _, _ in
             selectedShotID = nil
@@ -786,7 +800,7 @@ private final class PosterFrame: ObservableObject {
     @Published private(set) var image: CGImage?
 
     func load(_ url: URL?, ready: Bool) async {
-        guard ready, let url, FileManager.default.fileExists(atPath: url.path) else {
+        guard ready, let url, await FilmLibraryStorage.downloaded(url, timeout: 180) else {
             image = nil
             return
         }
@@ -1593,6 +1607,7 @@ final class FilmProjector: ObservableObject {
             }
         }
 
+        await FilmLibraryStorage.downloadAll(Array(clips.values) + Array(narrations.values), timeout: 300)
         guard let cut = try? await StoryboardAssembler.compose(
             film, clips: clips, narrations: narrations
         ) else {

@@ -118,15 +118,43 @@ final class StoryboardStore: ObservableObject {
         return min(1, (Double(run.completed) + partial) / Double(run.total))
     }
 
-    private init() { load() }
+    private init() {
+        load()
+        // iCloud resolves its container a moment after launch. Until it has,
+        // the library is the device-only one; once it has, move that across
+        // and read the shared one.
+        resolvedObserver = NotificationCenter.default.addObserver(
+            forName: iCloudManager.iCloudURLResolvedNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in StoryboardStore.shared.adoptSharedLibrary() }
+        }
+        if sharedDirectory != nil {
+            adoptSharedLibrary()
+        }
+    }
+
+    private var resolvedObserver: NSObjectProtocol?
 
     // MARK: Storage
 
-    /// Storyboards live beside the models rather than in the conversation
-    /// store: a film outlives the chat it was thought up in.
-    private var directory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    /// Films live in Ari's iCloud Drive container, so a film started on one
+    /// device opens on the others — beside the conversations rather than in
+    /// them, since a film outlives the chat it was thought up in. Each film is
+    /// a folder with its own `film.json`; see FilmLibraryStorage for why there
+    /// is no shared index.
+    private var sharedDirectory: URL? {
+        iCloudManager.shared.getICloudContainerURL()?
+            .appendingPathComponent("FilmStudio", isDirectory: true)
+    }
+
+    /// Where films lived before they synced, and still live without iCloud.
+    private var localDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Ari/Storyboards", isDirectory: true)
+    }
+
+    private var directory: URL {
+        let base = sharedDirectory ?? localDirectory
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
     }
@@ -142,34 +170,57 @@ final class StoryboardStore: ObservableObject {
         return folder(for: storyboard).appendingPathComponent(name)
     }
 
-    private var indexURL: URL { directory.appendingPathComponent("index.json") }
-
     private func load() {
-        guard let data = try? Data(contentsOf: indexURL) else { return }
-        let decoder = JSONDecoder()
-        if let stored = try? decoder.decode([Storyboard].self, from: data) {
-            storyboards = stored.sorted { $0.modifiedAt > $1.modifiedAt }
-            return
-        }
-        // One unreadable film used to take the whole library with it: the array
-        // decode fails as a unit and `try?` turns that into an empty studio with
-        // no explanation. Decode element by element instead, so a film written
-        // by a future version — or corrupted — costs only itself.
-        guard let elements = try? decoder.decode([FailableStoryboard].self, from: data) else { return }
-        storyboards = elements.compactMap(\.value).sorted { $0.modifiedAt > $1.modifiedAt }
+        FilmLibraryStorage.splitLegacyIndex(in: directory)
+        storyboards = FilmLibraryStorage.films(in: directory)
     }
 
-    /// A storyboard that decodes to nil rather than throwing.
-    private struct FailableStoryboard: Decodable {
-        let value: Storyboard?
-        init(from decoder: Decoder) throws {
-            value = try? Storyboard(from: decoder)
+    /// Picks up what other devices changed.
+    ///
+    /// A film is replaced only by a newer copy, so an edit or a render in
+    /// progress here is never rolled back by an older one arriving; a film
+    /// whose folder is gone was deleted elsewhere — unless it is the one
+    /// rendering now.
+    func refresh() {
+        let onDisk = FilmLibraryStorage.films(in: directory)
+        var merged: [Storyboard] = []
+        let current = Dictionary(uniqueKeysWithValues: storyboards.map { ($0.id, $0) })
+        for film in onDisk {
+            if let mine = current[film.id], mine.modifiedAt >= film.modifiedAt {
+                merged.append(mine)
+            } else {
+                merged.append(film)
+            }
+        }
+        let seen = Set(onDisk.map(\.id))
+        for film in storyboards where !seen.contains(film.id) && (film.id == run?.storyboardID) {
+            merged.append(film)
+        }
+        storyboards = merged.sorted { $0.modifiedAt > $1.modifiedAt }
+    }
+
+    /// Moves a device-only library into iCloud, once there is one.
+    private func adoptSharedLibrary() {
+        guard let shared = sharedDirectory else { return }
+        let local = localDirectory
+        Task.detached(priority: .utility) {
+            // `setUbiquitous` is how a file enters iCloud Drive, and it must
+            // not run on the main thread.
+            FilmLibraryStorage.migrate(from: local, to: shared) { source, destination in
+                try FileManager.default.setUbiquitous(true, itemAt: source, destinationURL: destination)
+            }
+            await MainActor.run {
+                StoryboardStore.shared.refresh()
+            }
         }
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(storyboards) else { return }
-        try? data.write(to: indexURL, options: .atomic)
+    private func save(_ film: Storyboard) {
+        do {
+            try FilmLibraryStorage.write(film, in: directory)
+        } catch {
+            lastError = "Couldn't save \(film.title): \(error.localizedDescription)"
+        }
     }
 
     // MARK: Editing
@@ -179,7 +230,7 @@ final class StoryboardStore: ObservableObject {
         var storyboard = Storyboard(title: title, premise: premise)
         storyboard.modelFile = UserDefaults.standard.string(forKey: "SelectedDrawThingsModel")
         storyboards.insert(storyboard, at: 0)
-        save()
+        save(storyboard)
         return storyboard
     }
 
@@ -189,13 +240,12 @@ final class StoryboardStore: ObservableObject {
         updated.modifiedAt = Date()
         storyboards[index] = updated
         storyboards.sort { $0.modifiedAt > $1.modifiedAt }
-        save()
+        save(updated)
     }
 
     func delete(_ storyboard: Storyboard) {
         try? FileManager.default.removeItem(at: folder(for: storyboard))
         storyboards.removeAll { $0.id == storyboard.id }
-        save()
     }
 
     // MARK: Generating
@@ -498,7 +548,9 @@ final class StoryboardStore: ObservableObject {
     func narrationURL(for segment: StoryboardSegment, in storyboard: Storyboard) -> URL? {
         guard let name = segment.narrationFilename else { return nil }
         let url = folder(for: storyboard).appendingPathComponent(name)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        // Still in iCloud counts: the assembler waits for it rather than
+        // quietly cutting the film without its narration.
+        return FilmLibraryStorage.existsHereOrInCloud(url) ? url : nil
     }
 
     private func renderWithDrawThings(
@@ -641,6 +693,7 @@ final class StoryboardStore: ObservableObject {
                 narrations[segment.id] = url
             }
         }
+        await FilmLibraryStorage.downloadAll(Array(clips.values) + Array(narrations.values), timeout: 600)
         let destination = folder(for: storyboard).appendingPathComponent("film.mp4")
         return try await StoryboardAssembler.assemble(
             storyboard, clips: clips, narrations: narrations, to: destination

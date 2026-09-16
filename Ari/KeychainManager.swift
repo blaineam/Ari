@@ -249,6 +249,42 @@ public final class KeychainManager {
         return result as? Data
     }
 
+    /// Every stored value for a key — synced and device-only alike.
+    ///
+    /// A key can exist twice: once as a device-only item and once as an
+    /// iCloud Keychain item. `getData` returns whichever `kSecMatchLimitOne`
+    /// happens to pick, and `setData` deletes both before writing. Moving the
+    /// passphrase to the iCloud Keychain read one, wrote it back, and so
+    /// deleted the other — which is how every private conversation written
+    /// before 2026-08-21 lost its key. Anything that merges keys reads them all.
+    public func readAllData(forKey key: String) -> [Data] {
+        if AriScreenshotMode.isActive { return Self.screenshotStore.read(key).map { [$0] } ?? [] }
+        liveOnly()
+        let listQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+            kSecReturnPersistentRef as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(listQuery as CFDictionary, &result) == errSecSuccess,
+              let refs = result as? [Data] else { return [] }
+
+        return refs.compactMap { ref in
+            let itemQuery: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecValuePersistentRef as String: ref,
+                kSecReturnData as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne
+            ]
+            var item: AnyObject?
+            guard SecItemCopyMatching(itemQuery as CFDictionary, &item) == errSecSuccess else { return nil }
+            return item as? Data
+        }
+    }
+
     /// Delete an item from iCloud Keychain
     /// - Parameter key: The key to delete
     /// - Returns: True if successful or item didn't exist

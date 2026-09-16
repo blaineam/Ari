@@ -360,6 +360,24 @@ class ChatModel: ObservableObject {
     private var dirtyConversationIDs: Set<UUID> = []
     // Whether we've migrated to per-file storage
     private var usingPerFileStorage: Bool = false
+
+    /// Whether saves go to the per-file store.
+    ///
+    /// `usingPerFileStorage` is only set once loading finishes, and a save
+    /// that ran before that — a synced dispatch, a message arriving at launch
+    /// — took the legacy path and wrote `conversations.json` from a nearly
+    /// empty in-memory list. A device that later could not see index.json
+    /// then "migrated" from that file and wrote its handful of conversations
+    /// over everyone's index. The disk decides now, not the load's progress.
+    private func perFileStoreInUse() -> Bool {
+        if usingPerFileStorage { return true }
+        let directory = iCloudManager.shared.getDocumentsDirectory()
+            .appendingPathComponent("conversations", isDirectory: true)
+        if ConversationStoreRepair.hasPerFileStore(directory) {
+            usingPerFileStorage = true
+        }
+        return usingPerFileStorage
+    }
     // Background queue for per-file I/O to avoid blocking main thread
     private let fileIOQueue = DispatchQueue(label: "com.ari.perFileIO", qos: .utility)
 
@@ -524,7 +542,7 @@ class ChatModel: ObservableObject {
             saveConversationFileSync(convo)
         }
         let entries = seeded.map { ConversationIndexEntry(from: $0) }
-        saveIndexSync(entries)
+        saveIndexSync(entries, held: [], deleted: [])
         chatNavLog.notice("NavJumpTest: seeded \(seeded.count, privacy: .public) conversations to per-file store")
     }
 
@@ -576,7 +594,14 @@ class ChatModel: ObservableObject {
                 let indexURL = cloudURL.appendingPathComponent("conversations", isDirectory: true)
                     .appendingPathComponent("index.json")
 
-                if FileManager.default.fileExists(atPath: indexURL.path) {
+                // An index iCloud has not delivered yet still means a per-file
+                // store. Deciding on fileExists alone sent such a device into
+                // the legacy migration or the fresh-install path, and both of
+                // them write an index over the real one.
+                let convosDirectory = indexURL.deletingLastPathComponent()
+                ConversationStoreRepair.requestDownloads(in: convosDirectory)
+                let indexArrived = ConversationStoreRepair.waitForDownload(indexURL)
+                if indexArrived || ConversationStoreRepair.hasPerFileStore(convosDirectory) {
                     // Per-file storage — load index + all files on background thread
                     let loaded = self.loadAllFromPerFileStorageSync(cloudURL: cloudURL)
                     continuation.resume(returning: (loaded.regular, loaded.private_, true))
@@ -623,7 +648,7 @@ class ChatModel: ObservableObject {
 
                     // Write index
                     let entries = allConversations.map { ConversationIndexEntry(from: $0) }
-                    self.saveIndexSync(entries)
+                    self.saveIndexSync(entries, held: [], deleted: [])
 
                     // Rename legacy files
                     if hasLegacy {
@@ -653,7 +678,7 @@ class ChatModel: ObservableObject {
                     try? FileManager.default.createDirectory(at: convosDir, withIntermediateDirectories: true)
                 }
                 let entries: [ConversationIndexEntry] = []
-                self.saveIndexSync(entries)
+                self.saveIndexSync(entries, held: [], deleted: [])
                 continuation.resume(returning: ([], [], true))
             }
         }
@@ -842,6 +867,38 @@ class ChatModel: ObservableObject {
         // storage (the index ended up with 0 private entries). DATA-SAFE: the
         // `.migrated`/`.zip` backups are NEVER deleted; we only read them and
         // write fresh per-file `<UUID>.encrypted` files + private index entries.
+        // Private conversations the index no longer lists. See
+        // ConversationStoreRepair: one device's partial list rewrote the index
+        // for everyone, and nothing here ever looked past it.
+        let unindexed = ConversationStoreRepair.unindexedPrivateConversations(
+            in: convosDir, index: index,
+            decrypt: { try EncryptionManager.shared.decrypt($0) })
+        if !unindexed.isEmpty {
+            private_.append(contentsOf: unindexed)
+            index += unindexed.map { ConversationIndexEntry(from: $0) }
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            if ConversationStoreRepair.mayWriteIndex(at: indexURL),
+               let out = try? encoder.encode(index) {
+                try? out.write(to: indexURL, options: .atomic)
+            }
+        }
+
+        // iCloud's conflict copies, folded back in so the messages only the
+        // losing copy had are not simply gone.
+        let merged = ConversationStoreRepair.mergeConflictCopies(
+            in: convosDir, into: regular + private_,
+            archive: cloudURL.appendingPathComponent("ConflictArchive", isDirectory: true),
+            decrypt: { try EncryptionManager.shared.decrypt($0) },
+            encrypt: { try EncryptionManager.shared.encrypt($0) })
+        for conversation in merged {
+            if let i = regular.firstIndex(where: { $0.id == conversation.id }) {
+                regular[i] = conversation
+            } else if let i = private_.firstIndex(where: { $0.id == conversation.id }) {
+                private_[i] = conversation
+            }
+        }
+
         if private_.isEmpty {
             if let recovered = Self.recoverStrandedPrivateConversations(cloudURL: cloudURL,
                                                                         convosDir: convosDir,
@@ -971,7 +1028,8 @@ class ChatModel: ObservableObject {
             .map { ConversationIndexEntry(from: $0) }
         let newIndex = currentIndex + newPrivateEntries
         let indexURL = convosDir.appendingPathComponent("index.json")
-        if let out = try? encoder.encode(newIndex) {
+        if ConversationStoreRepair.mayWriteIndex(at: indexURL),
+           let out = try? encoder.encode(newIndex) {
             try? out.write(to: indexURL, options: .atomic)
         }
 
@@ -1084,7 +1142,8 @@ class ChatModel: ObservableObject {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let indexURL = conversationsDir.appendingPathComponent("index.json")
-        if let out = try? encoder.encode(newIndex) {
+        if ConversationStoreRepair.mayWriteIndex(at: indexURL),
+           let out = try? encoder.encode(newIndex) {
             try? out.write(to: indexURL, options: .atomic)
         }
 
@@ -1528,11 +1587,18 @@ class ChatModel: ObservableObject {
 
     /// Save the conversation index
     private func saveIndex(from conversations: [Conversation]) {
-        let entries = conversations.map { ConversationIndexEntry(from: $0) }
+        let url = indexFileURL()
+        let entries = ConversationStoreRepair.preservingIndex(
+            conversations.map { ConversationIndexEntry(from: $0) },
+            existing: ConversationStoreRepair.readIndex(at: url),
+            directory: url.deletingLastPathComponent(),
+            held: Set(self.conversations.map(\.id)).union(privateConversations.map(\.id)),
+            deleted: deletedConversationIDs.union(deletedPrivateConversationIDs))
+        guard ConversationStoreRepair.mayWriteIndex(at: url) else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(entries) {
-            try? data.write(to: indexFileURL(), options: .atomic)
+            try? data.write(to: url, options: .atomic)
         }
     }
 
@@ -1736,6 +1802,8 @@ class ChatModel: ObservableObject {
             }
             indexEntries = allConversations.map { ConversationIndexEntry(from: $0) }
         }
+        let heldIDs = Set(conversations.map(\.id)).union(privateConversations.map(\.id))
+        let deletedIDs = deletedConversationIDs.union(deletedPrivateConversationIDs)
 
         // --- Dispatch all I/O to background queue ---
         fileIOQueue.async { [weak self] in
@@ -1759,7 +1827,7 @@ class ChatModel: ObservableObject {
             }
 
             if let entries = indexEntries {
-                self.saveIndexSync(entries)
+                self.saveIndexSync(entries, held: heldIDs, deleted: deletedIDs)
             }
 
             DispatchQueue.main.async {
@@ -1806,10 +1874,19 @@ class ChatModel: ObservableObject {
     }
 
     /// Save index entries to disk (background-safe)
-    nonisolated private func saveIndexSync(_ entries: [ConversationIndexEntry]) {
+    nonisolated private func saveIndexSync(_ entries: [ConversationIndexEntry],
+                                           held: Set<UUID>,
+                                           deleted: Set<UUID>) {
         let cloudURL = iCloudManager.shared.getDocumentsDirectory()
         let url = cloudURL.appendingPathComponent("conversations", isDirectory: true)
             .appendingPathComponent("index.json")
+        // Never just this device's list: see ConversationStoreRepair.
+        let entries = ConversationStoreRepair.preservingIndex(
+            entries,
+            existing: ConversationStoreRepair.readIndex(at: url),
+            directory: url.deletingLastPathComponent(),
+            held: held, deleted: deleted)
+        guard ConversationStoreRepair.mayWriteIndex(at: url) else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         if let data = try? encoder.encode(entries) {
@@ -2043,7 +2120,7 @@ if let contents = contents {
         ConversationSpotlightIndexer.shared.purge(conversationID: conversation.id)
 
         // Delete per-file immediately
-        if usingPerFileStorage {
+        if perFileStoreInUse() {
             deleteConversationFile(id: conversation.id, isPrivate: conversation.isPrivate)
         }
 
@@ -2138,7 +2215,14 @@ if let contents = contents {
             try? await Task.sleep(nanoseconds: 150_000_000) // 150ms
 
             guard !Task.isCancelled else { return }
-            if self?.usingPerFileStorage == true {
+            // Not before iCloud has resolved: until then the documents
+            // directory is the local one, and a save there is a conversation
+            // no other device will ever see.
+            while iCloudManager.shared.isStillResolving {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard !Task.isCancelled else { return }
+            }
+            if self?.perFileStoreInUse() == true {
                 self?.performPerFileSave()
             } else {
                 self?.performSave()
@@ -2522,7 +2606,7 @@ if let contents = contents {
         }
 
         // Delete the old per-file representation (extension/encryption differ)
-        if usingPerFileStorage {
+        if perFileStoreInUse() {
             deleteConversationFile(id: convo.id, isPrivate: wasPrivate)
         }
 
@@ -2711,7 +2795,7 @@ if let contents = contents {
         ConversationSpotlightIndexer.shared.purge(conversationID: conversation.id)
 
         // Delete per-file immediately
-        if usingPerFileStorage {
+        if perFileStoreInUse() {
             deleteConversationFile(id: conversation.id, isPrivate: true)
         }
 
