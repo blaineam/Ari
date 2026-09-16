@@ -854,9 +854,13 @@ final class PhotoCanvas: ObservableObject {
                                      height: snapshot.height,
                                      image: source)
         }
-        guard let refined else { return }
+        guard let refined else {
+            Self.mark("heal: kept the stroke as drawn (\(snapshot.markedPixels) px)")
+            return
+        }
         mask.replace(with: refined)
         maskVersion &+= 1
+        Self.mark("heal: tightened \(snapshot.markedPixels) → \(mask.markedPixels) px")
     }
 
     /// Runs the operation and returns the whole picture as it should now be.

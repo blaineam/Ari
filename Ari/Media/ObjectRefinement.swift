@@ -99,10 +99,42 @@ enum ObjectRefinement {
         // healing that is worse than healing the stroke.
         guard kept < marked else { return nil }
 
+        // A stroke drawn along something says the thing runs the length of
+        // the stroke. A result that covers only a stretch of it found the
+        // part of the object that stands out — the red end of a grey leash on
+        // grey dirt — and healing that alone leaves the rest in the picture
+        // while the brushed selection disappears. The stroke as drawn is the
+        // better answer then.
+        guard spanFraction(of: connected, along: binary, width: width, height: height)
+                >= minimumSpan else { return nil }
+
         // Grown by one so the fill has the object's own edge to work against
         // rather than stopping exactly on it and leaving a fringe.
         let grown = dilate(connected, width: width, height: height, by: 1)
         return grown.map { $0 ? UInt8(255) : 0 }
+    }
+
+    /// How much of the stroke's length a refinement has to cover.
+    static let minimumSpan = 0.6
+
+    /// The result's extent over the stroke's, along the stroke's longer side.
+    static func spanFraction(of result: [Bool], along stroke: [Bool],
+                             width: Int, height: Int) -> Double {
+        func extent(_ mask: [Bool]) -> (Int, Int)? {
+            var minX = width, minY = height, maxX = -1, maxY = -1
+            for y in 0..<height {
+                for x in 0..<width where mask[y * width + x] {
+                    minX = min(minX, x); maxX = max(maxX, x)
+                    minY = min(minY, y); maxY = max(maxY, y)
+                }
+            }
+            guard maxX >= minX else { return nil }
+            return (maxX - minX + 1, maxY - minY + 1)
+        }
+        guard let drawn = extent(stroke), let found = extent(result) else { return 0 }
+        return drawn.0 >= drawn.1
+            ? Double(found.0) / Double(drawn.0)
+            : Double(found.1) / Double(drawn.1)
     }
 
     /// The longest side the refinement ever works at.

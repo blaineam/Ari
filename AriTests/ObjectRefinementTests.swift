@@ -103,6 +103,29 @@ final class ObjectRefinementTests: XCTestCase {
         XCTAssertEqual(refined[500 * width + 1500], 0, "nothing outside the stroke is added")
     }
 
+    /// A grey leash on grey ground with a red stretch near the harness: only
+    /// the red stands out. Tightening onto that alone healed a patch and left
+    /// the leash, so a result that misses most of the stroke's length must be
+    /// declined in favour of the stroke as drawn.
+    func testItDeclinesWhenOnlyAPieceOfTheStrokeStandsOut() {
+        var rgb = [Float](repeating: 0, count: side * side * 3)
+        var seed: UInt64 = 7
+        for y in 0..<side {
+            for x in 0..<side {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                let noise = Float(seed >> 40) / Float(1 << 24) * 0.3 - 0.15
+                var value = SIMD3<Float>(0.55, 0.53, 0.50) + noise
+                if x >= 30 && x <= 33 {
+                    value = y < 18 ? SIMD3(0.85, 0.15, 0.15) : SIMD3(0.50, 0.52, 0.55) + noise * 0.5
+                }
+                let i = (y * side + x) * 3
+                rgb[i] = value.x; rgb[i + 1] = value.y; rgb[i + 2] = value.z
+            }
+        }
+        XCTAssertNil(ObjectRefinement.tighten(mask: fatStroke(), rgb: rgb, width: side, height: side),
+                     "a red stub is not the object the whole stroke was drawn along")
+    }
+
     /// A stroke on a flat wall has no object in it, and pretending otherwise
     /// would replace a scratch repair with a guess.
     func testItDeclinesOnAUniformField() {
