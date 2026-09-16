@@ -71,6 +71,13 @@ struct PhotoStudioView: View {
 
     /// Where an edited picture goes when the user keeps it.
     private let onSave: ((CGImage) -> Void)?
+    /// Told about every step, including undo back to the original (nil).
+    ///
+    /// For a host that has its own idea of "done" — the Photos extension,
+    /// whose checkmark is the save. It was wired to `onSave`, which only the
+    /// studio's Save button calls, and that button lives in a toolbar the
+    /// extension never shows: the checkmark had nothing to write.
+    private let onEdit: ((CGImage?) -> Void)?
 
     @State private var tool: Tool = .brush
     @State private var brushRadius: Double = 28
@@ -134,9 +141,12 @@ struct PhotoStudioView: View {
         var paints: Bool { self == .brush || self == .erase }
     }
 
-    init(image: CGImage, onSave: ((CGImage) -> Void)? = nil) {
+    init(image: CGImage,
+         onSave: ((CGImage) -> Void)? = nil,
+         onEdit: ((CGImage?) -> Void)? = nil) {
         _canvas = StateObject(wrappedValue: PhotoCanvas(image: image))
         self.onSave = onSave
+        self.onEdit = onEdit
     }
 
     var body: some View {
@@ -176,24 +186,22 @@ struct PhotoStudioView: View {
         .frame(minWidth: 940, minHeight: 620)
         #endif
         .task(id: canvas.maskVersion) { await refreshOverlay() }
+        .onChange(of: canvas.history[canvas.cursor].id) {
+            onEdit?(canvas.canUndo ? canvas.image : nil)
+        }
         .task(id: canvas.cursor) { await refreshOverlay() }
         .toolbar {
-            if isCompact {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showingOperations = true
-                    } label: {
-                        Label("Edits", systemImage: "wand.and.stars")
-                    }
-                }
-            }
             ToolbarItemGroup {
-                Button { canvas.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .disabled(!canvas.canUndo)
-                    .keyboardShortcut("z", modifiers: .command)
-                Button { canvas.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                    .disabled(!canvas.canRedo)
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                // On a phone these are on the canvas instead (see
+                // compactControls), because a host may have no toolbar at all.
+                if !isCompact {
+                    Button { canvas.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                        .disabled(!canvas.canUndo)
+                        .keyboardShortcut("z", modifiers: .command)
+                    Button { canvas.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                        .disabled(!canvas.canRedo)
+                        .keyboardShortcut("z", modifiers: [.command, .shift])
+                }
                 // Save is not "finish". An editor that closes on save turns
                 // "keep this, then carry on" into "keep this, reopen, find the
                 // file, start again" — and every edit after the first one is
@@ -375,7 +383,14 @@ struct PhotoStudioView: View {
             }
         }
         .clipped()
-        .overlay(alignment: .bottomTrailing) { zoomControls }
+        // Stacked on a phone: the canvas is under 300 points wide there, and
+        // side by side the two capsules overlap.
+        .overlay(alignment: .bottomTrailing) {
+            VStack(alignment: .trailing, spacing: 0) {
+                if isCompact { compactControls }
+                zoomControls
+            }
+        }
         .overlay(alignment: .top) { noteBanner }
     }
 
@@ -412,6 +427,36 @@ struct PhotoStudioView: View {
             )
             .allowsHitTesting(false)
         }
+    }
+
+    /// The phone's way into the operations sheet, plus undo and redo.
+    ///
+    /// On the canvas rather than in a toolbar: the Photos extension hosts the
+    /// studio with no navigation bar, and a toolbar button there simply never
+    /// appears — you could brush a selection and have no way to heal it.
+    private var compactControls: some View {
+        HStack(spacing: 14) {
+            Button { canvas.undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                .disabled(!canvas.canUndo)
+                .accessibilityLabel(Text("Undo"))
+            Button { canvas.redo() } label: { Image(systemName: "arrow.uturn.forward") }
+                .disabled(!canvas.canRedo)
+                .accessibilityLabel(Text("Redo"))
+            Button {
+                showingOperations = true
+            } label: {
+                Label("Edits", systemImage: "wand.and.stars")
+                    .labelStyle(.titleAndIcon)
+                    .fontWeight(.semibold)
+            }
+        }
+        .font(.body)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .frame(minHeight: 44)
+        .glassEffect(.regular.tint(.accentColor.opacity(0.35)).interactive(), in: .capsule)
+        .padding([.horizontal, .top], 12)
     }
 
     private var zoomControls: some View {

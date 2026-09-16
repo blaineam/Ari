@@ -101,6 +101,7 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
     override func viewDidLoad() {
         super.viewDidLoad()
         ExtensionDiagnostics.note("viewDidLoad")
+        PhotoCanvas.checkpoint = { ExtensionDiagnostics.note($0) }
     }
     #endif
 
@@ -199,9 +200,11 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
                     return
                 }
                 self.embed(AnyView(
-                    PhotoStudioView(image: image) { [weak self] edited in
+                    // Photos' checkmark is the save, so the extension keeps
+                    // whatever the studio is showing, step by step.
+                    PhotoStudioView(image: image, onEdit: { [weak self] edited in
                         self?.editedImage = edited
-                    }
+                    })
                 ))
                 ExtensionDiagnostics.note("embedded studio")
             }
@@ -283,9 +286,17 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
            let source = CGImageSourceCreateWithURL(original as CFURL, nil),
            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] {
             for (key, value) in properties where key != kCGImagePropertyPixelWidth
-                && key != kCGImagePropertyPixelHeight {
+                && key != kCGImagePropertyPixelHeight
+                && key != kCGImagePropertyOrientation {
                 metadata[key] = value
             }
+            // The pixels were decoded upright. Carrying the original's
+            // orientation tag would turn a portrait on its side a second time.
+            if var tiff = metadata[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {
+                tiff[kCGImagePropertyTIFFOrientation] = 1
+                metadata[kCGImagePropertyTIFFDictionary] = tiff
+            }
+            metadata[kCGImagePropertyOrientation] = 1
         }
         guard let out = CGImageDestinationCreateWithURL(
             destination as CFURL, UTType.jpeg.identifier as CFString, 1, nil

@@ -6,6 +6,7 @@
 //
 
 import XCTest
+import CoreGraphics
 @testable import Ari
 
 final class ObjectRefinementTests: XCTestCase {
@@ -61,6 +62,45 @@ final class ObjectRefinementTests: XCTestCase {
             XCTAssertEqual(refined[y * side + 24], 0, "background inside the stroke must be released")
             XCTAssertEqual(refined[y * side + 40], 0)
         }
+    }
+
+    /// A phone-camera frame, a finger-width stroke and a leash inside it.
+    ///
+    /// The refinement used to be handed the whole frame as floats, which on
+    /// a 48-megapixel photo is over half a gigabyte and got the Photos
+    /// extension killed; its margins were also in full-resolution pixels,
+    /// where six of them is no background at all. This runs the full-size
+    /// entry point on a large frame and checks it still finds the leash.
+    func testItFindsTheLeashOnAFullSizeFrame() throws {
+        let width = 3000, height = 4000
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.setFillColor(CGColor(srgbRed: 0.72, green: 0.78, blue: 0.55, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(srgbRed: 0.12, green: 0.10, blue: 0.14, alpha: 1))
+        context.fill(CGRect(x: 1480, y: 0, width: 40, height: height))
+        let image = try XCTUnwrap(context.makeImage())
+
+        var stroke = [UInt8](repeating: 0, count: width * height)
+        for y in 1000..<3000 {
+            for x in 1300..<1700 { stroke[y * width + x] = 255 }
+        }
+
+        let refined = try XCTUnwrap(
+            ObjectRefinement.tighten(mask: stroke, width: width, height: height, image: image))
+        XCTAssertEqual(refined.count, width * height)
+
+        let before = stroke.lazy.filter { $0 > 127 }.count
+        let after = refined.lazy.filter { $0 > 127 }.count
+        XCTAssertLessThan(after, before / 4, "the stroke should collapse onto the leash")
+        for y in stride(from: 1100, to: 2900, by: 100) {
+            XCTAssertGreaterThan(refined[y * width + 1500], 127, "the leash must stay marked")
+            XCTAssertEqual(refined[y * width + 1350], 0, "ground inside the stroke must be released")
+            XCTAssertEqual(refined[y * width + 1650], 0)
+        }
+        XCTAssertEqual(refined[500 * width + 1500], 0, "nothing outside the stroke is added")
     }
 
     /// A stroke on a flat wall has no object in it, and pretending otherwise

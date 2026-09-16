@@ -21,6 +21,9 @@ import CoreGraphics
 import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
+#if os(iOS)
+import os
+#endif
 
 // MARK: - Selection
 
@@ -299,7 +302,6 @@ enum PhotoCompositor {
         into rect: CGRect,
         mask: PhotoMask
     ) -> CGImage? {
-        guard let base = FrameBytes.rgba(from: original) else { return nil }
         let width = original.width, height = original.height
 
         // The model may hand back a different size than it was given; scale it
@@ -309,27 +311,43 @@ enum PhotoCompositor {
             : nil
         guard let target, let patch = FrameBytes.rgba(from: target) else { return nil }
 
-        var merged = base
+        // Blended in place, in one bitmap the context owns. This used to read
+        // the picture into an array, copy it to blend into, copy it again to
+        // wrap in a context and copy it once more into an image — four
+        // full-size buffers, which on a 48-megapixel photograph is most of a
+        // gigabyte and was what killed the Photos extension on Heal.
+        // `makeImage` shares the context's pages copy-on-write, and nothing
+        // writes to them afterwards.
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ), let data = context.data else { return nil }
+        context.draw(original, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let merged = data.bindMemory(to: UInt8.self, capacity: width * height * 4)
+
         let originX = Int(rect.minX), originY = Int(rect.minY)
         let patchWidth = target.width, patchHeight = target.height
 
-        for row in 0..<patchHeight {
-            let y = originY + row
-            guard y >= 0, y < height else { continue }
-            for column in 0..<patchWidth {
-                let x = originX + column
-                guard x >= 0, x < width else { continue }
-                let coverage = Double(mask.bytes[y * width + x]) / 255
-                guard coverage > 0 else { continue }
-                for channel in 0..<3 {
-                    let existing = Double(merged[(y * width + x) * 4 + channel])
-                    let replacement = Double(patch[(row * patchWidth + column) * 4 + channel])
-                    merged[(y * width + x) * 4 + channel] =
-                        UInt8(existing + (replacement - existing) * coverage)
+        mask.bytes.withUnsafeBufferPointer { coverageBytes in
+            for row in 0..<patchHeight {
+                let y = originY + row
+                guard y >= 0, y < height else { continue }
+                for column in 0..<patchWidth {
+                    let x = originX + column
+                    guard x >= 0, x < width else { continue }
+                    let coverage = Double(coverageBytes[y * width + x]) / 255
+                    guard coverage > 0 else { continue }
+                    for channel in 0..<3 {
+                        let offset = (y * width + x) * 4 + channel
+                        let existing = Double(merged[offset])
+                        let replacement = Double(patch[(row * patchWidth + column) * 4 + channel])
+                        merged[offset] = UInt8(existing + (replacement - existing) * coverage)
+                    }
                 }
             }
         }
-        return FrameBytes.image(fromRGBA: merged, width: width, height: height)
+        return context.makeImage()
     }
 
     /// Whole-image blend, for when a model returns a different size and the
@@ -654,6 +672,23 @@ final class PhotoCanvas: ObservableObject {
         try await Task.detached(priority: .userInitiated, operation: work).value
     }
 
+    /// Where a host that cannot attach a debugger wants to hear about memory.
+    ///
+    /// The Photos extension installs this: it runs under a much tighter
+    /// memory limit than the app, and when it is killed for that nothing is
+    /// left behind to say which step did it.
+    nonisolated(unsafe) static var checkpoint: ((String) -> Void)?
+
+    private nonisolated static func mark(_ step: String) {
+        guard let checkpoint else { return }
+        #if os(iOS)
+        let headroom = os_proc_available_memory() / 1_048_576
+        checkpoint("\(step) — \(headroom) MB available")
+        #else
+        checkpoint(step)
+        #endif
+    }
+
     func apply(_ operation: Operation) async {
         guard busy == nil else { return }
 
@@ -673,15 +708,20 @@ final class PhotoCanvas: ObservableObject {
         // the thing inside it, and the fill is then asked to invent that
         // whole band — which is why brushing over a leash gave a smear
         // rather than a removed leash.
+        Self.mark("\(operation.label): start \(image.width)x\(image.height)")
         if operation == .heal {
             await tightenSelectionToObject()
+            Self.mark("heal: selection tightened")
         }
 
         let source = image
         do {
             let result = try await produce(operation, from: source)
+            Self.mark("\(operation.label): produced")
             commit(result, label: operation.label)
+            Self.mark("\(operation.label): committed")
         } catch {
+            Self.mark("\(operation.label): failed \(error.localizedDescription)")
             note = error.localizedDescription
         }
     }
@@ -693,41 +733,18 @@ final class PhotoCanvas: ObservableObject {
     /// boundary that is not there.
     private func tightenSelectionToObject() async {
         let snapshot = mask
-        guard !snapshot.isEmpty, let source = downsampledRGB() else { return }
+        let source = image
+        guard !snapshot.isEmpty else { return }
 
         let refined = await Self.offMain {
             ObjectRefinement.tighten(mask: snapshot.bytes,
-                                     rgb: source.rgb,
-                                     width: source.width,
-                                     height: source.height)
+                                     width: snapshot.width,
+                                     height: snapshot.height,
+                                     image: source)
         }
         guard let refined else { return }
         mask.replace(with: refined)
         maskVersion &+= 1
-    }
-
-    /// The picture as interleaved RGB floats at the mask's resolution.
-    private func downsampledRGB() -> (rgb: [Float], width: Int, height: Int)? {
-        let width = mask.width, height = mask.height
-        guard width > 0, height > 0 else { return nil }
-
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        guard let context = CGContext(data: &bytes, width: width, height: height,
-                                      bitsPerComponent: 8, bytesPerRow: width * 4,
-                                      space: CGColorSpace(name: CGColorSpace.sRGB)
-                                        ?? CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-        else { return nil }
-        context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        var rgb = [Float](repeating: 0, count: width * height * 3)
-        for i in 0..<(width * height) {
-            rgb[i * 3] = Float(bytes[i * 4]) / 255
-            rgb[i * 3 + 1] = Float(bytes[i * 4 + 1]) / 255
-            rgb[i * 3 + 2] = Float(bytes[i * 4 + 2]) / 255
-        }
-        return (rgb, width, height)
     }
 
     /// Runs the operation and returns the whole picture as it should now be.
@@ -757,7 +774,9 @@ final class PhotoCanvas: ObservableObject {
             if let region = healRegion, let crop = PhotoCompositor.crop(source, to: region) {
                 let snapshot = mask
                 let localMask = await Self.offMain { Self.croppedMaskBytes(snapshot, region: region) }
+                Self.mark("heal: model ready, crop \(crop.width)x\(crop.height)")
                 let repaired = try await restorer.restore(crop, mask: localMask).image
+                Self.mark("heal: repaired")
                 guard let merged = await Self.offMain({
                     PhotoCompositor.merge(
                         original: source, processed: repaired, into: region, mask: snapshot
