@@ -339,48 +339,77 @@ struct PhotoGeneratePanel: View {
     @State private var prompt = ""
     @State private var chosenModel: String?
 
+    /// What the menu says when it is closed: the engine, and the model when
+    /// there is a choice of them.
+    private var engineSummary: String {
+        let engine = canvas.infillEngine == .followsChat
+            ? PhotoInfillResolver.description(of: .followsChat)
+            : canvas.infillEngine.label
+        let models = PhotoModelCatalog.choices(for: canvas.infillEngine)
+        guard models.count > 1,
+              let id = chosenModel ?? PhotoModelCatalog.selected(for: canvas.infillEngine),
+              let model = models.first(where: { $0.id == id }) else { return engine }
+        return "\(engine) · \(model.name)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Describe what should be there", text: $prompt, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(2...5)
 
-            Picker("", selection: $canvas.infillEngine) {
-                ForEach(PhotoInfillEngine.allCases) { option in
-                    Text(option == .followsChat
-                         ? PhotoInfillResolver.description(of: .followsChat)
-                         : option.label)
-                        .tag(option)
+            // Which engine and which model, behind one menu.
+            //
+            // Two always-visible pickers put the machinery ahead of the
+            // work: you come here to describe what should be there, not to
+            // choose a checkpoint, and on a phone they took most of the
+            // panel. The current choice is still stated — it has to be,
+            // because it changes what happens — but choosing is a step you
+            // take when you want it.
+            Menu {
+                Picker("Engine", selection: $canvas.infillEngine) {
+                    ForEach(PhotoInfillEngine.allCases) { option in
+                        Text(option == .followsChat
+                             ? PhotoInfillResolver.description(of: .followsChat)
+                             : option.label)
+                            .tag(option)
+                    }
                 }
-            }
-            .labelsHidden()
 
-            // Which model, not only which provider — a checkpoint that inpaints
-            // well is not the one that answers questions, and leaving the window
-            // to change it defeats the point of having a window.
-            let models = PhotoModelCatalog.choices(for: canvas.infillEngine)
-            if models.count > 1 {
-                Picker("", selection: Binding(
-                    get: {
-                        // Only ever a value this engine actually offers, or the
-                        // control renders empty.
-                        let wanted = chosenModel
-                            ?? PhotoModelCatalog.selected(for: canvas.infillEngine)
-                        if let wanted, models.contains(where: { $0.id == wanted }) { return wanted }
-                        return models.first?.id ?? ""
-                    },
-                    set: { value in
-                        chosenModel = value
-                        PhotoModelCatalog.choose(value, for: canvas.infillEngine)
-                    }
-                )) {
-                    ForEach(models) { model in
-                        Text(model.name).tag(model.id)
+                let models = PhotoModelCatalog.choices(for: canvas.infillEngine)
+                if models.count > 1 {
+                    Divider()
+                    Picker("Model", selection: Binding(
+                        get: {
+                            // Only ever a value this engine actually offers,
+                            // or the control renders empty.
+                            let wanted = chosenModel
+                                ?? PhotoModelCatalog.selected(for: canvas.infillEngine)
+                            if let wanted, models.contains(where: { $0.id == wanted }) { return wanted }
+                            return models.first?.id ?? ""
+                        },
+                        set: { value in
+                            chosenModel = value
+                            PhotoModelCatalog.choose(value, for: canvas.infillEngine)
+                        }
+                    )) {
+                        ForEach(models) { model in
+                            Text(model.name).tag(model.id)
+                        }
                     }
                 }
-                .labelsHidden()
-            } else if models.isEmpty,
-                      PhotoInfillResolver.resolve(canvas.infillEngine) == .drawThings {
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "cpu")
+                    Text(engineSummary).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                }
+                .font(.caption)
+            }
+            .menuStyle(.borderlessButton)
+
+            if PhotoModelCatalog.choices(for: canvas.infillEngine).isEmpty,
+               PhotoInfillResolver.resolve(canvas.infillEngine) == .drawThings {
                 Text("No Draw Things models found — open Draw Things, or check the server address in Settings.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

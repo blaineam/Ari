@@ -35,8 +35,6 @@ enum PhotoStudioHandoff {
     /// Neither app's own group would do — Ari's belongs to Mi Speaks and
     /// Luma's is its own — so this is a third, named for what it carries.
     static let sharedGroup = "group.com.blainemiller.photostudio"
-    private static let folder = "PhotoStudioHandoff"
-
     /// What Luma writes beside the image.
     struct Manifest: Codable {
         var sourceApp: String?
@@ -46,6 +44,9 @@ enum PhotoStudioHandoff {
         var assetIdentifier: String?
         var intent: Intent?
         var createdAt: Date?
+        /// Where the finished picture goes back to. Luma supplies this; when
+        /// it is absent the picture came from somewhere with no way home.
+        var returnURL: String?
 
         enum Intent: String, Codable {
             case removeObject
@@ -56,7 +57,18 @@ enum PhotoStudioHandoff {
     struct Delivery {
         let image: CGImage
         let manifest: Manifest
+        /// Kept so the result can be written back beside the original.
+        let id: String
     }
+
+    /// Whichever handover is currently open in the studio.
+    ///
+    /// The studio takes a CGImage and knows nothing about where it came
+    /// from, so this remembers on its behalf — otherwise Save has no way to
+    /// tell a picture that should go home from one that should go to the
+    /// library.
+    @MainActor
+    static var openDelivery: Delivery?
 
     /// Reads a handover and takes ownership of it.
     ///
@@ -95,7 +107,7 @@ enum PhotoStudioHandoff {
         try? FileManager.default.removeItem(at: imageURL)
         try? FileManager.default.removeItem(at: manifestURL)
 
-        return Delivery(image: image, manifest: manifest)
+        return Delivery(image: image, manifest: manifest, id: id)
     }
 
     /// Only a plain identifier, never a path.
@@ -113,6 +125,41 @@ enum PhotoStudioHandoff {
 // MARK: - Giving it back
 
 extension PhotoStudioHandoff {
+
+    /// Sends the finished picture back where it came from.
+    ///
+    /// Returns the URL to open, or nil when this picture has no way home —
+    /// in which case the library is the right destination after all.
+    ///
+    /// Writing to Photos and stopping there was the original design and it
+    /// was wrong: you come here from the middle of an edit, and finishing in
+    /// a different app leaves you with a new asset in the library and the
+    /// edit you left still waiting. The point of the trip is to carry on.
+    @MainActor
+    static func sendBack(_ image: CGImage, for delivery: Delivery) -> URL? {
+        guard let returnURL = delivery.manifest.returnURL,
+              let url = URL(string: returnURL),
+              let container = FileManager.default
+                .containerURL(forSecurityApplicationGroupIdentifier: sharedGroup) else { return nil }
+
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            data, "public.heic" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+
+        let directory = container.appendingPathComponent(folder, isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try (data as Data).write(to: directory.appendingPathComponent("\(delivery.id)-result.heic"))
+        } catch {
+            logger.error("Couldn't write the picture back: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        return url
+    }
+
+    private static let folder = "PhotoStudioHandoff"
 
     /// Writes an edited handover back to the Photos library.
     ///

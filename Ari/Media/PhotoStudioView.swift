@@ -170,7 +170,22 @@ struct PhotoStudioView: View {
 
     // MARK: Tools
 
+    /// The rail scrolls.
+    ///
+    /// It was a fixed column with a Spacer holding the selection tools to
+    /// the bottom, which fits a Mac window and does not fit a phone: the
+    /// brush size slider alone is 150 points tall, and on an iPhone in
+    /// either orientation the lower half of the rail was simply off-screen
+    /// and unreachable.
     private var toolRail: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            railContents
+        }
+        .frame(width: 52)
+        .background(.background)
+    }
+
+    private var railContents: some View {
         VStack(spacing: 12) {
             ForEach(Tool.allCases) { option in
                 Button {
@@ -218,7 +233,9 @@ struct PhotoStudioView: View {
                 .help("Snap the stroke to the nearest edge — for tracing a boundary rather than painting freely")
             }
 
-            Spacer()
+            // A divider rather than a Spacer: inside a scroll view a Spacer
+            // has nothing to push against.
+            Divider().frame(width: 28).padding(.vertical, 2)
 
             Button { Task { await canvas.selectSubjects() } } label: {
                 Image(systemName: "person.and.background.striped.horizontal")
@@ -241,8 +258,6 @@ struct PhotoStudioView: View {
                 .help("Clear the selection")
         }
         .padding(.vertical, 12)
-        .frame(width: 52)
-        .background(.background)
     }
 
     // MARK: Stage

@@ -464,6 +464,15 @@ struct AriApp: App {
         await signalService.setup()
     }
 
+    /// The picture Luma handed over, observed so the sheet actually appears.
+    ///
+    /// Reading `PhotoStudioCoordinator.shared.pending` inside a Binding's
+    /// getter looks equivalent and is not: nothing subscribes to the object,
+    /// so when the coordinator publishes a picture the view never re-renders
+    /// and the sheet never presents. Ari came to the front on the handoff
+    /// and then sat there.
+    @ObservedObject private var photoStudio = PhotoStudioCoordinator.shared
+
     /// Opens a picture Luma handed over.
     ///
     /// Saving goes back to the Photos library rather than into a
@@ -474,8 +483,21 @@ struct AriApp: App {
             .queryItems?.first(where: { $0.name == "handoff" })?.value,
               let delivery = PhotoStudioHandoff.claim(id) else { return }
 
+        PhotoStudioHandoff.openDelivery = delivery
         PhotoStudioCoordinator.shared.open(delivery.image) { edited in
-            PhotoStudioHandoff.saveToPhotos(edited)
+            // Home if there is a way home, the library otherwise. Ending in
+            // the library when the picture came from the middle of an edit
+            // leaves two pictures and no finished one.
+            if let back = PhotoStudioHandoff.sendBack(edited, for: delivery) {
+                PhotoStudioHandoff.openDelivery = nil
+                #if os(macOS)
+                NSWorkspace.shared.open(back)
+                #else
+                UIApplication.shared.open(back)
+                #endif
+            } else {
+                PhotoStudioHandoff.saveToPhotos(edited)
+            }
         }
     }
 
@@ -515,8 +537,8 @@ struct AriApp: App {
                 // coordinator; iOS needs somewhere for a handed-over picture
                 // to appear, and the root is the only view guaranteed to be
                 // on screen when a URL arrives.
-                .sheet(item: Binding(get: { PhotoStudioCoordinator.shared.pending },
-                                     set: { if $0 == nil { PhotoStudioCoordinator.shared.clear() } })) { picture in
+                .sheet(item: Binding(get: { photoStudio.pending },
+                                     set: { if $0 == nil { photoStudio.clear() } })) { picture in
                     PhotoStudioView(image: picture.image, onSave: picture.onSave)
                 }
                 #endif
