@@ -88,6 +88,9 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
     /// finishing then hands Photos back the input untouched rather than
     /// re-encoding the original for no reason.
     private var editedImage: CGImage?
+    #if !os(macOS)
+    private var memoryPressure: DispatchSourceMemoryPressure?
+    #endif
     /// The processed movie, for a video edit.
     private var editedVideo: URL?
 
@@ -103,6 +106,17 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
         ExtensionDiagnostics.note("viewDidLoad")
         PhotoCanvas.checkpoint = { ExtensionDiagnostics.note($0) }
         PhotoCanvas.memoryConstrained = true
+        // If the system is about to reclaim the extension for memory, it
+        // says so first; logging that is the difference between knowing why
+        // the extension vanished and guessing.
+        let pressure = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.warning, .critical], queue: .global(qos: .utility))
+        pressure.setEventHandler { [weak pressure] in
+            let event = pressure?.data ?? []
+            ExtensionDiagnostics.note("memory pressure: \(event.contains(.critical) ? "critical" : "warning") — \(os_proc_available_memory() / 1_048_576) MB available")
+        }
+        pressure.activate()
+        memoryPressure = pressure
     }
     #endif
 

@@ -1000,6 +1000,17 @@ final class PhotoCanvas: ObservableObject {
             modelSized(crop, mask: mask, region: region, side: side)
         }
         mark("heal: input \(input.width)x\(input.height)")
+        // Sampled while the model runs, so a kill mid-prediction leaves the
+        // curve that led up to it rather than a log that simply stops.
+        let sampler = checkpoint == nil ? nil : Task.detached(priority: .utility) {
+            var tick = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                tick += 1
+                mark("heal: running \(tick * 500) ms")
+            }
+        }
+        defer { sampler?.cancel() }
         return try await restorer.restore(input, mask: localMask).image
     }
 
