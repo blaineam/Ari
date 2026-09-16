@@ -102,6 +102,7 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
         super.viewDidLoad()
         ExtensionDiagnostics.note("viewDidLoad")
         PhotoCanvas.checkpoint = { ExtensionDiagnostics.note($0) }
+        PhotoCanvas.memoryConstrained = true
     }
     #endif
 
@@ -189,8 +190,11 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: Self.maxPixelSize(of: url)
             ]
+            // Decoded, then moved into a file mapping, so the photograph is not
+            // held against the extension's memory limit for the whole session.
             let image = CGImageSourceCreateWithURL(url as CFURL, nil)
                 .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+                .map { MappedBitmap.moving($0) }
             ExtensionDiagnostics.note("decoded: \(image.map { "\($0.width)x\($0.height)" } ?? "FAILED")")
 
             DispatchQueue.main.async {

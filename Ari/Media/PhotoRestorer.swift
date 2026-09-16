@@ -85,6 +85,8 @@ actor PhotoRestorer {
 
     private let model: MLModel
     private let side: Int
+    /// The square the model works at.
+    nonisolated var inputSide: Int { side }
     private let imageInput: String
     private let maskInput: String
     private let outputName: String

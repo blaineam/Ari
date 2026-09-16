@@ -319,7 +319,7 @@ struct PhotoStudioView: View {
             ZStack {
                 Color(white: 0.12)
 
-                Image(decorative: canvas.image, scale: 1)
+                Image(decorative: canvas.preview, scale: 1)
                     .resizable()
                     .interpolation(.high)
                     .frame(width: layout.rect.width, height: layout.rect.height)

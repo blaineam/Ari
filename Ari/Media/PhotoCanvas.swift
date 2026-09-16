@@ -287,6 +287,87 @@ struct PhotoMask: Equatable, Sendable {
 
 // MARK: - Compositing
 
+// MARK: - Memory
+
+/// Where full-size pictures live when the host has little memory to spare.
+///
+/// The Photos editing extension runs under a limit a fraction of the app's,
+/// and measured on a 48-megapixel frame it had about 600 MB left with the
+/// photograph open — then the inpainting model took 200 MB and running it
+/// took the rest. Each full-size bitmap is 195 MB of that.
+///
+/// Pages of a shared file mapping are not charged against that limit the way
+/// ordinary allocations are: the system can write them back to the file and
+/// read them again when they are needed. So under
+/// `PhotoCanvas.memoryConstrained` the full-size pictures — the original,
+/// every history step, a merge's output — are drawn into mapped, already
+/// unlinked temporary files instead of the heap.
+final class MappedBitmap: @unchecked Sendable {
+    let width: Int
+    let height: Int
+    let pointer: UnsafeMutableRawPointer
+    private let length: Int
+
+    init?(width: Int, height: Int) {
+        guard width > 0, height > 0 else { return nil }
+        let length = width * height * 4
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ari-bitmap-\(UUID().uuidString)").path
+        let descriptor = open(path, O_RDWR | O_CREAT | O_EXCL, 0o600)
+        guard descriptor >= 0 else { return nil }
+        // Unlinked straight away: the mapping keeps the storage alive, and
+        // nothing is left behind if the extension is killed.
+        unlink(path)
+        defer { close(descriptor) }
+        guard ftruncate(descriptor, off_t(length)) == 0 else { return nil }
+        guard let mapped = mmap(nil, length, PROT_READ | PROT_WRITE, MAP_SHARED, descriptor, 0),
+              mapped != MAP_FAILED else { return nil }
+        self.width = width
+        self.height = height
+        self.pointer = mapped
+        self.length = length
+    }
+
+    deinit {
+        munmap(pointer, length)
+    }
+
+    /// A context drawing straight into the mapping.
+    func context() -> CGContext? {
+        CGContext(data: pointer, width: width, height: height, bitsPerComponent: 8,
+                  bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    }
+
+    /// An image reading the mapping in place. It keeps the mapping alive.
+    func image() -> CGImage? {
+        let info = Unmanaged.passRetained(self).toOpaque()
+        guard let provider = CGDataProvider(
+            dataInfo: info, data: pointer, size: length,
+            releaseData: { info, _, _ in
+                guard let info else { return }
+                Unmanaged<MappedBitmap>.fromOpaque(info).release()
+            }
+        ) else {
+            Unmanaged<MappedBitmap>.fromOpaque(info).release()
+            return nil
+        }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                       bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true,
+                       intent: .defaultIntent)
+    }
+
+    /// The picture copied into a mapping, or the picture itself if that fails.
+    static func moving(_ image: CGImage) -> CGImage {
+        guard let bitmap = MappedBitmap(width: image.width, height: image.height),
+              let context = bitmap.context() else { return image }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return bitmap.image() ?? image
+    }
+}
+
 enum PhotoCompositor {
 
     /// Puts a processed region back into the full picture, weighted by the
@@ -318,7 +399,9 @@ enum PhotoCompositor {
         // gigabyte and was what killed the Photos extension on Heal.
         // `makeImage` shares the context's pages copy-on-write, and nothing
         // writes to them afterwards.
-        guard let context = CGContext(
+        let mapped = PhotoCanvas.memoryConstrained
+            ? MappedBitmap(width: width, height: height) : nil
+        guard let context = mapped?.context() ?? CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8,
             bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
@@ -347,6 +430,7 @@ enum PhotoCompositor {
                 }
             }
         }
+        if let mapped { return mapped.image() }
         return context.makeImage()
     }
 
@@ -419,10 +503,25 @@ final class PhotoCanvas: ObservableObject {
         /// pass — six steps into a session on a large photograph, that is the
         /// whole history being resampled for a filmstrip.
         let thumbnail: CGImage
+        /// What the canvas draws. The picture itself, except where memory is
+        /// short: a 48-megapixel bitmap handed to the screen is one more full
+        /// copy for the renderer, to show on a display a tenth of its size.
+        let preview: CGImage
 
         init(label: String, image: CGImage) {
             self.label = label
             self.image = image
+            let longest = max(image.width, image.height)
+            if PhotoCanvas.memoryConstrained, longest > PhotoCanvas.previewLimit {
+                let scale = Double(PhotoCanvas.previewLimit) / Double(longest)
+                self.preview = FrameBytes.resized(
+                    image,
+                    toWidth: max(1, Int((Double(image.width) * scale).rounded())),
+                    height: max(1, Int((Double(image.height) * scale).rounded()))
+                ) ?? image
+            } else {
+                self.preview = image
+            }
             // Scaled, not squeezed. This was a fixed 124×88, which squashed
             // every portrait before the strip ever drew it — and the strip's
             // aspect-fill cannot undo a distortion baked into the bitmap.
@@ -519,6 +618,15 @@ final class PhotoCanvas: ObservableObject {
     @Published var infillEngine: PhotoInfillEngine = .followsChat
 
     var image: CGImage { history[cursor].image }
+    /// What to draw on screen; see `Step.preview`.
+    var preview: CGImage { history[cursor].preview }
+
+    /// Set by a host with a tight memory limit — the Photos extension — before
+    /// any canvas is made.
+    nonisolated(unsafe) static var memoryConstrained = false
+    /// The longest side drawn on screen when memory is constrained: enough to
+    /// zoom a phone's display a few times before it softens.
+    nonisolated static let previewLimit = 3072
     var canUndo: Bool { cursor > 0 }
     var canRedo: Bool { cursor < history.count - 1 }
 
@@ -716,8 +824,12 @@ final class PhotoCanvas: ObservableObject {
 
         let source = image
         do {
-            let result = try await produce(operation, from: source)
+            var result = try await produce(operation, from: source)
             Self.mark("\(operation.label): produced")
+            if Self.memoryConstrained {
+                let produced = result
+                result = await Self.offMain { MappedBitmap.moving(produced) }
+            }
             commit(result, label: operation.label)
             Self.mark("\(operation.label): committed")
         } catch {
@@ -760,7 +872,6 @@ final class PhotoCanvas: ObservableObject {
 
         switch operation {
         case .heal:
-            let restorer = try await PhotoRestorer.make()
             // Widened to a square first. An inpainter fills a hole from what
             // surrounds it, and a selection drawn along something long and thin
             // has almost nothing alongside it — 24 pixels of padding on a
@@ -773,9 +884,7 @@ final class PhotoCanvas: ObservableObject {
             }
             if let region = healRegion, let crop = PhotoCompositor.crop(source, to: region) {
                 let snapshot = mask
-                let localMask = await Self.offMain { Self.croppedMaskBytes(snapshot, region: region) }
-                Self.mark("heal: model ready, crop \(crop.width)x\(crop.height)")
-                let repaired = try await restorer.restore(crop, mask: localMask).image
+                let repaired = try await Self.repair(crop, mask: snapshot, region: region)
                 Self.mark("heal: repaired")
                 guard let merged = await Self.offMain({
                     PhotoCompositor.merge(
@@ -784,6 +893,7 @@ final class PhotoCanvas: ObservableObject {
                 }) else { throw MediaEnhancementError.processingFailed("couldn't composite the repair") }
                 return merged
             }
+            let restorer = try await PhotoRestorer.make()
             return try await restorer.restore(source, mask: mask.bytes).image
 
         case .autoRepair:
@@ -871,6 +981,55 @@ final class PhotoCanvas: ObservableObject {
         return CGRect(x: x.rounded(.down), y: y.rounded(.down),
                       width: side.rounded(.down), height: side.rounded(.down))
             .intersection(CGRect(origin: .zero, size: size))
+    }
+
+    /// Runs the inpainter on a crop, at the model's own size.
+    ///
+    /// A function of its own so the model is released when it returns, before
+    /// the full-size merge asks for memory.
+    ///
+    /// The crop is shrunk first. The model works at its fixed size whatever it
+    /// is given, so a 2,500-pixel crop was only ever copied around at full
+    /// size — several times, while the model was running — to be scaled down
+    /// inside it. The merge scales the result back up either way.
+    private static func repair(_ crop: CGImage, mask: PhotoMask, region: CGRect) async throws -> CGImage {
+        let restorer = try await PhotoRestorer.make()
+        mark("heal: model ready, crop \(crop.width)x\(crop.height)")
+        let side = restorer.inputSide
+        let (input, localMask) = await offMain {
+            modelSized(crop, mask: mask, region: region, side: side)
+        }
+        mark("heal: input \(input.width)x\(input.height)")
+        return try await restorer.restore(input, mask: localMask).image
+    }
+
+    /// A crop and its mask, scaled so the longer side is at most `side`.
+    private nonisolated static func modelSized(
+        _ crop: CGImage, mask: PhotoMask, region: CGRect, side: Int
+    ) -> (CGImage, [UInt8]) {
+        let longest = max(crop.width, crop.height)
+        guard side > 0, longest > side else {
+            return (crop, croppedMaskBytes(mask, region: region))
+        }
+        let scale = Double(side) / Double(longest)
+        let width = max(1, Int((Double(crop.width) * scale).rounded()))
+        let height = max(1, Int((Double(crop.height) * scale).rounded()))
+        guard let small = FrameBytes.resized(crop, toWidth: width, height: height) else {
+            return (crop, croppedMaskBytes(mask, region: region))
+        }
+        // Nearest neighbour, for the reason the restorer gives: a smoothed
+        // edge reads as partly damaged and leaves a halo.
+        var bytes = [UInt8](repeating: 0, count: width * height)
+        for row in 0..<height {
+            let y = Int(region.minY) + min(Int(region.height) - 1, Int(Double(row) / scale))
+            guard y >= 0, y < mask.height else { continue }
+            for column in 0..<width {
+                let x = Int(region.minX) + min(Int(region.width) - 1, Int(Double(column) / scale))
+                guard x >= 0, x < mask.width else { continue }
+                bytes[row * width + column] = mask.bytes[y * mask.width + x]
+            }
+        }
+        return (small, bytes)
     }
 
     private nonisolated static func croppedMaskBytes(
