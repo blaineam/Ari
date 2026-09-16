@@ -188,6 +188,7 @@ private struct FilmLibrary: View {
     var onCleanUpFile: () -> Void
     @ObservedObject private var store = StoryboardStore.shared
     @State private var newTitle = ""
+    @State private var showingShowcase = false
 
     var body: some View {
         List(selection: $selection) {
@@ -218,6 +219,18 @@ private struct FilmLibrary: View {
                 }
                 .controlSize(.small)
                 .help("Upscale, de-grain, de-interlace, deblur, denoise, color and smooth any video file")
+
+                Button {
+                    showingShowcase = true
+                } label: {
+                    Label("See what each tool does", systemImage: "sparkles.rectangle.stack")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderless)
+                .sheet(isPresented: $showingShowcase) {
+                    ModelShowcaseView()
+                }
 
                 HStack(spacing: 6) {
                     TextField("New film", text: $newTitle)

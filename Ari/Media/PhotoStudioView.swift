@@ -805,6 +805,7 @@ struct PhotoStudioHost: View {
     /// for the pictures that genuinely are files.
     @State private var libraryItem: PhotosPickerItem?
     @State private var loadingFromLibrary = false
+    @State private var showingShowcase = false
 
     var body: some View {
         if let picture = coordinator.pending {
@@ -837,6 +838,16 @@ struct PhotoStudioHost: View {
                 }
                 .buttonStyle(.bordered)
 
+                // What each tool does, before anyone has to find a picture
+                // that needs it.
+                Button {
+                    showingShowcase = true
+                } label: {
+                    Label("See what each tool does", systemImage: "sparkles.rectangle.stack")
+                }
+                .buttonStyle(.borderless)
+                .padding(.top, 6)
+
                 if loadingFromLibrary {
                     ProgressView().padding(.top, 4)
                 }
@@ -856,6 +867,9 @@ struct PhotoStudioHost: View {
             .onChange(of: libraryItem) { _, item in
                 guard let item else { return }
                 Task { await openFromLibrary(item) }
+            }
+            .sheet(isPresented: $showingShowcase) {
+                ModelShowcaseView()
             }
         }
     }
