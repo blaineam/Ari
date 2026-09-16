@@ -41,6 +41,34 @@ typealias EditorImage = UIImage
 
 private let logger = Logger(subsystem: "com.blaineam.Ari.AriPhotoEditor", category: "PhotoEditor")
 
+/// A step log the extension leaves where it can be read back from the device.
+///
+/// An extension that hangs produces no crash report and no jetsam entry — the
+/// host just spins — so without this there is no way to tell which step it
+/// stopped at. Written to the shared container's Library folder because that
+/// is what `devicectl device copy from --domain-type appGroupDataContainer`
+/// can reach.
+enum ExtensionDiagnostics {
+    private static let url: URL? = FileManager.default
+        .containerURL(forSecurityApplicationGroupIdentifier: "group.com.blaineam.Mi-Speaks")?
+        .appendingPathComponent("Library/photo-editor-diagnostics.log")
+
+    static func note(_ message: String) {
+        logger.info("\(message, privacy: .public)")
+        guard let url else { return }
+        let line = "\(ISO8601DateFormatter().string(from: Date())) [\(Thread.isMainThread ? "main" : "bg")] \(message)\n"
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                 withIntermediateDirectories: true)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(Data(line.utf8))
+            try? handle.close()
+        } else {
+            try? Data(line.utf8).write(to: url)
+        }
+    }
+}
+
 /// Stamped into the asset so a second edit can reopen where the first stopped.
 ///
 /// Photos hands this back as an opaque blob and asks whether we can handle it.
@@ -69,8 +97,16 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
         adjustmentData.formatIdentifier == AriAdjustment.formatIdentifier
     }
 
+    #if !os(macOS)
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        ExtensionDiagnostics.note("viewDidLoad")
+    }
+    #endif
+
     func startContentEditing(with contentEditingInput: PHContentEditingInput,
                              placeholderImage: EditorImage) {
+        ExtensionDiagnostics.note("startContentEditing type=\(contentEditingInput.mediaType.rawValue) uti=\(contentEditingInput.uniformTypeIdentifier ?? "-")")
         input = contentEditingInput
 
         if contentEditingInput.mediaType == .video {
@@ -129,21 +165,56 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
     // MARK: Presenting
 
     private func presentPhotoEditor(_ input: PHContentEditingInput, placeholder: EditorImage) {
-        guard let url = input.fullSizeImageURL,
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            logger.error("Photos handed over a picture that couldn't be read")
-            embed(AnyView(EditorUnavailable(
-                reason: "That picture couldn't be opened for editing."
-            )))
+        // Something on screen straight away. The full-size decode used to
+        // happen on the main thread inside this call, and for a 48-megapixel
+        // photograph that is a long time for Photos to sit waiting on a view
+        // that has not appeared.
+        embed(AnyView(EditorLoading()))
+        ExtensionDiagnostics.note("embedded loading view")
+
+        guard let url = input.fullSizeImageURL else {
+            ExtensionDiagnostics.note("no fullSizeImageURL")
+            embed(AnyView(EditorUnavailable(reason: "That picture couldn't be opened for editing.")))
             return
         }
 
-        embed(AnyView(
-            PhotoStudioView(image: image) { [weak self] edited in
-                self?.editedImage = edited
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            ExtensionDiagnostics.note("decoding \(url.lastPathComponent)")
+            let options: [CFString: Any] = [
+                kCGImageSourceShouldCacheImmediately: true,
+                // Orientation applied here; a raw decode opens portraits on
+                // their side.
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: Self.maxPixelSize(of: url)
+            ]
+            let image = CGImageSourceCreateWithURL(url as CFURL, nil)
+                .flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+            ExtensionDiagnostics.note("decoded: \(image.map { "\($0.width)x\($0.height)" } ?? "FAILED")")
+
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let image else {
+                    self.embed(AnyView(EditorUnavailable(reason: "That picture couldn't be opened for editing.")))
+                    return
+                }
+                self.embed(AnyView(
+                    PhotoStudioView(image: image) { [weak self] edited in
+                        self?.editedImage = edited
+                    }
+                ))
+                ExtensionDiagnostics.note("embedded studio")
             }
-        ))
+        }
+    }
+
+    /// The image's own longest side, so the decode keeps full resolution.
+    private static func maxPixelSize(of url: URL) -> Int {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int else { return 8192 }
+        return max(width, height)
     }
 
     private func presentVideoEditor(_ input: PHContentEditingInput) {
@@ -173,6 +244,11 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
             host.view.bottomAnchor.constraint(equalTo: self.view.bottomAnchor)
         ])
         #else
+        for child in children {
+            child.willMove(toParent: nil)
+            child.view.removeFromSuperview()
+            child.removeFromParent()
+        }
         let host = UIHostingController(rootView: view)
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
@@ -220,6 +296,17 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
         guard CGImageDestinationFinalize(out) else {
             throw CocoaError(.fileWriteUnknown)
         }
+    }
+}
+
+private struct EditorLoading: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+            Text("Opening in Ari…")
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

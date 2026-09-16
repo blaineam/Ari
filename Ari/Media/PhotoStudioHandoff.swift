@@ -37,6 +37,33 @@ enum PhotoStudioHandoff {
     static let sharedGroup = "group.com.blainemiller.photostudio"
     /// What Luma writes beside the image.
     struct Manifest: Codable {
+        init() {}
+
+        /// Field by field, and a date in either shape.
+        ///
+        /// Decoding the struct in one go meant a single field in the wrong
+        /// form failed everything, and the fallback to defaults then threw
+        /// away the return URL along with it. Luma wrote `createdAt` as a
+        /// number, this read it as a string, and every save went to the
+        /// library. A field this side does not need must not be able to cost
+        /// one it does.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            sourceApp = try? c.decodeIfPresent(String.self, forKey: .sourceApp)
+            assetIdentifier = try? c.decodeIfPresent(String.self, forKey: .assetIdentifier)
+            intent = try? c.decodeIfPresent(Intent.self, forKey: .intent)
+            returnURL = try? c.decodeIfPresent(String.self, forKey: .returnURL)
+            if let text = try? c.decodeIfPresent(String.self, forKey: .createdAt) {
+                createdAt = ISO8601DateFormatter().date(from: text)
+            } else if let seconds = try? c.decodeIfPresent(Double.self, forKey: .createdAt) {
+                createdAt = Date(timeIntervalSinceReferenceDate: seconds)
+            }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case sourceApp, assetIdentifier, intent, createdAt, returnURL
+        }
+
         var sourceApp: String?
         /// The Photos asset it came from, when it came from the library.
         /// A hint: the frame already has Luma's edit baked in, so writing
@@ -169,26 +196,7 @@ extension PhotoStudioHandoff {
     /// into one irreversible result — and neither app asked the person
     /// whether they wanted to lose the version they came from.
     static func saveToPhotos(_ image: CGImage) {
-        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
-            guard status == .authorized || status == .limited else {
-                logger.error("Not allowed to add the edited picture to the library")
-                return
-            }
-            let data = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(
-                data, "public.heic" as CFString, 1, nil) else { return }
-            CGImageDestinationAddImage(destination, image, nil)
-            guard CGImageDestinationFinalize(destination) else { return }
-
-            PHPhotoLibrary.shared().performChanges {
-                let request = PHAssetCreationRequest.forAsset()
-                request.addResource(with: .photo, data: data as Data, options: nil)
-            } completionHandler: { success, error in
-                if !success {
-                    logger.error("Couldn't save the edited picture: \(error?.localizedDescription ?? "unknown", privacy: .public)")
-                }
-            }
-        }
+        PhotoLibrarySaver.add(image)
     }
 }
 

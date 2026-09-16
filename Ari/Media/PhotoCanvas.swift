@@ -405,7 +405,17 @@ final class PhotoCanvas: ObservableObject {
         init(label: String, image: CGImage) {
             self.label = label
             self.image = image
-            self.thumbnail = FrameBytes.resized(image, toWidth: 124, height: 88) ?? image
+            // Scaled, not squeezed. This was a fixed 124×88, which squashed
+            // every portrait before the strip ever drew it — and the strip's
+            // aspect-fill cannot undo a distortion baked into the bitmap.
+            // Sized so the shorter side still covers the 62×44pt cell at 2×.
+            let scale = max(124 / Double(max(image.width, 1)),
+                            88 / Double(max(image.height, 1)))
+            self.thumbnail = FrameBytes.resized(
+                image,
+                toWidth: max(1, Int((Double(image.width) * scale).rounded())),
+                height: max(1, Int((Double(image.height) * scale).rounded()))
+            ) ?? image
         }
 
         static func == (a: Step, b: Step) -> Bool { a.id == b.id }

@@ -73,6 +73,23 @@ final class PhotoStudioHandoffTests: XCTestCase {
             atPath: directory.appendingPathComponent("\(id).json").path))
     }
 
+    /// The bug that sent every save to the library: Luma wrote `createdAt`
+    /// as a bare number and this side expected a string, which failed the
+    /// whole manifest and lost the return URL with it. These are the bytes
+    /// Luma's old encoder really produced.
+    func testANumericDateDoesNotCostTheReturnURL() throws {
+        _ = try XCTUnwrap(directory, "no shared App Group on this target")
+        let id = UUID().uuidString
+        try plant(id: id, manifest: """
+        {"createdAt":811268019.565872,"sourceApp":"Luma Editor","intent":"removeObject",\
+        "returnURL":"luma://photo-studio-return?handoff=\(id)"}
+        """)
+        let delivery = try XCTUnwrap(PhotoStudioHandoff.claim(id))
+        XCTAssertEqual(delivery.manifest.returnURL, "luma://photo-studio-return?handoff=\(id)")
+        XCTAssertEqual(delivery.manifest.intent, .removeObject)
+        XCTAssertNotNil(delivery.manifest.createdAt)
+    }
+
     /// The picture is what matters; a manifest that cannot be read should
     /// cost defaults, not the handover.
     func testAnUnreadableManifestStillDelivers() throws {

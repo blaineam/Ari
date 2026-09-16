@@ -376,7 +376,7 @@
 		CT00000000000000000011 /* AriControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = CT00000000000000000001 /* AriControls.swift */; };
 		PEBF00000000000000000 /* PhotoEditingViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = PE00000000000000000001 /* PhotoEditingViewController.swift */; };
 		0DAACF6045986D2A913BAC2D /* ObjectRefinement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */; };
-		PEBF00000000000000000 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
+		0DAA7FFEF2540E34083D0195 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
 		PEBF00000000000000001 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
 		PEBF00000000000000002 /* CoreMLImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110A00000000000000C4 /* CoreMLImageProcessor.swift */; };
 		PEBF00000000000000003 /* MediaEnhancement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110400000000000000B1 /* MediaEnhancement.swift */; };
@@ -1869,7 +1869,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				PEBF00000000000000000 /* PhotoEditingViewController.swift in Sources */,
-				PEBF00000000000000000 /* PhotoCanvas.swift in Sources */,
+				0DAA7FFEF2540E34083D0195 /* PhotoCanvas.swift in Sources */,
 				0DAACF6045986D2A913BAC2D /* ObjectRefinement.swift in Sources */,
 				PEBF00000000000000001 /* PhotoRestorer.swift in Sources */,
 				PEBF00000000000000002 /* CoreMLImageProcessor.swift in Sources */,

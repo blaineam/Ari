@@ -16,6 +16,8 @@ import SwiftUI
 import CoreGraphics
 import ImageIO
 import UniformTypeIdentifiers
+import PhotosUI
+import Photos
 #if os(macOS)
 import AppKit
 #else
@@ -727,6 +729,14 @@ struct PhotoStudioHost: View {
     @ObservedObject private var coordinator = PhotoStudioCoordinator.shared
     @State private var choosing = false
     @State private var failure: String?
+    /// A picture chosen from the Photos library.
+    ///
+    /// The studio used to offer only a file importer, which on a phone means
+    /// the Files app — and almost nobody's photographs live there. The
+    /// library is where they are, so it is the first choice; Files stays
+    /// for the pictures that genuinely are files.
+    @State private var libraryItem: PhotosPickerItem?
+    @State private var loadingFromLibrary = false
 
     var body: some View {
         if let picture = coordinator.pending {
@@ -738,13 +748,30 @@ struct PhotoStudioHost: View {
                     .font(.system(size: 38, weight: .thin))
                 Text("No picture open")
                     .font(.title3)
-                Text("Open one here, or right-click any image in a conversation and choose Edit.")
+                Text(emptyHint)
                     .font(.callout)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 340)
-                Button("Open a Picture…") { choosing = true }
-                    .buttonStyle(.borderedProminent)
-                    .padding(.top, 4)
+
+                PhotosPicker(selection: $libraryItem, matching: .images) {
+                    Label("Choose from Photos", systemImage: "photo.on.rectangle")
+                        .frame(minWidth: 200)
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.top, 4)
+                .disabled(loadingFromLibrary)
+
+                Button {
+                    choosing = true
+                } label: {
+                    Label("Open from Files…", systemImage: "folder")
+                        .frame(minWidth: 200)
+                }
+                .buttonStyle(.bordered)
+
+                if loadingFromLibrary {
+                    ProgressView().padding(.top, 4)
+                }
                 if let failure {
                     Text(failure).font(.caption).foregroundStyle(.red.opacity(0.8))
                 }
@@ -758,7 +785,60 @@ struct PhotoStudioHost: View {
             ) { result in
                 open(result)
             }
+            .onChange(of: libraryItem) { _, item in
+                guard let item else { return }
+                Task { await openFromLibrary(item) }
+            }
         }
+    }
+
+    private var emptyHint: String {
+        #if os(macOS)
+        "Open one here, or right-click any image in a conversation and choose Edit."
+        #else
+        "Choose one here, or touch and hold any image in a conversation and choose Edit."
+        #endif
+    }
+
+    /// Reads a picture from the library.
+    ///
+    /// Saved back to the library as a new picture, not written over the
+    /// original — the same rule as a file: what someone opened is theirs,
+    /// and an editor that replaces it makes undo meaningless once the studio
+    /// is closed.
+    private func openFromLibrary(_ item: PhotosPickerItem) async {
+        failure = nil
+        loadingFromLibrary = true
+        defer {
+            loadingFromLibrary = false
+            libraryItem = nil
+        }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, [
+                  kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) else {
+            failure = "Couldn't read that picture. It may still be downloading from iCloud."
+            return
+        }
+        coordinator.open(Self.upright(image, source: source)) { edited in
+            PhotoLibrarySaver.add(edited)
+        }
+    }
+
+    /// Applies the EXIF orientation, which CGImageSourceCreateImageAtIndex
+    /// does not. A portrait photo from the library would otherwise open on
+    /// its side.
+    private static func upright(_ image: CGImage, source: CGImageSource) -> CGImage {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let raw = properties[kCGImagePropertyOrientation] as? UInt32,
+              raw != 1 else { return image }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(image.width, image.height)
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) ?? image
     }
 
     /// Reads a picture the user picked from disk.
@@ -791,5 +871,28 @@ struct PhotoStudioHost: View {
         #if os(macOS)
         NSWorkspace.shared.activateFileViewerSelecting([destination])
         #endif
+    }
+}
+
+
+/// Adds a finished picture to the Photos library as a new asset.
+///
+/// Lives beside the studio rather than with the Luma handoff because the
+/// studio is compiled into the Photos editing extension too, and that target
+/// has no business carrying the cross-app handoff to get at a save.
+enum PhotoLibrarySaver {
+    static func add(_ image: CGImage) {
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            guard status == .authorized || status == .limited else { return }
+            let data = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(
+                data, UTType.heic.identifier as CFString, 1, nil) else { return }
+            CGImageDestinationAddImage(destination, image, nil)
+            guard CGImageDestinationFinalize(destination) else { return }
+            PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset()
+                    .addResource(with: .photo, data: data as Data, options: nil)
+            }
+        }
     }
 }
