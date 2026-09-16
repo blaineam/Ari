@@ -59,7 +59,7 @@ actor CoreMLImageProcessor {
     static func make(_ descriptor: MediaModel) async throws -> CoreMLImageProcessor {
         let url = try await MediaModelStore.shared.install(descriptor)
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = .all
+        configuration.computeUnits = descriptor.computeUnits(memoryConstrained: PhotoCanvas.memoryConstrained)
         let model = try MLModel(contentsOf: url, configuration: configuration)
         guard let processor = CoreMLImageProcessor(model: model) else {
             throw MediaModelError.compileFailed(

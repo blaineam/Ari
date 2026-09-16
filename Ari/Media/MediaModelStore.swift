@@ -36,6 +36,19 @@ struct MediaModel: Identifiable, Sendable, Equatable {
     var role: MediaModelRole
 
     var approximateMegabytes: Int { source.approximateBytes / 1_000_000 }
+
+    /// Where to run this model, given how much memory the host can spare.
+    ///
+    /// The Photos extension is killed at well under a gigabyte, and the GPU is
+    /// not always the frugal choice. Measured per prediction at each model's
+    /// own input size (peak footprint, GPU vs CPU): LaMa 1.4 GB vs 540 MB,
+    /// NAFNet denoise 167 vs 47 MB, the colourizer 317 vs 192 MB — but
+    /// Real-ESRGAN 381 MB vs 1.1 GB, the other way round. Unmeasured models
+    /// take the CPU, which was the smaller peak everywhere but upscaling.
+    func computeUnits(memoryConstrained: Bool) -> MLComputeUnits {
+        guard memoryConstrained else { return .all }
+        return role == .upscale ? .all : .cpuOnly
+    }
 }
 
 /// Where a model's files come from.

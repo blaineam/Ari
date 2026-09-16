@@ -50,7 +50,7 @@ actor Colorizer {
     static func make(_ descriptor: MediaModel) async throws -> Colorizer {
         let url = try await MediaModelStore.shared.install(descriptor)
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = .all
+        configuration.computeUnits = descriptor.computeUnits(memoryConstrained: PhotoCanvas.memoryConstrained)
         let model = try MLModel(contentsOf: url, configuration: configuration)
         guard let colorizer = Colorizer(model: model) else {
             throw MediaModelError.compileFailed(

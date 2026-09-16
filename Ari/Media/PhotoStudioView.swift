@@ -169,6 +169,8 @@ struct PhotoStudioView: View {
             Divider()
             historyStrip
         }
+        #if os(iOS)
+        // Only a phone is ever compact; a Mac always shows the panel.
         .sheet(isPresented: $showingOperations) {
             NavigationStack {
                 operations
@@ -182,6 +184,7 @@ struct PhotoStudioView: View {
             }
             .presentationDetents([.medium, .large])
         }
+        #endif
         #if os(macOS)
         .frame(minWidth: 940, minHeight: 620)
         #endif

@@ -113,7 +113,10 @@ actor PhotoRestorer {
     static func make(_ descriptor: MediaModel = MediaModelCatalog.inpainter) async throws -> PhotoRestorer {
         let url = try await MediaModelStore.shared.install(descriptor)
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = .all
+        // See MediaModel.computeUnits: on the GPU this model peaked around
+        // 1.4 GB per prediction, and the Photos extension was killed mid-heal
+        // every time.
+        configuration.computeUnits = descriptor.computeUnits(memoryConstrained: PhotoCanvas.memoryConstrained)
         let model = try MLModel(contentsOf: url, configuration: configuration)
         guard let restorer = PhotoRestorer(model: model) else {
             throw MediaModelError.compileFailed(
