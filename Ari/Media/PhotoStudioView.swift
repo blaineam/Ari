@@ -86,6 +86,15 @@ struct PhotoStudioView: View {
     @State private var savedTo: URL?
     @State private var saving = false
     @State private var overlay: CGImage?
+    @State private var showingOperations = false
+
+    #if os(macOS)
+    private var isCompact: Bool { false }
+    #else
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    /// A phone, in either orientation. An iPad or a Mac keeps the panel.
+    private var isCompact: Bool { horizontalSizeClass == .compact }
+    #endif
     /// The stroke being drawn right now, in image coordinates. Drawn directly
     /// rather than baked into the mask per touch: baking is a pass over a
     /// megabyte and the overlay it produces is a second one, neither of which
@@ -134,12 +143,32 @@ struct PhotoStudioView: View {
                 toolRail
                 Divider()
                 stage
-                Divider()
-                operations
-                    .frame(width: 250)
+                // The operations column is 250 points of mostly text. Beside
+                // a Mac window that is a panel; on a phone it is most of the
+                // screen, and the picture — the thing being edited — came out
+                // a couple of hundred points wide. On a narrow screen it is a
+                // sheet you open when you want it.
+                if !isCompact {
+                    Divider()
+                    operations
+                        .frame(width: 250)
+                }
             }
             Divider()
             historyStrip
+        }
+        .sheet(isPresented: $showingOperations) {
+            NavigationStack {
+                operations
+                    .navigationTitle(Text("Edits"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingOperations = false }
+                        }
+                    }
+            }
+            .presentationDetents([.medium, .large])
         }
         #if os(macOS)
         .frame(minWidth: 940, minHeight: 620)
@@ -147,6 +176,15 @@ struct PhotoStudioView: View {
         .task(id: canvas.maskVersion) { await refreshOverlay() }
         .task(id: canvas.cursor) { await refreshOverlay() }
         .toolbar {
+            if isCompact {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        showingOperations = true
+                    } label: {
+                        Label("Edits", systemImage: "wand.and.stars")
+                    }
+                }
+            }
             ToolbarItemGroup {
                 Button { canvas.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                     .disabled(!canvas.canUndo)

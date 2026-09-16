@@ -138,6 +138,8 @@
 		0DAA70030000000000000300 /* LiveCameraSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70010000000000000100 /* LiveCameraSession.swift */; };
 		0DAA70050000000000000500 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70040000000000000400 /* LiveCameraView.swift */; };
 		0DAA702F0000000000002F00 /* PhotoStudioHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */; };
+		0DAA8472D3519A0E8F0AB8DA /* ObjectRefinement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */; };
+		0DAA8248A6DD54970BB11897 /* ObjectRefinement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */; };
 		0DAA70610000000000006100 /* ShortDuration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70600000000000006000 /* ShortDuration.swift */; };
 		0DAA70510000000000005100 /* DownloadProgressDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70500000000000005000 /* DownloadProgressDelegate.swift */; };
 		0DAA70410000000000004100 /* PhotoGenerativeInfill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */; };
@@ -373,6 +375,7 @@
 		CC0000010000000CSTALL3 /* MainThreadStallDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC0000010000000ASTALL1 /* MainThreadStallDetector.swift */; };
 		CT00000000000000000011 /* AriControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = CT00000000000000000001 /* AriControls.swift */; };
 		PEBF00000000000000000 /* PhotoEditingViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = PE00000000000000000001 /* PhotoEditingViewController.swift */; };
+		0DAACF6045986D2A913BAC2D /* ObjectRefinement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */; };
 		PEBF00000000000000000 /* PhotoCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA70160000000000001600 /* PhotoCanvas.swift */; };
 		PEBF00000000000000001 /* PhotoRestorer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA80010000000000000100 /* PhotoRestorer.swift */; };
 		PEBF00000000000000002 /* CoreMLImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA110A00000000000000C4 /* CoreMLImageProcessor.swift */; };
@@ -615,6 +618,7 @@
 		0DAA70010000000000000100 /* LiveCameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraSession.swift; path = Camera/LiveCameraSession.swift; sourceTree = "<group>"; };
 		0DAA70040000000000000400 /* LiveCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraView.swift; path = Camera/LiveCameraView.swift; sourceTree = "<group>"; };
 		0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoStudioHandoff.swift; path = Media/PhotoStudioHandoff.swift; sourceTree = "<group>"; };
+		0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ObjectRefinement.swift; path = Media/ObjectRefinement.swift; sourceTree = "<group>"; };
 		0DAA70600000000000006000 /* ShortDuration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortDuration.swift; sourceTree = "<group>"; };
 		0DAA70500000000000005000 /* DownloadProgressDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadProgressDelegate.swift; sourceTree = "<group>"; };
 		0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoGenerativeInfill.swift; path = Media/PhotoGenerativeInfill.swift; sourceTree = "<group>"; };
@@ -912,6 +916,7 @@
 				0DAA80010000000000000100 /* PhotoRestorer.swift */,
 				0DAA70040000000000000400 /* LiveCameraView.swift */,
 				0DAA702E0000000000002E00 /* PhotoStudioHandoff.swift */,
+				0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */,
 				0DAA70600000000000006000 /* ShortDuration.swift */,
 				0DAA70500000000000005000 /* DownloadProgressDelegate.swift */,
 				0DAA70400000000000004000 /* PhotoGenerativeInfill.swift */,
@@ -1658,6 +1663,7 @@
 				0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */,
 				0DAA70050000000000000500 /* LiveCameraView.swift in Sources */,
 				0DAA702F0000000000002F00 /* PhotoStudioHandoff.swift in Sources */,
+				0DAA8472D3519A0E8F0AB8DA /* ObjectRefinement.swift in Sources */,
 				0DAA70610000000000006100 /* ShortDuration.swift in Sources */,
 				0DAA70510000000000005100 /* DownloadProgressDelegate.swift in Sources */,
 				0DAA70410000000000004100 /* PhotoGenerativeInfill.swift in Sources */,
@@ -1831,6 +1837,7 @@
 				0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */,
 				0DAA70060000000000000600 /* LiveCameraView.swift in Sources */,
 				0DAA70300000000000003000 /* PhotoStudioHandoff.swift in Sources */,
+				0DAA8248A6DD54970BB11897 /* ObjectRefinement.swift in Sources */,
 				0DAA70620000000000006200 /* ShortDuration.swift in Sources */,
 				0DAA70520000000000005200 /* DownloadProgressDelegate.swift in Sources */,
 				0DAA70420000000000004200 /* PhotoGenerativeInfill.swift in Sources */,
@@ -1863,6 +1870,7 @@
 			files = (
 				PEBF00000000000000000 /* PhotoEditingViewController.swift in Sources */,
 				PEBF00000000000000000 /* PhotoCanvas.swift in Sources */,
+				0DAACF6045986D2A913BAC2D /* ObjectRefinement.swift in Sources */,
 				PEBF00000000000000001 /* PhotoRestorer.swift in Sources */,
 				PEBF00000000000000002 /* CoreMLImageProcessor.swift in Sources */,
 				PEBF00000000000000003 /* MediaEnhancement.swift in Sources */,
@@ -2773,6 +2781,11 @@
 		PECONFIG0000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					PhotosUI,
+				);
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 662;
@@ -2804,6 +2817,11 @@
 		PECONFIG0000000000000002 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					PhotosUI,
+				);
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 662;
@@ -2835,6 +2853,11 @@
 		PECONFIG0000000000000003 /* Release-Direct */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					PhotosUI,
+				);
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 662;

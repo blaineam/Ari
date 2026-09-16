@@ -658,6 +658,15 @@ final class PhotoCanvas: ObservableObject {
         note = nil
         defer { busy = nil }
 
+        // A stroke is a hint about *where*, not a statement of *what*.
+        // Healing the stroke itself repairs a band several times wider than
+        // the thing inside it, and the fill is then asked to invent that
+        // whole band — which is why brushing over a leash gave a smear
+        // rather than a removed leash.
+        if operation == .heal {
+            await tightenSelectionToObject()
+        }
+
         let source = image
         do {
             let result = try await produce(operation, from: source)
@@ -665,6 +674,50 @@ final class PhotoCanvas: ObservableObject {
         } catch {
             note = error.localizedDescription
         }
+    }
+
+    /// Narrows the selection onto whatever the stroke was drawn over.
+    ///
+    /// Leaves the selection alone when there is nothing to find — a scratch
+    /// on a flat wall is the stroke, and tightening it would be inventing a
+    /// boundary that is not there.
+    private func tightenSelectionToObject() async {
+        let snapshot = mask
+        guard !snapshot.isEmpty, let source = downsampledRGB() else { return }
+
+        let refined = await Self.offMain {
+            ObjectRefinement.tighten(mask: snapshot.bytes,
+                                     rgb: source.rgb,
+                                     width: source.width,
+                                     height: source.height)
+        }
+        guard let refined else { return }
+        mask.replace(with: refined)
+        maskVersion &+= 1
+    }
+
+    /// The picture as interleaved RGB floats at the mask's resolution.
+    private func downsampledRGB() -> (rgb: [Float], width: Int, height: Int)? {
+        let width = mask.width, height = mask.height
+        guard width > 0, height > 0 else { return nil }
+
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(data: &bytes, width: width, height: height,
+                                      bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)
+                                        ?? CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        var rgb = [Float](repeating: 0, count: width * height * 3)
+        for i in 0..<(width * height) {
+            rgb[i * 3] = Float(bytes[i * 4]) / 255
+            rgb[i * 3 + 1] = Float(bytes[i * 4 + 1]) / 255
+            rgb[i * 3 + 2] = Float(bytes[i * 4 + 2]) / 255
+        }
+        return (rgb, width, height)
     }
 
     /// Runs the operation and returns the whole picture as it should now be.
