@@ -36,6 +36,9 @@ struct EditablePicture: Identifiable {
     let id = UUID()
     let image: CGImage
     let onSave: (CGImage) -> Void
+    /// Where saving sends the picture, when that is somewhere in particular —
+    /// "Luma Editor" for a picture handed over from Luma. Nil saves in place.
+    var returnsTo: String?
 }
 
 /// Holds the picture the macOS studio window is meant to open.
@@ -50,8 +53,9 @@ final class PhotoStudioCoordinator: ObservableObject {
 
     @Published private(set) var pending: EditablePicture?
 
-    func open(_ image: CGImage, onSave: @escaping (CGImage) -> Void) {
-        pending = EditablePicture(image: image, onSave: onSave)
+    func open(_ image: CGImage, returningTo destination: String? = nil,
+              onSave: @escaping (CGImage) -> Void) {
+        pending = EditablePicture(image: image, onSave: onSave, returnsTo: destination)
     }
 
     /// Lets go of the picture once the studio closes.
@@ -78,6 +82,10 @@ struct PhotoStudioView: View {
     /// studio's Save button calls, and that button lives in a toolbar the
     /// extension never shows: the checkmark had nothing to write.
     private let onEdit: ((CGImage?) -> Void)?
+    /// Set when saving hands the picture back to the app it came from. The
+    /// only save offered is then that one — "Save As" has nowhere else to go
+    /// on iOS, and two buttons that do the same thing read as two outcomes.
+    private let returnsTo: String?
 
     @State private var tool: Tool = .brush
     @State private var brushRadius: Double = 28
@@ -143,10 +151,12 @@ struct PhotoStudioView: View {
 
     init(image: CGImage,
          onSave: ((CGImage) -> Void)? = nil,
-         onEdit: ((CGImage?) -> Void)? = nil) {
+         onEdit: ((CGImage?) -> Void)? = nil,
+         returnsTo: String? = nil) {
         _canvas = StateObject(wrappedValue: PhotoCanvas(image: image))
         self.onSave = onSave
         self.onEdit = onEdit
+        self.returnsTo = returnsTo
     }
 
     var body: some View {
@@ -209,12 +219,22 @@ struct PhotoStudioView: View {
                 // "keep this, then carry on" into "keep this, reopen, find the
                 // file, start again" — and every edit after the first one is
                 // the point of having a history.
-                Button("Save") { save(askingWhere: savedTo == nil) }
+                if let returnsTo {
+                    Button {
+                        onSave?(canvas.image)
+                    } label: {
+                        Text("Save to \(returnsTo)").fontWeight(.semibold)
+                    }
                     .disabled(!canvas.canUndo || saving)
                     .keyboardShortcut("s", modifiers: .command)
-                Button("Save As…") { save(askingWhere: true) }
-                    .disabled(saving)
-                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                } else {
+                    Button("Save") { save(askingWhere: savedTo == nil) }
+                        .disabled(!canvas.canUndo || saving)
+                        .keyboardShortcut("s", modifiers: .command)
+                    Button("Save As…") { save(askingWhere: true) }
+                        .disabled(saving)
+                        .keyboardShortcut("s", modifiers: [.command, .shift])
+                }
             }
         }
     }

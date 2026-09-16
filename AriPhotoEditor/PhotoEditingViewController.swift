@@ -133,6 +133,7 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
     }
 
     func finishContentEditing(completionHandler: @escaping (PHContentEditingOutput?) -> Void) {
+        ExtensionDiagnostics.note("finish: image \(editedImage.map { "\($0.width)x\($0.height)" } ?? "none") video \(editedVideo != nil) input \(input != nil)")
         guard let input else { return completionHandler(nil) }
 
         // Off the main thread: this encodes a full-resolution frame, and Photos
@@ -147,7 +148,7 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
                 // stack of rendered bitmaps, not parameters — so this records
                 // that Ari made the edit and nothing more. Claiming otherwise
                 // would promise a re-edit we cannot honour.
-                data: Data()
+                data: Data(#"{"editor":"Ari Photo Studio"}"#.utf8)
             )
 
             do {
@@ -155,8 +156,17 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
                     try? FileManager.default.removeItem(at: output.renderedContentURL)
                     try FileManager.default.copyItem(at: video, to: output.renderedContentURL)
                 } else if let image = self.editedImage {
-                    try Self.writeJPEG(image, to: output.renderedContentURL,
-                                       matching: input.fullSizeImageURL)
+                    // In the format Photos asks for, at the address for that
+                    // format. The default address expects whatever Photos
+                    // chose — HEIC for a HEIC original — and a JPEG written
+                    // there is refused with "Unable to Save Changes".
+                    let type = output.defaultRenderedContentType ?? .jpeg
+                    let destination = try output.renderedContentURL(for: type)
+                    ExtensionDiagnostics.note("finish: writing \(type.identifier) to \(destination.lastPathComponent)")
+                    try Self.write(image, as: type, to: destination,
+                                   matching: input.fullSizeImageURL)
+                    let size = (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
+                    ExtensionDiagnostics.note("finish: wrote \(size) bytes")
                 } else {
                     // Nothing changed.
                     return completionHandler(nil)
@@ -164,6 +174,7 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
                 completionHandler(output)
             } catch {
                 logger.error("Couldn't write the edit back: \(error.localizedDescription)")
+                ExtensionDiagnostics.note("finish: failed \(error)")
                 completionHandler(nil)
             }
         }
@@ -297,8 +308,32 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
     /// The metadata is carried over from the original rather than written
     /// fresh: the capture date, the lens, the location and the orientation all
     /// belong to the photograph, and an edit is not the moment to lose them.
-    private static func writeJPEG(_ image: CGImage, to destination: URL,
-                                  matching original: URL?) throws {
+    /// The same pixels, declared opaque.
+    ///
+    /// The studio's bitmaps are RGBA with alpha always full. JPEG drops the
+    /// channel, but HEIC keeps it as an auxiliary image, and a photograph
+    /// with an alpha plane is not what Photos expects back. Re-declaring the
+    /// layout over the same data costs nothing; redrawing a 48-megapixel
+    /// frame to drop the channel would cost 195 MB.
+    private static func opaque(_ image: CGImage) -> CGImage {
+        guard image.bitsPerComponent == 8, image.bitsPerPixel == 32,
+              image.alphaInfo == .premultipliedLast || image.alphaInfo == .last,
+              let provider = image.dataProvider,
+              let space = image.colorSpace,
+              let copy = CGImage(width: image.width, height: image.height,
+                                 bitsPerComponent: 8, bitsPerPixel: 32,
+                                 bytesPerRow: image.bytesPerRow, space: space,
+                                 bitmapInfo: CGBitmapInfo(rawValue:
+                                    (image.bitmapInfo.rawValue & ~CGBitmapInfo.alphaInfoMask.rawValue)
+                                    | CGImageAlphaInfo.noneSkipLast.rawValue),
+                                 provider: provider, decode: nil,
+                                 shouldInterpolate: true, intent: .defaultIntent)
+        else { return image }
+        return copy
+    }
+
+    private static func write(_ image: CGImage, as type: UTType, to destination: URL,
+                              matching original: URL?) throws {
         var metadata: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.95]
         if let original,
            let source = CGImageSourceCreateWithURL(original as CFURL, nil),
@@ -317,11 +352,11 @@ final class PhotoEditingViewController: EditorViewController, PHContentEditingCo
             metadata[kCGImagePropertyOrientation] = 1
         }
         guard let out = CGImageDestinationCreateWithURL(
-            destination as CFURL, UTType.jpeg.identifier as CFString, 1, nil
+            destination as CFURL, type.identifier as CFString, 1, nil
         ) else {
             throw CocoaError(.fileWriteUnknown)
         }
-        CGImageDestinationAddImage(out, image, metadata as CFDictionary)
+        CGImageDestinationAddImage(out, Self.opaque(image), metadata as CFDictionary)
         guard CGImageDestinationFinalize(out) else {
             throw CocoaError(.fileWriteUnknown)
         }

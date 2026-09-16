@@ -484,12 +484,17 @@ struct AriApp: App {
               let delivery = PhotoStudioHandoff.claim(id) else { return }
 
         PhotoStudioHandoff.openDelivery = delivery
-        PhotoStudioCoordinator.shared.open(delivery.image) { edited in
+        let destination = delivery.manifest.returnURL == nil
+            ? nil
+            : (delivery.manifest.sourceApp ?? "Luma Editor")
+        PhotoStudioCoordinator.shared.open(delivery.image, returningTo: destination) { edited in
             // Home if there is a way home, the library otherwise. Ending in
             // the library when the picture came from the middle of an edit
             // leaves two pictures and no finished one.
             if let back = PhotoStudioHandoff.sendBack(edited, for: delivery) {
                 PhotoStudioHandoff.openDelivery = nil
+                // The studio's work is done once the picture is on its way.
+                PhotoStudioCoordinator.shared.clear()
                 #if os(macOS)
                 NSWorkspace.shared.open(back)
                 #else
@@ -539,7 +544,26 @@ struct AriApp: App {
                 // on screen when a URL arrives.
                 .sheet(item: Binding(get: { photoStudio.pending },
                                      set: { if $0 == nil { photoStudio.clear() } })) { picture in
-                    PhotoStudioView(image: picture.image, onSave: picture.onSave)
+                    // In a navigation stack for its bar: the studio's Save and
+                    // the way out are toolbar items, and a bare sheet has no
+                    // toolbar to put them in — the studio opened from Luma had
+                    // no Save at all, and no close button.
+                    NavigationStack {
+                        PhotoStudioView(image: picture.image,
+                                        onSave: picture.onSave,
+                                        returnsTo: picture.returnsTo)
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button {
+                                        photoStudio.clear()
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                    }
+                                    .accessibilityLabel(Text("Close"))
+                                }
+                            }
+                    }
                 }
                 #endif
                 // Spotlight result tapped → deep-link into that conversation.
