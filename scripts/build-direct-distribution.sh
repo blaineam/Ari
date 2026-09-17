@@ -206,9 +206,17 @@ $( if [[ -n "${DIRECT_SIGNING_CERTIFICATE:-}" ]]; then
     # mandatory, so the mapping must name a profile that contains the cert.
     printf '    <key>signingStyle</key>\n    <string>manual</string>\n'
     printf '    <key>signingCertificate</key>\n    <string>%s</string>\n' "$DIRECT_SIGNING_CERTIFICATE"
-    printf '    <key>provisioningProfiles</key>\n    <dict>\n        <key>%s</key>\n        <string>%s</string>\n    </dict>\n' \
+    # Every signed bundle needs its own entry: the Photos editing extension
+    # has its own identifier and its own profile. DIRECT_EXTENSION_PROFILES
+    # is "bundle.id=Profile Name" pairs separated by ";".
+    printf '    <key>provisioningProfiles</key>\n    <dict>\n'
+    printf '        <key>%s</key>\n        <string>%s</string>\n' \
         "${DIRECT_BUNDLE_ID:-com.blaineam.Ari}" \
         "${DIRECT_PROVISIONING_PROFILE:-Mac Team Direct Provisioning Profile: com.blaineam.Ari}"
+    for pair in ${(s:;:)${DIRECT_EXTENSION_PROFILES:-}}; do
+        printf '        <key>%s</key>\n        <string>%s</string>\n' "${pair%%=*}" "${pair#*=}"
+    done
+    printf '    </dict>\n'
 else
     printf '    <key>signingStyle</key>\n    <string>automatic</string>\n'
 fi )
