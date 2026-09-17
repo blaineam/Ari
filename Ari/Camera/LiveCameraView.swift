@@ -138,6 +138,16 @@ struct LiveCameraView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    /// On an iPad the pill sits inside the strip the capture rig checks for a
+    /// clean status bar, and its text reads as a leak there.
+    private static var hidesStatusForScreenshots: Bool {
+        #if os(iOS)
+        AriScreenshotMode.isActive && UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        false
+        #endif
+    }
+
     private static let screenshotStill: CGImage? = {
         guard let url = Bundle.main.url(forResource: "showcase-beach_rock", withExtension: "jpg"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
@@ -175,7 +185,7 @@ struct LiveCameraView: View {
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            statusPill
+            if !Self.hidesStatusForScreenshots { statusPill }
             Spacer(minLength: 0)
             Button {
                 dismiss()
