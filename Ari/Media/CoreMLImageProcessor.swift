@@ -18,11 +18,16 @@
 //  are float32. Reading that off the description leaves one fewer thing to get
 //  wrong in a table.
 //
+//  Some models take and return images rather than arrays (Ari's own NAFNet
+//  conversions do), so a tile goes in either as planar floats or as a
+//  picture, whichever the model's own description asks for.
+//
 
 import Foundation
 import CoreML
 import CoreGraphics
 import Accelerate
+import CoreImage
 
 actor CoreMLImageProcessor {
 
@@ -31,7 +36,13 @@ actor CoreMLImageProcessor {
     private let scale: Int
     private let inputName: String
     private let outputName: String
-    private let inputType: MLMultiArrayDataType
+    /// How a tile reaches the network: a float array of the model's own
+    /// precision, or a picture.
+    private enum Port {
+        case array(MLMultiArrayDataType)
+        case image(MLImageConstraint)
+    }
+    private let port: Port
     /// Pixels of shared border between neighbouring tiles. A third of this is
     /// enough to hide a seam; the rest is margin for the network's own edge
     /// falloff, which is worst in the outermost few pixels.
@@ -40,19 +51,29 @@ actor CoreMLImageProcessor {
     init?(model: MLModel) {
         let description = model.modelDescription
         guard let input = description.inputDescriptionsByName.first,
-              let output = description.outputDescriptionsByName.first,
-              let inputShape = input.value.multiArrayConstraint?.shape.map(\.intValue),
-              let outputShape = output.value.multiArrayConstraint?.shape.map(\.intValue),
-              inputShape.count == 4, outputShape.count == 4,
-              inputShape[2] > 0, outputShape[2] % inputShape[2] == 0
+              let output = description.outputDescriptionsByName.first
         else { return nil }
 
+        if let inputShape = input.value.multiArrayConstraint?.shape.map(\.intValue),
+           let outputShape = output.value.multiArrayConstraint?.shape.map(\.intValue),
+           inputShape.count == 4, outputShape.count == 4,
+           inputShape[2] > 0, outputShape[2] % inputShape[2] == 0 {
+            self.port = .array(input.value.multiArrayConstraint?.dataType ?? .float32)
+            self.tile = inputShape[2]
+            self.scale = outputShape[2] / inputShape[2]
+        } else if let inputImage = input.value.imageConstraint,
+                  let outputImage = output.value.imageConstraint,
+                  inputImage.pixelsWide > 0, inputImage.pixelsWide == inputImage.pixelsHigh,
+                  outputImage.pixelsWide % inputImage.pixelsWide == 0 {
+            self.port = .image(inputImage)
+            self.tile = inputImage.pixelsWide
+            self.scale = outputImage.pixelsWide / inputImage.pixelsWide
+        } else {
+            return nil
+        }
         self.model = model
         self.inputName = input.key
         self.outputName = output.key
-        self.inputType = input.value.multiArrayConstraint?.dataType ?? .float32
-        self.tile = inputShape[2]
-        self.scale = outputShape[2] / inputShape[2]
     }
 
     /// Loads the model, fetching it first if this is the first use.
@@ -137,6 +158,13 @@ actor CoreMLImageProcessor {
     /// float32 into a float16 array silently produces garbage rather than an
     /// error, so the type comes from the model's own constraint.
     private func run(_ patch: [Float]) throws -> [Float] {
+        switch port {
+        case .array(let type): return try runArray(patch, type: type)
+        case .image(let constraint): return try runImage(patch, constraint: constraint)
+        }
+    }
+
+    private func runArray(_ patch: [Float], type inputType: MLMultiArrayDataType) throws -> [Float] {
         let shape = [1, 3, NSNumber(value: tile), NSNumber(value: tile)]
         let input = try MLMultiArray(shape: shape, dataType: inputType)
         switch inputType {
@@ -163,6 +191,56 @@ actor CoreMLImageProcessor {
             let source = array.dataPointer.bindMemory(to: Float.self, capacity: count)
             return [Float](UnsafeBufferPointer(start: source, count: count))
         }
+    }
+
+    /// Image-typed models do their own scaling to and from bytes, so the tile
+    /// goes in as an 8-bit picture and comes back the same way. Colour
+    /// management is off at both ends: the network was trained on raw values.
+    private func runImage(_ patch: [Float], constraint: MLImageConstraint) throws -> [Float] {
+        let plane = tile * tile
+        var rgba = [UInt8](repeating: 255, count: plane * 4)
+        for index in 0..<plane {
+            for channel in 0..<3 {
+                rgba[index * 4 + channel] = UInt8(max(0, min(255, patch[channel * plane + index] * 255 + 0.5)))
+            }
+        }
+        guard let tileImage = Self.cgImage(rgba, width: tile, height: tile) else {
+            throw MediaEnhancementError.processingFailed("couldn't prepare a tile")
+        }
+        let input = try MLFeatureValue(cgImage: tileImage, constraint: constraint, options: nil)
+        let output = try model.prediction(from: MLDictionaryFeatureProvider(dictionary: [inputName: input]))
+        guard let buffer = output.featureValue(for: outputName)?.imageBufferValue else {
+            throw MediaEnhancementError.processingFailed("the model returned nothing")
+        }
+        let result = CIImage(cvPixelBuffer: buffer)
+        let side = tile * scale
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        Self.rawContext.render(
+            result, toBitmap: &bytes, rowBytes: side * 4,
+            bounds: CGRect(x: 0, y: 0, width: side, height: side),
+            format: .RGBA8, colorSpace: nil
+        )
+        let outPlane = side * side
+        var planes = [Float](repeating: 0, count: outPlane * 3)
+        for index in 0..<outPlane {
+            for channel in 0..<3 {
+                planes[channel * outPlane + index] = Float(bytes[index * 4 + channel]) / 255
+            }
+        }
+        return planes
+    }
+
+    private static let rawContext = CIContext(options: [
+        .workingColorSpace: NSNull(), .outputColorSpace: NSNull(), .cacheIntermediates: false,
+    ])
+
+    private static func cgImage(_ rgba: [UInt8], width: Int, height: Int) -> CGImage? {
+        var rgba = rgba
+        return CGContext(
+            data: &rgba, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )?.makeImage()
     }
 
     // MARK: Pixels

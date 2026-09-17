@@ -56,6 +56,49 @@ final class ModelShowcaseTests: XCTestCase {
         XCTAssertEqual(mask[0], 0)
     }
 
+    /// Noise is added to the picture's own values. Grain added in linear
+    /// light came out several times this strong in the shadows and washed the
+    /// picture out, which no denoiser could undo.
+    func testNoiseIsModerateAndKeepsTheBrightness() throws {
+        let demo = try XCTUnwrap(ShowcaseDemo.all.first { if case .noise = $0.fault { return true }; return false })
+        guard case .noise(let amount) = demo.fault else { return XCTFail() }
+        let original = try XCTUnwrap(ShowcaseMedia.original(for: demo))
+        let first = try XCTUnwrap(ShowcaseMedia.input(for: demo))
+        let second = try XCTUnwrap(ShowcaseMedia.input(for: demo))
+        XCTAssertEqual(meanDifference(first, second), 0, "the same noise every time")
+        // Mean absolute Gaussian deviation is about 0.8σ, and σ is the
+        // amount. Clipping only lowers it.
+        XCTAssertLessThan(meanDifference(original, first), amount, "noise stronger than asked for")
+        XCTAssertEqual(meanBrightness(first), meanBrightness(original), accuracy: 0.02, "noise shifted the brightness")
+    }
+
+    /// A result is named for what made it, so a changed demo runs again.
+    func testFingerprintFollowsTheFaultAndTheModel() {
+        let base = ShowcaseDemo(id: "x", title: "", detail: "", sample: "s", sampleExtension: "jpg",
+                                credit: "", fault: .noise(amount: 0.08), work: .model(id: "a"))
+        let noisier = ShowcaseDemo(id: "x", title: "", detail: "", sample: "s", sampleExtension: "jpg",
+                               credit: "", fault: .noise(amount: 0.2), work: .model(id: "a"))
+        let otherModel = ShowcaseDemo(id: "x", title: "", detail: "", sample: "s", sampleExtension: "jpg",
+                                      credit: "", fault: .noise(amount: 0.08), work: .model(id: "b"))
+        XCTAssertEqual(base.fingerprint, base.fingerprint)
+        XCTAssertNotEqual(base.fingerprint, noisier.fingerprint)
+        XCTAssertNotEqual(base.fingerprint, otherModel.fingerprint)
+    }
+
+    private func meanBrightness(_ image: CGImage) -> Double {
+        let width = image.width, height = image.height
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let context = CGContext(data: &bytes, width: width, height: height, bitsPerComponent: 8,
+                                bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var total = 0.0
+        for i in stride(from: 0, to: bytes.count, by: 4) {
+            for c in 0..<3 { total += Double(bytes[i + c]) / 255 }
+        }
+        return total / Double(bytes.count / 4 * 3)
+    }
+
     private func meanDifference(_ a: CGImage, _ b: CGImage) -> Double {
         // At full size: shrinking first would average grain and blur away.
         let width = a.width, height = a.height

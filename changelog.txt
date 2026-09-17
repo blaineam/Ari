@@ -22,16 +22,19 @@ film is opened elsewhere, and the studio picks up changes when it comes back
 into view.
 
 "See what each tool does", in Photo Studio and Film Studio, runs every photo
-and film model on public-domain pictures and film that ship with Ari — NASA,
+model on public-domain pictures that ship with Ari — NASA,
 the National Park Service and Library of Congress scans — and shows a
 before/after you can drag. Where a sample had nothing to fix, the flaw is added
 first, and the original is there to compare against.
 
-Deblurring and face restoration are not in this release. Checked on real
-pictures, the models behind them returned noise rather than photographs —
-and on the CPU, which the Photos extension uses, the deblurrer returned no
-numbers at all — so they are withheld until working versions are found.
-Noise reduction uses the model that does work.
+Noise reduction and deblurring use new conversions of NAFNet, made for Ari
+from the authors' own weights. The versions Ari downloaded before returned
+noise instead of photographs, and on the CPU, which the Photos extension uses,
+the deblurrer returned no numbers at all. The new ones keep full precision.
+On a test portrait, noise reduction lifts the picture from 20.6 to 29.5 dB,
+and deblurring takes an 8-pixel shake from 26.6 to 28.9 dB. Results match on
+the CPU, the GPU and the Neural Engine. Face restoration is not in this
+release: no model checked so far restores a face.
 
 Photo Studio opened from Luma Editor saves back to Luma: "Save to Luma
 Editor" closes the studio and returns to the edit you left, with your grade

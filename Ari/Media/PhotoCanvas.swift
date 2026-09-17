@@ -911,12 +911,10 @@ final class PhotoCanvas: ObservableObject {
             return repaired
 
         case .denoise:
-            return try await runModel(MediaModelCatalog.dnCNNColor, on: source, region: region)
+            return try await runModel(MediaModelCatalog.nafnet, on: source, region: region)
 
         case .deblur:
-            // No working deblur model yet — see MediaModelCatalog.all. The
-            // action is not offered; this answers anything that still asks.
-            throw MediaEnhancementError.unsupported("Deblurring isn't available yet.")
+            return try await runModel(MediaModelCatalog.nafnetDeblur, on: source, region: region)
 
         case .faceRestore:
             // Withheld with the model — see MediaModelCatalog.all.

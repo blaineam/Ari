@@ -78,14 +78,22 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// A stable digest of the flaw, the work and the models' ids (FNV-1a;
+    /// `hashValue` changes between launches).
+    var fingerprint: String {
+        let text = "\(fault)|\(work)|\(models.map(\.id).joined(separator: ","))"
+        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
+        for byte in text.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01B3 }
+        return String(hash, radix: 16)
+    }
+
     var sampleURL: URL? {
         Bundle.main.url(forResource: sample, withExtension: sampleExtension)
     }
 
-    /// Noise reduction and the film demo are out until they work: DnCNN
-    /// returned the grain it was given, and film clean-up tinted the Apollo 11
-    /// clip magenta and left its noise.
-    /// The clip stays bundled and `Work.film` stays, ready to come back.
+    /// The film demo is out until it works: with DnCNN, film clean-up tinted
+    /// the Apollo 11 clip magenta and left its noise. The clip stays bundled
+    /// and `Work.film` stays, ready to come back.
     static let all: [ShowcaseDemo] = [
         ShowcaseDemo(
             id: "remove-object",
@@ -122,6 +130,24 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
             credit: "Earthrise — NASA, Apollo 8, 1968. Public domain.",
             fault: .shrink(longestSide: 320),
             work: .model(id: "realesrgan-x4plus")
+        ),
+        ShowcaseDemo(
+            id: "denoise",
+            title: "Remove noise",
+            detail: "Heavy noise added to a clean photograph, then removed.",
+            sample: "showcase-grand_canyon", sampleExtension: "jpg",
+            credit: "Mather Point, Grand Canyon — National Park Service. Public domain.",
+            fault: .noise(amount: 0.06),
+            work: .model(id: MediaModelCatalog.nafnet.id)
+        ),
+        ShowcaseDemo(
+            id: "deblur",
+            title: "Undo camera shake",
+            detail: "Slight camera shake added to a clean photograph, then sharpened. Heavy blur is beyond it.",
+            sample: "showcase-grand_canyon", sampleExtension: "jpg",
+            credit: "Mather Point, Grand Canyon — National Park Service. Public domain.",
+            fault: .motionBlur(radius: 3),
+            work: .model(id: MediaModelCatalog.nafnetDeblur.id)
         ),
     ]
 }
@@ -189,24 +215,56 @@ enum ShowcaseMedia {
         return context.createCGImage(result, from: result.extent.integral)
     }
 
-    /// Grey grain, centred on zero so the picture keeps its brightness.
-    /// `CIRandomGenerator` is seeded the same way every time, so every
-    /// device shows the same noisy input.
+    /// Sensor-like noise, added to the picture's own 8-bit values.
+    ///
+    /// Core Image added its grain in linear light, which multiplied it several
+    /// times over in the shadows. That produced a picture no camera takes,
+    /// and no denoiser restores. This is Gaussian noise of the given strength
+    /// (0…1 of full scale) in sRGB, with a fixed seed so every device shows
+    /// the same noisy input.
     private static func noisy(_ image: CIImage, amount: Double) -> CIImage {
-        let extent = image.extent
-        let grain = CIFilter(name: "CIRandomGenerator")!.outputImage!
-            .cropped(to: extent)
-            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0])
-            .applyingFilter("CIColorMatrix", parameters: [
-                "inputRVector": CIVector(x: amount, y: 0, z: 0, w: 0),
-                "inputGVector": CIVector(x: 0, y: amount, z: 0, w: 0),
-                "inputBVector": CIVector(x: 0, y: 0, z: amount, w: 0),
-                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
-                "inputBiasVector": CIVector(x: -amount / 2, y: -amount / 2, z: -amount / 2, w: 1)
-            ])
-        return grain.applyingFilter("CIAdditionCompositing", parameters: [
-            kCIInputBackgroundImageKey: image
-        ]).cropped(to: extent)
+        let extent = image.extent.integral
+        let width = Int(extent.width), height = Int(extent.height)
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        context.render(image, toBitmap: &pixels, rowBytes: width * 4,
+                       bounds: extent, format: .RGBA8, colorSpace: space)
+        var generator = SeededGenerator(seed: 0x5EED)
+        let sigma = amount * 255
+        // Independent in each channel, as a camera's is before its own noise
+        // reduction. Noise shared across channels (grey grain) is something
+        // the denoiser, trained on phone sensor noise, only half removes.
+        for index in 0..<(width * height) {
+            for channel in 0..<3 {
+                let offset = index * 4 + channel
+                let value = Double(pixels[offset]) + generator.gaussian() * sigma
+                pixels[offset] = UInt8(max(0, min(255, value.rounded())))
+            }
+        }
+        let data = Data(pixels)
+        return CIImage(bitmapData: data, bytesPerRow: width * 4,
+                       size: CGSize(width: width, height: height),
+                       format: .RGBA8, colorSpace: space)
+            .transformed(by: CGAffineTransform(translationX: extent.minX, y: extent.minY))
+    }
+
+    /// A small deterministic generator (SplitMix64), so the noise is the same
+    /// on every run and every device.
+    private struct SeededGenerator {
+        var state: UInt64
+        init(seed: UInt64) { state = seed }
+        mutating func next() -> Double {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            z ^= z >> 31
+            return Double(z >> 11) / Double(1 << 53)
+        }
+        mutating func gaussian() -> Double {
+            let u1 = max(next(), .leastNonzeroMagnitude), u2 = next()
+            return (-2 * log(u1)).squareRoot() * cos(2 * .pi * u2)
+        }
     }
 
     /// A coverage mask for a unit rectangle, rows top-down like the picture.
@@ -263,8 +321,12 @@ final class ModelShowcase: ObservableObject {
         return url
     }
 
+    /// Named for what produced it as well as which demo it is, so changing a
+    /// demo's flaw or model is a fresh result rather than a stale one.
     private func resultURL(for demo: ShowcaseDemo) -> URL {
-        directory.appendingPathComponent("\(demo.id).\(demo.isFilm ? "mp4" : "png")")
+        directory.appendingPathComponent(
+            "\(demo.id)-\(demo.fingerprint).\(demo.isFilm ? "mp4" : "png")"
+        )
     }
 
     private func loadSaved() {
@@ -274,6 +336,12 @@ final class ModelShowcase: ObservableObject {
                 let seconds = UserDefaults.standard.double(forKey: "Showcase.seconds.\(demo.id)")
                 outcomes[demo.id] = .done(url, seconds: seconds)
             }
+        }
+        // Results from demos that have since changed or gone.
+        let current = Set(ShowcaseDemo.all.map { resultURL(for: $0).lastPathComponent })
+        let saved = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for name in saved where !current.contains(name) {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
         }
     }
 

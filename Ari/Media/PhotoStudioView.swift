@@ -643,6 +643,7 @@ struct PhotoStudioView: View {
 
                 group("Clean up") {
                     action(.denoise, detail: "Removes sensor noise and compression speckle.")
+                    action(.deblur, detail: "Sharpens a picture blurred by camera shake.")
                 }
 
                 group("Whole picture") {

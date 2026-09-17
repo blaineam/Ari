@@ -42,7 +42,7 @@ struct MediaModel: Identifiable, Sendable, Equatable {
     /// The Photos extension is killed at well under a gigabyte, and the GPU is
     /// not always the frugal choice. Measured per prediction at each model's
     /// own input size (peak footprint, GPU vs CPU): LaMa 1.4 GB vs 540 MB,
-    /// NAFNet denoise 167 vs 47 MB, the colourizer 317 vs 192 MB — but
+    /// NAFNet 620 vs 315 MB, the colourizer 317 vs 192 MB — but
     /// Real-ESRGAN 381 MB vs 1.1 GB, the other way round. Unmeasured models
     /// take the CPU, which was the smaller peak everywhere but upscaling.
     func computeUnits(memoryConstrained: Bool) -> MLComputeUnits {
@@ -148,13 +148,19 @@ enum MediaModelCatalog {
         role: .denoise
     )
 
-    /// A heavier restorer for real photographic noise.
+    /// The restorer for real photographic noise.
+    ///
+    /// Converted for Ari from megvii-research's own SIDD weights, at float32
+    /// and with a 512-pixel image in and out — the recipe is in the hosting
+    /// repository. The id is new because the earlier half-precision
+    /// conversion (`nafnet-sidd`) may still be compiled on disk, and it
+    /// returns noise.
     static let nafnet = MediaModel(
-        id: "nafnet-sidd",
+        id: "nafnet-sidd-fp32",
         displayName: "NAFNet",
         purpose: "Cleans up heavy noise in photographs.",
-        source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/NAFNet-SIDD.mlmodel.zip")!, bytes: 53_819_532),
-        sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
+        source: .zip(URL(string: "https://github.com/blaineam/ari-media-models/releases/download/nafnet-v1/NAFNet-Denoise.mlpackage.zip")!, bytes: 108_406_255),
+        sourcePage: URL(string: "https://github.com/blaineam/ari-media-models")!,
         licence: "MIT (NAFNet)",
         role: .denoise
     )
@@ -164,11 +170,11 @@ enum MediaModelCatalog {
     /// a different shape of damage, which is why they are two models and not
     /// one setting.
     static let nafnetDeblur = MediaModel(
-        id: "nafnet-gopro",
+        id: "nafnet-gopro-fp32",
         displayName: "NAFNet (motion blur)",
         purpose: "Sharpens a photograph blurred by movement.",
-        source: .zip(URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models/resolve/main/NAFNet-GoPro.mlmodel.zip")!, bytes: 31_756_529),
-        sourcePage: URL(string: "https://huggingface.co/jasoncharnes/upscale-coreml-models")!,
+        source: .zip(URL(string: "https://github.com/blaineam/ari-media-models/releases/download/nafnet-v1/NAFNet-Deblur.mlpackage.zip")!, bytes: 63_621_338),
+        sourcePage: URL(string: "https://github.com/blaineam/ari-media-models")!,
         licence: "MIT (NAFNet)",
         role: .deblur
     )
@@ -217,17 +223,15 @@ enum MediaModelCatalog {
 
     /// What the app offers.
     ///
-    /// The two NAFNet conversions and face restoration are withheld.
-    /// Measured on 2026-09-16: fed a clean 256-pixel patch in any of the usual
-    /// ranges (0…1, 0…255, −1…1), neither NAFNet returns a picture — the
-    /// denoiser answers in −8…+7 and the deblurrer in −30…+57, and on the CPU
-    /// the deblurrer returns NaN throughout. FaceRestore-lite, given a real
-    /// degraded face, returns values near zero (a grey ghost), and the same
-    /// repository's GFPGAN-working returns a flat colour. Every one of those
-    /// was clamped to black. They stay defined so a working conversion can
-    /// drop straight back in.
+    /// DnCNN and face restoration are withheld. Measured on 2026-09-16:
+    /// DnCNN hands back the grain it is given. FaceRestore-lite, given a real
+    /// degraded face, returns values near zero (a grey ghost), and GFPGAN
+    /// returns a flat colour. MPRNet restores well, but its weights are
+    /// licensed for non-commercial use only. The float32 NAFNet conversions
+    /// take a noisy portrait from 20.6 to 29.5 dB and an 8-pixel motion blur
+    /// from 26.6 to 28.9 dB, identically on CPU, GPU and Neural Engine.
     static let all: [MediaModel] = [
-        realESRGANx4, realESRGANAnime, dnCNNColor,
+        realESRGANx4, realESRGANAnime, nafnet, nafnetDeblur,
         colorizer, inpainter
     ]
 
