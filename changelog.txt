@@ -39,6 +39,11 @@ columns of a hairline scratch, so the model painted the missing pieces back
 in. Each point is now marked if any damage falls under it, and the mask is
 grown by a pixel at the model's scale.
 
+Look at Something fits an iPhone screen again. A minimum size meant for the
+Mac window made the view wider than the phone, which pushed the answer and
+the controls past both edges. The status pill no longer shows up empty while
+the camera starts.
+
 The showcase uses brighter samples, and a colorized photograph can now be
 compared with its original.
 

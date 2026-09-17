@@ -71,7 +71,11 @@ struct LiveCameraView: View {
             }
         }
         .background(Color.black)
+        #if os(macOS)
+        // A window's minimum. On a phone this forced the view wider than the
+        // screen and pushed the captions and controls past both edges.
         .frame(minWidth: 520, minHeight: 560)
+        #endif
         .task {
             look.isPresented = true
             if AriScreenshotMode.isActive {
@@ -114,11 +118,16 @@ struct LiveCameraView: View {
     private var viewfinder: some View {
         ZStack {
             if AriScreenshotMode.isActive, let still = Self.screenshotStill {
-                Image(decorative: still, scale: 1)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // In an overlay, so filling the screen cannot widen the view
+                // and push the controls off it.
+                Color.black
+                    .overlay {
+                        Image(decorative: still, scale: 1)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    }
                     .clipped()
+                    .ignoresSafeArea()
             }
             CameraPreview(session: camera.session)
                 .opacity(camera.hasFrame ? 1 : 0)
@@ -197,11 +206,13 @@ struct LiveCameraView: View {
             } else if continuous {
                 Image(systemName: "eye")
                 Text("Keeping watch")
-            } else if camera.hasFrame {
+            } else if camera.hasFrame || AriScreenshotMode.isActive {
                 Image(systemName: "camera.viewfinder")
                 Text("Ready")
             } else {
-                EmptyView()
+                // Never an empty capsule while the camera starts.
+                ProgressView().controlSize(.small).tint(.white)
+                Text("Starting camera…")
             }
         }
         .font(.system(size: 12, weight: .medium))
