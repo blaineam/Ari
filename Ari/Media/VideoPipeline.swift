@@ -451,6 +451,12 @@ final class VideoPipeline: ObservableObject {
         try FileManager.default.moveItem(at: muxed, to: processed)
     }
 
+    static let colorProperties: [String: String] = [
+        AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+        AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+        AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+    ]
+
     private static func makeWriter(
         destination: URL, width: Int, height: Int, transform: CGAffineTransform = .identity
     ) throws -> (writer: AVAssetWriter, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor) {
@@ -459,7 +465,13 @@ final class VideoPipeline: ObservableObject {
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: width,
-            AVVideoHeightKey: height
+            AVVideoHeightKey: height,
+            // Stated, not left to the encoder. Untagged, the RGB frames were
+            // converted to YUV with one matrix and read back with another,
+            // so every pass moved the colour — green and blue up by a tenth
+            // on a warm test frame, compounding pass after pass into the tint
+            // that made film clean-up look magenta.
+            AVVideoColorPropertiesKey: Self.colorProperties,
         ])
         // The track's rotation, carried over. A phone records landscape pixels
         // with a quarter-turn in the track's transform, so a writer that leaves
@@ -486,10 +498,31 @@ final class VideoPipeline: ObservableObject {
 /// Moving one frame between the representations the tools want.
 enum FramePixels {
 
+    /// The frame's numbers as they are, in device RGB.
+    ///
+    /// Not through VideoToolbox: that honours the buffer's colour tags and
+    /// returns a colour-managed image, so every later draw into another space
+    /// converted it — and each pass through the pipeline brightened the clip
+    /// and pushed it towards magenta. Inside the pipeline a frame is only
+    /// numbers; the tags matter to the encoder alone.
     static func image(from buffer: CVPixelBuffer) -> CGImage? {
-        var image: CGImage?
-        VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
-        return image
+        guard CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else {
+            var image: CGImage?
+            VTCreateCGImageFromCVPixelBuffer(buffer, options: nil, imageOut: &image)
+            return image
+        }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        return CGContext(
+            data: CVPixelBufferGetBaseAddress(buffer),
+            width: CVPixelBufferGetWidth(buffer),
+            height: CVPixelBufferGetHeight(buffer),
+            bitsPerComponent: 8,
+            bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue
+                | CGBitmapInfo.byteOrder32Little.rawValue
+        )?.makeImage()
     }
 
     /// Planar RGB in 0…1 — what the de-interlacer reads.
@@ -530,12 +563,25 @@ enum FramePixels {
         )?.makeImage()
     }
 
+    /// Marks a frame as Rec. 709, matching `VideoPipeline.colorProperties`.
+    static func tagAsRec709(_ buffer: CVPixelBuffer) {
+        CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey,
+                              kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey,
+                              kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey,
+                              kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+    }
+
     static func buffer(from image: CGImage, pool: CVPixelBufferPool) -> CVPixelBuffer? {
         var buffer: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
                 == kCVReturnSuccess, let buffer else { return nil }
         CVPixelBufferLockBaseAddress(buffer, [])
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        tagAsRec709(buffer)
+        // Device RGB, the space `image(from:)` gives every frame, so drawing
+        // copies the numbers rather than converting them.
         guard let context = CGContext(
             data: CVPixelBufferGetBaseAddress(buffer),
             width: CVPixelBufferGetWidth(buffer),

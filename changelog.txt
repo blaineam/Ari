@@ -36,6 +36,14 @@ and deblurring takes an 8-pixel shake from 26.6 to 28.9 dB. Results match on
 the CPU, the GPU and the Neural Engine. Face restoration is not in this
 release: no model checked so far restores a face.
 
+Film clean-up no longer changes a clip's colour. Frames went through two
+colour conversions that didn't match: one when they were read, another when
+they were written, and the video's colour format was never stated. So each
+pass brightened the picture and moved it towards magenta, and stacked steps
+made it worse. Inside the pipeline a frame is now just its pixel values, and
+the output is marked Rec. 709. A test checks that a coloured clip keeps its
+colour through a clean-up pass.
+
 Photo Studio opened from Luma Editor saves back to Luma: "Save to Luma
 Editor" closes the studio and returns to the edit you left, with your grade
 still applied. Heal in the Photos extension no longer runs out of memory on a
