@@ -42,7 +42,8 @@ grown by a pixel at the model's scale.
 Look at Something fits an iPhone screen again. A minimum size meant for the
 Mac window made the view wider than the phone, which pushed the answer and
 the controls past both edges. The status pill no longer shows up empty while
-the camera starts.
+the camera starts, and its controls ("Keep looking", "Talk to it") and the
+suggested question are translated.
 
 The showcase uses brighter samples, and a colorized photograph can now be
 compared with its original.

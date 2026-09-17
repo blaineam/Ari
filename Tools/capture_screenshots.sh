@@ -28,6 +28,8 @@ PROJECT="Ari.xcodeproj"
 # iPadOS prints the FOREGROUND app's own name in the status bar; name it so the
 # guard treats only OTHER apps' names as leaks.
 export CAP_APP_NAME="Ari"
+# The live camera's status pill ("Ready") sits in the top strip on iPad.
+export CAP_STATUSBAR_ALLOW="Bereit,Listo,Pronto,Prêt,Ready,就绪,準備完了,준비됨"
 
 # ASC display order. Ari 7 leads with the live camera and its two studios
 # after chat; the rest

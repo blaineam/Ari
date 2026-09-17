@@ -36,7 +36,7 @@ struct LiveCameraView: View {
     @ObservedObject private var look = LiveLookCoordinator.shared
 
     @AppStorage("LiveCamera_Continuous") private var continuous = false
-    @AppStorage("LiveCamera_Question") private var standingQuestion = "What am I looking at?"
+    @AppStorage("LiveCamera_Question") private var standingQuestion = String(localized: "What am I looking at?")
 
     // MARK: Turn taking
     //
@@ -333,7 +333,7 @@ struct LiveCameraView: View {
 
     private func pill(
         _ symbol: String,
-        label: String,
+        label: LocalizedStringKey,
         on: Bool,
         action: @escaping () -> Void
     ) -> some View {
