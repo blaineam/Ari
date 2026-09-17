@@ -236,9 +236,14 @@ final class StoryboardStore: ObservableObject {
     /// public-domain Apollo 11 clip that ships for the showcase. Only in
     /// screenshot mode, whose library is a scratch folder.
     func seedScreenshotFilm() {
-        guard AriScreenshotMode.isActive, storyboards.isEmpty,
+        guard AriScreenshotMode.isActive,
               let clip = Bundle.main.url(forResource: "showcase-apollo11", withExtension: "mp4")
         else { return }
+        // Rebuilt on every launch: the scratch folder outlives a relaunch, and
+        // the capture rig relaunches once per language — a film kept from the
+        // first run would stay in that run's language.
+        try? FileManager.default.removeItem(at: screenshotDirectory)
+        storyboards = []
         var film = Storyboard(title: String(localized: "One Small Step"))
         film.premise = String(localized: "The last minutes before the first step on the Moon, told in four shots.")
         let shots: [(String, String, String, Bool)] = [
