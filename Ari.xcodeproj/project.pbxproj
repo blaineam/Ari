@@ -2942,6 +2942,7 @@
 		PECONFIG0000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = YES;
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 716;
@@ -2978,6 +2979,7 @@
 		PECONFIG0000000000000002 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = YES;
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 716;
@@ -3014,6 +3016,7 @@
 		PECONFIG0000000000000003 /* Release-Direct */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ENABLE_HARDENED_RUNTIME = YES;
 				CODE_SIGN_ENTITLEMENTS = AriPhotoEditor/AriPhotoEditor.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 716;

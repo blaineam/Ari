@@ -360,6 +360,36 @@ class PassphraseManager {
         DispatchDiagnosticLog.log("passphrase migrated to iCloud Keychain — active fingerprint \(passphraseFingerprint()), \(mergedHistory.count) key(s) in merged history")
     }
 
+    /// Keeps keys found by `ConversationStoreRepair.recoverKeys`, as inactive
+    /// history entries merged with every stored copy of the history.
+    func adoptRecoveredKeys(_ keys: [SymmetricKey]) {
+        guard !keys.isEmpty, !AriScreenshotMode.isActive else { return }
+        var history = KeychainManager.shared
+            .readAllData(forKey: KeychainManager.encryptionPassphraseHistoryKey)
+            .compactMap { try? JSONDecoder().decode([PassphraseEntry].self, from: $0) }
+            .flatMap { $0 }
+        if history.isEmpty { history = getPassphraseHistory() }
+        var known = Set(history.map(\.passphraseBase64))
+        for key in keys {
+            var keyData = key.withUnsafeBytes { Data($0) }
+            let base64 = keyData.base64EncodedString()
+            zeroData(&keyData)
+            guard known.insert(base64).inserted else { continue }
+            history.append(PassphraseEntry(
+                passphraseBase64: base64,
+                createdDate: .distantPast,
+                lastUsedDate: .distantPast,
+                isActive: false
+            ))
+        }
+        var unique: [String: PassphraseEntry] = [:]
+        for entry in history where unique[entry.passphraseBase64] == nil || entry.isActive {
+            unique[entry.passphraseBase64] = entry
+        }
+        savePassphraseHistory(unique.values.sorted { $0.lastUsedDate > $1.lastUsedDate })
+        clearCaches()
+    }
+
     /// A short, non-reversible fingerprint of the ACTIVE passphrase, for
     /// comparing two devices without ever moving or displaying the key.
     ///

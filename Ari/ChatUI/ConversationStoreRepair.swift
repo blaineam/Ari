@@ -25,6 +25,7 @@
 //
 
 import Foundation
+import CryptoKit
 import os
 
 private let repairLog = Logger(subsystem: "com.blaineam.Ari", category: "ConversationRepair")
@@ -302,5 +303,104 @@ enum ConversationStoreRepair {
               let entries = try? decoder().decode([ChatModel.ConversationIndexEntry].self, from: data)
         else { return [] }
         return entries
+    }
+}
+
+// MARK: - Lost keys
+
+extension ConversationStoreRepair {
+
+    /// Private files in `directory` that no key Ari currently holds opens.
+    static func unopenedPrivateFiles(in directory: URL, decrypt: Decrypt) -> [Data] {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else {
+            return []
+        }
+        return names.compactMap { name -> Data? in
+            guard primaryID(name, ext: "encrypted") != nil,
+                  let data = try? Data(contentsOf: directory.appendingPathComponent(name)),
+                  (try? decrypt(data)) == nil else { return nil }
+            return data
+        }
+    }
+
+    /// Every 32-byte key a stored value could hold: the raw bytes (how the
+    /// first versions kept it), base64 text (the passphrase item), or a
+    /// passphrase history.
+    static func keys(in value: Data) -> [SymmetricKey] {
+        var raw: [Data] = []
+        if value.count == 32 { raw.append(value) }
+        if let text = String(data: value, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           let decoded = Data(base64Encoded: text), decoded.count == 32 {
+            raw.append(decoded)
+        }
+        if let history = try? JSONDecoder().decode([PassphraseManager.PassphraseEntry].self, from: value) {
+            raw += history.compactMap { Data(base64Encoded: $0.passphraseBase64) }.filter { $0.count == 32 }
+        }
+        return raw.map { SymmetricKey(data: $0) }
+    }
+
+    /// The candidates that open at least one of `sealed`, each tried against
+    /// the smallest files first and dropped at its first success.
+    static func keysOpening(_ sealed: [Data], among candidates: [SymmetricKey]) -> [SymmetricKey] {
+        let boxes = sealed.sorted { $0.count < $1.count }
+            .compactMap { try? AES.GCM.SealedBox(combined: $0) }
+        var seen = Set<Data>()
+        return candidates.filter { key in
+            let bytes = key.withUnsafeBytes { Data($0) }
+            guard seen.insert(bytes).inserted else { return false }
+            return boxes.contains { (try? AES.GCM.open($0, using: key)) != nil }
+        }
+    }
+
+    /// Everywhere a key could still be stored: every item under Ari's keychain
+    /// services (any account, synced or not, and the Mac's login keychain),
+    /// and the iCloud key-value store and defaults entries the versions before
+    /// January used.
+    static func storedKeyCandidates() -> [SymmetricKey] {
+        var values = KeychainManager.shared.everyStoredValue(
+            services: ["com.blainemiller.Ari", "com.ari.encryption"])
+        let cloud = NSUbiquitousKeyValueStore.default
+        cloud.synchronize()
+        let defaults = UserDefaults.standard
+        let texts = [cloud.string(forKey: "encryptionPassphrase"),
+                     defaults.string(forKey: "encryptionPassphrase_local")]
+        values += texts.compactMap { $0?.data(using: .utf8) }
+        values += [cloud.data(forKey: "passphraseHistory"),
+                   defaults.data(forKey: "passphraseHistory_local")].compactMap { $0 }
+        return values.flatMap(keys(in:))
+    }
+
+    /// Finds keys for private files nothing currently opens, and keeps them.
+    ///
+    /// The files written before 2026-08-21 lost their key when it moved to
+    /// the iCloud Keychain (see `KeychainManager.readAllData`). If a copy of
+    /// that key survives anywhere this app can read, adding it to the history
+    /// is enough: `decryptWithHistory` opens those files from then on.
+    /// Returns how many keys were added.
+    @discardableResult
+    static func recoverKeys(for directory: URL, decrypt: Decrypt,
+                            defaults: UserDefaults = .standard, now: Date = Date()) -> Int {
+        // Opening every private file costs a full pass over them, so this runs
+        // at most once a day; `-AriRecoverKeys` forces it.
+        let stamp = "ConversationStoreRepair.lastKeyRecovery"
+        let forced = ProcessInfo.processInfo.arguments.contains("-AriRecoverKeys")
+        if !forced, let last = defaults.object(forKey: stamp) as? Date,
+           now.timeIntervalSince(last) < 24 * 60 * 60 {
+            return 0
+        }
+        defaults.set(now, forKey: stamp)
+        let unopened = unopenedPrivateFiles(in: directory, decrypt: decrypt)
+        guard !unopened.isEmpty else { return 0 }
+        let recovered = keysOpening(unopened, among: storedKeyCandidates())
+        if !recovered.isEmpty {
+            PassphraseManager.shared.adoptRecoveredKeys(recovered)
+        }
+        let stillUnopened = recovered.isEmpty
+            ? unopened.count
+            : unopenedPrivateFiles(in: directory, decrypt: decrypt).count
+        repairLog.notice("Key recovery: \(unopened.count, privacy: .public) private files unreadable, \(recovered.count, privacy: .public) keys found, \(stillUnopened, privacy: .public) still unreadable")
+        DispatchDiagnosticLog.log("key recovery: \(unopened.count) unreadable private files, \(recovered.count) keys recovered, \(stillUnopened) still unreadable")
+        return recovered.count
     }
 }

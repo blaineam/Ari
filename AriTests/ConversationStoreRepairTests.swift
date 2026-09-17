@@ -11,6 +11,7 @@
 //
 
 import XCTest
+import CryptoKit
 @testable import Ari
 
 final class ConversationStoreRepairTests: XCTestCase {
@@ -180,5 +181,59 @@ final class ConversationStoreRepairTests: XCTestCase {
     func testAnEmptyFolderIsNotAPerFileStore() throws {
         XCTAssertFalse(ConversationStoreRepair.hasPerFileStore(directory))
         XCTAssertTrue(ConversationStoreRepair.mayWriteIndex(at: directory.appendingPathComponent("index.json")))
+    }
+
+    // MARK: Lost keys
+
+    func testKeysAreFoundInEveryStoredFormat() throws {
+        let key = SymmetricKey(size: .bits256)
+        let raw = key.withUnsafeBytes { Data($0) }
+        let entry = PassphraseManager.PassphraseEntry(
+            passphraseBase64: raw.base64EncodedString(),
+            createdDate: Date(), lastUsedDate: Date(), isActive: false)
+        let history = try JSONEncoder().encode([entry])
+        for value in [raw, Data(raw.base64EncodedString().utf8), history] {
+            let found = ConversationStoreRepair.keys(in: value)
+            XCTAssertEqual(found.map { $0.withUnsafeBytes { Data($0) } }, [raw])
+        }
+        XCTAssertTrue(ConversationStoreRepair.keys(in: Data("not a key".utf8)).isEmpty)
+    }
+
+    func testOnlyKeysThatOpenAFileAreKept() throws {
+        let lost = SymmetricKey(size: .bits256)
+        let other = SymmetricKey(size: .bits256)
+        let sealed = try AES.GCM.seal(Data("hello".utf8), using: lost).combined!
+        let found = ConversationStoreRepair.keysOpening([sealed], among: [other, lost, lost])
+        XCTAssertEqual(found.count, 1, "the lost key, once")
+        XCTAssertEqual(found.first.map { $0.withUnsafeBytes { Data($0) } },
+                       lost.withUnsafeBytes { Data($0) })
+    }
+
+    func testUnopenedFilesAreTheOnesTheDecryptorRejects() throws {
+        let readable = UUID(), unreadable = UUID()
+        try Data("ok".utf8).write(to: directory.appendingPathComponent("\(readable.uuidString).encrypted"))
+        try Data("no".utf8).write(to: directory.appendingPathComponent("\(unreadable.uuidString).encrypted"))
+        try Data("no".utf8).write(to: directory.appendingPathComponent("\(UUID().uuidString).json"))
+        let unopened = ConversationStoreRepair.unopenedPrivateFiles(in: directory) { data in
+            guard data == Data("ok".utf8) else { throw CocoaError(.fileReadCorruptFile) }
+            return data
+        }
+        XCTAssertEqual(unopened, [Data("no".utf8)])
+    }
+
+    func testKeyRecoveryRunsAtMostOnceADay() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "repair-\(UUID().uuidString)"))
+        let now = Date()
+        defaults.set(now.addingTimeInterval(-3600), forKey: "ConversationStoreRepair.lastKeyRecovery")
+        var calls = 0
+        ConversationStoreRepair.recoverKeys(for: directory, decrypt: { calls += 1; return $0 },
+                                            defaults: defaults, now: now)
+        try Data("x".utf8).write(to: directory.appendingPathComponent("\(UUID().uuidString).encrypted"))
+        ConversationStoreRepair.recoverKeys(for: directory, decrypt: { calls += 1; return $0 },
+                                            defaults: defaults, now: now)
+        XCTAssertEqual(calls, 0, "an hour after the last run, nothing is opened")
+        ConversationStoreRepair.recoverKeys(for: directory, decrypt: { calls += 1; return $0 },
+                                            defaults: defaults, now: now.addingTimeInterval(25 * 3600))
+        XCTAssertEqual(calls, 1, "a day later it looks again")
     }
 }

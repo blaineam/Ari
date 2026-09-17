@@ -27,6 +27,12 @@ the National Park Service and Library of Congress scans — and shows a
 before/after you can drag. Where a sample had nothing to fix, the flaw is added
 first, and the original is there to compare against.
 
+Once a day, Ari looks for keys to private conversations it can't open. It
+checks every keychain entry an earlier version could have used, including
+the Mac's login keychain and the storage used before January, and keeps any
+key that opens one. This can only help if a copy of the old key survived
+somewhere.
+
 Noise reduction and deblurring use new conversions of NAFNet, made for Ari
 from the authors' own weights. The versions Ari downloaded before returned
 noise instead of photographs, and on the CPU, which the Photos extension uses,

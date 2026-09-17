@@ -285,6 +285,54 @@ public final class KeychainManager {
         }
     }
 
+    /// Every value stored under the given services, whatever its account name,
+    /// synced or device-only — and on the Mac, from the login keychain as well
+    /// as the data-protection keychain.
+    ///
+    /// For key recovery only: older versions kept the encryption key under
+    /// other names (`com.ari.encryption`) and, on a Mac without iCloud
+    /// Keychain access, in the login keychain.
+    public func everyStoredValue(services: [String]) -> [Data] {
+        if AriScreenshotMode.isActive { return [] }
+        liveOnly()
+        var keychains: [[String: Any]] = [[:]]
+        #if os(macOS)
+        keychains = [[kSecUseDataProtectionKeychain as String: true],
+                     [kSecUseDataProtectionKeychain as String: false]]
+        #endif
+        var values: [Data] = []
+        for service in services {
+            for extra in keychains {
+                var listQuery: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: service,
+                    kSecReturnPersistentRef as String: true,
+                    kSecMatchLimit as String: kSecMatchLimitAll,
+                    kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+                ]
+                listQuery.merge(extra) { $1 }
+                var result: AnyObject?
+                guard SecItemCopyMatching(listQuery as CFDictionary, &result) == errSecSuccess,
+                      let refs = result as? [Data] else { continue }
+                for ref in refs {
+                    var itemQuery: [String: Any] = [
+                        kSecClass as String: kSecClassGenericPassword,
+                        kSecValuePersistentRef as String: ref,
+                        kSecReturnData as String: true,
+                        kSecMatchLimit as String: kSecMatchLimitOne
+                    ]
+                    itemQuery.merge(extra) { $1 }
+                    var item: AnyObject?
+                    if SecItemCopyMatching(itemQuery as CFDictionary, &item) == errSecSuccess,
+                       let data = item as? Data {
+                        values.append(data)
+                    }
+                }
+            }
+        }
+        return values
+    }
+
     /// Delete an item from iCloud Keychain
     /// - Parameter key: The key to delete
     /// - Returns: True if successful or item didn't exist

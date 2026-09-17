@@ -870,6 +870,10 @@ class ChatModel: ObservableObject {
         // Private conversations the index no longer lists. See
         // ConversationStoreRepair: one device's partial list rewrote the index
         // for everyone, and nothing here ever looked past it.
+        // Keys for private files nothing opens, from wherever an older
+        // version left them — before the files are read below.
+        ConversationStoreRepair.recoverKeys(
+            for: convosDir, decrypt: { try EncryptionManager.shared.decrypt($0) })
         let unindexed = ConversationStoreRepair.unindexedPrivateConversations(
             in: convosDir, index: index,
             decrypt: { try EncryptionManager.shared.decrypt($0) })
