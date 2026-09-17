@@ -1,6 +1,13 @@
 Ari Changelog
 =============
 
+7.0.1
+--------------------
+The Mac gets the photo fixes that came with 7.0.0 on iPhone and iPad. Add color
+uses DDColor, with a Color strength slider; Repair damage no longer leaves thin
+scratches behind; "See what each tool does" uses brighter samples; and the
+Look at Something controls are translated.
+
 7.0.0
 --------------------
 Private conversations stop going missing. Every device rewrote the shared
