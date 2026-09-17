@@ -802,8 +802,8 @@ final class PhotoCanvas: ObservableObject {
 
         if operation.requiresSelection, mask.isEmpty {
             note = operation == .heal
-                ? "Brush over what you want repaired first."
-                : "Mark the area you want changed first."
+                ? String(localized: "Brush over what you want repaired first.")
+                : String(localized: "Mark the area you want changed first.")
             return
         }
 
@@ -904,9 +904,9 @@ final class PhotoCanvas: ObservableObject {
             let restorer = try await PhotoRestorer.make()
             let (repaired, fraction) = try await restorer.restore(source)
             if fraction > 0.3 {
-                note = "That marked \(Int(fraction * 100))% of the picture as damaged — worth checking."
+                note = String(localized: "That marked \(Int(fraction * 100))% of the picture as damaged — worth checking.")
             } else if fraction == 0 {
-                note = "Nothing looked damaged enough to repair."
+                note = String(localized: "Nothing looked damaged enough to repair.")
             }
             return repaired
 

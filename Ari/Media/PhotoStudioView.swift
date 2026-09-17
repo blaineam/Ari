@@ -650,7 +650,7 @@ struct PhotoStudioView: View {
         // iOS has no save panel; the caller's own handler decides where an
         // edited picture belongs.
         onSave?(image)
-        canvas.note = "Saved."
+        canvas.note = String(localized: "Saved.")
         #endif
     }
 
@@ -658,13 +658,13 @@ struct PhotoStudioView: View {
         saving = true
         defer { saving = false }
         guard let png = PhotoCompositor.png(image) else {
-            canvas.note = "Couldn't encode the picture."
+            canvas.note = String(localized: "Couldn't encode the picture.")
             return
         }
         do {
             try png.write(to: url, options: .atomic)
             savedTo = url
-            canvas.note = "Saved to \(url.lastPathComponent). Keep editing — ⌘S writes here again."
+            canvas.note = String(localized: "Saved to \(url.lastPathComponent). Keep editing — ⌘S writes here again.")
             // The conversation's own handler still runs, so an image edited from
             // a message lands back in the chat as well as on disk.
             onSave?(image)

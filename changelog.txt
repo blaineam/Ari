@@ -1,6 +1,19 @@
 Ari Changelog
 =============
 
+7.0.2
+--------------------
+Repair damage finds thin scratches. It used to judge a pixel by how far its
+brightness sat from its surroundings, which is exactly the wrong question for a
+white hairline over a bright sky: the two barely differ, so the scratch was left
+behind while a setting aggressive enough to catch it repainted the clouds. What
+separates a scratch from the sky is its width, not its brightness, so the search
+now removes marks narrower than a few pixels and looks at what it removed. It
+searches each colour separately, which finds a white scratch across a blue or
+orange sky, and follows marks that run in a line further than it would trust a
+speck. On a scratched photograph it now finds 92% of the damage where it used to
+find 77%, marking no more of an undamaged one, and takes the same time.
+
 7.0.1
 --------------------
 The Mac gets the photo fixes that came with 7.0.0 on iPhone and iPad. Add color
