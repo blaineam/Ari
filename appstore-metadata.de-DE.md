@@ -52,7 +52,7 @@ KI Chat,Chatbot,GPT,LLM,Textgenerator,Assistent,lokale KI,offline KI,privat,API
 Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Jetzt mit Filmstudio, Fotoeditor und einer Kamera, die antwortet.
 
 ## whats_new
-Schadensreparatur findet feine Kratzer.
+„Schäden reparieren“ findet jetzt feine Kratzer.
 
 Bisher beurteilte sie eine Stelle danach, wie weit ihre Helligkeit von der Umgebung abwich – die falsche Frage bei einem weißen Haarriss über hellem Himmel: Beide unterscheiden sich kaum, der Kratzer blieb also stehen, und eine Einstellung, die aggressiv genug war, ihn zu erwischen, übermalte die Wolken.
 

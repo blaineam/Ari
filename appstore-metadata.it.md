@@ -52,7 +52,7 @@ GPT 5,chat,IA,intelligenza artificiale,assistente,llm locale,llm privato,api,off
 Chatta, genera e ripristina: in locale, self-hosted o nel cloud. Ora con uno studio cinematografico, un editor fotografico e una fotocamera che risponde.
 
 ## whats_new
-La riparazione dei danni ora trova i graffi sottili.
+«Ripara i danni» ora trova i graffi sottili.
 
 Prima valutava un punto in base a quanto la sua luminosità si discostava da ciò che lo circondava: la domanda sbagliata per una sottilissima linea bianca su un cielo chiaro, dove i due valori quasi coincidono. Il graffio restava lì, e un'impostazione abbastanza aggressiva da coglierlo ridipingeva le nuvole.
 

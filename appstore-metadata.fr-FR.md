@@ -52,7 +52,7 @@ GPT 5,chat,IA,intelligence artificielle,assistant,llm,api,locale,privé,hors lig
 Discuter, générer et restaurer : en local, auto-hébergé ou dans le cloud. Avec un studio vidéo, un éditeur photo et un appareil photo qui répond.
 
 ## whats_new
-La réparation des dommages détecte désormais les rayures fines.
+« Réparer les dégâts » détecte désormais les rayures fines.
 
 Elle jugeait auparavant un point à l'écart entre sa luminosité et celle de son entourage — une mauvaise question pour un fin trait blanc sur un ciel lumineux : les deux se distinguent à peine, si bien que la rayure subsistait, tandis qu'un réglage assez agressif pour l'attraper repeignait les nuages.
 

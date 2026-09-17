@@ -52,7 +52,7 @@ IA,chat,inteligencia artificial,asistente,generador texto,llm local,privada,api,
 Chatea, genera y restaura: en local, autoalojado o en la nube. Ahora con estudio de cine, editor de fotos y una cámara que responde.
 
 ## whats_new
-La reparación de daños ahora encuentra arañazos finos.
+«Reparar daños» ahora encuentra arañazos finos.
 
 Antes juzgaba una mancha por lo lejos que quedaba su brillo del de su entorno, que es la pregunta equivocada para una línea blanca sobre un cielo luminoso: apenas se diferencian, así que el arañazo seguía ahí mientras un ajuste lo bastante agresivo para pillarlo repintaba las nubes.
 

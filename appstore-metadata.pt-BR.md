@@ -52,7 +52,7 @@ GPT 5,chat,IA,inteligência artificial,gerar texto,assistente,ia offline,ia loca
 Converse, gere e restaure — no dispositivo, self-hosted ou na nuvem. Agora com estúdio de cinema, editor de fotos e uma câmera que responde.
 
 ## whats_new
-O reparo de danos agora encontra arranhões finos.
+"Reparar danos" agora encontra arranhões finos.
 
 Antes ele julgava um ponto pelo quanto o brilho dele se afastava do que estava em volta, que é a pergunta errada para um fio branco sobre um céu claro: os dois mal se diferenciam, então o arranhão ficava — e um ajuste agressivo o bastante para pegá-lo repintava as nuvens.
 
