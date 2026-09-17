@@ -29,9 +29,10 @@ PROJECT="Ari.xcodeproj"
 # guard treats only OTHER apps' names as leaks.
 export CAP_APP_NAME="Ari"
 
-# ASC display order — verified against the LIVE 5.8.1 listing (01 chat,
-# 02 model-management, …). image/vision require demo assets in Assets.xcassets.
-SCENES=(chat model-management sidebar api-settings image vision)
+# ASC display order. Ari 7 leads with its two studios after chat; the rest
+# keep the 5.8.1 listing's order. image/vision require demo assets in
+# Assets.xcassets.
+SCENES=(chat photo-studio film-studio model-management sidebar api-settings image vision)
 
 # device name | output key
 DEVICES=(
