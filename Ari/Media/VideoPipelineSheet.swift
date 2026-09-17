@@ -137,7 +137,7 @@ struct VideoPipelineSheet: View {
                     Section {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 8) {
-                                Text(pipeline.stage ?? "Working")
+                                Text(pipeline.stage ?? String(localized: "Working"))
                                     .font(.callout)
                                 if let pass = pipeline.pass, pass.total > 1 {
                                     Text("· step \(pass.index) of \(pass.total)")

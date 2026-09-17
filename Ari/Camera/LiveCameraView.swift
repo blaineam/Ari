@@ -276,7 +276,7 @@ struct LiveCameraView: View {
                     .lineLimit(1)
             }
             ScrollView {
-                Text(look.latestAnswer ?? "Ask about whatever is in front of the camera.")
+                Text(look.latestAnswer ?? String(localized: "Ask about whatever is in front of the camera."))
                     .font(.system(size: 15))
                     .foregroundStyle(look.latestAnswer == nil ? .white.opacity(0.5) : .white)
                     .textSelection(.enabled)

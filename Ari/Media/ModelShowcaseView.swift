@@ -257,7 +257,7 @@ private struct ShowcaseCard: View {
 private struct BeforeAfter: View {
     let before: CGImage
     let after: CGImage?
-    let beforeLabel: String
+    let beforeLabel: LocalizedStringKey
     @State private var split: CGFloat = 0.5
 
     var body: some View {
@@ -307,7 +307,7 @@ private struct BeforeAfter: View {
             .aspectRatio(contentMode: .fit)
     }
 
-    private func tag(_ text: String) -> some View {
+    private func tag(_ text: LocalizedStringKey) -> some View {
         Text(text)
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 8)

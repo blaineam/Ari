@@ -37,8 +37,8 @@ struct ShotTake: Identifiable, Codable, Equatable, Sendable {
 
     /// "Take 3 · Grok Imagine" — what the list shows.
     func label(number: Int) -> String {
-        guard let engine else { return "Take \(number)" }
-        return "Take \(number) · \(engine)"
+        guard let engine else { return String(localized: "Take \(number)") }
+        return String(localized: "Take \(number) · \(engine)")
     }
 }
 

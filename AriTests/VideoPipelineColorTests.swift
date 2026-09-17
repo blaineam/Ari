@@ -49,6 +49,9 @@ final class VideoPipelineColorTests: XCTestCase {
         XCTAssertEqual(after.b, before.b, accuracy: 2)
     }
 
+    // The writer and reader here use the AVFoundation calls the app itself
+    // uses; their macOS 27 replacements are not available on 26.
+    @available(*, deprecated)
     func testGrainRemovalKeepsTheColour() async throws {
         let source = try await writeClip()
         let destination = FileManager.default.temporaryDirectory
@@ -86,6 +89,7 @@ final class VideoPipelineColorTests: XCTestCase {
         return buffer
     }
 
+    @available(*, deprecated)
     private func writeClip() async throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("colour-\(UUID().uuidString).mp4")
@@ -110,6 +114,7 @@ final class VideoPipelineColorTests: XCTestCase {
         return url
     }
 
+    @available(*, deprecated)
     private func meanColour(ofClip url: URL) async throws -> (r: Double, g: Double, b: Double) {
         let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .video)

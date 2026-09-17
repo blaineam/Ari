@@ -88,12 +88,12 @@ enum MediaModelRole: String, Sendable, CaseIterable {
 
     var label: String {
         switch self {
-        case .upscale: return "Upscale"
-        case .denoise: return "Reduce noise"
-        case .deblur: return "Sharpen motion blur"
-        case .restoreFaces: return "Restore faces"
-        case .colorize: return "Add color"
-        case .repairDamage: return "Repair damage"
+        case .upscale: return String(localized: "Upscale")
+        case .denoise: return String(localized: "Reduce noise")
+        case .deblur: return String(localized: "Sharpen motion blur")
+        case .restoreFaces: return String(localized: "Restore faces")
+        case .colorize: return String(localized: "Add color")
+        case .repairDamage: return String(localized: "Repair damage")
         }
     }
 

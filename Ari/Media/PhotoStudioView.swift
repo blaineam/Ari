@@ -136,12 +136,12 @@ struct PhotoStudioView: View {
 
         var label: String {
             switch self {
-            case .subject: return "Select a subject — click the thing you want"
-            case .brush: return "Brush"
-            case .erase: return "Erase"
-            case .rectangle: return "Rectangle"
-            case .lasso: return "Lasso"
-            case .pan: return "Pan"
+            case .subject: return String(localized: "Select a subject — click the thing you want")
+            case .brush: return String(localized: "Brush")
+            case .erase: return String(localized: "Erase")
+            case .rectangle: return String(localized: "Rectangle")
+            case .lasso: return String(localized: "Lasso")
+            case .pan: return String(localized: "Pan")
             }
         }
 
@@ -208,6 +208,10 @@ struct PhotoStudioView: View {
         ]
         canvas.paint(along: path.map { CGPoint(x: $0.0 * width, y: $0.1 * height) },
                      radius: width * 0.045, erasing: false)
+        // A hand run can open the edits panel too, to check its wording.
+        if arguments.contains("-AriScreenshotShowEdits") {
+            showingOperations = true
+        }
     }
 
     var body: some View {
@@ -716,10 +720,14 @@ struct PhotoStudioView: View {
     private var selectionSummary: some View {
         HStack(spacing: 6) {
             Image(systemName: canvas.mask.isEmpty ? "square.dashed" : "square.dashed.inset.filled")
-            Text(canvas.mask.isEmpty
-                 ? "Nothing selected — edits apply to the whole picture"
-                 : "\(Int(canvas.mask.coverage * 100))% selected")
-                .font(.caption)
+            Group {
+                if canvas.mask.isEmpty {
+                    Text("Nothing selected — edits apply to the whole picture")
+                } else {
+                    Text("\(Int(canvas.mask.coverage * 100))% selected")
+                }
+            }
+            .font(.caption)
             Spacer()
         }
         .foregroundStyle(.secondary)
@@ -727,7 +735,7 @@ struct PhotoStudioView: View {
 
     @ViewBuilder
     private func group<Content: View>(
-        _ title: String, @ViewBuilder content: () -> Content
+        _ title: LocalizedStringKey, @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(title)
@@ -737,7 +745,7 @@ struct PhotoStudioView: View {
         }
     }
 
-    private func action(_ operation: PhotoCanvas.Operation, detail: String) -> some View {
+    private func action(_ operation: PhotoCanvas.Operation, detail: LocalizedStringKey) -> some View {
         Button {
             Task { await canvas.apply(operation) }
         } label: {

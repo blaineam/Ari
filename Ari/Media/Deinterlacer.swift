@@ -29,8 +29,8 @@ enum FieldOrder: String, Sendable, CaseIterable {
 
     var label: String {
         switch self {
-        case .topFieldFirst: return "Top field first"
-        case .bottomFieldFirst: return "Bottom field first"
+        case .topFieldFirst: return String(localized: "Top field first")
+        case .bottomFieldFirst: return String(localized: "Bottom field first")
         }
     }
 }

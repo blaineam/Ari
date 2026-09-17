@@ -557,14 +557,14 @@ final class PhotoCanvas: ObservableObject {
 
         var label: String {
             switch self {
-            case .heal: return "Heal"
-            case .autoRepair: return "Repair damage"
-            case .denoise: return "Denoise"
-            case .deblur: return "Deblur"
-            case .colorize: return "Colorize"
-            case .faceRestore: return "Restore faces"
-            case .upscale: return "Upscale"
-            case .generative: return "Generate"
+            case .heal: return String(localized: "Heal")
+            case .autoRepair: return String(localized: "Repair damage")
+            case .denoise: return String(localized: "Denoise")
+            case .deblur: return String(localized: "Deblur")
+            case .colorize: return String(localized: "Colorize")
+            case .faceRestore: return String(localized: "Restore faces")
+            case .upscale: return String(localized: "Upscale")
+            case .generative: return String(localized: "Generate")
             }
         }
 
@@ -631,7 +631,7 @@ final class PhotoCanvas: ObservableObject {
     var canRedo: Bool { cursor < history.count - 1 }
 
     init(image: CGImage) {
-        history = [Step(label: "Original", image: image)]
+        history = [Step(label: String(localized: "Original"), image: image)]
         cursor = 0
         mask = PhotoMask(width: image.width, height: image.height)
     }
@@ -661,7 +661,7 @@ final class PhotoCanvas: ObservableObject {
     /// Selects every foreground subject Vision can find.
     func selectSubjects() async {
         guard busy == nil else { return }
-        busy = "Finding subjects"
+        busy = String(localized: "Finding subjects")
         defer { busy = nil }
         let picture = image
         do {
@@ -677,7 +677,7 @@ final class PhotoCanvas: ObservableObject {
     /// selected — clicking three things in turn should select three things.
     func selectSubject(at point: CGPoint) async {
         guard busy == nil else { return }
-        busy = "Finding the subject"
+        busy = String(localized: "Finding the subject")
         defer { busy = nil }
         let picture = image
         do {

@@ -35,20 +35,20 @@ enum FilmNarrationMode: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .silent: return "Not spoken"
-        case .spoken: return "Spoken by Ari"
-        case .prompted: return "Described to the model"
+        case .silent: return String(localized: "Not spoken")
+        case .spoken: return String(localized: "Spoken by Ari")
+        case .prompted: return String(localized: "Described to the model")
         }
     }
 
     var explanation: String {
         switch self {
         case .silent:
-            return "The narration stays as notes on the shot."
+            return String(localized: "The narration stays as notes on the shot.")
         case .spoken:
-            return "Synthesised in the voice chosen in Settings and laid over the shot, word for word. Works on every engine."
+            return String(localized: "Synthesised in the voice chosen in Settings and laid over the shot, word for word. Works on every engine.")
         case .prompted:
-            return "Sent to the video model as dialogue. Only engines that generate speech will act on it, and what you hear is their interpretation rather than your line."
+            return String(localized: "Sent to the video model as dialogue. Only engines that generate speech will act on it, and what you hear is their interpretation rather than your line.")
         }
     }
 }

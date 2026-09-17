@@ -49,11 +49,12 @@ enum VideoOperation: Identifiable, Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .deinterlace(let order): return "De-interlace (\(order.label.lowercased()))"
-        case .degrain: return "Remove film grain"
+        case .deinterlace(.topFieldFirst): return String(localized: "De-interlace (top field first)")
+        case .deinterlace(.bottomFieldFirst): return String(localized: "De-interlace (bottom field first)")
+        case .degrain: return String(localized: "Remove film grain")
         case .model(let id): return MediaModelCatalog.model(id: id)?.displayName ?? id
-        case .colorize: return "Add color"
-        case .interpolate(let multiplier): return "Interpolate ×\(multiplier)"
+        case .colorize: return String(localized: "Add color")
+        case .interpolate(let multiplier): return String(localized: "Interpolate ×\(multiplier)")
         }
     }
 

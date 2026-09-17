@@ -8,6 +8,10 @@ uses DDColor, with a Color strength slider; Repair damage no longer leaves thin
 scratches behind; "See what each tool does" uses brighter samples; and the
 Look at Something controls are translated.
 
+Photo Studio's edit panel, the tool showcase, the video pipeline's steps and
+Film Studio's narration and engine choices are translated; they were shown in
+English whatever the app's language.
+
 7.0.0
 --------------------
 Private conversations stop going missing. Every device rewrote the shared

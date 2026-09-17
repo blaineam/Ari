@@ -31,7 +31,7 @@ enum FilmEngine: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .followsChat: return "Selected model"
+        case .followsChat: return String(localized: "Selected model")
         case .drawThings: return "Draw Things"
         case .veo: return "Google Veo"
         case .grokImagine: return "Grok Imagine"
@@ -116,7 +116,7 @@ enum FilmEngineResolver {
     /// guess which one that is.
     static func description(of engine: FilmEngine) -> String {
         guard engine == .followsChat else { return engine.label }
-        return "Selected model — \(fromSelection().label)"
+        return String(localized: "Selected model — \(fromSelection().label)")
     }
 
     /// The model identifier to send, for engines that take one.

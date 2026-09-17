@@ -265,7 +265,7 @@ final class MediaEnhancementService: ObservableObject {
             return
         }
 
-        stage = "Fetching the upscaling model"
+        stage = String(localized: "Fetching the upscaling model")
         modelFraction = configuration.configurationModelPercentageAvailable
         defer { stage = nil }
 
@@ -315,7 +315,7 @@ final class MediaEnhancementService: ObservableObject {
             return try await upscale(image: image)
         }
 
-        stage = "Upscaling"
+        stage = String(localized: "Upscaling")
         progress = 0
         defer { stage = nil; progress = nil }
 
@@ -379,7 +379,7 @@ final class MediaEnhancementService: ObservableObject {
             throw MediaEnhancementError.unsupported("The upscaler refused \(width)×\(height).")
         }
 
-        stage = "Upscaling"
+        stage = String(localized: "Upscaling")
         progress = 0
         defer { stage = nil; progress = nil }
 
@@ -462,7 +462,7 @@ final class MediaEnhancementService: ObservableObject {
             throw MediaEnhancementError.unsupported("The interpolator refused \(width)×\(height).")
         }
 
-        stage = "Reading frames"
+        stage = String(localized: "Reading frames")
         progress = 0
         defer { stage = nil; progress = nil }
 
@@ -492,7 +492,7 @@ final class MediaEnhancementService: ObservableObject {
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
 
-        stage = "Interpolating"
+        stage = String(localized: "Interpolating")
         var outputIndex = 0
         func append(_ buffer: CVPixelBuffer) async {
             while !input.isReadyForMoreMediaData {

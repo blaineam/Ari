@@ -778,7 +778,7 @@ private struct TimelineShot: View {
                     .strokeBorder(border, lineWidth: isSelected || isPlaying ? 2 : 1)
             }
 
-            Text(shot.description.isEmpty ? "Untitled shot" : shot.description)
+            Text(shot.description.isEmpty ? String(localized: "Untitled shot") : shot.description)
                 .font(.system(size: 11))
                 .foregroundStyle(shot.description.isEmpty ? .secondary : .primary)
                 .lineLimit(2)
@@ -1383,9 +1383,9 @@ private struct FilmInspector: View {
     private var engineNote: String {
         let resolved = FilmEngineResolver.resolve(film.engine)
         if resolved == .drawThings {
-            return "Draw Things renders locally, and takes the frame count and rate above literally."
+            return String(localized: "Draw Things renders locally, and takes the frame count and rate above literally.")
         }
-        return "\(resolved.label) renders in the cloud with your own API key, and takes each shot's length in whole seconds."
+        return String(localized: "\(resolved.label) renders in the cloud with your own API key, and takes each shot's length in whole seconds.")
     }
 
     private var engine: Binding<FilmEngine> {

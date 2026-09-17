@@ -421,7 +421,7 @@ final class StoryboardStore: ObservableObject {
         // The voice-over is made after the pictures, because it does not depend
         // on them and a failed render should not cost the narration too.
         if working.narrationMode == .spoken, !cancelled {
-            stage = "Narrating"
+            stage = String(localized: "Narrating")
             _ = await narrate(working, only: segmentID)
             working = storyboards.first { $0.id == working.id } ?? working
         }

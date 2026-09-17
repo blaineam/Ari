@@ -159,7 +159,7 @@ final class LocalDiffusion: ObservableObject {
     func install(_ model: LocalDiffusionModel) async throws {
         if isInstalled(model) { return }
 
-        stage = "Downloading \(model.displayName)"
+        stage = String(localized: "Downloading \(model.displayName)")
         progress = 0
         defer { stage = nil; progress = nil }
 
@@ -224,7 +224,7 @@ final class LocalDiffusion: ObservableObject {
             throw LocalDiffusionError.notInstalled(model.displayName)
         }
 
-        stage = "Loading \(model.displayName)"
+        stage = String(localized: "Loading \(model.displayName)")
         progress = nil
         defer { stage = nil; progress = nil }
 
@@ -260,7 +260,7 @@ final class LocalDiffusion: ObservableObject {
         parameters.seed = seed ?? UInt32.random(in: 0...UInt32.max)
         parameters.disableSafety = false
 
-        stage = "Generating"
+        stage = String(localized: "Generating")
         let images: [CGImage?]
         do {
             images = try pipeline.generateImages(configuration: parameters) { update in

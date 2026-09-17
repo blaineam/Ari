@@ -57,12 +57,12 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
     }
 
     let id: String
-    let title: String
-    let detail: String
+    let title: LocalizedStringResource
+    let detail: LocalizedStringResource
     /// Bundled resource name, without extension.
     let sample: String
     let sampleExtension: String
-    let credit: String
+    let credit: LocalizedStringResource
     let fault: Fault
     let work: Work
     /// The longest side the model is given, so every demo runs in seconds.
@@ -165,6 +165,13 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
                         modelIDs: [MediaModelCatalog.nafnet.id])
         ),
     ]
+}
+
+extension ShowcaseDemo {
+    // The text is a localized resource, which isn't Hashable; a demo is
+    // identified by its id alone.
+    static func == (lhs: ShowcaseDemo, rhs: ShowcaseDemo) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 // MARK: - Pictures in, pictures out
