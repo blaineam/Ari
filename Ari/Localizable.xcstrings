@@ -83493,6 +83493,162 @@
           }
         }
       }
+    },
+    "Color strength": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Farbintensität"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensidad del color"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensité des couleurs"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensità colore"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "色の強さ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "색상 강도"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intensidade da cor"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "颜色强度"
+          }
+        }
+      }
+    },
+    "Most likely weathered sandstone. The rounded, layered shape comes from waves wearing away the softer bands, and at low tide rocks like this often hold tide pools with anemones and small crabs.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Höchstwahrscheinlich verwitterter Sandstein. Die runde, geschichtete Form entsteht, weil Wellen die weicheren Bänder abtragen. Bei Ebbe halten solche Felsen oft Gezeitentümpel mit Seeanemonen und kleinen Krabben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo más probable es que sea arenisca erosionada. La forma redondeada y en capas se debe a que las olas desgastan las bandas más blandas, y con marea baja rocas como esta suelen albergar charcas con anémonas y cangrejos pequeños."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Très probablement du grès altéré. Sa forme arrondie et stratifiée vient des vagues qui érodent les bandes les plus tendres, et à marée basse ces rochers abritent souvent des cuvettes peuplées d'anémones et de petits crabes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Molto probabilmente arenaria erosa. La forma arrotondata e stratificata deriva dalle onde che consumano gli strati più teneri e, con la bassa marea, rocce come questa ospitano spesso pozze di marea con anemoni e piccoli granchi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "おそらく風化した砂岩です。波が柔らかい層を削ることで、丸みを帯びた層状の形になります。干潮時にはこうした岩にイソギンチャクや小さなカニのいる潮だまりができることもよくあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "풍화된 사암일 가능성이 높습니다. 둥글고 층진 형태는 파도가 무른 층을 깎아내며 생긴 것으로, 썰물 때 이런 바위에는 말미잘과 작은 게가 사는 조수 웅덩이가 생기는 경우가 많습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provavelmente arenito desgastado. O formato arredondado e em camadas vem das ondas erodindo as faixas mais macias, e na maré baixa rochas assim costumam abrigar poças de maré com anêmonas e caranguejos pequenos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "很可能是风化的砂岩。圆润的层状外形是海浪侵蚀较软岩层形成的，退潮时这类岩石常有潮池，里面会有海葵和小螃蟹。"
+          }
+        }
+      }
+    },
+    "What kind of rock is this?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was für ein Gestein ist das?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Qué tipo de roca es esta?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quel type de roche est-ce ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Che tipo di roccia è questa?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは何の岩ですか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이건 어떤 암석인가요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Que tipo de rocha é esta?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是什么岩石？"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

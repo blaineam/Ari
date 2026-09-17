@@ -187,6 +187,58 @@ actor PhotoRestorer {
         )
     }
 
+    /// The mask in the model's geometry.
+    ///
+    /// Kept binary: a smooth resample turns a hard edge into a gradient, and
+    /// the inpainter reads grey as "partly damaged", which leaves a halo
+    /// exactly where the repair should be cleanest. But not sampled either — a
+    /// target pixel is damaged if ANY source pixel under it is. Sampling one
+    /// source pixel each skipped whole rows and columns, so a hairline scratch
+    /// lost most of its mask; the inpainter took what was left of the scratch
+    /// for real content and painted it straight back in. The margins stay
+    /// zero — undamaged.
+    static func paddedMask(_ mask: [UInt8], width: Int, height: Int, fit: CGRect, side: Int) -> [UInt8] {
+        let fitWidth = Int(fit.width), fitHeight = Int(fit.height)
+        let offsetX = Int(fit.minX), offsetY = Int(fit.minY)
+        var padded = [UInt8](repeating: 0, count: side * side)
+        for y in 0..<fitHeight {
+            let rowStart = min(height - 1, y * height / fitHeight)
+            // Rounded up: a source pixel only partly under this one counts.
+            let rowEnd = max(rowStart + 1, min(height, ((y + 1) * height + fitHeight - 1) / fitHeight))
+            for x in 0..<fitWidth {
+                let columnStart = min(width - 1, x * width / fitWidth)
+                let columnEnd = max(columnStart + 1, min(width, ((x + 1) * width + fitWidth - 1) / fitWidth))
+                var damaged = false
+                search: for sourceY in rowStart..<rowEnd {
+                    for sourceX in columnStart..<columnEnd where mask[sourceY * width + sourceX] > 127 {
+                        damaged = true
+                        break search
+                    }
+                }
+                if damaged { padded[(y + offsetY) * side + (x + offsetX)] = 255 }
+            }
+        }
+        // Grown by a pixel at this scale too. Shrinking the picture smears a
+        // thin scratch a pixel wider than its mask, and the inpainter, seeing
+        // that faint edge on both sides of the hole, continues the scratch
+        // straight through it.
+        var grown = padded
+        for y in 0..<side {
+            for x in 0..<side where padded[y * side + x] == 255 {
+                for dy in -1...1 {
+                    let ny = y + dy
+                    guard ny >= offsetY, ny < offsetY + fitHeight else { continue }
+                    for dx in -1...1 {
+                        let nx = x + dx
+                        guard nx >= offsetX, nx < offsetX + fitWidth else { continue }
+                        grown[ny * side + nx] = 255
+                    }
+                }
+            }
+        }
+        return grown
+    }
+
     private func inpaint(
         _ image: CGImage, rgba: [UInt8], mask: [UInt8]
     ) throws -> (image: CGImage, damagedFraction: Float) {
@@ -220,18 +272,7 @@ actor PhotoRestorer {
             }
         }
 
-        // The mask in the same geometry. Nearest neighbour on purpose: a smooth
-        // resample turns a hard edge into a gradient, and the inpainter reads
-        // grey as "partly damaged", which leaves a halo exactly where the
-        // repair should be cleanest. The margins stay zero — undamaged.
-        var paddedMask = [UInt8](repeating: 0, count: side * side)
-        for y in 0..<fitHeight {
-            let sourceY = min(height - 1, y * height / fitHeight)
-            for x in 0..<fitWidth {
-                let sourceX = min(width - 1, x * width / fitWidth)
-                paddedMask[(y + offsetY) * side + (x + offsetX)] = mask[sourceY * width + sourceX]
-            }
-        }
+        let paddedMask = Self.paddedMask(mask, width: width, height: height, fit: fit, side: side)
 
         guard let squared = FrameBytes.image(fromRGBA: padded, width: side, height: side),
               let imageBuffer = FrameBytes.bgraBuffer(from: squared, side: side),

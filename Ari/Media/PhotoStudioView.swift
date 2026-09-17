@@ -159,6 +159,30 @@ struct PhotoStudioView: View {
         self.returnsTo = returnsTo
     }
 
+    /// How strongly Colorize applies its colour. Shared with the film
+    /// pipeline through the same setting.
+    @AppStorage(Colorizer.strengthKey) private var colorStrengthValue = Double(Colorizer.defaultStrength)
+
+    private var colorStrength: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text("Color strength")
+                Spacer()
+                Text(colorStrengthValue, format: .percent.precision(.fractionLength(0)))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            .font(.caption)
+            Slider(
+                value: $colorStrengthValue,
+                in: Double(Colorizer.strengthRange.lowerBound)...Double(Colorizer.strengthRange.upperBound)
+            )
+            .controlSize(.small)
+            .accessibilityLabel(Text("Color strength"))
+        }
+        .padding(.leading, 28)
+    }
+
     /// App Store screenshots: a stroke already brushed over the visitor on
     /// the right of the sample picture, so the shot shows what the studio is
     /// for. Only for the `photo-studio` screenshot scene.
@@ -675,7 +699,8 @@ struct PhotoStudioView: View {
                 }
 
                 group("Whole picture") {
-                    action(.colorize, detail: "Guesses color for a black-and-white photograph.")
+                    action(.colorize, detail: "Gives a black-and-white photograph natural color.")
+                    colorStrength
                     action(.upscale, detail: "Four times the size, with detail invented to match.")
                 }
 

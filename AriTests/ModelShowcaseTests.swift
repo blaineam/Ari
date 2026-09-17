@@ -43,6 +43,9 @@ final class ModelShowcaseTests: XCTestCase {
         for demo in ShowcaseDemo.all where !demo.isFilm {
             if case .asIs = demo.fault { continue }
             if case .shrink = demo.fault { continue }
+            // Hairline damage moves the average very little; the detector
+            // test checks it instead.
+            if case .damage = demo.fault { continue }
             let original = try XCTUnwrap(ShowcaseMedia.original(for: demo))
             let input = try XCTUnwrap(ShowcaseMedia.input(for: demo))
             XCTAssertGreaterThan(meanDifference(original, input), 0.01, "\(demo.id): the fault did nothing")
@@ -83,6 +86,49 @@ final class ModelShowcaseTests: XCTestCase {
         XCTAssertEqual(base.fingerprint, base.fingerprint)
         XCTAssertNotEqual(base.fingerprint, noisier.fingerprint)
         XCTAssertNotEqual(base.fingerprint, otherModel.fingerprint)
+    }
+
+    /// The added damage has to be damage Ari's own detector finds, or the
+    /// repair demo shows the scratches coming out the other side untouched.
+    func testAddedDamageIsFoundByTheDetector() throws {
+        let demo = try XCTUnwrap(ShowcaseDemo.all.first { $0.fault == .damage })
+        let original = try XCTUnwrap(ShowcaseMedia.original(for: demo))
+        let damaged = try XCTUnwrap(ShowcaseMedia.input(for: demo))
+        let before = try XCTUnwrap(FrameBytes.rgba(from: original))
+        let after = try XCTUnwrap(FrameBytes.rgba(from: damaged))
+        let found = PhotoRestorer.damageMask(rgba: after, width: damaged.width, height: damaged.height,
+                                             sensitivity: .normal)
+        var changed = 0, caught = 0
+        for index in 0..<(damaged.width * damaged.height) {
+            let delta = (0..<3).map { abs(Int(before[index * 4 + $0]) - Int(after[index * 4 + $0])) }.max()!
+            guard delta > 40 else { continue }
+            changed += 1
+            if found[index] > 127 { caught += 1 }
+        }
+        let flagged = found.filter { $0 > 127 }.count
+        print("damage: changed \(changed), caught \(caught), flagged \(flagged) of \(found.count)")
+        XCTAssertGreaterThan(changed, 0)
+        // White scratches across a bright sky barely differ from it, so a
+        // share of the damage there is out of reach; the rest must be found.
+        XCTAssertGreaterThan(Double(caught) / Double(changed), 0.65, "the detector misses the damage")
+    }
+
+    /// A one-pixel scratch must stay unbroken when the mask shrinks to the
+    /// inpainter's size, or the model paints the missed pieces back in.
+    func testAHairlineSurvivesTheMaskResize() {
+        let width = 1000, height = 750
+        var mask = [UInt8](repeating: 0, count: width * height)
+        for x in 0..<width { mask[300 * width + x] = 255 }          // horizontal
+        for y in 0..<height { mask[y * width + 511] = 255 }          // vertical
+        let fit = CGRect(x: 0, y: 100, width: 800, height: 600)
+        let small = PhotoRestorer.paddedMask(mask, width: width, height: height, fit: fit, side: 800)
+        let row = 100 + 300 * 600 / 750
+        XCTAssertEqual((0..<800).filter { small[row * 800 + $0] == 255 }.count, 800, "horizontal line broken")
+        let column = 511 * 800 / 1000
+        XCTAssertEqual((0..<600).filter { small[(100 + $0) * 800 + column] == 255 }.count, 600, "vertical line broken")
+        XCTAssertEqual(small[50 * 800 + 10], 0, "the margin stays undamaged")
+        XCTAssertEqual(small[(row - 1) * 800 + 10], 255, "grown by a pixel at this scale")
+        XCTAssertEqual(small[99 * 800 + column], 0, "never into the margin")
     }
 
     private func meanBrightness(_ image: CGImage) -> Double {

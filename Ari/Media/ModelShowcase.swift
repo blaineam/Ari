@@ -4,16 +4,14 @@
 //
 //  What each photo and film model actually does, shown on real pictures.
 //
-//  Every sample is public domain (NASA, the National Park Service, the Library
-//  of Congress collections) and ships in the app, so the showcase works the
-//  same for everyone and says nothing about anyone's own photographs.
+//  The samples ship in the app — public-domain pictures from NASA and the
+//  National Park Service, and two beach photographs from Luma Editor's own
+//  samples — so the showcase works the same for everyone.
 //
-//  Where a sample has no fault of the kind a model fixes — a crisp NASA
-//  portrait has nothing for face restoration to do — the fault is added here,
-//  deterministically, and the untouched original is shown beside the result.
-//  That is the honest version of a before/after: the reader can see how close
-//  the model got to the truth, not just that the picture changed. The two
-//  archival scans are used exactly as they are.
+//  Where a sample has no fault of the kind a model fixes, the fault is added
+//  here, deterministically, and the untouched original is shown beside the
+//  result. That is the honest version of a before/after: the reader can see
+//  how close the model got to the truth, not just that the picture changed.
 //
 
 import Foundation
@@ -41,6 +39,10 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
         /// A face from an old phone: a quarter of the resolution, blown back
         /// up, with a little noise.
         case softFace
+        /// The colour taken out, so colourising can be judged against it.
+        case grayscale
+        /// Scratches, creases and dust, as on an old print.
+        case damage
     }
 
     enum Work: Hashable, Sendable {
@@ -48,6 +50,8 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
         case model(id: String)
         /// Repaint a marked region, in unit coordinates of the picture.
         case remove(region: CGRect)
+        /// Heal exactly what the fault changed, as if it had been brushed over.
+        case healMarked
         /// The film pipeline over a clip.
         case film(operations: [VideoOperation], modelIDs: [String])
     }
@@ -73,7 +77,7 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
     var models: [MediaModel] {
         switch work {
         case .model(let id): return MediaModelCatalog.model(id: id).map { [$0] } ?? []
-        case .remove: return [MediaModelCatalog.inpainter]
+        case .remove, .healMarked: return [MediaModelCatalog.inpainter]
         case .film(_, let ids): return ids.compactMap(MediaModelCatalog.model(id:))
         }
     }
@@ -81,11 +85,15 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
     /// A stable digest of the flaw, the work and the models' ids (FNV-1a;
     /// `hashValue` changes between launches).
     var fingerprint: String {
-        let text = "\(fault)|\(work)|\(models.map(\.id).joined(separator: ","))"
+        let text = "\(Self.faultRevision)|\(fault)|\(work)|\(models.map(\.id).joined(separator: ","))"
         var hash: UInt64 = 0xCBF2_9CE4_8422_2325
         for byte in text.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01B3 }
         return String(hash, radix: 16)
     }
+
+    /// Bump when the way a fault is drawn changes, so results made from the
+    /// old drawing are not shown against the new one.
+    static let faultRevision = 7
 
     var sampleURL: URL? {
         Bundle.main.url(forResource: sample, withExtension: sampleExtension)
@@ -103,21 +111,21 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
         ),
         ShowcaseDemo(
             id: "repair-damage",
-            title: "Repair a damaged print",
-            detail: "Scratches, dust and cracks in a 1936 scan are found and filled. Nothing was added to this picture — the damage is real.",
-            sample: "showcase-migrant_mother", sampleExtension: "jpg",
-            credit: "Migrant Mother — Dorothea Lange, 1936, Library of Congress. Public domain.",
-            fault: .asIs,
-            work: .model(id: "lama-inpaint")
+            title: "Heal scratches and dust",
+            detail: "Scratches, a crease and dust over a sunset, brushed over and healed from what surrounds each one. Compare it with the original.",
+            sample: "showcase-beach_sunset", sampleExtension: "jpg",
+            credit: "Sunset beach — sample photograph.",
+            fault: .damage,
+            work: .healMarked
         ),
         ShowcaseDemo(
             id: "colorize",
             title: "Add color",
-            detail: "A glass-plate portrait from 1865, given plausible color. The model guesses — nobody knows the real colors.",
-            sample: "showcase-lincoln", sampleExtension: "jpg",
-            credit: "Abraham Lincoln — Alexander Gardner, 1865. Public domain.",
-            fault: .asIs,
-            work: .model(id: "siggraph17-colorizer")
+            detail: "A color photograph turned black and white, then given its color back by the model. The original is there to compare.",
+            sample: "showcase-beach_rock", sampleExtension: "jpg",
+            credit: "Beach rock — sample photograph.",
+            fault: .grayscale,
+            work: .model(id: MediaModelCatalog.colorizer.id)
         ),
         ShowcaseDemo(
             id: "upscale",
@@ -202,6 +210,10 @@ enum ShowcaseMedia {
             result = base.applyingFilter("CILanczosScaleTransform", parameters: [
                 kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1.0
             ])
+        case .grayscale:
+            result = base.applyingFilter("CIPhotoEffectMono")
+        case .damage:
+            return damaged(image)
         case .softFace:
             let down = base.applyingFilter("CILanczosScaleTransform", parameters: [
                 kCIInputScaleKey: 0.25, kCIInputAspectRatioKey: 1.0
@@ -220,6 +232,88 @@ enum ShowcaseMedia {
             return context.createCGImage(result, from: extent)
         }
         return context.createCGImage(result, from: result.extent.integral)
+    }
+
+    /// Where `damaged` differs from `original`, grown by two pixels — the mask a
+    /// careful brush over the damage would leave.
+    static func changedMask(from original: CGImage, to damaged: CGImage) -> [UInt8] {
+        let width = damaged.width, height = damaged.height
+        guard let before = FrameBytes.rgba(from: original), let after = FrameBytes.rgba(from: damaged),
+              before.count == after.count else {
+            return [UInt8](repeating: 0, count: width * height)
+        }
+        var marked = [UInt8](repeating: 0, count: width * height)
+        for index in 0..<(width * height) {
+            var delta = 0
+            for channel in 0..<3 {
+                delta = max(delta, abs(Int(before[index * 4 + channel]) - Int(after[index * 4 + channel])))
+            }
+            if delta > 24 { marked[index] = 255 }
+        }
+        var grown = marked
+        for y in 0..<height {
+            for x in 0..<width where marked[y * width + x] == 255 {
+                for dy in -2...2 {
+                    let ny = y + dy
+                    guard ny >= 0, ny < height else { continue }
+                    for dx in -2...2 {
+                        let nx = x + dx
+                        guard nx >= 0, nx < width else { continue }
+                        grown[ny * width + nx] = 255
+                    }
+                }
+            }
+        }
+        return grown
+    }
+
+    /// Pale scratches, a crease and dust spots, drawn with a fixed seed so every
+    /// device shows the same damage.
+    private static func damaged(_ image: CGImage) -> CGImage? {
+        let width = image.width, height = image.height
+        guard let ctx = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var generator = SeededGenerator(seed: 0xDA3A6E)
+        let w = Double(width), h = Double(height)
+        ctx.setLineCap(.round)
+        // Hairline scratches, near white — as thin as real ones, which is also
+        // what the damage detector's neighbourhood test is built to find.
+        ctx.setShouldAntialias(false)
+        // Long, gently bending strokes — the way a print gets scratched — rather
+        // than zigzags, whose sharp corners crowd the detector's neighbourhood.
+        for _ in 0..<7 {
+            ctx.setStrokeColor(CGColor(gray: 0.96 + 0.04 * generator.next(), alpha: 1))
+            ctx.setLineWidth(1 + generator.next())
+            let start = CGPoint(x: generator.next() * w, y: generator.next() * h)
+            let angle = generator.next() * .pi
+            let length = (0.25 + 0.35 * generator.next()) * max(w, h)
+            let end = CGPoint(x: start.x + cos(angle) * length, y: start.y + sin(angle) * length)
+            let bend = CGPoint(x: (start.x + end.x) / 2 + (generator.next() - 0.5) * length * 0.2,
+                               y: (start.y + end.y) / 2 + (generator.next() - 0.5) * length * 0.2)
+            ctx.move(to: start)
+            ctx.addQuadCurve(to: end, control: bend)
+            ctx.strokePath()
+        }
+        // A crease across a corner.
+        ctx.setStrokeColor(CGColor(gray: 0.97, alpha: 1))
+        ctx.setLineWidth(2)
+        ctx.move(to: CGPoint(x: w * 0.05, y: h * 0.72))
+        ctx.addCurve(to: CGPoint(x: w * 0.42, y: h * 0.98),
+                     control1: CGPoint(x: w * 0.18, y: h * 0.8), control2: CGPoint(x: w * 0.3, y: h * 0.93))
+        ctx.strokePath()
+        // Dust.
+        for _ in 0..<80 {
+            let radius = 0.8 + 1.4 * generator.next()
+            let light = generator.next() > 0.3
+            ctx.setFillColor(CGColor(gray: light ? 0.97 : 0.05, alpha: 1))
+            ctx.fillEllipse(in: CGRect(x: generator.next() * w, y: generator.next() * h,
+                                       width: radius * 2, height: radius * 2))
+        }
+        return ctx.makeImage()
     }
 
     /// Sensor-like noise, added to the picture's own 8-bit values.
@@ -424,6 +518,16 @@ final class ModelShowcase: ObservableObject {
             }
             let input = try await Self.prepared(demo)
             let output = try await MediaEnhancementService.shared.run(model, on: input)
+            try Self.write(output, to: destination)
+
+        case .healMarked:
+            let input = try await Self.prepared(demo)
+            guard let original = ShowcaseMedia.original(for: demo) else {
+                throw MediaEnhancementError.processingFailed("the sample picture couldn't be read")
+            }
+            let mask = ShowcaseMedia.changedMask(from: original, to: input)
+            let restorer = try await PhotoRestorer.make()
+            let output = try await restorer.restore(input, mask: mask).image
             try Self.write(output, to: destination)
 
         case .remove(let region):

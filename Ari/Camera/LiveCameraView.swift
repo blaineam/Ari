@@ -18,6 +18,7 @@
 
 import SwiftUI
 import AVFoundation
+import ImageIO
 #if os(macOS)
 import AppKit
 #else
@@ -73,6 +74,13 @@ struct LiveCameraView: View {
         .frame(minWidth: 520, minHeight: 560)
         .task {
             look.isPresented = true
+            if AriScreenshotMode.isActive {
+                // App Store screenshots: a still in place of the camera, and a
+                // question already answered. No camera, no microphone.
+                askedQuestion = String(localized: "What kind of rock is this?")
+                look.latestAnswer = String(localized: "Most likely weathered sandstone. The rounded, layered shape comes from waves wearing away the softer bands, and at low tide rocks like this often hold tide pools with anemones and small crabs.")
+                return
+            }
             await camera.start()
         }
         .onDisappear {
@@ -105,14 +113,27 @@ struct LiveCameraView: View {
 
     private var viewfinder: some View {
         ZStack {
+            if AriScreenshotMode.isActive, let still = Self.screenshotStill {
+                Image(decorative: still, scale: 1)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+            }
             CameraPreview(session: camera.session)
                 .opacity(camera.hasFrame ? 1 : 0)
                 .animation(.easeOut(duration: 0.35), value: camera.hasFrame)
 
-            if !camera.hasFrame { placeholder }
+            if !camera.hasFrame && !AriScreenshotMode.isActive { placeholder }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+
+    private static let screenshotStill: CGImage? = {
+        guard let url = Bundle.main.url(forResource: "showcase-beach_rock", withExtension: "jpg"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }()
 
     private var placeholder: some View {
         VStack(spacing: 10) {

@@ -14,10 +14,15 @@
 //  colour it returns is scaled back up and laid over the ORIGINAL lightness.
 //  Nothing sharp is lost that way, because none of the detail lives in colour.
 //
-//  The input convention is not documented anywhere; it was determined by
-//  measurement. Feeding raw L in 0…100 yields colour channels in the same range
-//  as a real picture's, while feeding the pre-normalised form yields nearly
-//  zero — so the conversion kept the model's own normalisation layers.
+//  Two conventions are supported, read off the model's input shape. The
+//  SIGGRAPH17 conversion takes raw L in 0…100 (its normalisation layers are
+//  inside the model — measured, not documented). DDColor takes the grey picture
+//  as three RGB channels in 0…1. Both return Lab a and b.
+//
+//  Colour comes back timid — SIGGRAPH17's averages a third of a real photo's
+//  chroma, DDColor's somewhat more — so `strength` scales a and b before they
+//  are laid over the picture. It is a setting, shared by Photo Studio and the
+//  film pipeline.
 //
 
 import Foundation
@@ -28,6 +33,8 @@ actor Colorizer {
 
     private let model: MLModel
     private let side: Int
+    /// True when the network wants the grey picture as RGB rather than L.
+    private let takesRGB: Bool
     private let inputName: String
     private let outputName: String
 
@@ -37,11 +44,12 @@ actor Colorizer {
               let output = description.outputDescriptionsByName.first,
               let inputShape = input.value.multiArrayConstraint?.shape.map(\.intValue),
               let outputShape = output.value.multiArrayConstraint?.shape.map(\.intValue),
-              inputShape.count == 4, inputShape[1] == 1,
+              inputShape.count == 4, inputShape[1] == 1 || inputShape[1] == 3,
               outputShape.count == 4, outputShape[1] == 2
         else { return nil }
 
         self.model = model
+        self.takesRGB = inputShape[1] == 3
         self.inputName = input.key
         self.outputName = output.key
         self.side = inputShape[2]
@@ -60,7 +68,17 @@ actor Colorizer {
         return colorizer
     }
 
-    func colorize(_ image: CGImage) throws -> CGImage {
+    /// How strongly the predicted colour is applied; 1 is the model's own.
+    static let strengthKey = "ColorizeStrength"
+    static let defaultStrength: Float = 1.4
+    static let strengthRange: ClosedRange<Float> = 0.5...2.5
+
+    static var strength: Float {
+        let stored = UserDefaults.standard.object(forKey: strengthKey) as? Double
+        return min(strengthRange.upperBound, max(strengthRange.lowerBound, stored.map(Float.init) ?? defaultStrength))
+    }
+
+    func colorize(_ image: CGImage, strength: Float = Colorizer.strength) throws -> CGImage {
         let width = image.width, height = image.height
         guard let source = Self.lab(from: image) else {
             throw MediaEnhancementError.processingFailed("couldn't read the image")
@@ -70,27 +88,41 @@ actor Colorizer {
         // made in the context of everything else in the frame.
         let scaled = Self.resample(source.l, from: (width, height), to: (side, side))
 
+        let channels = takesRGB ? 3 : 1
         let input = try MLMultiArray(
-            shape: [1, 1, NSNumber(value: side), NSNumber(value: side)], dataType: .float32
+            shape: [1, NSNumber(value: channels), NSNumber(value: side), NSNumber(value: side)],
+            dataType: .float32
         )
         let pointer = input.dataPointer.bindMemory(to: Float.self, capacity: input.count)
-        scaled.withUnsafeBufferPointer { pointer.update(from: $0.baseAddress!, count: scaled.count) }
+        if takesRGB {
+            // The grey the picture would have with no colour at all, in sRGB.
+            let plane = side * side
+            for index in 0..<plane {
+                let grey = Float(Self.rgb(l: scaled[index], a: 0, b: 0).0) / 255
+                pointer[index] = grey
+                pointer[plane + index] = grey
+                pointer[2 * plane + index] = grey
+            }
+        } else {
+            scaled.withUnsafeBufferPointer { pointer.update(from: $0.baseAddress!, count: scaled.count) }
+        }
 
         let features = try MLDictionaryFeatureProvider(dictionary: [inputName: input])
         let output = try model.prediction(from: features)
         guard let array = output.featureValue(for: outputName)?.multiArrayValue else {
             throw MediaEnhancementError.processingFailed("the model returned nothing")
         }
-        let raw = array.dataPointer.bindMemory(to: Float.self, capacity: array.count)
         let plane = side * side
-        let a = Self.resample(
-            [Float](UnsafeBufferPointer(start: raw, count: plane)),
-            from: (side, side), to: (width, height)
-        )
-        let b = Self.resample(
-            [Float](UnsafeBufferPointer(start: raw + plane, count: plane)),
-            from: (side, side), to: (width, height)
-        )
+        let values: [Float]
+        if array.dataType == .float16 {
+            let raw = array.dataPointer.bindMemory(to: Float16.self, capacity: array.count)
+            values = (0..<(2 * plane)).map { Float(raw[$0]) * strength }
+        } else {
+            let raw = array.dataPointer.bindMemory(to: Float.self, capacity: array.count)
+            values = (0..<(2 * plane)).map { raw[$0] * strength }
+        }
+        let a = Self.resample(Array(values[0..<plane]), from: (side, side), to: (width, height))
+        let b = Self.resample(Array(values[plane..<(2 * plane)]), from: (side, side), to: (width, height))
 
         // The original lightness, not the resized one: detail is all in L.
         return try Self.image(l: source.l, a: a, b: b, width: width, height: height)

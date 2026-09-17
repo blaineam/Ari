@@ -132,10 +132,10 @@
 		0DAA11812FAE000100000001 /* GitService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA11802FAE000100000001 /* GitService.swift */; };
 		0DAA163BD04717E324650910 /* showcase-apollo11.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = 0DAA259F837455BE5A754806 /* showcase-apollo11.mp4 */; };
 		0DAA18AE0CF98DAEE1D12412 /* showcase-earthrise.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAAD3DEA75291FEEC8E8F40 /* showcase-earthrise.jpg */; };
-		0DAA192F8C1DCE43DF9EB759 /* showcase-lincoln.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAAC1126498046A0351970F /* showcase-lincoln.jpg */; };
+		0DAA192F8C1DCE43DF9EB759 /* showcase-beach_rock.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAAC1126498046A0351970F /* showcase-beach_rock.jpg */; };
 		0DAA1B8EC5A1A62E148C7DAC /* showcase-grand_canyon.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAA4FE356C188E81764B496 /* showcase-grand_canyon.jpg */; };
 		0DAA2518CE7ABBA5EBFF18E2 /* FilmLibraryStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA531517AEC56581DB3B31 /* FilmLibraryStorage.swift */; };
-		0DAA36D6E44A89116F1AC23F /* showcase-migrant_mother.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAA3087080457E88225D007 /* showcase-migrant_mother.jpg */; };
+		0DAA36D6E44A89116F1AC23F /* showcase-beach_sunset.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAA3087080457E88225D007 /* showcase-beach_sunset.jpg */; };
 		0DAA3E88129FE4BC1CB8FA40 /* FilmLibraryStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA531517AEC56581DB3B31 /* FilmLibraryStorage.swift */; };
 		0DAA435C3F1245D91D9707DF /* ModelShowcase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAA7B9E0F3C6D794623B77 /* ModelShowcase.swift */; };
 		0DAA4550EF461D209246A964 /* ModelShowcase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAA7B9E0F3C6D794623B77 /* ModelShowcase.swift */; };
@@ -188,13 +188,11 @@
 		0DAA8472D3519A0E8F0AB8DA /* ObjectRefinement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */; };
 		0DAA86D612F860E20780829C /* showcase-grand_canyon.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAA4FE356C188E81764B496 /* showcase-grand_canyon.jpg */; };
 		0DAA93B9E16194C2C05C1992 /* ModelShowcaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA54FC5A9B38F7F59B219F /* ModelShowcaseView.swift */; };
-		0DAAA93C334E410BB6EDA2B7 /* showcase-lincoln.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAAC1126498046A0351970F /* showcase-lincoln.jpg */; };
+		0DAAA93C334E410BB6EDA2B7 /* showcase-beach_rock.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAAC1126498046A0351970F /* showcase-beach_rock.jpg */; };
 		0DAAAA1510BF9D80DD031A46 /* ConversationStoreRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAF7C805A5FD12A54E2F86 /* ConversationStoreRepair.swift */; };
-		0DAAB2CD4D1AF99509201223 /* showcase-sally_ride.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAAC40681011433A8E4350E /* showcase-sally_ride.jpg */; };
 		0DAACF6045986D2A913BAC2D /* ObjectRefinement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */; };
 		0DAAD6B5EF1F56F460AA7BF7 /* ModelShowcaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA54FC5A9B38F7F59B219F /* ModelShowcaseView.swift */; };
-		0DAAF07DC93A1FD0311D05E8 /* showcase-sally_ride.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAAC40681011433A8E4350E /* showcase-sally_ride.jpg */; };
-		0DAAF10BDF688253A9749301 /* showcase-migrant_mother.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAA3087080457E88225D007 /* showcase-migrant_mother.jpg */; };
+		0DAAF10BDF688253A9749301 /* showcase-beach_sunset.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAA3087080457E88225D007 /* showcase-beach_sunset.jpg */; };
 		0DAAF87B214A67736D3D3E82 /* ConversationStoreRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAF7C805A5FD12A54E2F86 /* ConversationStoreRepair.swift */; };
 		0DAB20002FE0000000000002 /* AssistantStreamSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10002FE0000000000001 /* AssistantStreamSync.swift */; };
 		0DAB20012FE0000000000002 /* LANPeerTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10012FE0000000000001 /* LANPeerTransport.swift */; };
@@ -637,7 +635,7 @@
 		0DAA11702FAD000100000001 /* GitSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitSettingsView.swift; sourceTree = "<group>"; };
 		0DAA11802FAE000100000001 /* GitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitService.swift; sourceTree = "<group>"; };
 		0DAA259F837455BE5A754806 /* showcase-apollo11.mp4 */ = {isa = PBXFileReference; lastKnownFileType = "file.mpeg-4"; name = "showcase-apollo11.mp4"; path = "Showcase/showcase-apollo11.mp4"; sourceTree = "<group>"; };
-		0DAA3087080457E88225D007 /* showcase-migrant_mother.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = "showcase-migrant_mother.jpg"; path = "Showcase/showcase-migrant_mother.jpg"; sourceTree = "<group>"; };
+		0DAA3087080457E88225D007 /* showcase-beach_sunset.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = "showcase-beach_sunset.jpg"; path = "Showcase/showcase-beach_sunset.jpg"; sourceTree = "<group>"; };
 		0DAA4FE356C188E81764B496 /* showcase-grand_canyon.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = "showcase-grand_canyon.jpg"; path = "Showcase/showcase-grand_canyon.jpg"; sourceTree = "<group>"; };
 		0DAA531517AEC56581DB3B31 /* FilmLibraryStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmLibraryStorage.swift; path = Storyboard/FilmLibraryStorage.swift; sourceTree = "<group>"; };
 		0DAA54FC5A9B38F7F59B219F /* ModelShowcaseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ModelShowcaseView.swift; path = Media/ModelShowcaseView.swift; sourceTree = "<group>"; };
@@ -662,8 +660,7 @@
 		0DAA70600000000000006000 /* ShortDuration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortDuration.swift; sourceTree = "<group>"; };
 		0DAA80010000000000000100 /* PhotoRestorer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PhotoRestorer.swift; path = Media/PhotoRestorer.swift; sourceTree = "<group>"; };
 		0DAAA7B9E0F3C6D794623B77 /* ModelShowcase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ModelShowcase.swift; path = Media/ModelShowcase.swift; sourceTree = "<group>"; };
-		0DAAC1126498046A0351970F /* showcase-lincoln.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = "showcase-lincoln.jpg"; path = "Showcase/showcase-lincoln.jpg"; sourceTree = "<group>"; };
-		0DAAC40681011433A8E4350E /* showcase-sally_ride.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = "showcase-sally_ride.jpg"; path = "Showcase/showcase-sally_ride.jpg"; sourceTree = "<group>"; };
+		0DAAC1126498046A0351970F /* showcase-beach_rock.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = "showcase-beach_rock.jpg"; path = "Showcase/showcase-beach_rock.jpg"; sourceTree = "<group>"; };
 		0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ObjectRefinement.swift; path = Media/ObjectRefinement.swift; sourceTree = "<group>"; };
 		0DAAD3DEA75291FEEC8E8F40 /* showcase-earthrise.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = "showcase-earthrise.jpg"; path = "Showcase/showcase-earthrise.jpg"; sourceTree = "<group>"; };
 		0DAAF7C805A5FD12A54E2F86 /* ConversationStoreRepair.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationStoreRepair.swift; sourceTree = "<group>"; };
@@ -974,9 +971,8 @@
 				0DAA259F837455BE5A754806 /* showcase-apollo11.mp4 */,
 				0DAAD3DEA75291FEEC8E8F40 /* showcase-earthrise.jpg */,
 				0DAA4FE356C188E81764B496 /* showcase-grand_canyon.jpg */,
-				0DAAC1126498046A0351970F /* showcase-lincoln.jpg */,
-				0DAA3087080457E88225D007 /* showcase-migrant_mother.jpg */,
-				0DAAC40681011433A8E4350E /* showcase-sally_ride.jpg */,
+				0DAAC1126498046A0351970F /* showcase-beach_rock.jpg */,
+				0DAA3087080457E88225D007 /* showcase-beach_sunset.jpg */,
 				0DAA531517AEC56581DB3B31 /* FilmLibraryStorage.swift */,
 				0DAA112300000000000000B4 /* StoryboardAssembler.swift */,
 				0DAA112000000000000000B1 /* Storyboard.swift */,
@@ -1534,9 +1530,8 @@
 				0DAA163BD04717E324650910 /* showcase-apollo11.mp4 in Resources */,
 				0DAA18AE0CF98DAEE1D12412 /* showcase-earthrise.jpg in Resources */,
 				0DAA1B8EC5A1A62E148C7DAC /* showcase-grand_canyon.jpg in Resources */,
-				0DAA192F8C1DCE43DF9EB759 /* showcase-lincoln.jpg in Resources */,
-				0DAA36D6E44A89116F1AC23F /* showcase-migrant_mother.jpg in Resources */,
-				0DAAB2CD4D1AF99509201223 /* showcase-sally_ride.jpg in Resources */,
+				0DAA192F8C1DCE43DF9EB759 /* showcase-beach_rock.jpg in Resources */,
+				0DAA36D6E44A89116F1AC23F /* showcase-beach_sunset.jpg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1569,9 +1564,8 @@
 				0DAA7F3D28A17F8607B33B37 /* showcase-apollo11.mp4 in Resources */,
 				0DAA8277A349F9BB949E87E5 /* showcase-earthrise.jpg in Resources */,
 				0DAA86D612F860E20780829C /* showcase-grand_canyon.jpg in Resources */,
-				0DAAA93C334E410BB6EDA2B7 /* showcase-lincoln.jpg in Resources */,
-				0DAAF10BDF688253A9749301 /* showcase-migrant_mother.jpg in Resources */,
-				0DAAF07DC93A1FD0311D05E8 /* showcase-sally_ride.jpg in Resources */,
+				0DAAA93C334E410BB6EDA2B7 /* showcase-beach_rock.jpg in Resources */,
+				0DAAF10BDF688253A9749301 /* showcase-beach_sunset.jpg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

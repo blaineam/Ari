@@ -27,6 +27,21 @@ the National Park Service and Library of Congress scans — and shows a
 before/after you can drag. Where a sample had nothing to fix, the flaw is added
 first, and the original is there to compare against.
 
+Add color uses a new model, DDColor, which gives black-and-white photographs
+natural color: green trees, real skin tones, blue sea. The model Ari used
+before left most pictures looking faintly sepia and could paint a forest red.
+A Color strength slider under Add color sets how bold the result is, and the
+same setting applies to film.
+
+Repair damage no longer leaves thin scratches behind. The marked damage was
+scaled down to the repair model's size by sampling, which skipped rows and
+columns of a hairline scratch, so the model painted the missing pieces back
+in. Each point is now marked if any damage falls under it, and the mask is
+grown by a pixel at the model's scale.
+
+The showcase uses brighter samples, and a colorized photograph can now be
+compared with its original.
+
 Once a day, Ari looks for keys to private conversations it can't open. It
 checks every keychain entry an earlier version could have used, including
 the Mac's login keychain and the storage used before January, and keeps any

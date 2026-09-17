@@ -191,9 +191,23 @@ enum MediaModelCatalog {
         role: .restoreFaces
     )
 
-    /// Colour for a black-and-white picture. Reads lightness and predicts the
-    /// two colour channels; it does not see or change detail.
+    /// Colour for a black-and-white picture: DDColor (2023), which sees the
+    /// grey picture and predicts the two colour channels. Measured 2026-09-17
+    /// on grey copies of real colour photos, it restores foliage, skin and sea
+    /// where SIGGRAPH17 painted forests red and left everything else sepia.
     static let colorizer = MediaModel(
+        id: "ddcolor-tiny",
+        displayName: "Colorize",
+        purpose: "Adds natural color to a black-and-white photograph or film.",
+        source: .zip(URL(string: "https://huggingface.co/mlboydaisuke/coreml-zoo/resolve/main/ddcolor/DDColor_Tiny.mlpackage.zip")!, bytes: 212_344_570),
+        sourcePage: URL(string: "https://huggingface.co/mlboydaisuke/coreml-zoo")!,
+        licence: "Apache-2.0 (DDColor)",
+        role: .colorize
+    )
+
+    /// The earlier colorizer, withheld: reads lightness and predicts the two
+    /// colour channels, but timidly and often wrongly.
+    static let siggraphColorizer = MediaModel(
         id: "siggraph17-colorizer",
         displayName: "Colorize",
         purpose: "Guesses color for a black-and-white photograph or film.",
