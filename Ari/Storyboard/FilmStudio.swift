@@ -59,8 +59,33 @@ struct FilmStudioView: View {
     }
 
     @Environment(\.scenePhase) private var scenePhase
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    /// App Store screenshots on a phone: the film itself. A phone's split view
+    /// opens on the list of films and only a tap moves past it.
+    private var screenshotStage: Storyboard? {
+        #if os(iOS)
+        guard AriScreenshotMode.isActive, horizontalSizeClass == .compact else { return nil }
+        return store.storyboards.first
+        #else
+        return nil
+        #endif
+    }
 
     var body: some View {
+        if let film = screenshotStage {
+            NavigationStack {
+                FilmStage(film: film, selectedShotID: $selectedShotID, projector: projector, note: $note)
+                    .navigationTitle(film.title)
+            }
+        } else {
+            studio
+        }
+    }
+
+    private var studio: some View {
         NavigationSplitView(columnVisibility: $columns) {
             FilmLibrary(selection: $selectedFilmID, onCleanUpFile: { cleaningAFile = true })
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 300)

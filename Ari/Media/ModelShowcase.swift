@@ -91,9 +91,6 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
         Bundle.main.url(forResource: sample, withExtension: sampleExtension)
     }
 
-    /// The film demo is out until it works: with DnCNN, film clean-up tinted
-    /// the Apollo 11 clip magenta and left its noise. The clip stays bundled
-    /// and `Work.film` stays, ready to come back.
     static let all: [ShowcaseDemo] = [
         ShowcaseDemo(
             id: "remove-object",
@@ -148,6 +145,16 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
             credit: "Mather Point, Grand Canyon — National Park Service. Public domain.",
             fault: .motionBlur(radius: 3),
             work: .model(id: MediaModelCatalog.nafnetDeblur.id)
+        ),
+        ShowcaseDemo(
+            id: "film-cleanup",
+            title: "Clean up old film",
+            detail: "Ten seconds of the 1969 Moon landing broadcast, as NASA archived it, with the grain and noise taken out frame by frame.",
+            sample: "showcase-apollo11", sampleExtension: "mp4",
+            credit: "Apollo 11 television — NASA, 1969. Public domain.",
+            fault: .asIs,
+            work: .film(operations: [.degrain, .model(MediaModelCatalog.nafnet.id)],
+                        modelIDs: [MediaModelCatalog.nafnet.id])
         ),
     ]
 }

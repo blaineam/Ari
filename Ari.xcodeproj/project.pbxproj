@@ -82,6 +82,7 @@
 		0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
 		0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
 		0DA110C22BB28950009D69B2 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C12BB28950009D69B1 /* Localizable.xcstrings */; };
+		PERESXCSTRINGS00000000001 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C12BB28950009D69B1 /* Localizable.xcstrings */; };
 		0DA110C32BB28950009D69B3 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C62BB28950009D69B6 /* InfoPlist.xcstrings */; };
 		0DA110C42BB28950009D69B4 /* AppShortcuts.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C72BB28950009D69B7 /* AppShortcuts.xcstrings */; };
 		0DA110C52BB28950009D69B5 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C12BB28950009D69B1 /* Localizable.xcstrings */; };
@@ -139,6 +140,7 @@
 		0DAA435C3F1245D91D9707DF /* ModelShowcase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAA7B9E0F3C6D794623B77 /* ModelShowcase.swift */; };
 		0DAA4550EF461D209246A964 /* ModelShowcase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAA7B9E0F3C6D794623B77 /* ModelShowcase.swift */; };
 		0DAA5E030000000000000300 /* StableDiffusionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DAA5E020000000000000200 /* StableDiffusionKit */; };
+		0DAA5E030000000000000301 /* StableDiffusionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DAA5E020000000000000201 /* StableDiffusionKit */; };
 		0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
 		0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
 		0DAA60020000000000000200 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
@@ -807,6 +809,7 @@
 			files = (
 				3F19D4E9B6BD52CD9CF4776B /* MillerKit in Frameworks */,
 				0DTESSERA0050000000000002 /* Tessera in Frameworks */,
+				0DAA5E030000000000000301 /* StableDiffusionKit in Frameworks */,
 				0DFFAA3A2FD006BE00286A0D /* GRPCCodeGen in Frameworks */,
 				0DFFAA3B2FD006BE00286A0D /* GRPCCore in Frameworks */,
 				0DFFAA3C2FD006BE00286A0D /* LanguageClient in Frameworks */,
@@ -1356,6 +1359,7 @@
 				0DFFA9E62FD006BE00286A0D /* Hub */,
 				0DFFA9E72FD006BE00286A0D /* HuggingFace */,
 				B69ABEA7A0B55D7F127CB487 /* MillerKit */,
+				0DAA5E020000000000000201 /* StableDiffusionKit */,
 			);
 			productName = Ari;
 			productReference = 0DFFAA5F2FD006BE00286A0D /* AriScreenshots.app */;
@@ -1383,6 +1387,7 @@
 			buildPhases = (
 				PESOURCES00000000000001 /* Sources */,
 				PEFRAMEWK00000000000001 /* Frameworks */,
+				PERESOURCES0000000000001 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -1506,6 +1511,14 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		PERESOURCES0000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				PERESXCSTRINGS00000000001 /* Localizable.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		0D0ED0AA2BB2894F009D69C2 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -3575,6 +3588,11 @@
 			productName = GRPCInProcessTransport;
 		};
 		0DAA5E020000000000000200 /* StableDiffusionKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DAA5E010000000000000100 /* XCLocalSwiftPackageReference "Packages/StableDiffusionKit" */;
+			productName = StableDiffusionKit;
+		};
+		0DAA5E020000000000000201 /* StableDiffusionKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 0DAA5E010000000000000100 /* XCLocalSwiftPackageReference "Packages/StableDiffusionKit" */;
 			productName = StableDiffusionKit;

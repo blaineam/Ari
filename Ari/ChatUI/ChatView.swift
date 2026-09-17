@@ -997,6 +997,18 @@ struct ChatView: View {
     /// without this latch the router would re-open the gallery the instant the
     /// user dismisses it (ari.guards.gallery-cover-dismiss test artifact).
     @State private var didRouteScreenshotScene = false
+
+    /// The picture Photo Studio opens with in screenshot mode: the bundled
+    /// public-domain Grand Canyon sample, at a phone photo's size.
+    private static func screenshotPicture() -> CGImage? {
+        guard let url = Bundle.main.url(forResource: "showcase-grand_canyon", withExtension: "jpg"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2048,
+        ] as CFDictionary)
+    }
     @State private var showMediaGrid = true
     @AppStorage("MediaGallery_SlideshowDuration") private var slideshowDuration: Double = 5.0
 
@@ -1311,8 +1323,14 @@ struct ChatView: View {
                     case "api-settings":     showingAPISettings = true
                     #if os(iOS)
                     case "browser":          showingBrowserSheet = true
-                    case "photo-studio":     showingPhotoStudio = true
-                    case "film-studio":      showingStoryboards = true
+                    case "photo-studio":
+                        if let sample = Self.screenshotPicture() {
+                            PhotoStudioCoordinator.shared.open(sample) { _ in }
+                        }
+                        showingPhotoStudio = true
+                    case "film-studio":
+                        StoryboardStore.shared.seedScreenshotFilm()
+                        showingStoryboards = true
                     case "showcase":         showingShowcase = true
                     #endif
                     case "gallery":          // QA: open the media gallery grid

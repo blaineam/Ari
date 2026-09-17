@@ -22,7 +22,7 @@ film is opened elsewhere, and the studio picks up changes when it comes back
 into view.
 
 "See what each tool does", in Photo Studio and Film Studio, runs every photo
-model on public-domain pictures that ship with Ari — NASA,
+and film model on public-domain pictures and film that ship with Ari — NASA,
 the National Park Service and Library of Congress scans — and shows a
 before/after you can drag. Where a sample had nothing to fix, the flaw is added
 first, and the original is there to compare against.
@@ -43,6 +43,12 @@ pass brightened the picture and moved it towards magenta, and stacked steps
 made it worse. Inside the pipeline a frame is now just its pixel values, and
 the output is marked Rec. 709. A test checks that a coloured clip keeps its
 colour through a clean-up pass.
+
+The Photos extension is translated. It had no copy of Ari's string catalog,
+so its whole editor was in English whatever language you use. About two
+hundred new strings for the studios, the showcase and settings were also
+missing from the catalog. All of them are now translated into the eight
+languages Ari supports.
 
 Photo Studio opened from Luma Editor saves back to Luma: "Save to Luma
 Editor" closes the studio and returns to the edit you left, with your grade

@@ -153,8 +153,17 @@ final class StoryboardStore: ObservableObject {
             .appendingPathComponent("Ari/Storyboards", isDirectory: true)
     }
 
+    /// Screenshot mode's library: a scratch folder, so a demo film never
+    /// lands in anyone's iCloud Drive.
+    private var screenshotDirectory: URL {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("AriScreenshotFilms", isDirectory: true)
+    }
+
     private var directory: URL {
-        let base = sharedDirectory ?? localDirectory
+        let base = AriScreenshotMode.isActive
+            ? screenshotDirectory
+            : (sharedDirectory ?? localDirectory)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
     }
@@ -201,7 +210,7 @@ final class StoryboardStore: ObservableObject {
 
     /// Moves a device-only library into iCloud, once there is one.
     private func adoptSharedLibrary() {
-        guard let shared = sharedDirectory else { return }
+        guard !AriScreenshotMode.isActive, let shared = sharedDirectory else { return }
         let local = localDirectory
         Task.detached(priority: .utility) {
             // `setUbiquitous` is how a file enters iCloud Drive, and it must
@@ -221,6 +230,49 @@ final class StoryboardStore: ObservableObject {
         } catch {
             lastError = "Couldn't save \(film.title): \(error.localizedDescription)"
         }
+    }
+
+    /// A finished-looking film for App Store screenshots, built from the
+    /// public-domain Apollo 11 clip that ships for the showcase. Only in
+    /// screenshot mode, whose library is a scratch folder.
+    func seedScreenshotFilm() {
+        guard AriScreenshotMode.isActive, storyboards.isEmpty,
+              let clip = Bundle.main.url(forResource: "showcase-apollo11", withExtension: "mp4")
+        else { return }
+        var film = Storyboard(title: String(localized: "One Small Step"))
+        film.premise = String(localized: "The last minutes before the first step on the Moon, told in four shots.")
+        let shots: [(String, String, String, Bool)] = [
+            (String(localized: "The lunar module on the grey plain, Earth low on the horizon"),
+             String(localized: "slow push in"),
+             String(localized: "Four days from home, and a quarter of a million miles."), true),
+            (String(localized: "A boot on the bottom rung of the ladder"),
+             String(localized: "the camera holds still"),
+             String(localized: "One more step."), true),
+            (String(localized: "The surface up close, fine dust in hard sunlight"),
+             String(localized: "a slow tilt down"),
+             "", true),
+            (String(localized: "Two figures planting a flag"),
+             String(localized: "wide, locked off"),
+             String(localized: "And then there were footprints."), false),
+        ]
+        let folder = folder(for: film)
+        let name = "shot-apollo.mp4"
+        try? FileManager.default.copyItem(at: clip, to: folder.appendingPathComponent(name))
+        film.segments = shots.map { description, action, narration, rendered in
+            var segment = StoryboardSegment(description: description)
+            segment.action = action
+            segment.narration = narration
+            segment.frames = 81
+            segment.framesPerSecond = 16
+            if rendered {
+                segment.state = .ready
+                segment.clipFilename = name
+                segment.takes = [ShotTake(filename: name, engine: "Wan 2.2")]
+            }
+            return segment
+        }
+        storyboards = [film]
+        save(film)
     }
 
     // MARK: Editing

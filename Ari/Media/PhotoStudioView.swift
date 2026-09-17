@@ -159,6 +159,33 @@ struct PhotoStudioView: View {
         self.returnsTo = returnsTo
     }
 
+    /// App Store screenshots: a stroke already brushed over the visitor on
+    /// the right of the sample picture, so the shot shows what the studio is
+    /// for. Only for the `photo-studio` screenshot scene.
+    private func stageScreenshot() {
+        // The capture rig picks the scene through defaults, a hand run through
+        // launch arguments; this view is also compiled into the Photos
+        // extension, so it reads both itself rather than through Ari's
+        // screenshot helper.
+        let arguments = ProcessInfo.processInfo.arguments
+        let defaults = UserDefaults.standard
+        guard arguments.contains("-AriScreenshotMode") || defaults.bool(forKey: "AriScreenshotMode") else { return }
+        let scene: String?
+        if let index = arguments.firstIndex(of: "-AriScreenshotScene"), index + 1 < arguments.count {
+            scene = arguments[index + 1]
+        } else {
+            scene = defaults.string(forKey: "AriScreenshotScene")
+        }
+        guard scene == "photo-studio" else { return }
+        let width = Double(canvas.image.width), height = Double(canvas.image.height)
+        let path: [(Double, Double)] = [
+            (0.86, 0.27), (0.84, 0.36), (0.89, 0.40), (0.83, 0.47), (0.90, 0.52),
+            (0.85, 0.60), (0.91, 0.66), (0.86, 0.72), (0.90, 0.76),
+        ]
+        canvas.paint(along: path.map { CGPoint(x: $0.0 * width, y: $0.1 * height) },
+                     radius: width * 0.045, erasing: false)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -179,6 +206,7 @@ struct PhotoStudioView: View {
             Divider()
             historyStrip
         }
+        .onAppear(perform: stageScreenshot)
         #if os(iOS)
         // Only a phone is ever compact; a Mac always shows the panel.
         .sheet(isPresented: $showingOperations) {
