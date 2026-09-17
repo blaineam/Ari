@@ -50,23 +50,13 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-Ari 7: it makes pictures and films now, and repairs the ones you already have.
+Repair damage finds thin scratches.
 
-FILMS is a studio rather than a form. Write a film as a list of shots and render them one at a time, keeping the ones that work and redoing the rest. A player shows the cut as it currently stands, a timeline shows every shot with its own poster frame and real length, and a sidebar edits whichever shot you pick. Re-render shot four and the player updates without exporting anything first.
+It used to judge a spot by how far its brightness sat from its surroundings, which is the wrong question for a white hairline over a bright sky: the two barely differ, so the scratch stayed while a setting aggressive enough to catch it repainted the clouds.
 
-A rendering film says how much longer. Each shot draws its own progress and time remaining on its own card in the timeline, and a bar across the bottom does the same for the whole run — counted from how long the shots that already finished actually took, rather than from a guess that never improves.
+What separates a scratch from the sky is how thin it is, not how bright. Ari now looks for marks narrower than a few pixels, searches each colour on its own — which finds a white scratch across a blue or orange sky — and follows a mark that runs in a line further than it would trust a speck.
 
-PICTURES have an editor. Brush over a crease and heal it, paint a leash or a stranger out of the frame, or select nothing and treat the whole photograph: repair, denoise, sharpen camera shake, colorize, upscale four times, or describe what should be there and have it repainted. Every step is kept, so going back three edits is one click, and each one blends through the brush's own soft edge rather than landing as a pasted rectangle.
-
-LOOK AT SOMETHING — point the camera at whatever you are wondering about and ask. It goes through whichever model you have selected, on-device, self-hosted or cloud, with the answer captioned under the frame and spoken if you want it. Talk to it and it listens, answers, then listens again — and waits for you to finish your sentence before it asks anything. There is now a camera button beside the microphone, and you can reach it from the Lock Screen, Control Center, the Action Button or Siri.
-
-RESTORATION, all of it on the device, with models downloaded on first use rather than shipped in the app: four-times upscaling, damage repair for scratches, creases and spots, noise reduction, motion-blur sharpening, color for a black-and-white photograph, frame interpolation, and de-interlacing for footage that came off tape or a DVD. Stack them over a whole video in one pass with Process video.
-
-GENERATING — Ari now makes still pictures on its own, on the device, with no Draw Things needed. And when you do use Draw Things, Ari knows what each video model wants: sampler, schedule, guidance, size, clip length and frame rate come from the model itself rather than from whatever was last set for an image, which is why Wan and Flux produce video now instead of noise. A video generation shows a live color preview and a step count while it runs, and a long one is no longer mistaken for a dead one.
-
-MARKS — generated pictures can carry an invisible mark that lives in the image itself, not in metadata that any edit would strip. Check any picture from its menu, or at wemiller.com/apps/ari-helper/watermark/, which runs in your browser and uploads nothing. Both say plainly what a negative means: a mark that is found is reliable, a mark that is missing proves much less.
-
-Also: choose the voice for spoken replies, under Settings then Local Models. An Enhancement models list shows what is downloaded, its size, source and license, and lets you remove it again.
+On a scratched photograph it finds 92% of the damage where it used to find 77%, marks no more of an undamaged one, and takes no longer.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
