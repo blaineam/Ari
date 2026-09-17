@@ -14,9 +14,17 @@ struct ModelShowcaseView: View {
     @ObservedObject private var models = MediaModelStore.shared
     @Environment(\.dismiss) private var dismiss
 
+    /// Only what Run All would still run: a demo that already has a result
+    /// needs no model, whether or not its model is on this device.
     private var remainingDownload: Int {
         _ = models.installedRevision
-        return showcase.downloadMegabytes(for: ShowcaseDemo.all)
+        let pending = ShowcaseDemo.all.filter { demo in
+            switch showcase.outcomes[demo.id] {
+            case .done: return false
+            default: return true
+            }
+        }
+        return showcase.downloadMegabytes(for: pending)
     }
 
     var body: some View {

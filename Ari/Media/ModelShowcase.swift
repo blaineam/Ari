@@ -82,6 +82,10 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
         Bundle.main.url(forResource: sample, withExtension: sampleExtension)
     }
 
+    /// Noise reduction and the film demo are out until they work: DnCNN
+    /// returned the grain it was given, and film clean-up tinted the Apollo 11
+    /// clip magenta and left its noise.
+    /// The clip stays bundled and `Work.film` stays, ready to come back.
     static let all: [ShowcaseDemo] = [
         ShowcaseDemo(
             id: "remove-object",
@@ -118,24 +122,6 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
             credit: "Earthrise — NASA, Apollo 8, 1968. Public domain.",
             fault: .shrink(longestSide: 320),
             work: .model(id: "realesrgan-x4plus")
-        ),
-        ShowcaseDemo(
-            id: "denoise-fast",
-            title: "Remove noise",
-            detail: "Grain added to a clean photograph, then taken out.",
-            sample: "showcase-earthrise", sampleExtension: "jpg",
-            credit: "Earthrise — NASA, Apollo 8, 1968. Public domain.",
-            fault: .noise(amount: 0.12),
-            work: .model(id: "dncnn-color")
-        ),
-        ShowcaseDemo(
-            id: "film-cleanup",
-            title: "Clean up old film",
-            detail: "Ten seconds of the 1969 Moon landing broadcast, as NASA archived it, with the grain and noise taken out frame by frame.",
-            sample: "showcase-apollo11", sampleExtension: "mp4",
-            credit: "Apollo 11 television — NASA, 1969. Public domain.",
-            fault: .asIs,
-            work: .film(operations: [.degrain, .model("dncnn-color")], modelIDs: ["dncnn-color"])
         ),
     ]
 }

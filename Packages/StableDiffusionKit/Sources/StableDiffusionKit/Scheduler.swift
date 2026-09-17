@@ -73,8 +73,15 @@ public extension Scheduler {
                 let w = Float(weights[i])
                 values[i].withUnsafeShapedBufferPointer { buffer, _, _ in
                     assert(buffer.count == scalarCount)
-                    // scalars[j] = w * values[i].scalars[j]
-                    cblas_saxpy(Int32(scalarCount), w, buffer.baseAddress, 1, scalars.baseAddress, 1)
+                    // scalars[j] += w * values[i].scalars[j]
+                    // vDSP rather than cblas_saxpy: the CBLAS interface is
+                    // deprecated, and the package's `.define` flags are Swift
+                    // conditions that never reach the C header that warns.
+                    var weight = w
+                    vDSP_vsma(buffer.baseAddress!, 1, &weight,
+                              scalars.baseAddress!, 1,
+                              scalars.baseAddress!, 1,
+                              vDSP_Length(scalarCount))
                 }
             }
         }
