@@ -50,13 +50,13 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-Repair damage finds thin scratches.
+Repair damage no longer stops at a crossing.
 
-It used to judge a spot by how far its brightness sat from its surroundings, which is the wrong question for a white hairline over a bright sky: the two barely differ, so the scratch stayed while a setting aggressive enough to catch it repainted the clouds.
+Where two scratches cross, the crossing is thicker than either of them — and Ari finds damage by how thin it is, so it saw picture rather than damage and left a speck behind in the middle of a line it had otherwise taken out.
 
-What separates a scratch from the sky is how thin it is, not how bright. Ari now looks for marks narrower than a few pixels, searches each colour on its own — which finds a white scratch across a blue or orange sky — and follows a mark that runs in a line further than it would trust a speck.
+A mark is now followed a little way past the last point Ari is sure of: a spot that only half answers the test counts as damage where it continues damage, and not at all on its own. That carries a scratch through its crossings, and through the stretches where it runs over something as bright as itself.
 
-On a scratched photograph it finds 92% of the damage where it used to find 77%, marks no more of an undamaged one, and takes no longer.
+On a scratched photograph it now finds 95% of the damage, against 92% before.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
