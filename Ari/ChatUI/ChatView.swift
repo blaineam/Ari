@@ -1323,6 +1323,12 @@ struct ChatView: View {
                     case "api-settings":     showingAPISettings = true
                     #if os(iOS)
                     case "browser":          showingBrowserSheet = true
+                    case "showcase":         showingShowcase = true
+                    #endif
+                    // On the Mac these three are windows of their own, but a
+                    // capture is one frame of the app's windows cropped to the
+                    // largest, so a separate window would be cut at the main
+                    // window's edges. In screenshot mode they are sheets.
                     case "photo-studio":
                         if let sample = Self.screenshotPicture() {
                             PhotoStudioCoordinator.shared.open(sample) { _ in }
@@ -1331,9 +1337,7 @@ struct ChatView: View {
                     case "film-studio":
                         StoryboardStore.shared.seedScreenshotFilm()
                         showingStoryboards = true
-                    case "showcase":         showingShowcase = true
                     case "live-camera":      showingLiveCamera = true
-                    #endif
                     case "gallery":          // QA: open the media gallery grid
                         showMediaGrid = true
                         showingMediaGallery = true
@@ -2187,6 +2191,21 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showingShowcase) {
             ModelShowcaseView()
+        }
+        #else
+        // Only the screenshot scenes ever raise these on the Mac; every real
+        // route opens the window instead (see presentPhotoStudio and friends).
+        .sheet(isPresented: $showingPhotoStudio) {
+            PrivacyBlurWrapper { PhotoStudioHost() }
+                .frame(width: 1500, height: 1000)
+        }
+        .sheet(isPresented: $showingStoryboards) {
+            PrivacyBlurWrapper { FilmStudioView() }
+                .frame(width: 1600, height: 1040)
+        }
+        .sheet(isPresented: $showingLiveCamera) {
+            PrivacyBlurWrapper { LiveCameraView(voice: voiceManager) }
+                .frame(width: 1040, height: 1100)
         }
         #endif
         .sheet(isPresented: $showingDocumentation) {

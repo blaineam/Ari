@@ -3,7 +3,7 @@
 # (raw key "mac" in .local-screenshots.conf → APP_DESKTOP).
 #
 # THIS RIG DRIVES THE REAL DESKTOP. It launches a GUI app that takes focus
-# once per scene (six per locale) and screen-records that app's window. Run
+# once per scene (nine per locale) and screen-records that app's window. Run
 # it only with the owner present, on an unlocked, awake display, from a
 # terminal/host app that has Screen Recording permission (System Settings ›
 # Privacy & Security › Screen Recording). It refuses to start otherwise.
@@ -92,7 +92,7 @@ SHOTS_HOME="/tmp/ari-mac-shots-home"
 WORK="/tmp/ari-mac-shots-tmp"
 OUT="screenshots/mac"
 MONKR="docs/appstore-screenshots/Ari-mac.monkr"
-ALL_SCENES=(chat image vision model-management sidebar api-settings)
+ALL_SCENES=(chat live-camera photo-studio film-studio model-management sidebar api-settings image vision)
 SETTLE="${ARI_MAC_SETTLE:-8}"
 WINDOW_WAIT="${ARI_MAC_WINDOW_WAIT:-30}"
 
