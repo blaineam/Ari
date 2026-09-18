@@ -30,10 +30,15 @@
 //  mark still has to beat the median response around it; and because scratches
 //  run in a line where texture does not, a mark that holds a straight run is
 //  allowed a lower threshold and can be followed into the sky where it fades.
-//  Measured against a scratched photograph, this finds 92% of the damage at
-//  the normal setting where the old test found 77%, and marks about the same
-//  share of an undamaged one — between half and one and a third percent of it,
-//  which the old test straddled too.
+//  A mark is then followed out of certainty into doubt: a pixel that only half
+//  answers the test counts as damage where it continues damage and not at all
+//  on its own, which is what carries a scratch through the places the search
+//  cannot see it — above all where two scratches cross, since the crossing is
+//  a blob wider than any window and survives every opening.
+//
+//  Measured against a scratched photograph, this finds 95% of the damage at
+//  the normal setting where the old test found 77%, marking around one and a
+//  half percent of an undamaged one where the old test marked one and a half.
 //
 //  The inpainter is fixed at 800×800, which would throw away most of a scan if
 //  the result were used directly. So the repaired pixels are used ONLY inside
@@ -69,10 +74,10 @@ enum RestorationSensitivity: String, CaseIterable, Sendable {
     var searches: [ThinDamageSearch] {
         switch self {
         case .light:
-            return [ThinDamageSearch(side: 5, factor: 8, floor: 18, lineFactor: 5, lineFloor: 11),
+            return [ThinDamageSearch(side: 5, factor: 9, floor: 20, lineFactor: 6, lineFloor: 12),
                     ThinDamageSearch(side: 11, factor: 14, floor: 34, lineFactor: 0, lineFloor: 0, lineLength: 0)]
         case .normal:
-            return [ThinDamageSearch(side: 5, factor: 6, floor: 14, lineFactor: 4, lineFloor: 8),
+            return [ThinDamageSearch(side: 5, factor: 7, floor: 15, lineFactor: 4, lineFloor: 9),
                     ThinDamageSearch(side: 11, factor: 12, floor: 30, lineFactor: 0, lineFloor: 0, lineLength: 0)]
         case .heavy:
             return [ThinDamageSearch(side: 5, factor: 4, floor: 10, lineFactor: 2, lineFloor: 6),
@@ -81,6 +86,13 @@ enum RestorationSensitivity: String, CaseIterable, Sendable {
         }
     }
 
+}
+
+private extension UInt8 {
+    /// Damage the search is sure of.
+    static let certain: UInt8 = 255
+    /// A mark that half answers the test: damage only if it continues damage.
+    static let possible: UInt8 = 128
 }
 
 /// How the thin-mark search is run.
@@ -351,20 +363,61 @@ actor PhotoRestorer {
         var mask = [UInt8](repeating: 0, count: count)
         for search in sensitivity.searches {
             let found = thinDamageMask(rgba: rgba, width: width, height: height, search: search)
-            for index in 0..<count where found[index] != 0 { mask[index] = 255 }
+            for index in 0..<count where found[index] > mask[index] { mask[index] = found[index] }
         }
 
-        // Close the short gaps first. Where two scratches cross, the crossing
-        // is wider than any of the windows above and survives every opening,
-        // so it is left behind as a speck in the middle of a line that was
-        // otherwise found. A closing bridges gaps of a few pixels between
-        // marked pixels without growing the mark itself.
+        // Follow each mark out of certainty into doubt, but only a few pixels. Where two scratches cross, the crossing is a blob
+        // wider than any window above and survives every opening, so the arms
+        // are found and the junction between them is not; the same happens
+        // wherever a scratch thickens or runs over something busy. A mark that
+        // only half answers the test is damage if it continues damage, and
+        // nothing at all on its own, which is what keeps this from spreading
+        // into texture: every promoted pixel is reached from a certain one.
+        hysteresis(&mask, width: width, height: height, reach: 8)
+
+        // Close the short gaps left over. A crossing that fades below even the
+        // weaker test leaves the two arms separately marked; a closing bridges
+        // a few pixels between them without growing either.
         mask = close(mask, width: width, height: height, reach: 3)
 
         // Grow the mask by a pixel. An inpainter given a mask that stops exactly
         // at the scratch has to blend against the scratch's own soft edge, and
         // leaves a ghost of it behind.
         return dilate(mask, width: width, height: height)
+    }
+
+    /// Promotes `possible` pixels that are reachable from a `certain` one,
+    /// within `reach` steps, and clears the rest.
+    private static func hysteresis(_ mask: inout [UInt8], width: Int, height: Int, reach: Int) {
+        var distance = [UInt8](repeating: 0, count: mask.count)
+        var frontier: [Int] = []
+        for index in 0..<mask.count where mask[index] == .certain { frontier.append(index) }
+
+        var step = 0
+        while step < reach, !frontier.isEmpty {
+            step += 1
+            var next: [Int] = []
+            for index in frontier {
+                let x = index % width, y = index / width
+                for dy in -1...1 {
+                    let sy = y + dy
+                    guard sy >= 0, sy < height else { continue }
+                    for dx in -1...1 {
+                        let sx = x + dx
+                        guard sx >= 0, sx < width else { continue }
+                        let neighbour = sy * width + sx
+                        guard mask[neighbour] == .possible, distance[neighbour] == 0 else { continue }
+                        distance[neighbour] = UInt8(step)
+                        next.append(neighbour)
+                    }
+                }
+            }
+            frontier = next
+        }
+
+        for index in 0..<mask.count where mask[index] == .possible {
+            mask[index] = distance[index] == 0 ? 0 : .certain
+        }
     }
 
     /// Fills gaps narrower than `reach` between marked pixels.
@@ -374,7 +427,8 @@ actor PhotoRestorer {
     }
 
     /// Marks bright and dark marks narrower than the search's window:
-    /// scratches, hairlines, creases, dust and spots.
+    /// scratches, hairlines, creases, dust and spots — `certain` where the
+    /// mark answers the test outright, `possible` where it half does.
     ///
     /// A greyscale opening (erode, then dilate) over a small square removes
     /// every bright structure narrower than the square and leaves everything
@@ -431,19 +485,23 @@ actor PhotoRestorer {
             ? []
             : medianFilter(lines, width: width, height: height, reach: groundReach)
         var mask = [UInt8](repeating: 0, count: count)
+        // Five eighths of the demand, for marks that only count if they turn
+        // out to continue something already certain. See `damageMask`.
+        let weakFloor = max(traceFloor, (search.floor * 5) / 8)
+        let weakFactor = max(2, (search.factor * 5) / 8)
         for index in 0..<count {
             let value = Int(response[index])
             // A background of zero is a perfectly flat patch, where the floor
             // alone decides; one level of response is ordinary sensor noise.
             let ground = max(Int(background[index]), 2)
             if value >= search.floor, value > search.factor * ground {
-                mask[index] = 255
-            } else if !lines.isEmpty, value >= traceFloor {
-                let line = Int(lines[index])
-                if line >= search.lineFloor,
-                   line > search.lineFactor * max(Int(lineGround[index]), ground) {
-                    mask[index] = 255
-                }
+                mask[index] = .certain
+            } else if !lines.isEmpty, value >= traceFloor,
+                      Int(lines[index]) >= search.lineFloor,
+                      Int(lines[index]) > search.lineFactor * max(Int(lineGround[index]), ground) {
+                mask[index] = .certain
+            } else if value >= weakFloor, value > weakFactor * ground {
+                mask[index] = .possible
             }
         }
         return mask

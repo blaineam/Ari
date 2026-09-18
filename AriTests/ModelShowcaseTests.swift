@@ -108,9 +108,9 @@ final class ModelShowcaseTests: XCTestCase {
         let flagged = found.filter { $0 > 127 }.count
         print("damage: changed \(changed), caught \(caught), flagged \(flagged) of \(found.count)")
         XCTAssertGreaterThan(changed, 0)
-        // What is left is mostly where two scratches cross: the crossing is
-        // wider than any window the search uses, so it survives every opening.
-        XCTAssertGreaterThan(Double(caught) / Double(changed), 0.88, "the detector misses the damage")
+        // Crossings are carried by the weaker test now; what is left is the
+        // odd fragment where a scratch runs over something as bright as it is.
+        XCTAssertGreaterThan(Double(caught) / Double(changed), 0.93, "the detector misses the damage")
     }
 
     /// A one-pixel scratch must stay unbroken when the mask shrinks to the
