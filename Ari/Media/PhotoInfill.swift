@@ -66,7 +66,7 @@ enum PhotoInfillResolver {
 
     static func description(of engine: PhotoInfillEngine) -> String {
         guard engine == .followsChat else { return engine.label }
-        return "Selected model — \(fromSelection().label)"
+        return String(localized: "Selected model — \(fromSelection().label)")
     }
 
     /// The credential for a resolved engine, or nil when there isn't one.

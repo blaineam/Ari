@@ -81,6 +81,10 @@ struct LiveCameraView: View {
             if AriScreenshotMode.isActive {
                 // App Store screenshots: a still in place of the camera, and a
                 // question already answered. No camera, no microphone.
+                // The standing question is stored, so a capture run in one
+                // language would otherwise show what the previous language
+                // left behind.
+                standingQuestion = String(localized: "What am I looking at?")
                 askedQuestion = String(localized: "What kind of rock is this?")
                 look.latestAnswer = String(localized: "Most likely weathered sandstone. The rounded, layered shape comes from waves wearing away the softer bands, and at low tide rocks like this often hold tide pools with anemones and small crabs.")
                 return

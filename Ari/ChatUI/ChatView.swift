@@ -2195,17 +2195,20 @@ struct ChatView: View {
         #else
         // Only the screenshot scenes ever raise these on the Mac; every real
         // route opens the window instead (see presentPhotoStudio and friends).
+        // Sized to sit inside the screenshot window (1040×700pt): a sheet
+        // larger than its window grows the window, and the capture then does
+        // not match the frame the design expects.
         .sheet(isPresented: $showingPhotoStudio) {
             PrivacyBlurWrapper { PhotoStudioHost() }
-                .frame(width: 1500, height: 1000)
+                .frame(width: 960, height: 600)
         }
         .sheet(isPresented: $showingStoryboards) {
             PrivacyBlurWrapper { FilmStudioView() }
-                .frame(width: 1600, height: 1040)
+                .frame(width: 960, height: 600)
         }
         .sheet(isPresented: $showingLiveCamera) {
             PrivacyBlurWrapper { LiveCameraView(voice: voiceManager) }
-                .frame(width: 1040, height: 1100)
+                .frame(width: 660, height: 600)
         }
         #endif
         .sheet(isPresented: $showingDocumentation) {

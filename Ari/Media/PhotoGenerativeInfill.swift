@@ -35,7 +35,7 @@ enum PhotoInfillEngine: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var label: String {
         switch self {
-        case .followsChat: return "Selected model"
+        case .followsChat: return String(localized: "Selected model")
         case .drawThings: return "Draw Things"
         case .openAI: return "GPT Image"
         case .grok: return "Grok Imagine"
