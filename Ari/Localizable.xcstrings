@@ -9321,52 +9321,52 @@
     },
     "App Intents allow Ari to integrate with Apple's Shortcuts app and Siri, enabling you to:": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App Intents 让 Ari 可与 Apple 的 Shortcuts App 和 Siri 集成，使你能够："
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App Intents により、Ari を Apple の Shortcuts App や Siri と連携させ、次のことができます："
-          }
-        },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "App Intents ermöglichen die Integration von Ari mit Apples Shortcuts App und Siri. Damit kannst du:"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App Intents permet à Ari de s'intégrer à l'app Shortcuts d'Apple et à Siri, ce qui vous permet de :"
+            "value": "Mit App Intents lässt sich Ari in Apples Kurzbefehle-App und Siri einbinden. So kannst du:"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "App Intents permite que Ari se integre con la app Shortcuts de Apple y con Siri, lo que te permite:"
+            "value": "Los App Intents permiten a Ari integrarse con Atajos y Siri, lo que te permite:"
           }
         },
-        "ko": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "App Intents를 사용하면 Ari를 Apple의 Shortcuts 앱 및 Siri와 통합하여 다음을 할 수 있습니다:"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "App Intents permite que o Ari se integre ao app Shortcuts da Apple e à Siri, possibilitando:"
+            "value": "App Intents permet à Ari de s'intégrer à l'app Raccourcis d'Apple et à Siri, pour :"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "App Intents consente ad Ari di integrarsi con l'app Shortcuts di Apple e con Siri, permettendoti di:"
+            "value": "App Intents permette ad Ari di integrarsi con l'app Comandi rapidi e con Siri, così puoi:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Intents により、Ari を Apple のショートカットアプリや Siri と連携できます:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Intents를 사용하면 Ari가 Apple의 단축어 앱 및 Siri와 연동되어 다음을 할 수 있습니다:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os App Intents permitem que o Ari se integre ao app Atalhos da Apple e à Siri, possibilitando:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Intents 可让 Ari 与 Apple 的快捷指令 App 和 Siri 集成，使你可以："
           }
         }
       }
@@ -22437,52 +22437,52 @@
     },
     "Example Shortcuts": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcuts 示例"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcuts の例"
-          }
-        },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beispiele für Shortcuts"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exemples de Shortcuts"
+            "value": "Beispiel-Kurzbefehle"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ejemplos de Shortcuts"
+            "value": "Atajos de ejemplo"
           }
         },
-        "ko": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shortcuts 예시"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Exemplos do Shortcuts"
+            "value": "Exemples de raccourcis"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esempi di Shortcuts"
+            "value": "Comandi rapidi di esempio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカットの例"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단축어 예시"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atalhos de exemplo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷指令示例"
           }
         }
       }
@@ -35911,52 +35911,52 @@
     },
     "Open Shortcuts App": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开 Shortcuts App"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcuts App を開く"
-          }
-        },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shortcuts App öffnen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouvrir Shortcuts App"
+            "value": "Kurzbefehle öffnen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir Shortcuts App"
+            "value": "Abrir Atajos"
           }
         },
-        "ko": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shortcuts App 열기"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abrir Shortcuts App"
+            "value": "Ouvrir Raccourcis"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apri Shortcuts App"
+            "value": "Apri Comandi rapidi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカットアプリを開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단축어 앱 열기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir o app Atalhos"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开快捷指令 App"
           }
         }
       }
@@ -45965,52 +45965,52 @@
     },
     "Shortcuts & Siri Integration": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcuts 与 Siri 集成"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcuts と Siri の連携"
-          }
-        },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shortcuts- und Siri-Integration"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Intégration Shortcuts et Siri"
+            "value": "Kurzbefehle & Siri"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Integración con Shortcuts y Siri"
+            "value": "Integración con Atajos y Siri"
           }
         },
-        "ko": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shortcuts 및 Siri 연동"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Integração com Shortcuts e Siri"
+            "value": "Intégration Raccourcis et Siri"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Integrazione con Shortcuts e Siri"
+            "value": "Integrazione Comandi rapidi e Siri"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカットと Siri の連携"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단축어 및 Siri 연동"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integração com Atalhos e Siri"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷指令与 Siri 集成"
           }
         }
       }
@@ -52957,52 +52957,52 @@
     },
     "Use Ari's AI models through the Shortcuts app and Siri voice commands, enabling powerful automation and hands-free access.": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "通过 Shortcuts App 和 Siri 语音指令使用 Ari 的 AI 模型，实现强大的自动化和免动手操作。"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcuts App と Siri の音声コマンドから Ari の AI モデルを利用でき、強力な自動化とハンズフリー操作が可能になります。"
-          }
-        },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nutze die KI-Modelle von Ari über die App Shortcuts und Siri-Sprachbefehle – für leistungsstarke Automatisierung und freihändigen Zugriff."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utilisez les modèles d'IA d'Ari via l'app Shortcuts et les commandes vocales Siri, pour une automatisation puissante et un accès mains libres."
+            "value": "Nutze Aris KI-Modelle über die Kurzbefehle-App und Siri-Sprachbefehle – für starke Automationen und freihändigen Zugriff."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usa los modelos de IA de Ari desde la app Shortcuts y con comandos de voz de Siri, para una automatización potente y un acceso con las manos libres."
+            "value": "Usa los modelos de IA de Ari desde Atajos y con comandos de voz de Siri para automatizar tareas y acceder sin usar las manos."
           }
         },
-        "ko": {
+        "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shortcuts 앱과 Siri 음성 명령으로 Ari의 AI 모델을 사용하여 강력한 자동화와 핸즈프리 접근을 이용하십시오."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use os modelos de IA do Ari pelo app Shortcuts e com comandos de voz da Siri, permitindo automação poderosa e acesso sem usar as mãos."
+            "value": "Utilisez les modèles d'IA d'Ari via l'app Raccourcis et les commandes vocales Siri, pour une automatisation puissante et un accès mains libres."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usa i modelli AI di Ari tramite l'app Shortcuts e i comandi vocali di Siri, per un'automazione potente e un accesso a mani libere."
+            "value": "Usa i modelli IA di Ari tramite l'app Comandi rapidi e i comandi vocali di Siri, per automazioni potenti e accesso a mani libere."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカットアプリや Siri の音声コマンドから Ari の AI モデルを使い、強力な自動化とハンズフリー操作を実現します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단축어 앱과 Siri 음성 명령으로 Ari의 AI 모델을 사용해 강력한 자동화와 핸즈프리 접근을 활용하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use os modelos de IA do Ari pelo app Atalhos e por comandos de voz da Siri, permitindo automação avançada e acesso sem as mãos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通过快捷指令 App 和 Siri 语音命令使用 Ari 的 AI 模型，实现强大的自动化和免动手访问。"
           }
         }
       }
@@ -53217,34 +53217,34 @@
     },
     "Use for Siri & Shortcuts": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用于 Siri 与 Shortcuts"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Siri と Shortcuts で使用"
-          }
-        },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Für Siri & Shortcuts verwenden"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utiliser pour Siri et Shortcuts"
+            "value": "Für Siri & Kurzbefehle nutzen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usar para Siri y Shortcuts"
+            "value": "Usar en Siri y Atajos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser pour Siri et Raccourcis"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa per Siri e Comandi rapidi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siri・ショートカットで使用"
           }
         },
         "ko": {
@@ -53256,13 +53256,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usar para Siri e Shortcuts"
+            "value": "Usar na Siri e nos Atalhos"
           }
         },
-        "it": {
+        "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usa per Siri e Shortcuts"
+            "value": "用于 Siri 与快捷指令"
           }
         }
       }
@@ -53685,34 +53685,34 @@
     },
     "Using for Siri & Shortcuts": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在用于 Siri 与 Shortcuts"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Siri と Shortcuts で使用中"
-          }
-        },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wird für Siri & Shortcuts verwendet"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utilisation pour Siri et Shortcuts"
+            "value": "Wird für Siri & Kurzbefehle genutzt"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usando para Siri y Shortcuts"
+            "value": "Usando en Siri y Atajos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisation pour Siri et Raccourcis"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In uso per Siri e Comandi rapidi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siri・ショートカットで使用中"
           }
         },
         "ko": {
@@ -53724,13 +53724,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usando para Siri e Shortcuts"
+            "value": "Usando na Siri e nos Atalhos"
           }
         },
-        "it": {
+        "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "In uso per Siri e Shortcuts"
+            "value": "正在用于 Siri 与快捷指令"
           }
         }
       }
@@ -79131,31 +79131,31 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aus Files öffnen…"
+            "value": "Aus Dateien öffnen …"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir desde Files…"
+            "value": "Abrir desde Archivos…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvrir depuis Files…"
+            "value": "Ouvrir depuis Fichiers…"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apri da Files…"
+            "value": "Apri da File…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Files から開く…"
+            "value": "ファイルから開く…"
           }
         },
         "ko": {
@@ -79167,13 +79167,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir do Files…"
+            "value": "Abrir do Arquivos…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从 Files 打开…"
+            "value": "从文件打开…"
           }
         }
       }
