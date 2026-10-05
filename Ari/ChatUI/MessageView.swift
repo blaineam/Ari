@@ -904,7 +904,7 @@ struct MessageView: View {
 
                             Divider()
 
-                            ForEach(MediaModelRole.allCases, id: \.rawValue) { role in
+                            ForEach(MediaModelCatalog.offeredRoles, id: \.rawValue) { role in
                                 let models = MediaModelCatalog.models(for: role)
                                 if models.count == 1, let model = models.first {
                                     Button(action: { enhance(imageURL, with: model) }) {

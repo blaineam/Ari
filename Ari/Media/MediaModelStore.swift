@@ -253,6 +253,13 @@ enum MediaModelCatalog {
         all.filter { $0.role == role }
     }
 
+    /// The roles a menu can offer: those with at least one model behind them.
+    /// A withheld model (face restoration, 2026-09-16) must not leave an empty
+    /// submenu in the image context menu.
+    static var offeredRoles: [MediaModelRole] {
+        MediaModelRole.allCases.filter { !models(for: $0).isEmpty }
+    }
+
     static func model(id: String) -> MediaModel? { all.first { $0.id == id } }
 }
 
