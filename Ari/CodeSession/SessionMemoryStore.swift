@@ -83,13 +83,22 @@ final class SessionMemoryStore: ObservableObject {
     private static let maxPromptChars = 6_000
     private static let maxEntryChars = 2_000
 
-    private init() {
+    /// Test seam: where the memory file lives. Nil = Application Support.
+    private let storeURLOverride: URL?
+
+    private convenience init() {
+        self.init(storeURL: nil)
+    }
+
+    init(storeURL: URL?) {
+        self.storeURLOverride = storeURL
         load()
     }
 
     // MARK: Persistence
 
     private var storeURL: URL {
+        if let storeURLOverride { return storeURLOverride }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let dir = base.appendingPathComponent("Ari", isDirectory: true)
