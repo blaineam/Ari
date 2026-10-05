@@ -160,7 +160,14 @@ final class StoryboardStore: ObservableObject {
             .appendingPathComponent("AriScreenshotFilms", isDirectory: true)
     }
 
+    /// Test seam: a stand-in library folder. Always nil in the app.
+    var directoryOverride: URL?
+
     private var directory: URL {
+        if let directoryOverride {
+            try? FileManager.default.createDirectory(at: directoryOverride, withIntermediateDirectories: true)
+            return directoryOverride
+        }
         let base = AriScreenshotMode.isActive
             ? screenshotDirectory
             : (sharedDirectory ?? localDirectory)
@@ -179,7 +186,7 @@ final class StoryboardStore: ObservableObject {
         return folder(for: storyboard).appendingPathComponent(name)
     }
 
-    private func load() {
+    func load() {
         FilmLibraryStorage.splitLegacyIndex(in: directory)
         storyboards = FilmLibraryStorage.films(in: directory)
     }

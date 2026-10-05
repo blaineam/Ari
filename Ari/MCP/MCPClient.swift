@@ -333,9 +333,11 @@ class MCPClient: ObservableObject {
     private var pendingStdio: [Int: CheckedContinuation<Any, Error>] = [:]
     #endif
 
-    init(config: MCPServerConfig) {
+    /// - Parameter urlSessionConfiguration: test seam (a stub URLProtocol);
+    ///   the app always uses `.default`.
+    init(config: MCPServerConfig, urlSessionConfiguration: URLSessionConfiguration = .default) {
         self.config = config
-        let urlConfig = URLSessionConfiguration.default
+        let urlConfig = urlSessionConfiguration
         urlConfig.timeoutIntervalForRequest = 30
         urlConfig.timeoutIntervalForResource = 300
         self.session = URLSession(configuration: urlConfig)

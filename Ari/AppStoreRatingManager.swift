@@ -141,7 +141,7 @@ public class AppStoreRatingManager {
 
     // MARK: - Private Methods
 
-    private func shouldRequestReview() -> Bool {
+    func shouldRequestReview() -> Bool {   // internal for AriTests
         // Cooldown between attempts, NOT a permanent one-shot. StoreKit shows the
         // sheet at most ~3x a year and may show nothing at all — so marking the
         // install "asked" the first time we CALL it burned the only chance on a
