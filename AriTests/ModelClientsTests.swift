@@ -36,7 +36,8 @@ final class ModelClientsTests: XCTestCase {
     func testModelProviderAllCases() {
         let allCases = ModelProvider.allCases
 
-        XCTAssertEqual(allCases.count, 10)
+        XCTAssertEqual(allCases.count, 11)
+        XCTAssertTrue(allCases.contains(.bedrock))
         XCTAssertTrue(allCases.contains(.local))
         XCTAssertTrue(allCases.contains(.appleIntelligence))
         XCTAssertTrue(allCases.contains(.openai))

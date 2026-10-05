@@ -103,13 +103,21 @@ enum PhotoStudioHandoff {
     /// container is the user's disk, and photographs are large. Reading
     /// first and deleting after means a failure here leaves the pair for a
     /// retry rather than losing the picture.
+    /// Test seam: stands in for the App Group container, which an unsigned
+    /// test build does not have. Always nil in the app.
+    static var containerOverride: URL?
+
+    private static var sharedContainer: URL? {
+        containerOverride ?? FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: sharedGroup)
+    }
+
     static func claim(_ id: String) -> Delivery? {
         guard isSafe(id) else {
             logger.error("Refused a handoff id that is not a plain identifier")
             return nil
         }
-        guard let container = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: sharedGroup) else {
+        guard let container = sharedContainer else {
             logger.error("Shared container is missing — is the App Group on this target?")
             return nil
         }
@@ -166,8 +174,7 @@ extension PhotoStudioHandoff {
     static func sendBack(_ image: CGImage, for delivery: Delivery) -> URL? {
         guard let returnURL = delivery.manifest.returnURL,
               let url = URL(string: returnURL),
-              let container = FileManager.default
-                .containerURL(forSecurityApplicationGroupIdentifier: sharedGroup) else { return nil }
+              let container = sharedContainer else { return nil }
 
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(

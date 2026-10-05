@@ -513,7 +513,9 @@ final class MediaEnhancementTests: XCTestCase {
 
     /// Interpolation is far more permissive than upscaling, and a clip that
     /// can't be upscaled can still usually be smoothed.
-    func testInterpolationAcceptsWhatUpscalingRefuses() {
+    func testInterpolationAcceptsWhatUpscalingRefuses() throws {
+        try XCTSkipIf(isSimulatorBuild,
+                      "VideoToolbox frame processing is compiled out of simulator builds (MediaEnhancement.swift)")
         let tooBigToUpscale = MediaEnhancementLimits.upscaleMaxSize.width + 640
         XCTAssertTrue(
             MediaEnhancementService.upscaleAvailability(
@@ -528,12 +530,24 @@ final class MediaEnhancementTests: XCTestCase {
 
     /// Only the factors the machine reports are offered — asking for 2× when
     /// the revision provides 4× is rejected by the framework outright.
-    func testScaleFactorsComeFromTheFramework() {
+    func testScaleFactorsComeFromTheFramework() throws {
+        try XCTSkipIf(isSimulatorBuild,
+                      "VideoToolbox frame processing is compiled out of simulator builds (MediaEnhancement.swift)")
         let factors = MediaEnhancementLimits.upscaleScaleFactors
         XCTAssertFalse(factors.isEmpty, "this machine reports no scale factors")
         XCTAssertTrue(factors.contains(MediaEnhancementLimits.preferredScaleFactor))
     }
 }
+
+/// True in a simulator build, where MediaEnhancement deliberately reports
+/// every VideoToolbox processor as unavailable.
+private let isSimulatorBuild: Bool = {
+    #if targetEnvironment(simulator)
+    return true
+    #else
+    return false
+    #endif
+}()
 
 final class MediaModelTests: XCTestCase {
 
@@ -585,13 +599,18 @@ final class MediaModelTests: XCTestCase {
         XCTAssertEqual(MediaModelCatalog.model(id: "realesrgan-x4plus")?.role, .upscale)
         XCTAssertNil(MediaModelCatalog.model(id: "nonexistent"))
 
-        // Every role a menu can offer needs at least one model behind it.
-        for role in MediaModelRole.allCases {
+        // Every role a menu offers needs at least one model behind it, and
+        // the image menu must not offer an empty one (it used to iterate
+        // allCases and showed an empty "Restore faces" submenu).
+        for role in MediaModelCatalog.offeredRoles {
             XCTAssertFalse(
                 MediaModelCatalog.models(for: role).isEmpty,
                 "nothing provides \(role.rawValue)"
             )
         }
+        XCTAssertEqual(Set(MediaModelCatalog.offeredRoles),
+                       Set(MediaModelRole.allCases.filter { $0 != .restoreFaces }),
+                       "only the withheld face restorer may be missing from the menu")
     }
 }
 
@@ -1110,17 +1129,19 @@ final class VideoPipelineTests: XCTestCase {
     /// damage removed before anything magnifies it, invented frames made from
     /// finished ones.
     func testOperationsAreSortedIntoTheOnlyOrderThatWorks() {
+        // NAFNet is the offered denoiser; DnCNN was withheld from the catalog
+        // (2026-09-16), and a model the catalog does not offer has no role.
         let scrambled: [VideoOperation] = [
             .interpolate(multiplier: 2),
             .model(MediaModelCatalog.realESRGANx4.id),
             .colorize,
-            .model(MediaModelCatalog.dnCNNColor.id),
+            .model(MediaModelCatalog.nafnet.id),
             .deinterlace(.topFieldFirst)
         ]
         let ordered = orderedForPipeline(scrambled).map(\.id)
         XCTAssertEqual(ordered, [
             "deinterlace-topFieldFirst",
-            "model-dncnn-color",
+            "model-\(MediaModelCatalog.nafnet.id)",
             "colorize",
             "model-realesrgan-x4plus",
             "interpolate-2"
@@ -1131,13 +1152,14 @@ final class VideoPipelineTests: XCTestCase {
     /// so they must keep the order they were chosen in rather than being
     /// rearranged behind the user's back.
     func testEqualStagesKeepTheOrderTheyWereChosenIn() {
+        // Denoise and deblur are both restorers (stage 1).
+        let denoise = "model-\(MediaModelCatalog.nafnet.id)"
+        let deblur = "model-\(MediaModelCatalog.nafnetDeblur.id)"
         let first: [VideoOperation] = [
-            .model(MediaModelCatalog.nafnet.id), .model(MediaModelCatalog.dnCNNColor.id)
+            .model(MediaModelCatalog.nafnet.id), .model(MediaModelCatalog.nafnetDeblur.id)
         ]
-        XCTAssertEqual(orderedForPipeline(first).map(\.id),
-                       ["model-nafnet-sidd", "model-dncnn-color"])
-        XCTAssertEqual(orderedForPipeline(first.reversed()).map(\.id),
-                       ["model-dncnn-color", "model-nafnet-sidd"])
+        XCTAssertEqual(orderedForPipeline(first).map(\.id), [denoise, deblur])
+        XCTAssertEqual(orderedForPipeline(first.reversed()).map(\.id), [deblur, denoise])
     }
 
     /// Only interpolation changes how many frames there are, which is what

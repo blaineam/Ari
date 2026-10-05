@@ -249,7 +249,8 @@ final class ImageModelCatalogTests: XCTestCase {
         // …editing skips Draw Things and lands on Grok.
         let editDefault = ModelCatalog.defaultImageEntity(from: source, editing: true)
         XCTAssertEqual(editDefault?.provider, .grok)
-        XCTAssertEqual(editDefault?.modelID, "grok-imagine-image")
+        // The catalog lists the newest Grok image model first (174e62d).
+        XCTAssertEqual(editDefault?.modelID, "grok-imagine-image-2.0")
     }
 
     func testDefaultIsNilWhenNothingImageCapableIsConfigured() {

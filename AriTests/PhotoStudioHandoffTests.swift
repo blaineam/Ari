@@ -19,10 +19,27 @@ import UniformTypeIdentifiers
 
 final class PhotoStudioHandoffTests: XCTestCase {
 
+    /// An unsigned test build has no App Group, so the shared container is a
+    /// temp directory standing in for it (`PhotoStudioHandoff.containerOverride`).
+    private var container: URL?
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PhotoStudioHandoffTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        container = url
+        PhotoStudioHandoff.containerOverride = url
+    }
+
+    override func tearDownWithError() throws {
+        PhotoStudioHandoff.containerOverride = nil
+        if let container { try? FileManager.default.removeItem(at: container) }
+        try super.tearDownWithError()
+    }
+
     private var directory: URL? {
-        FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: PhotoStudioHandoff.sharedGroup)?
-            .appendingPathComponent("PhotoStudioHandoff", isDirectory: true)
+        container?.appendingPathComponent("PhotoStudioHandoff", isDirectory: true)
     }
 
     /// Writes a pair the way Luma writes one.
