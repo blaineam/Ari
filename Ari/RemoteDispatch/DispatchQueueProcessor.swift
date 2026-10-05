@@ -528,7 +528,7 @@ class DispatchQueueProcessor: ObservableObject {
                 outgoing.pauseRequested = pause.requested
                 outgoing.pauseChangedAt = pause.changedAt
             }
-            let data = try encoder.encode(encryptIfPrivate(outgoing))
+            let data = try encoder.encode(try encryptIfPrivate(outgoing))
             try data.write(to: url, options: [.atomic, .completeFileProtection])
             if signal { publish([outgoing]) }
         } catch {
@@ -543,8 +543,9 @@ class DispatchQueueProcessor: ObservableObject {
     /// any attached image blew past 90KB and silently degraded to a
     /// payload-free poke, forcing every receiver back onto the slow file read.
     private func publish(_ prompts: [QueuedPrompt]) {
-        let encrypted = prompts.map { encryptIfPrivate($0) }
-        guard let data = try? encoder.encode(encrypted) else { return }
+        // A prompt that cannot be encrypted is not sent at all (see encryptIfPrivate).
+        let encrypted = prompts.compactMap { try? encryptIfPrivate($0) }
+        guard !encrypted.isEmpty, let data = try? encoder.encode(encrypted) else { return }
         CloudKitSignalService.shared.sendSignal(
             type: "queue",
             payloadJSON: data.count < CloudKitSignalService.maxPayloadSize ? data : nil
@@ -559,23 +560,20 @@ class DispatchQueueProcessor: ObservableObject {
 
     /// Encrypt sensitive fields of a QueuedPrompt if it belongs to a private conversation
     /// Safe to call multiple times — skips if already encrypted
-    private func encryptIfPrivate(_ prompt: QueuedPrompt) -> QueuedPrompt {
+    ///
+    /// Throws when the prompt text cannot be encrypted (key unavailable: locked
+    /// or not-yet-synced keychain). This used to fall through with the text
+    /// still in plaintext and `isEncrypted = true` set anyway — so a private
+    /// prompt landed in the shared iCloud folder (and CloudKit / LAN payloads)
+    /// readable by anyone with the file, while every reader failed to "decrypt"
+    /// it and it never ran. Refusing to write is the only safe outcome.
+    private func encryptIfPrivate(_ prompt: QueuedPrompt) throws -> QueuedPrompt {
         guard prompt.isPrivateConversation, !prompt.isEncrypted else { return prompt }
         var encrypted = prompt
-        // Encrypt prompt text
-        if let encData = try? EncryptionManager.shared.encrypt(prompt.prompt) {
-            encrypted.prompt = encData.base64EncodedString()
-        }
-        // Encrypt result text if present
-        if let result = prompt.result,
-           let encData = try? EncryptionManager.shared.encrypt(result) {
-            encrypted.result = encData.base64EncodedString()
-        }
-        // Encrypt error text if present (may contain prompt context)
-        if let error = prompt.error,
-           let encData = try? EncryptionManager.shared.encrypt(error) {
-            encrypted.error = encData.base64EncodedString()
-        }
+        encrypted.prompt = try EncryptionManager.shared.encrypt(prompt.prompt).base64EncodedString()
+        // Result and error: encrypted, or dropped — never left in plaintext.
+        encrypted.result = prompt.result.flatMap { try? EncryptionManager.shared.encrypt($0).base64EncodedString() }
+        encrypted.error = prompt.error.flatMap { try? EncryptionManager.shared.encrypt($0).base64EncodedString() }
         // Mark as encrypted so we know to decrypt on read
         encrypted.isEncrypted = true
         return encrypted
