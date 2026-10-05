@@ -200,8 +200,13 @@ class DispatchQueueProcessor: ObservableObject {
     // is nothing to clobber. `AriHelpersRegistry` already made exactly this move
     // for heartbeats and for exactly this reason.
 
+    /// Test seam: a stand-in for the iCloud container, so the queue's
+    /// file-level behaviour (per-prompt files, delete-by-absence, encryption at
+    /// rest) can be exercised in a temp directory. Always nil in the app.
+    var queueContainerOverride: URL?
+
     private func queueDirectory() -> URL? {
-        guard let containerURL = iCloudManager.shared.getICloudContainerURL() else {
+        guard let containerURL = queueContainerOverride ?? iCloudManager.shared.getICloudContainerURL() else {
             return nil
         }
         let directory = containerURL.appendingPathComponent(queueDirectoryName, isDirectory: true)
