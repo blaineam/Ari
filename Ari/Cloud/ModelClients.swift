@@ -275,11 +275,18 @@ private class CertificatePinningDelegate: NSObject, URLSessionDelegate {
 /// Shared URLSession with certificate pinning for remote API calls.
 /// Local service calls (Ollama, Draw Things) should continue using URLSession.shared.
 enum PinnedSession {
-    static let shared: URLSession = {
+    static var shared: URLSession { testOverride ?? pinned }
+
+    private static let pinned: URLSession = {
         let config = URLSessionConfiguration.default
         config.tlsMinimumSupportedProtocolVersion = .TLSv12
         return URLSession(configuration: config, delegate: CertificatePinningDelegate(), delegateQueue: nil)
     }()
+
+    /// Test seam: AriTests route provider requests to a stub URLProtocol so
+    /// request bodies and response parsing are checked with no network.
+    /// Always nil in the app.
+    nonisolated(unsafe) static var testOverride: URLSession?
 }
 
 // MARK: - Base Cloud Model Client
