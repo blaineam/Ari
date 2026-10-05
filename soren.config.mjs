@@ -1,0 +1,105 @@
+// soren.config.mjs — QA suites for Ari.
+//
+// Run locally:   node ../../_shared/soren/soren.mjs run Ari
+//                node ../../_shared/soren/soren.mjs run Ari unit
+//                node ../../_shared/soren/soren.mjs doctor Ari
+//
+// Soren lives in _shared/soren and is pluggable per project via this file.
+// See _shared/soren/docs/config.md for every field.
+//
+// LAYOUT NOTE: the git repo is NESTED — "Apps/Ari/Ari". Soren's discovery only
+// scans one level (Apps/<Dir>/soren.config.mjs), so a one-line re-export shim
+// lives at "Apps/Ari/soren.config.mjs" and points here. Because that shim makes
+// the resolved config path the OUTER directory, `root` is pinned explicitly to
+// this file's own directory rather than left to default.
+//
+// SIMULATOR NOTE: `OS=latest` is not decoration. This machine carries several
+// iOS runtimes exposing identically-named devices; an unpinned `name=…`
+// destination is ambiguous and can die with "Mach error -308" before a test runs.
+//
+// HERMETICITY: AriTests never reaches the real keychain (KeychainManager,
+// GitCredentialStore and LocalAPITokenStore switch to in-memory stores inside an
+// XCTest host) and the unit suite runs UNSIGNED on a simulator, so there is no
+// iCloud container either. Never point these suites at a physical device: the
+// AriTests host replaces the installed app.
+
+import { fileURLToPath } from 'node:url';
+
+const PROJECT = 'Ari.xcodeproj';
+const IOS_SIM = 'platform=iOS Simulator,name=iPhone 17 Pro,OS=latest';
+
+export default {
+  name: 'Ari',
+  root: fileURLToPath(new URL('.', import.meta.url)),
+
+  suites: {
+    // ── The unit/integration suite (AriTests, ~1000 cases): encryption and the
+    //    passphrase nil-vs-absent rule, conversation storage + migrations, the
+    //    remote-dispatch queue on disk, remote tool approval, cross-device sync
+    //    payloads, the local inference API (auth, peer gate, routes over
+    //    loopback), Code Session workspace confinement / undo / memory, MCP over
+    //    a stubbed transport, Fortress Mode, SigV4, provider clients, Tessera
+    //    licensing, Photo/Film Studio stores, Spotlight, sensitive content, the
+    //    watch relay protocol, App Intents.
+    //
+    //    Building the Ari scheme for iOS also compiles every embedded target —
+    //    AriWatch, AriWatchWidgetExtension, AriControls, AriPhotoEditor — so a
+    //    break in any of them fails this suite too.
+    //
+    //    CustomOpenAIEndpointLiveTests talk to a real endpoint and are excluded.
+    //    MLX inference SIGABRTs in the simulator; nothing here loads a model.
+    unit: {
+      type: 'xcodebuild-test',
+      project: PROJECT,
+      scheme: 'Ari',
+      destination: IOS_SIM,
+      extraArgs: [
+        '-only-testing:AriTests',
+        '-skip-testing:AriTests/CustomOpenAIEndpointLiveTests',
+        '-parallel-testing-enabled', 'NO',
+      ],
+      tags: ['migration'],
+      description: 'AriTests on the iOS simulator (unsigned, hermetic) + compiles watch/widget/extensions',
+    },
+
+    // ── The UI suite: sensitive-content covers (navigation, bypass, verify-age,
+    //    gallery dismiss, conversation cover), conversation jump/scroll stability,
+    //    launch (once per language/appearance). Slow (~25 min), so tagged 'ui'.
+    //    Unsigned is fine: the tests seed their own conversations in the
+    //    simulator's container (ARI_TEST_SANDBOX=1) and never need iCloud.
+    //    Two tests are non-strict XCTExpectFailure pending triage — see the
+    //    comments in SensitiveGalleryBypassUITests / SensitiveGalleryVerifyAgeUITests.
+    ui: {
+      type: 'xcodebuild-test',
+      project: PROJECT,
+      scheme: 'Ari',
+      destination: IOS_SIM,
+      extraArgs: ['-only-testing:AriUITests', '-parallel-testing-enabled', 'NO'],
+      tags: ['ui'],
+      description: 'AriUITests on the iOS simulator',
+    },
+
+    // ── The Mac: the Developer ID variant (Ari-Direct — Tessera licensing, the
+    //    seatbelt-sandboxed Code Session shell, LSP, stdio MCP, the macOS
+    //    AriPhotoEditor) compiled for macOS, unsigned. Build-only: running the
+    //    AriTests host on this Mac would launch a second Ari on the owner's
+    //    desktop, so macOS-only logic is covered by the cross-platform unit
+    //    tests where it is cross-platform, and compile-checked here.
+    'direct-build': {
+      type: 'xcodebuild-test',
+      action: 'build',
+      platform: 'macos',
+      project: PROJECT,
+      scheme: 'Ari-Direct',
+      destination: 'platform=macOS',
+      description: 'Ari-Direct (Developer ID) macOS build, unsigned',
+    },
+  },
+
+  // Conversation storage migrations (V1/V3 → per-file), the passphrase move to
+  // the iCloud Keychain, and the dispatch queue's legacy-file fold-in all live
+  // in the unit target.
+  migration: ['unit'],
+
+  release: { requireGreen: ['unit', 'ui', 'direct-build'] },
+};
