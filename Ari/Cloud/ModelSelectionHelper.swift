@@ -270,6 +270,7 @@ struct ModelSelectionHelper {
             case "gpt-5.6-sol": return "GPT-5.6 Sol"
             case "gpt-5.6-terra": return "GPT-5.6 Terra"
             case "gpt-5.6-luna": return "GPT-5.6 Luna"
+            case "gpt-5.6-cyber": return "GPT-5.6 Cyber"
             case "gpt-5.5": return "GPT-5.5"
             case "gpt-5.5-pro": return "GPT-5.5 Pro"
             case "gpt-5.4": return "GPT-5.4"
