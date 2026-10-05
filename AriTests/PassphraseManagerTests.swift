@@ -54,161 +54,302 @@ final class PassphraseManagerTests: XCTestCase {
         XCTAssertEqual(decoded.isActive, entry.isActive)
     }
 
-    // MARK: - Singleton Tests
+    // MARK: - Hermetic fixtures
+    //
+    // Everything below runs against `FakePassphraseStore` and a temp
+    // conversations folder. These tests used to call `PassphraseManager.shared`,
+    // i.e. the REAL keychain — on a Mac that minted a passphrase over the
+    // owner's synced one (2026-08-04). Never point them back at `.shared`.
 
-    func testPassphraseManagerSingletonExists() {
-        XCTAssertNotNil(PassphraseManager.shared)
+    private var docsDir: URL!
+    private var store: FakePassphraseStore!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        docsDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PassphraseManagerTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: docsDir, withIntermediateDirectories: true)
+        store = FakePassphraseStore()
     }
 
-    // MARK: - Passphrase Creation Tests
-
-    func testGetCurrentPassphrase() {
-        // May return nil if no passphrase has been set yet
-        // or may return an existing passphrase
-        let passphrase = PassphraseManager.shared.getCurrentPassphrase()
-        // Just verify it doesn't crash
-        if passphrase != nil {
-            XCTAssertNotNil(passphrase)
-        }
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: docsDir)
+        try super.tearDownWithError()
     }
 
-    func testGetCurrentPassphraseString() {
-        let passphraseString = PassphraseManager.shared.getCurrentPassphraseString()
-        // May be nil if no passphrase exists
-        if let str = passphraseString {
-            // If it exists, should be valid base64
-            XCTAssertNotNil(Data(base64Encoded: str))
-        }
+    private func makeManager(syncWait: TimeInterval = 10) -> PassphraseManager {
+        let dir = docsDir!
+        return PassphraseManager(store: store, documentsDirectory: { dir }, syncWaitTimeout: syncWait)
     }
 
-    func testCreatePassphraseFromString() {
-        let key = PassphraseManager.shared.createPassphraseFromString("test passphrase")
+    private func bytes(_ key: SymmetricKey) -> Data { key.withUnsafeBytes { Data($0) } }
+    private func base64(_ key: SymmetricKey) -> String { bytes(key).base64EncodedString() }
 
-        XCTAssertNotNil(key)
-
-        // Same input should produce same key (deterministic)
-        let key2 = PassphraseManager.shared.createPassphraseFromString("test passphrase")
-        XCTAssertNotNil(key2)
-
-        // Keys should be equal
-        let keyData1 = key?.withUnsafeBytes { Data($0) }
-        let keyData2 = key2?.withUnsafeBytes { Data($0) }
-        XCTAssertEqual(keyData1, keyData2)
+    private func storeActive(_ key: SymmetricKey) {
+        store.items[KeychainManager.encryptionPassphraseKey] = Data(base64(key).utf8)
     }
 
-    func testCreatePassphraseFromDifferentStrings() {
-        let key1 = PassphraseManager.shared.createPassphraseFromString("passphrase one")
-        let key2 = PassphraseManager.shared.createPassphraseFromString("passphrase two")
-
-        XCTAssertNotNil(key1)
-        XCTAssertNotNil(key2)
-
-        // Different inputs should produce different keys
-        let keyData1 = key1?.withUnsafeBytes { Data($0) }
-        let keyData2 = key2?.withUnsafeBytes { Data($0) }
-        XCTAssertNotEqual(keyData1, keyData2)
+    private func seal(_ text: String, with key: SymmetricKey) throws -> Data {
+        try XCTUnwrap(AES.GCM.seal(Data(text.utf8), using: key).combined)
     }
 
-    func testCreatePassphraseFromEmptyString() {
-        let key = PassphraseManager.shared.createPassphraseFromString("")
-
-        XCTAssertNotNil(key) // Should still create a key from empty string hash
+    private func addPrivateConversationFile() throws {
+        let perFile = docsDir.appendingPathComponent("conversations", isDirectory: true)
+        try FileManager.default.createDirectory(at: perFile, withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: perFile.appendingPathComponent("\(UUID().uuidString).encrypted"))
     }
 
-    func testCreatePassphraseFromUnicodeString() {
-        let key = PassphraseManager.shared.createPassphraseFromString("日本語パスフレーズ 🔐")
+    // MARK: - getOrCreatePassphrase: nil-vs-absent (the clobber)
 
-        XCTAssertNotNil(key)
+    func testGetOrCreateMintsAndStoresKeyOnlyWhenGenuinelyAbsent() async {
+        let manager = makeManager()
+        let key = await manager.getOrCreatePassphrase()
+
+        let stored = store.items[KeychainManager.encryptionPassphraseKey]
+        XCTAssertEqual(stored.flatMap { String(data: $0, encoding: .utf8) }, base64(key),
+                       "a minted key must be persisted, or the next launch mints another")
+        let history = manager.getPassphraseHistory()
+        XCTAssertEqual(history.count, 1)
+        XCTAssertEqual(history.first?.passphraseBase64, base64(key))
+        XCTAssertEqual(history.first?.isActive, true)
+
+        // Second call returns the same key rather than minting again.
+        let again = await manager.getOrCreatePassphrase()
+        XCTAssertEqual(bytes(again), bytes(key))
     }
 
-    // MARK: - Passphrase History Tests
-
-    func testGetPassphraseHistory() {
-        let history = PassphraseManager.shared.getPassphraseHistory()
-
-        // History is an array (may be empty)
-        XCTAssertNotNil(history)
+    func testGetOrCreateReturnsStoredKey() async {
+        let existing = SymmetricKey(size: .bits256)
+        storeActive(existing)
+        let key = await makeManager().getOrCreatePassphrase()
+        XCTAssertEqual(bytes(key), bytes(existing))
     }
 
-    func testPassphraseHistorySortedByLastUsed() {
-        let history = PassphraseManager.shared.getPassphraseHistory()
+    func testFailedReadNeverCreatesOrOverwritesThePassphrase() async {
+        // errSecInteractionNotAllowed: the keychain is locked. NOT "absent".
+        store.failingReads[KeychainManager.encryptionPassphraseKey] = errSecInteractionNotAllowed
+        let manager = makeManager()
 
-        // Verify sorting (most recent first)
-        for i in 0..<(history.count - 1) {
-            XCTAssertGreaterThanOrEqual(history[i].lastUsedDate, history[i + 1].lastUsedDate)
-        }
+        let sessionKey = await manager.getOrCreatePassphrase()
+
+        XCTAssertFalse(store.writes.contains(KeychainManager.encryptionPassphraseKey),
+                       "a failed read must never write a replacement passphrase")
+        XCTAssertNil(store.items[KeychainManager.encryptionPassphraseKey])
+        // The session-only key is not adopted as the active passphrase either.
+        XCTAssertNil(manager.getCurrentPassphrase())
+        XCTAssertEqual(bytes(sessionKey).count, 32)
     }
 
-    // MARK: - Async Tests
+    func testFailedReadWithExistingPrivateConversationsWaitsThenStillDoesNotCreate() async throws {
+        try addPrivateConversationFile()
+        store.failingReads[KeychainManager.encryptionPassphraseKey] = errSecInteractionNotAllowed
+        let manager = makeManager(syncWait: 0.5)
 
-    func testGetOrCreatePassphrase() async {
-        let key = await PassphraseManager.shared.getOrCreatePassphrase()
+        let synced = await manager.waitForPassphraseSyncIfNeeded()
+        XCTAssertFalse(synced, "with private conversations on disk and no readable key, sync is incomplete")
 
-        XCTAssertNotNil(key)
+        _ = await manager.getOrCreatePassphrase()
+        XCTAssertFalse(store.writes.contains(KeychainManager.encryptionPassphraseKey))
     }
 
-    func testGetOrCreatePassphraseConsistent() async {
-        let key1 = await PassphraseManager.shared.getOrCreatePassphrase()
-        let key2 = await PassphraseManager.shared.getOrCreatePassphrase()
-
-        // Should return the same key (existing one)
-        let keyData1 = key1.withUnsafeBytes { Data($0) }
-        let keyData2 = key2.withUnsafeBytes { Data($0) }
-        XCTAssertEqual(keyData1, keyData2)
+    func testMalformedStoredPassphraseIsNotReplaced() async {
+        let garbage = Data("not base64 at all!!".utf8)
+        store.items[KeychainManager.encryptionPassphraseKey] = garbage
+        _ = await makeManager().getOrCreatePassphrase()
+        XCTAssertEqual(store.items[KeychainManager.encryptionPassphraseKey], garbage)
+        XCTAssertFalse(store.writes.contains(KeychainManager.encryptionPassphraseKey))
     }
 
-    func testWaitForPassphraseSyncIfNeeded() async {
-        // This tests the sync waiting mechanism
-        let completed = await PassphraseManager.shared.waitForPassphraseSyncIfNeeded()
+    // MARK: - Private-conversation detection
 
-        // Should complete (either immediately or after waiting)
-        XCTAssertTrue(completed || !completed) // Just verify it returns
+    func testHasExistingPrivateConversationsDetectsPerFileStore() throws {
+        let manager = makeManager()
+        XCTAssertFalse(manager.hasExistingPrivateConversations())
+        try addPrivateConversationFile()
+        XCTAssertTrue(manager.hasExistingPrivateConversations())
     }
 
-    // MARK: - Private Conversations Detection Tests
-
-    func testHasExistingPrivateConversations() {
-        // This checks if the file exists
-        let hasPrivate = PassphraseManager.shared.hasExistingPrivateConversations()
-
-        // Just verify it doesn't crash and returns a boolean
-        XCTAssertTrue(hasPrivate || !hasPrivate)
+    func testHasExistingPrivateConversationsCountsUndownloadedICloudPlaceholders() throws {
+        let perFile = docsDir.appendingPathComponent("conversations", isDirectory: true)
+        try FileManager.default.createDirectory(at: perFile, withIntermediateDirectories: true)
+        try Data().write(to: perFile.appendingPathComponent(".abc.encrypted.icloud"))
+        XCTAssertTrue(makeManager().hasExistingPrivateConversations(),
+                      "a not-yet-downloaded private conversation still forbids minting a key")
     }
 
-    // MARK: - Decrypt With History Tests
-
-    func testDecryptWithHistoryValidData() {
-        // Create a key and encrypt some data
-        let testKey = SymmetricKey(size: .bits256)
-        let testData = "Test data for decryption".data(using: .utf8)!
-
-        do {
-            let sealedBox = try AES.GCM.seal(testData, using: testKey)
-            guard let encryptedData = sealedBox.combined else {
-                XCTFail("Failed to get combined data")
-                return
-            }
-
-            // Try to decrypt with history (may or may not work depending on whether
-            // testKey is in history)
-            let result = PassphraseManager.shared.decryptWithHistory(data: encryptedData)
-
-            // Result is optional - may not find matching key
-            if result != nil {
-                XCTAssertEqual(result?.decryptedData, testData)
-            }
-        } catch {
-            XCTFail("Encryption failed: \(error)")
-        }
+    func testHasExistingPrivateConversationsMonolithNeedsContent() throws {
+        let manager = makeManager()
+        let monolith = docsDir.appendingPathComponent("private_conversations.encrypted")
+        try Data().write(to: monolith)
+        XCTAssertFalse(manager.hasExistingPrivateConversations(), "an empty placeholder is not a conversation")
+        try Data([9, 9, 9]).write(to: monolith)
+        XCTAssertTrue(manager.hasExistingPrivateConversations())
     }
 
-    func testDecryptWithHistoryInvalidData() {
-        let invalidData = Data([0x01, 0x02, 0x03])
+    func testWaitForSyncReturnsImmediatelyWithoutPrivateConversations() async {
+        store.failingReads[KeychainManager.encryptionPassphraseKey] = errSecInteractionNotAllowed
+        let synced = await makeManager(syncWait: 30).waitForPassphraseSyncIfNeeded()
+        XCTAssertTrue(synced)
+    }
 
-        let result = PassphraseManager.shared.decryptWithHistory(data: invalidData)
+    // MARK: - Cache invalidation
 
-        // Should return nil for invalid data
-        XCTAssertNil(result)
+    func testCurrentPassphraseIsCachedUntilClearCaches() {
+        let first = SymmetricKey(size: .bits256)
+        storeActive(first)
+        let manager = makeManager()
+        XCTAssertEqual(manager.getCurrentPassphrase().map(bytes), bytes(first))
+
+        let readsAfterFirst = store.readCount
+        let second = SymmetricKey(size: .bits256)
+        storeActive(second)   // changed behind the manager's back (e.g. iCloud Keychain sync)
+        XCTAssertEqual(manager.getCurrentPassphrase().map(bytes), bytes(first), "served from cache")
+        XCTAssertEqual(store.readCount, readsAfterFirst, "a cached read must not hit the keychain")
+
+        manager.clearCaches()
+        XCTAssertEqual(manager.getCurrentPassphrase().map(bytes), bytes(second))
+    }
+
+    func testSetPassphraseUpdatesCacheAndArchivesThePreviousKey() {
+        let old = SymmetricKey(size: .bits256)
+        storeActive(old)
+        let manager = makeManager()
+        _ = manager.getCurrentPassphrase()   // warm the cache with the old key
+
+        let new = SymmetricKey(size: .bits256)
+        manager.setPassphrase(new)
+
+        XCTAssertEqual(manager.getCurrentPassphrase().map(bytes), bytes(new), "stale cache after a change")
+        let history = manager.getPassphraseHistory()
+        XCTAssertEqual(Set(history.map(\.passphraseBase64)), [base64(old), base64(new)])
+        XCTAssertEqual(history.filter(\.isActive).map(\.passphraseBase64), [base64(new)],
+                       "exactly one active key, and it is the new one")
+    }
+
+    func testDecryptWithHistoryFallsBackToAnOldKey() throws {
+        let old = SymmetricKey(size: .bits256)
+        storeActive(old)
+        let manager = makeManager()
+        manager.setPassphrase(old, isNewCreation: true)
+        let sealedWithOld = try seal("written before the change", with: old)
+
+        manager.setPassphrase(SymmetricKey(size: .bits256))
+
+        let result = try XCTUnwrap(manager.decryptWithHistory(data: sealedWithOld))
+        XCTAssertEqual(String(data: result.decryptedData, encoding: .utf8), "written before the change")
+        XCTAssertEqual(bytes(result.usedKey), bytes(old))
+    }
+
+    func testDecryptWithHistoryRejectsUnknownKeyAndGarbage() throws {
+        let manager = makeManager()
+        manager.setPassphrase(SymmetricKey(size: .bits256), isNewCreation: true)
+        XCTAssertNil(manager.decryptWithHistory(data: try seal("x", with: SymmetricKey(size: .bits256))))
+        XCTAssertNil(manager.decryptWithHistory(data: Data([0x01, 0x02, 0x03])))
+    }
+
+    func testRestorePassphraseMakesHistoricalKeyActiveAgain() throws {
+        let manager = makeManager()
+        let original = SymmetricKey(size: .bits256)
+        manager.setPassphrase(original, isNewCreation: true)
+        let replacement = SymmetricKey(size: .bits256)
+        manager.setPassphrase(replacement)
+
+        let entry = try XCTUnwrap(manager.getPassphraseHistory().first { $0.passphraseBase64 == base64(original) })
+        manager.restorePassphrase(entry)
+
+        XCTAssertEqual(manager.getCurrentPassphrase().map(bytes), bytes(original))
+        manager.clearCaches()
+        XCTAssertEqual(manager.getCurrentPassphrase().map(bytes), bytes(original), "persisted, not just cached")
+        let history = manager.getPassphraseHistory()
+        XCTAssertEqual(history.filter(\.isActive).map(\.passphraseBase64), [base64(original)])
+        XCTAssertTrue(history.contains { $0.passphraseBase64 == base64(replacement) && !$0.isActive },
+                      "the key being replaced must survive in history")
+    }
+
+    // MARK: - Migration / recovery merge
+
+    func testMigrateToSyncedKeychainKeepsEveryStoredCopy() throws {
+        let synced = SymmetricKey(size: .bits256)
+        let deviceOnly = SymmetricKey(size: .bits256)
+        let historical = SymmetricKey(size: .bits256)
+        storeActive(synced)
+        // A second, device-only copy of the passphrase item — the one that a
+        // read-one-write-back migration deleted on 2026-08-21.
+        store.extraCopies[KeychainManager.encryptionPassphraseKey] = [Data(base64(deviceOnly).utf8)]
+        let oldHistory = [PassphraseManager.PassphraseEntry(passphraseBase64: base64(historical),
+                                                             createdDate: .distantPast,
+                                                             lastUsedDate: .distantPast,
+                                                             isActive: false)]
+        store.extraCopies[KeychainManager.encryptionPassphraseHistoryKey] = [try JSONEncoder().encode(oldHistory)]
+
+        let manager = makeManager()
+        manager.migrateToSyncedKeychain()
+
+        let keys = Set(manager.getPassphraseHistory().map(\.passphraseBase64))
+        XCTAssertTrue(keys.isSuperset(of: [base64(synced), base64(deviceOnly), base64(historical)]),
+                      "every key any copy held must survive the migration")
+        XCTAssertEqual(manager.getCurrentPassphrase().map(bytes), bytes(synced), "active key unchanged")
+
+        // Anything any of those keys sealed is still readable.
+        XCTAssertNotNil(manager.decryptWithHistory(data: try seal("device-only era", with: deviceOnly)))
+    }
+
+    func testAdoptRecoveredKeysAddsInactiveEntriesOnce() {
+        let manager = makeManager()
+        let active = SymmetricKey(size: .bits256)
+        manager.setPassphrase(active, isNewCreation: true)
+        let recovered = SymmetricKey(size: .bits256)
+
+        manager.adoptRecoveredKeys([recovered, recovered, active])
+
+        let history = manager.getPassphraseHistory()
+        XCTAssertEqual(history.filter { $0.passphraseBase64 == base64(recovered) }.count, 1)
+        XCTAssertEqual(history.first { $0.passphraseBase64 == base64(recovered) }?.isActive, false)
+        XCTAssertEqual(history.filter(\.isActive).map(\.passphraseBase64), [base64(active)])
+        XCTAssertEqual(manager.getCurrentPassphrase().map(bytes), bytes(active))
+    }
+
+    // MARK: - Fingerprint & user passphrases
+
+    func testFingerprintIsShortStableAndKeySpecific() {
+        let manager = makeManager()
+        XCTAssertEqual(manager.passphraseFingerprint(), "none")
+        let key = SymmetricKey(size: .bits256)
+        manager.setPassphrase(key, isNewCreation: true)
+        let fp = manager.passphraseFingerprint()
+        XCTAssertEqual(fp.count, 8)
+        XCTAssertTrue(fp.allSatisfy { $0.isHexDigit })
+        XCTAssertFalse(base64(key).contains(fp), "fingerprint must not leak key material")
+
+        let other = PassphraseManager(store: FakePassphraseStore(), documentsDirectory: { URL(fileURLWithPath: "/nonexistent") })
+        other.setPassphrase(key, isNewCreation: true)
+        XCTAssertEqual(other.passphraseFingerprint(), fp, "same key on two devices → same fingerprint")
+        other.setPassphrase(SymmetricKey(size: .bits256))
+        XCTAssertNotEqual(other.passphraseFingerprint(), fp)
+    }
+
+    func testCreatePassphraseFromStringIsDeterministicPerDeviceSalt() throws {
+        let manager = makeManager()
+        let a = try XCTUnwrap(manager.createPassphraseFromString("correct horse"))
+        let b = try XCTUnwrap(manager.createPassphraseFromString("correct horse"))
+        let c = try XCTUnwrap(manager.createPassphraseFromString("battery staple"))
+        XCTAssertEqual(bytes(a), bytes(b))
+        XCTAssertNotEqual(bytes(a), bytes(c))
+        XCTAssertEqual(bytes(a).count, 32)
+        XCTAssertEqual(store.writes.filter { $0 == "ari-user-passphrase-salt" }.count, 1, "salt minted once, then reused")
+
+        // Another device (another salt) derives a different key from the same words.
+        let otherDevice = PassphraseManager(store: FakePassphraseStore(), documentsDirectory: { URL(fileURLWithPath: "/nonexistent") })
+        let d = try XCTUnwrap(otherDevice.createPassphraseFromString("correct horse"))
+        XCTAssertNotEqual(bytes(a), bytes(d))
+    }
+
+    func testCurrentPassphraseStringIsBase64OfActiveKey() {
+        let manager = makeManager()
+        XCTAssertNil(manager.getCurrentPassphraseString())
+        let key = SymmetricKey(size: .bits256)
+        manager.setPassphrase(key, isNewCreation: true)
+        XCTAssertEqual(manager.getCurrentPassphraseString(), base64(key))
     }
 
     // MARK: - SymmetricKey Tests

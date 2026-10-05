@@ -52,7 +52,8 @@ public final class KeychainManager {
         /// A `nil` value is a tombstone: deleted, and it hides the seed too.
         private var items: [String: Data?] = [:]
 
-        init() {
+        init(seeded: Bool = true) {
+            guard seeded else { return }
             for (key, value) in AriDemoSecrets.keychainSeed { items[key] = value }
         }
 
@@ -63,13 +64,31 @@ public final class KeychainManager {
 
     private static let screenshotStore = ScreenshotStore()
 
+    // MARK: - XCTest (never reaches the keychain either)
+    //
+    // AriTests used to run against the REAL keychain. On a Mac that is the
+    // owner's login session: `PassphraseManagerTests` minted a passphrase over
+    // the synced one and every private conversation became undecryptable on
+    // every device (2026-08-04). Under XCTest the same in-memory store stands
+    // in — unseeded, so tests see an empty keychain — and nothing persists
+    // past the test process. Production launches never take this path:
+    // `isRunningTests` is only true inside an XCTest host.
+    private static let testStore: ScreenshotStore? =
+        (AriScreenshotMode.isRunningTests && !AriScreenshotMode.isActive) ? ScreenshotStore(seeded: false) : nil
+
+    /// The in-memory stand-in for this process, if any: the demo store in
+    /// screenshot mode, the empty test store under XCTest, nil in production.
+    private static var memoryStore: ScreenshotStore? {
+        AriScreenshotMode.isActive ? screenshotStore : testStore
+    }
+
     /// Guards every Security call site: traps if one is reached in screenshot
     /// mode. The public entry points check the gate first, so this only fires
     /// when a new entry point forgets to.
     @inline(__always)
     private func liveOnly(_ function: StaticString = #function) {
-        precondition(!AriScreenshotMode.isActive,
-                     "[KeychainManager] \(function) reached the keychain in screenshot mode")
+        precondition(Self.memoryStore == nil,
+                     "[KeychainManager] \(function) reached the keychain in screenshot mode / under XCTest")
     }
 
     // MARK: - Public API
@@ -124,7 +143,7 @@ public final class KeychainManager {
     /// - Returns: True if successful
     @discardableResult
     public func setData(_ data: Data, forKey key: String) -> Bool {
-        if AriScreenshotMode.isActive { Self.screenshotStore.write(key, data); return true }
+        if let store = Self.memoryStore { store.write(key, data); return true }
         // First try to delete any existing item
         delete(forKey: key)
         liveOnly()
@@ -196,8 +215,8 @@ public final class KeychainManager {
     }
 
     public func readData(forKey key: String) -> ReadOutcome {
-        if AriScreenshotMode.isActive {
-            if let data = Self.screenshotStore.read(key) { return .found(data) }
+        if let store = Self.memoryStore {
+            if let data = store.read(key) { return .found(data) }
             return .notFound
         }
         liveOnly()
@@ -222,7 +241,7 @@ public final class KeychainManager {
     }
 
     public func getData(forKey key: String) -> Data? {
-        if AriScreenshotMode.isActive { return Self.screenshotStore.read(key) }
+        if let store = Self.memoryStore { return store.read(key) }
         liveOnly()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -258,7 +277,7 @@ public final class KeychainManager {
     /// deleted the other — which is how every private conversation written
     /// before 2026-08-21 lost its key. Anything that merges keys reads them all.
     public func readAllData(forKey key: String) -> [Data] {
-        if AriScreenshotMode.isActive { return Self.screenshotStore.read(key).map { [$0] } ?? [] }
+        if let store = Self.memoryStore { return store.read(key).map { [$0] } ?? [] }
         liveOnly()
         let listQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -293,7 +312,7 @@ public final class KeychainManager {
     /// other names (`com.ari.encryption`) and, on a Mac without iCloud
     /// Keychain access, in the login keychain.
     public func everyStoredValue(services: [String]) -> [Data] {
-        if AriScreenshotMode.isActive { return [] }
+        if Self.memoryStore != nil { return [] }
         liveOnly()
         var keychains: [[String: Any]] = [[:]]
         #if os(macOS)
@@ -338,7 +357,7 @@ public final class KeychainManager {
     /// - Returns: True if successful or item didn't exist
     @discardableResult
     public func delete(forKey key: String) -> Bool {
-        if AriScreenshotMode.isActive { Self.screenshotStore.delete(key); return true }
+        if let store = Self.memoryStore { store.delete(key); return true }
         liveOnly()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -357,7 +376,7 @@ public final class KeychainManager {
     /// - Parameter key: The key to check
     /// - Returns: True if the key exists
     public func exists(forKey key: String) -> Bool {
-        if AriScreenshotMode.isActive { return Self.screenshotStore.read(key) != nil }
+        if let store = Self.memoryStore { return store.read(key) != nil }
         liveOnly()
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -423,8 +442,8 @@ extension KeychainManager {
     /// Call this once during app startup
     public func migrateFromLegacyStorage() {
         // Screenshot mode: nothing to migrate and nowhere to put it — this also
-        // keeps the real iCloud KV store untouched.
-        if AriScreenshotMode.isActive { return }
+        // keeps the real iCloud KV store untouched. Same under XCTest.
+        if Self.memoryStore != nil { return }
         // Check if migration already completed
         if exists(forKey: KeychainManager.migrationCompletedKey) {
             print("[KeychainManager] Migration already completed")

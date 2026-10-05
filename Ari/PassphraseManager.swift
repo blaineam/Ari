@@ -10,10 +10,45 @@ import CryptoKit
 import Security
 import CommonCrypto
 
+/// The keychain operations PassphraseManager needs. `KeychainManager` is the
+/// production store; tests inject a fake so they can model a locked or
+/// not-yet-synced keychain (`.failed`), which is exactly the case that used
+/// to mint a replacement passphrase and orphan every private conversation.
+protocol PassphraseSecretStore: AnyObject {
+    func readData(forKey key: String) -> KeychainManager.ReadOutcome
+    func getData(forKey key: String) -> Data?
+    func getString(forKey key: String) -> String?
+    func readAllData(forKey key: String) -> [Data]
+    @discardableResult func setData(_ data: Data, forKey key: String) -> Bool
+    @discardableResult func setString(_ value: String, forKey key: String) -> Bool
+}
+
+extension KeychainManager: PassphraseSecretStore {}
+
 class PassphraseManager {
     static let shared = PassphraseManager()
 
-    private init() {
+    /// Where the passphrase and its history are stored. Always the keychain in
+    /// the app; injectable for tests.
+    private let store: PassphraseSecretStore
+    /// The directory holding the conversation store, consulted to decide
+    /// whether minting a new key is safe.
+    private let documentsDirectory: () -> URL
+    /// How long `waitForPassphraseSyncIfNeeded` waits for iCloud Keychain.
+    private let syncWaitTimeout: TimeInterval
+
+    private convenience init() {
+        self.init(store: KeychainManager.shared,
+                  documentsDirectory: { iCloudManager.shared.getDocumentsDirectory() })
+    }
+
+    /// Test seam: a PassphraseManager over any store and conversations folder.
+    init(store: PassphraseSecretStore,
+         documentsDirectory: @escaping () -> URL,
+         syncWaitTimeout: TimeInterval = 10.0) {
+        self.store = store
+        self.documentsDirectory = documentsDirectory
+        self.syncWaitTimeout = syncWaitTimeout
         print("[PassphraseManager] Initialized")
     }
 
@@ -67,7 +102,7 @@ class PassphraseManager {
         if let cached = cacheLock.withLock({ cachedHistory }) {
             return cached
         }
-        guard let historyData = KeychainManager.shared.getData(forKey: KeychainManager.encryptionPassphraseHistoryKey),
+        guard let historyData = store.getData(forKey: KeychainManager.encryptionPassphraseHistoryKey),
               let history = try? JSONDecoder().decode([PassphraseEntry].self, from: historyData) else {
             return []
         }
@@ -80,7 +115,7 @@ class PassphraseManager {
     private func savePassphraseHistory(_ history: [PassphraseEntry]) {
         if AriScreenshotMode.isActive { return }
         guard var data = try? JSONEncoder().encode(history) else { return }
-        KeychainManager.shared.setData(data, forKey: KeychainManager.encryptionPassphraseHistoryKey)
+        store.setData(data, forKey: KeychainManager.encryptionPassphraseHistoryKey)
         zeroData(&data)
         cacheLock.withLock { cachedHistory = nil }
     }
@@ -133,7 +168,7 @@ class PassphraseManager {
     /// Checks if there are any encrypted private conversation files
     func hasExistingPrivateConversations() -> Bool {
         if AriScreenshotMode.isActive { return false }
-        let cloudURL = iCloudManager.shared.getDocumentsDirectory()
+        let cloudURL = documentsDirectory()
 
         // The per-file store, which is where private conversations have lived
         // since the monolith was retired. Checking only the monolith answered
@@ -171,7 +206,7 @@ class PassphraseManager {
         }
 
         // Check if passphrase is already available in Keychain
-        if KeychainManager.shared.getString(forKey: KeychainManager.encryptionPassphraseKey) != nil {
+        if store.getString(forKey: KeychainManager.encryptionPassphraseKey) != nil {
             print("[PassphraseManager] Passphrase already available in Keychain")
             return true
         }
@@ -179,7 +214,7 @@ class PassphraseManager {
         print("[PassphraseManager] Waiting for iCloud Keychain to sync passphrase...")
 
         // Wait up to 10 seconds for iCloud Keychain to sync
-        let maxWaitTime = 10.0
+        let maxWaitTime = syncWaitTimeout
         let checkInterval = 0.5
         var elapsedTime = 0.0
 
@@ -188,7 +223,7 @@ class PassphraseManager {
             elapsedTime += checkInterval
 
             // Check if passphrase is now available
-            if KeychainManager.shared.getString(forKey: KeychainManager.encryptionPassphraseKey) != nil {
+            if store.getString(forKey: KeychainManager.encryptionPassphraseKey) != nil {
                 print("[PassphraseManager] Passphrase synced after \(elapsedTime) seconds")
                 return true
             }
@@ -211,7 +246,7 @@ class PassphraseManager {
         }
 
         // Try to load from iCloud Keychain.
-        switch KeychainManager.shared.readData(forKey: KeychainManager.encryptionPassphraseKey) {
+        switch store.readData(forKey: KeychainManager.encryptionPassphraseKey) {
         case .found(let stored):
             if let string = String(data: stored, encoding: .utf8),
                var passphraseData = Data(base64Encoded: string) {
@@ -258,7 +293,7 @@ class PassphraseManager {
         if AriScreenshotMode.isActive { return Self.demoKey }
 
         // Try to load from iCloud Keychain
-        if let passphraseString = KeychainManager.shared.getString(forKey: KeychainManager.encryptionPassphraseKey),
+        if let passphraseString = store.getString(forKey: KeychainManager.encryptionPassphraseKey),
            var passphraseData = Data(base64Encoded: passphraseString) {
             let key = SymmetricKey(data: passphraseData)
             zeroData(&passphraseData)
@@ -291,7 +326,7 @@ class PassphraseManager {
         // Whatever is readable right now — local item, synced item, or both.
         // ALL of them: reading one and writing it back deletes the rest.
         let decoder = JSONDecoder()
-        var existingHistory = KeychainManager.shared
+        var existingHistory = store
             .readAllData(forKey: KeychainManager.encryptionPassphraseHistoryKey)
             .flatMap { (try? decoder.decode([PassphraseEntry].self, from: $0)) ?? [] }
         if existingHistory.isEmpty {
@@ -301,7 +336,7 @@ class PassphraseManager {
 
         // Every stored copy of the passphrase itself, too. Any that is not
         // the one being kept as active goes into the history, inactive.
-        for stored in KeychainManager.shared.readAllData(forKey: KeychainManager.encryptionPassphraseKey) {
+        for stored in store.readAllData(forKey: KeychainManager.encryptionPassphraseKey) {
             guard let base64 = String(data: stored, encoding: .utf8),
                   Data(base64Encoded: base64) != nil else { continue }
             existingHistory.append(PassphraseEntry(
@@ -351,7 +386,7 @@ class PassphraseManager {
         savePassphraseHistory(mergedHistory)
         if let currentKey {
             var keyData = currentKey.withUnsafeBytes { Data($0) }
-            KeychainManager.shared.setString(keyData.base64EncodedString(),
+            store.setString(keyData.base64EncodedString(),
                                              forKey: KeychainManager.encryptionPassphraseKey)
             zeroData(&keyData)
         }
@@ -364,7 +399,7 @@ class PassphraseManager {
     /// history entries merged with every stored copy of the history.
     func adoptRecoveredKeys(_ keys: [SymmetricKey]) {
         guard !keys.isEmpty, !AriScreenshotMode.isActive else { return }
-        var history = KeychainManager.shared
+        var history = store
             .readAllData(forKey: KeychainManager.encryptionPassphraseHistoryKey)
             .compactMap { try? JSONDecoder().decode([PassphraseEntry].self, from: $0) }
             .flatMap { $0 }
@@ -435,7 +470,7 @@ class PassphraseManager {
         zeroData(&keyData)
 
         // Save to iCloud Keychain
-        KeychainManager.shared.setString(base64String, forKey: KeychainManager.encryptionPassphraseKey)
+        store.setString(base64String, forKey: KeychainManager.encryptionPassphraseKey)
         cacheLock.withLock { cachedPassphrase = key }
 
         // Add new passphrase to history as active
@@ -489,7 +524,7 @@ class PassphraseManager {
 
         // Set restored passphrase as active
         let base64String = entry.passphraseBase64
-        KeychainManager.shared.setString(base64String, forKey: KeychainManager.encryptionPassphraseKey)
+        store.setString(base64String, forKey: KeychainManager.encryptionPassphraseKey)
         cacheLock.withLock { cachedPassphrase = key }
 
         // Update history to mark this one as active
@@ -510,12 +545,12 @@ class PassphraseManager {
         let salt: Data
         if AriScreenshotMode.isActive {
             salt = AriDemoSecrets.salt
-        } else if let existing = KeychainManager.shared.getData(forKey: Self.userPassphraseSaltKey) {
+        } else if let existing = store.getData(forKey: Self.userPassphraseSaltKey) {
             salt = existing
         } else {
             var newSalt = Data(count: 16)
             _ = newSalt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
-            KeychainManager.shared.setData(newSalt, forKey: Self.userPassphraseSaltKey)
+            store.setData(newSalt, forKey: Self.userPassphraseSaltKey)
             salt = newSalt
         }
 

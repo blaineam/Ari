@@ -931,11 +931,26 @@ enum LocalAPITokenStore {
         return (v?.isEmpty == false) ? v : nil
     }
 
+    /// Under XCTest the token lives here instead of the keychain. On a Mac the
+    /// real item is the owner's login-keychain token that Knox and scripts
+    /// read, so a test that regenerated it would lock them out. Nil (unused)
+    /// in production.
+    private static let testBox: TestTokenBox? =
+        (AriScreenshotMode.isRunningTests && !AriScreenshotMode.isActive) ? TestTokenBox() : nil
+
+    private final class TestTokenBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: String?
+        func get() -> String? { lock.withLock { value } }
+        func set(_ v: String?) { lock.withLock { value = v } }
+    }
+
     static func read() -> String? {
         // Screenshot mode never reaches SecItem*: a fixed, fictional token so
         // the Local Inference API section renders as configured.
         if AriScreenshotMode.isActive { return AriDemoSecrets.localAPIToken }
         if let override = environmentOverride { return override }
+        if let testBox { return testBox.get() }
         var q = baseQuery()
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -953,6 +968,7 @@ enum LocalAPITokenStore {
         // An environment-pinned token is authoritative and intentionally not
         // persisted — don't touch the keychain behind the operator's back.
         if environmentOverride != nil { return true }
+        if let testBox { testBox.set(token); return true }
         delete()
         var q = baseQuery()
         q[kSecValueData as String] = Data(token.utf8)
@@ -970,6 +986,7 @@ enum LocalAPITokenStore {
     @discardableResult
     static func delete() -> Bool {
         if AriScreenshotMode.isActive { return true }   // screenshot mode: no keychain
+        if let testBox { testBox.set(nil); return true }
         return SecItemDelete(baseQuery() as CFDictionary) == errSecSuccess
     }
 }

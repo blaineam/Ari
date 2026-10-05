@@ -76,6 +76,12 @@ public final class GitCredentialStore: ObservableObject {
 
     private init() {}
 
+    /// Under XCTest the PATs live in this dictionary instead of the keychain,
+    /// so AriTests can never read or overwrite the owner's real Git tokens.
+    /// Nil in production (and in screenshot mode, which stores nothing).
+    private var testItems: [String: Data]? =
+        (AriScreenshotMode.isRunningTests && !AriScreenshotMode.isActive) ? [:] : nil
+
     // MARK: - PATs (per host)
 
     public func setToken(_ token: String, host: String) throws {
@@ -100,6 +106,7 @@ public final class GitCredentialStore: ObservableObject {
 
     public func storedHosts() -> [String] {
         if AriScreenshotMode.isActive { return [] }
+        if let testItems { return testItems.keys.sorted() }
         // Match BOTH synced and local items so the list shows everything
         // available to the user (iCloud-roamed entries + legacy locals).
         let query: [String: Any] = [
@@ -192,6 +199,7 @@ public final class GitCredentialStore: ObservableObject {
 
     private func store(data: Data, account: String) throws {
         if AriScreenshotMode.isActive { return }
+        if testItems != nil { testItems?[account] = data; return }
         try? delete(account: account)
         // iCloud Keychain sync: kSecAttrAccessibleAfterFirstUnlock is the
         // most permissive accessible class that's compatible with
@@ -221,6 +229,7 @@ public final class GitCredentialStore: ObservableObject {
 
     private func read(account: String) -> Data? {
         if AriScreenshotMode.isActive { return nil }
+        if let testItems { return testItems[account] }
         // kSecAttrSynchronizableAny lets the search find BOTH iCloud-synced
         // and device-local items, so reads work whether the PAT was set
         // by this device or pulled from iCloud Keychain from another one.
@@ -241,6 +250,7 @@ public final class GitCredentialStore: ObservableObject {
 
     private func delete(account: String) throws {
         if AriScreenshotMode.isActive { return }
+        if testItems != nil { testItems?[account] = nil; return }
         // Delete both iCloud-synced AND device-local copies. After flipping
         // sync on, a user might still have a legacy local PAT from a build
         // where sync was off — only matching both shapes guarantees we wipe
