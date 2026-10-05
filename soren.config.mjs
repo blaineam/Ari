@@ -64,7 +64,7 @@ export default {
 
     // ── The UI suite: sensitive-content covers (navigation, bypass, verify-age,
     //    gallery dismiss, conversation cover), conversation jump/scroll stability,
-    //    launch (once per language/appearance). Slow (~25 min), so tagged 'ui'.
+    //    launch smoke. Slow (~10 min), so tagged 'ui'.
     //    Unsigned is fine: the tests seed their own conversations in the
     //    simulator's container (ARI_TEST_SANDBOX=1) and never need iCloud.
     //    Two tests are non-strict XCTExpectFailure pending triage — see the
@@ -74,7 +74,12 @@ export default {
       project: PROJECT,
       scheme: 'Ari',
       destination: IOS_SIM,
-      extraArgs: ['-only-testing:AriUITests', '-parallel-testing-enabled', 'NO'],
+      // AriUITestsLaunchTests is Xcode's template (launch + screenshot, no
+      // assertions) with runsForEachTargetApplicationUIConfiguration — it
+      // re-launches once per language × appearance × orientation, hundreds of
+      // runs, which took the suite past an hour. testExample keeps a launch smoke.
+      extraArgs: ['-only-testing:AriUITests', '-skip-testing:AriUITests/AriUITestsLaunchTests',
+                  '-parallel-testing-enabled', 'NO'],
       tags: ['ui'],
       description: 'AriUITests on the iOS simulator',
     },
