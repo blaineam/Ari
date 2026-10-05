@@ -97,7 +97,25 @@ export default {
       project: PROJECT,
       scheme: 'Ari-Direct',
       destination: 'platform=macOS',
+      // The scheme's Run action is Debug, which is NOT the Developer ID
+      // variant: without this, `build` never compiles DIRECT_DISTRIBUTION code.
+      extraArgs: ['-configuration', 'Release-Direct', 'ARCHS=arm64'],
       description: 'Ari-Direct (Developer ID) macOS build, unsigned',
+    },
+
+    // ── The Mac App Store build: the same multiplatform `Ari` scheme compiled for
+    //    macOS (no DIRECT_DISTRIBUTION — no Tessera gate). It ships from Xcode
+    //    Cloud and nothing above compiles it: `unit` builds the scheme for iOS
+    //    and `direct-build` builds the Release-Direct configuration.
+    //    Build-only for the same reason as above.
+    'mac-build': {
+      type: 'xcodebuild-test',
+      action: 'build',
+      platform: 'macos',
+      project: PROJECT,
+      scheme: 'Ari',
+      destination: 'platform=macOS',
+      description: 'Ari (Mac App Store variant) macOS build, unsigned',
     },
   },
 
@@ -106,5 +124,5 @@ export default {
   // in the unit target.
   migration: ['unit'],
 
-  release: { requireGreen: ['unit', 'ui', 'direct-build'] },
+  release: { requireGreen: ['unit', 'ui', 'direct-build', 'mac-build'] },
 };
