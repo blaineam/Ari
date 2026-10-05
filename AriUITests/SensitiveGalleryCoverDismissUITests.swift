@@ -32,6 +32,13 @@ final class SensitiveGalleryCoverDismissUITests: XCTestCase {
 
     private func launch(age: String) -> XCUIApplication {
         let app = XCUIApplication()
+        // The first-launch "Add On-Device Vision" sheet (5.8.0) covers the
+        // drawer and header; these tests are not about it.
+        app.launchArguments += ["-HasOfferedGemmaDownload", "YES"]
+        // The seeder only clears its own conversations when told the container is
+        // disposable; simulator paths are .../CoreSimulator/..., which its "/Simulator/"
+        // check never matches, so every launch piled four more "NavTest" rows on.
+        app.launchEnvironment["ARI_TEST_SANDBOX"] = "1"
         app.launchArguments += [
             "-AriScreenshotMode",
             "-AriScreenshotScene", "gallery",
