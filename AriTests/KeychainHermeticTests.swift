@@ -76,8 +76,12 @@ final class KeychainHermeticTests: XCTestCase {
     func testTestStoreIsNotSeededWithScreenshotDemoSecrets() {
         // The screenshot store is seeded with fictional provider keys; tests
         // must see an empty keychain or "no key configured" paths go untested.
-        for demoKey in AriDemoSecrets.keychainSeed.keys where !KeychainManager.shared.exists(forKey: demoKey) {
-            XCTAssertNil(KeychainManager.shared.getString(forKey: demoKey))
+        // (Another test may legitimately have written one of these keys, so
+        // the check is "never holds the demo VALUE", not "is absent".)
+        XCTAssertFalse(AriDemoSecrets.keychainSeed.isEmpty)
+        for (demoKey, demoValue) in AriDemoSecrets.keychainSeed {
+            XCTAssertNotEqual(KeychainManager.shared.getData(forKey: demoKey), demoValue,
+                              "\(demoKey) holds the screenshot demo secret — the test store was seeded")
         }
         XCTAssertNotEqual(KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey),
                           AriDemoSecrets.apiKey)

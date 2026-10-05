@@ -294,6 +294,24 @@ final class PassphraseManagerTests: XCTestCase {
         XCTAssertNotNil(manager.decryptWithHistory(data: try seal("device-only era", with: deviceOnly)))
     }
 
+    /// The history is shown (and tried by decryptWithHistory) most recently
+    /// used first, whatever order the keychain stored it in.
+    func testPassphraseHistoryIsSortedMostRecentlyUsedFirst() throws {
+        let now = Date()
+        let entries = [-300.0, -10.0, -86_400.0, -60.0].map { offset in
+            PassphraseManager.PassphraseEntry(passphraseBase64: base64(SymmetricKey(size: .bits256)),
+                                              createdDate: now.addingTimeInterval(offset),
+                                              lastUsedDate: now.addingTimeInterval(offset),
+                                              isActive: offset == -10)
+        }
+        store.items[KeychainManager.encryptionPassphraseHistoryKey] = try JSONEncoder().encode(entries)
+
+        let history = makeManager().getPassphraseHistory()
+        XCTAssertEqual(history.map(\.passphraseBase64),
+                       [entries[1], entries[3], entries[0], entries[2]].map(\.passphraseBase64))
+        XCTAssertTrue(history.first?.isActive == true)
+    }
+
     func testAdoptRecoveredKeysAddsInactiveEntriesOnce() {
         let manager = makeManager()
         let active = SymmetricKey(size: .bits256)

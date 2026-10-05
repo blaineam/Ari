@@ -85,15 +85,40 @@ final class SettingsIntentPerformTests: XCTestCase {
         do { try await set("FortressMode_GovCloudOnly", "false"); XCTFail("locked") } catch {}
     }
 
+    /// The String an intent returned. `IntentResult` is opaque, so the value is
+    /// found by reflection (the result container stores it as `value`).
+    private func returnedString(_ result: Any) -> String? {
+        var pending: [Any] = [result]
+        while !pending.isEmpty {
+            let mirror = Mirror(reflecting: pending.removeFirst())
+            for child in mirror.children {
+                if child.label == "value", let s = child.value as? String { return s }
+                pending.append(child.value)
+            }
+        }
+        return nil
+    }
+
     func testGetSettingReadsDefaultsAndComputedFortressState() async throws {
         let get = GetSetting()
         get.setting = try entity("BedrockUseFIPS")
-        _ = try await get.perform()   // falls back to the catalog default without throwing
+        let fallback = try XCTUnwrap(AriSettingsCatalog.definition(for: "BedrockUseFIPS")).defaultValue
+        var result: Any = try await get.perform()
+        XCTAssertEqual(returnedString(result), fallback,
+                       "an unset boolean reads as the catalog default")
+        UserDefaults.standard.set(true, forKey: "BedrockUseFIPS")
+        result = try await get.perform()
+        XCTAssertEqual(returnedString(result), "true", "a stored value is read back")
 
-        UserDefaults.standard.set(["FortressMode_AdminLocked": true], forKey: "com.apple.configuration.managed")
         get.setting = try entity("FortressMode_Enabled")
-        _ = try await get.perform()
-        XCTAssertTrue(FortressMode.shared.isEnabled, "the getter reports the computed (MDM) state")
+        result = try await get.perform()
+        XCTAssertEqual(returnedString(result), "false")
+        // The raw default stays unset; only the MDM lock turns Fortress on.
+        UserDefaults.standard.set(["FortressMode_AdminLocked": true], forKey: "com.apple.configuration.managed")
+        XCTAssertNil(UserDefaults.standard.object(forKey: "FortressMode_Enabled"))
+        result = try await get.perform()
+        XCTAssertEqual(returnedString(result), "true",
+                       "the getter reports the computed (MDM) state, not the raw default")
     }
 
     func testSecretsAreNotInTheShortcutsCatalog() {
