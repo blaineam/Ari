@@ -144,6 +144,11 @@
 		0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
 		0DABE6DDCDE9A9FC8C38BAD6 /* OnDeviceModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */; };
 		0DAB41FD544A7695A9234878 /* ModelImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABC2B59B53D386D2915C27 /* ModelImporter.swift */; };
+		0DCKPT0000000000000000B1 /* CheckpointDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DCKPT0000000000000000F1 /* CheckpointDiffusion.swift */; };
+		0DCKPT0000000000000000B2 /* CheckpointDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DCKPT0000000000000000F1 /* CheckpointDiffusion.swift */; };
+		0DCKPT0000000000000000B3 /* CheckpointKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DCKPT0000000000000000D1 /* CheckpointKit */; };
+		0DCKPT0000000000000000B4 /* CheckpointKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DCKPT0000000000000000D2 /* CheckpointKit */; };
+		0DCKPT0000000000000000B5 /* MLXDiffusionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DCKPT0000000000000000D3 /* MLXDiffusionKit */; };
 		0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
 		0DABD2C8578B7E73B9366FA9 /* OnDeviceModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */; };
 		0DABFF657886270A9B91B502 /* ModelImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABC2B59B53D386D2915C27 /* ModelImporter.swift */; };
@@ -646,6 +651,7 @@
 		0DAA5F010000000000000100 /* LocalDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalDiffusion.swift; path = Media/LocalDiffusion.swift; sourceTree = "<group>"; };
 		0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OnDeviceModelsView.swift; path = Media/OnDeviceModelsView.swift; sourceTree = "<group>"; };
 		0DABC2B59B53D386D2915C27 /* ModelImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ModelImporter.swift; path = Media/ModelImporter.swift; sourceTree = "<group>"; };
+		0DCKPT0000000000000000F1 /* CheckpointDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CheckpointDiffusion.swift; path = Media/CheckpointDiffusion.swift; sourceTree = "<group>"; };
 		0DAA60010000000000000100 /* VideoPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipeline.swift; path = Media/VideoPipeline.swift; sourceTree = "<group>"; };
 		0DAA60040000000000000400 /* VideoPipelineSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipelineSheet.swift; path = Media/VideoPipelineSheet.swift; sourceTree = "<group>"; };
 		0DAA70010000000000000100 /* LiveCameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraSession.swift; path = Camera/LiveCameraSession.swift; sourceTree = "<group>"; };
@@ -767,6 +773,8 @@
 				0D94C8802E5EDC830029A9C6 /* GRPCCore in Frameworks */,
 				0D3A9CFC2F5E7D3900C071C1 /* LanguageClient in Frameworks */,
 				0DAA5E030000000000000300 /* StableDiffusionKit in Frameworks */,
+				0DCKPT0000000000000000B3 /* CheckpointKit in Frameworks */,
+				0DCKPT0000000000000000B5 /* MLXDiffusionKit in Frameworks */,
 				0D685BE62E5FB8CE0073E9B5 /* GRPCCore in Frameworks */,
 				0D53BCDB2F1E96080025ABCE /* MarkdownUI in Frameworks */,
 				0DSPLASHBUILD001F1E96080025 /* Splash in Frameworks */,
@@ -813,6 +821,7 @@
 				3F19D4E9B6BD52CD9CF4776B /* MillerKit in Frameworks */,
 				0DTESSERA0050000000000002 /* Tessera in Frameworks */,
 				0DAA5E030000000000000301 /* StableDiffusionKit in Frameworks */,
+				0DCKPT0000000000000000B4 /* CheckpointKit in Frameworks */,
 				0DFFAA3A2FD006BE00286A0D /* GRPCCodeGen in Frameworks */,
 				0DFFAA3B2FD006BE00286A0D /* GRPCCore in Frameworks */,
 				0DFFAA3C2FD006BE00286A0D /* LanguageClient in Frameworks */,
@@ -952,6 +961,7 @@
 				0DAA5F010000000000000100 /* LocalDiffusion.swift */,
 				0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */,
 				0DABC2B59B53D386D2915C27 /* ModelImporter.swift */,
+				0DCKPT0000000000000000F1 /* CheckpointDiffusion.swift */,
 				0DAA60010000000000000100 /* VideoPipeline.swift */,
 				0DAA80010000000000000100 /* PhotoRestorer.swift */,
 				0DAA70040000000000000400 /* LiveCameraView.swift */,
@@ -1258,6 +1268,8 @@
 			name = Ari;
 			packageProductDependencies = (
 				0DAA5E020000000000000200 /* StableDiffusionKit */,
+				0DCKPT0000000000000000D1 /* CheckpointKit */,
+				0DCKPT0000000000000000D3 /* MLXDiffusionKit */,
 				0D94C87D2E5EDC830029A9C6 /* GRPCCodeGen */,
 				0D94C87F2E5EDC830029A9C6 /* GRPCCore */,
 				0D94C8812E5EDC830029A9C6 /* GRPCInProcessTransport */,
@@ -1364,6 +1376,7 @@
 				0DFFA9E72FD006BE00286A0D /* HuggingFace */,
 				B69ABEA7A0B55D7F127CB487 /* MillerKit */,
 				0DAA5E020000000000000201 /* StableDiffusionKit */,
+				0DCKPT0000000000000000D2 /* CheckpointKit */,
 			);
 			productName = Ari;
 			productReference = 0DFFAA5F2FD006BE00286A0D /* AriScreenshots.app */;
@@ -1482,6 +1495,7 @@
 			mainGroup = 0D0ED0A32BB2894F009D69C2;
 			packageReferences = (
 				0DAA5E010000000000000100 /* XCLocalSwiftPackageReference "Packages/StableDiffusionKit" */,
+				0DCKPT0000000000000000A1 /* XCLocalSwiftPackageReference "Packages/MLXDiffusionKit" */,
 				0D72AB422E5F0A450009AC72 /* XCRemoteSwiftPackageReference "grpc-swift-protobuf" */,
 				0D685BE22E5FB8CE0073E9B5 /* XCRemoteSwiftPackageReference "grpc-swift-2" */,
 				0D685BF82E5FD4B50073E9B5 /* XCRemoteSwiftPackageReference "flatbuffers" */,
@@ -1731,6 +1745,7 @@
 				0DAA111700000000000000F5 /* InvisibleWatermark.swift in Sources */,
 				0DAA111A00000000000000A5 /* Colorizer.swift in Sources */,
 				0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */,
+				0DCKPT0000000000000000B1 /* CheckpointDiffusion.swift in Sources */,
 				0DABE6DDCDE9A9FC8C38BAD6 /* OnDeviceModelsView.swift in Sources */,
 				0DAB41FD544A7695A9234878 /* ModelImporter.swift in Sources */,
 				0DAA60020000000000000200 /* VideoPipeline.swift in Sources */,
@@ -1911,6 +1926,7 @@
 				0DAA111800000000000000F6 /* InvisibleWatermark.swift in Sources */,
 				0DAA111B00000000000000A6 /* Colorizer.swift in Sources */,
 				0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */,
+				0DCKPT0000000000000000B2 /* CheckpointDiffusion.swift in Sources */,
 				0DABD2C8578B7E73B9366FA9 /* OnDeviceModelsView.swift in Sources */,
 				0DABFF657886270A9B91B502 /* ModelImporter.swift in Sources */,
 				0DAA60030000000000000300 /* VideoPipeline.swift in Sources */,
@@ -3324,6 +3340,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/StableDiffusionKit;
 		};
+		0DCKPT0000000000000000A1 /* XCLocalSwiftPackageReference "Packages/MLXDiffusionKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/MLXDiffusionKit;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -3595,6 +3615,21 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0D94C87C2E5EDC830029A9C6 /* XCRemoteSwiftPackageReference "grpc-swift" */;
 			productName = GRPCInProcessTransport;
+		};
+		0DCKPT0000000000000000D1 /* CheckpointKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DCKPT0000000000000000A1 /* XCLocalSwiftPackageReference "Packages/MLXDiffusionKit" */;
+			productName = CheckpointKit;
+		};
+		0DCKPT0000000000000000D2 /* CheckpointKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DCKPT0000000000000000A1 /* XCLocalSwiftPackageReference "Packages/MLXDiffusionKit" */;
+			productName = CheckpointKit;
+		};
+		0DCKPT0000000000000000D3 /* MLXDiffusionKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0DCKPT0000000000000000A1 /* XCLocalSwiftPackageReference "Packages/MLXDiffusionKit" */;
+			productName = MLXDiffusionKit;
 		};
 		0DAA5E020000000000000200 /* StableDiffusionKit */ = {
 			isa = XCSwiftPackageProductDependency;

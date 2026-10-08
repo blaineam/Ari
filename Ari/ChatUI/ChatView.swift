@@ -13353,7 +13353,24 @@ struct ChatView: View {
                 }
             }
         }
+        // An on-device picture shows its steps in the same live row.
+        if imageProvider == .local {
+            let progressConversationID = targetConversation.id
+            await MainActor.run {
+                LocalDiffusion.shared.stepHandler = { step, total in
+                    var progress = DrawThingsProgress()
+                    progress.stage = .sampling
+                    progress.step = step
+                    progress.totalSteps = total
+                    progress.fractionCompleted = total > 0 ? Double(step) / Double(total) : 0
+                    updateDrawThingsProgress(progress, conversationID: progressConversationID)
+                }
+            }
+        }
         defer {
+            if imageProvider == .local {
+                Task { @MainActor in LocalDiffusion.shared.stepHandler = nil }
+            }
             bot.selectedModelClient.drawThingsProgressHandler = nil
             // Drop the live row on every exit, not just a clean finish. A run
             // that fails mid-stream emits no `.finished`, and the staleness

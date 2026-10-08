@@ -16,6 +16,7 @@
 //
 
 import XCTest
+import CryptoKit
 @testable import Ari
 
 final class PrivateConversationRecoveryTests: XCTestCase {
@@ -29,6 +30,14 @@ final class PrivateConversationRecoveryTests: XCTestCase {
             .appendingPathComponent("ari-privrecover-\(UUID().uuidString)", isDirectory: true)
         convosDir = cloudURL.appendingPathComponent("conversations", isDirectory: true)
         try FileManager.default.createDirectory(at: convosDir, withIntermediateDirectories: true)
+        // These tests encrypt with whatever key is current. With none stored,
+        // EncryptionManager only mints one when no private conversations exist
+        // on disk — and earlier suites leave some in the simulator's container,
+        // so in a full run this class failed with keyUnavailable while passing
+        // alone. Give it a key of its own (the keychain is in-memory in tests).
+        if PassphraseManager.shared.getCurrentPassphrase() == nil {
+            PassphraseManager.shared.setPassphrase(SymmetricKey(size: .bits256), isNewCreation: true)
+        }
     }
 
     override func tearDownWithError() throws {

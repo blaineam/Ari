@@ -9,6 +9,7 @@
 //
 
 import XCTest
+import CheckpointKit
 @testable import Ari
 
 final class ModelImporterTests: XCTestCase {
@@ -109,10 +110,14 @@ final class ModelImporterTests: XCTestCase {
 
     // MARK: Turned away
 
-    func testALoneSafetensorsFileIsRefusedWithAReason() throws {
+    /// A lone .safetensors file is now read as a checkpoint (see
+    /// CheckpointImportTests); one that isn't really safetensors says so. A
+    /// pickle (.ckpt) is still refused, and the reason points at .safetensors.
+    func testALoneWeightsFileIsJudgedByWhatItIs() throws {
         let checkpoint = try file("sd_xl_base_1.0.safetensors", in: root)
-        XCTAssertEqual(planError(checkpoint), .loneWeights("safetensors"))
-        XCTAssertTrue(ModelImportError.loneWeights("safetensors").errorDescription?.contains("Core ML") == true)
+        XCTAssertEqual(planError(checkpoint), .checkpoint(.notSafetensors))
+        XCTAssertEqual(planError(try file("model.ckpt", in: root)), .loneWeights("ckpt"))
+        XCTAssertTrue(ModelImportError.loneWeights("ckpt").errorDescription?.contains(".safetensors") == true)
     }
 
     func testGGUFIsRefused() throws {

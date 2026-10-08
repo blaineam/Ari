@@ -88492,58 +88492,6 @@
         }
       }
     },
-    "A .%@ file on its own can't be used. For a language model, choose the whole MLX folder (config.json, tokenizer and weights). Image models must be converted to Core ML first — Stable Diffusion checkpoints in .safetensors or .ckpt can't run in Ari.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eine einzelne .%@-Datei kann nicht verwendet werden. Wähle für ein Sprachmodell den ganzen MLX-Ordner (config.json, Tokenizer und Gewichte). Bildmodelle müssen zuerst in Core ML umgewandelt werden – Stable-Diffusion-Checkpoints im Format .safetensors oder .ckpt laufen in Ari nicht."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un archivo .%@ por sí solo no se puede usar. Para un modelo de lenguaje, elige la carpeta MLX completa (config.json, tokenizador y pesos). Los modelos de imagen deben convertirse primero a Core ML: los checkpoints de Stable Diffusion en .safetensors o .ckpt no funcionan en Ari."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un fichier .%@ seul ne peut pas être utilisé. Pour un modèle de langage, choisissez le dossier MLX complet (config.json, tokenizer et poids). Les modèles d'image doivent d'abord être convertis en Core ML : les checkpoints Stable Diffusion en .safetensors ou .ckpt ne fonctionnent pas dans Ari."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un file .%@ da solo non può essere usato. Per un modello linguistico, scegli l'intera cartella MLX (config.json, tokenizer e pesi). I modelli di immagini devono prima essere convertiti in Core ML: i checkpoint di Stable Diffusion in .safetensors o .ckpt non funzionano in Ari."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ".%@ファイル単体では使用できません。言語モデルの場合は、MLXフォルダ全体（config.json、トークナイザ、重み）を選んでください。画像モデルは先にCore MLへの変換が必要です。.safetensorsや.ckpt形式のStable DiffusionチェックポイントはAriでは動作しません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": ".%@ 파일 하나만으로는 사용할 수 없습니다. 언어 모델은 MLX 폴더 전체(config.json, 토크나이저, 가중치)를 선택하세요. 이미지 모델은 먼저 Core ML로 변환해야 합니다. .safetensors나 .ckpt 형식의 Stable Diffusion 체크포인트는 Ari에서 실행되지 않습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Um arquivo .%@ sozinho não pode ser usado. Para um modelo de linguagem, escolha a pasta MLX inteira (config.json, tokenizador e pesos). Modelos de imagem precisam ser convertidos para Core ML antes — checkpoints do Stable Diffusion em .safetensors ou .ckpt não rodam no Ari."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "单独的 .%@ 文件无法使用。语言模型请选择完整的 MLX 文件夹（config.json、分词器和权重）。图像模型需先转换为 Core ML——.safetensors 或 .ckpt 格式的 Stable Diffusion 检查点无法在 Ari 中运行。"
-          }
-        }
-      }
-    },
     "This is a PyTorch Stable Diffusion model. Ari generates pictures with Core ML models only: choose a folder of compiled .mlmodelc resources, or download one in Settings.": {
       "localizations": {
         "de": {
@@ -89486,58 +89434,6 @@
         }
       }
     },
-    "Pictures from a sentence, made on this device with Core ML — nothing leaves it. Ari uses them when you ask for a picture while Apple Intelligence or a downloaded model is selected. Stable Diffusion checkpoints in .safetensors or .ckpt can't be used; import a Core ML conversion instead.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bilder aus einem Satz, auf diesem Gerät mit Core ML erzeugt – nichts verlässt es. Ari nutzt sie, wenn du um ein Bild bittest, während Apple Intelligence oder ein geladenes Modell ausgewählt ist. Stable-Diffusion-Checkpoints im Format .safetensors oder .ckpt können nicht verwendet werden; importiere stattdessen eine Core-ML-Umwandlung."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imágenes a partir de una frase, creadas en este dispositivo con Core ML: nada sale de él. Ari las usa cuando pides una imagen con Apple Intelligence o un modelo descargado seleccionado. Los checkpoints de Stable Diffusion en .safetensors o .ckpt no se pueden usar; importa una conversión a Core ML."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Des images à partir d'une phrase, créées sur cet appareil avec Core ML — rien n'en sort. Ari les utilise quand vous demandez une image alors qu'Apple Intelligence ou un modèle téléchargé est sélectionné. Les checkpoints Stable Diffusion en .safetensors ou .ckpt ne peuvent pas être utilisés ; importez plutôt une conversion Core ML."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Immagini da una frase, create su questo dispositivo con Core ML: nulla esce dal dispositivo. Ari le usa quando chiedi un'immagine mentre è selezionato Apple Intelligence o un modello scaricato. I checkpoint di Stable Diffusion in .safetensors o .ckpt non possono essere usati; importa invece una conversione Core ML."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "文章から画像を、このデバイス上でCore MLを使って生成します。データはデバイスの外に出ません。Apple Intelligenceまたはダウンロード済みモデルを選んだ状態で画像を頼むと使われます。.safetensorsや.ckpt形式のStable Diffusionチェックポイントは使えないため、Core MLに変換したものを読み込んでください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "문장으로 이미지를 이 기기에서 Core ML로 만듭니다. 어떤 데이터도 기기를 떠나지 않습니다. Apple Intelligence나 다운로드한 모델을 선택한 상태에서 이미지를 요청하면 사용됩니다. .safetensors나 .ckpt 형식의 Stable Diffusion 체크포인트는 사용할 수 없으니 Core ML 변환본을 가져오세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imagens a partir de uma frase, feitas neste dispositivo com Core ML — nada sai dele. O Ari as usa quando você pede uma imagem com o Apple Intelligence ou um modelo baixado selecionado. Checkpoints do Stable Diffusion em .safetensors ou .ckpt não podem ser usados; importe uma conversão para Core ML."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用一句话生成图片，在本设备上通过 Core ML 完成——数据不会离开设备。当选择 Apple Intelligence 或已下载的模型并请求图片时，Ari 会使用它们。无法使用 .safetensors 或 .ckpt 格式的 Stable Diffusion 检查点；请改为导入 Core ML 转换版本。"
-          }
-        }
-      }
-    },
     "%@ on this device": {
       "localizations": {
         "de": {
@@ -89690,6 +89586,1982 @@
           "stringUnit": {
             "state": "translated",
             "value": "语音回复、设备端图片、增强模型、生成图像标记"
+          }
+        }
+      }
+    },
+    "A .%@ file on its own can't be used. For a language model, choose the whole MLX folder (config.json, tokenizer and weights). Stable Diffusion checkpoints work as .safetensors files; .ckpt and .pt files are Python pickles, which Ari doesn't open.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine einzelne .%@-Datei kann nicht verwendet werden. Wähle für ein Sprachmodell den ganzen MLX-Ordner (config.json, Tokenizer und Gewichte). Stable-Diffusion-Checkpoints funktionieren als .safetensors-Dateien; .ckpt- und .pt-Dateien sind Python-Pickles, die Ari nicht öffnet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un archivo .%@ por sí solo no se puede usar. Para un modelo de lenguaje, elige la carpeta MLX completa (config.json, tokenizador y pesos). Los checkpoints de Stable Diffusion funcionan como archivos .safetensors; los archivos .ckpt y .pt son pickles de Python, que Ari no abre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un fichier .%@ seul ne peut pas être utilisé. Pour un modèle de langage, choisissez le dossier MLX complet (config.json, tokenizer et poids). Les checkpoints Stable Diffusion fonctionnent en fichiers .safetensors ; les fichiers .ckpt et .pt sont des pickles Python, qu’Ari n’ouvre pas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un file .%@ da solo non può essere usato. Per un modello linguistico, scegli l’intera cartella MLX (config.json, tokenizer e pesi). I checkpoint di Stable Diffusion funzionano come file .safetensors; i file .ckpt e .pt sono pickle Python, che Ari non apre."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".%@ ファイル単体は使用できません。言語モデルの場合は、MLX フォルダ全体（config.json、トークナイザ、重み）を選択してください。Stable Diffusion のチェックポイントは .safetensors ファイルとして使用できます。.ckpt と .pt ファイルは Python の pickle 形式のため、Ari は開きません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".%@ 파일 하나만으로는 사용할 수 없습니다. 언어 모델은 MLX 폴더 전체(config.json, 토크나이저, 가중치)를 선택하세요. Stable Diffusion 체크포인트는 .safetensors 파일로 사용할 수 있습니다. .ckpt 및 .pt 파일은 Python pickle 형식이므로 Ari에서 열지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um arquivo .%@ sozinho não pode ser usado. Para um modelo de linguagem, escolha a pasta MLX inteira (config.json, tokenizador e pesos). Checkpoints do Stable Diffusion funcionam como arquivos .safetensors; arquivos .ckpt e .pt são pickles do Python, que o Ari não abre."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单独的 .%@ 文件无法使用。语言模型请选择完整的 MLX 文件夹（config.json、分词器和权重）。Stable Diffusion 检查点可以使用 .safetensors 文件；.ckpt 和 .pt 文件是 Python pickle，Ari 不会打开。"
+          }
+        }
+      }
+    },
+    "Ari couldn't keep a reference to the file (%@). Import a copy instead.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari konnte keinen Verweis auf die Datei speichern (%@). Importiere stattdessen eine Kopie."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari no pudo guardar una referencia al archivo (%@). Importa una copia en su lugar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari n’a pas pu garder de référence au fichier (%@). Importez plutôt une copie."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari non è riuscito a mantenere un riferimento al file (%@). Importa invece una copia."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari はファイルへの参照を保持できませんでした（%@）。代わりにコピーを読み込んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari가 파일에 대한 참조를 유지하지 못했습니다(%@). 대신 사본을 가져오세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Ari não conseguiu manter uma referência ao arquivo (%@). Importe uma cópia."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari 无法保留对该文件的引用（%@）。请改为导入副本。"
+          }
+        }
+      }
+    },
+    "Ari runs Stable Diffusion 1.5, 2.x and SDXL checkpoints, including Pony, Illustrious and NoobAI models.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari führt Checkpoints von Stable Diffusion 1.5, 2.x und SDXL aus, auch Pony-, Illustrious- und NoobAI-Modelle."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari ejecuta checkpoints de Stable Diffusion 1.5, 2.x y SDXL, incluidos los modelos Pony, Illustrious y NoobAI."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari exécute les checkpoints Stable Diffusion 1.5, 2.x et SDXL, y compris les modèles Pony, Illustrious et NoobAI."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari esegue checkpoint di Stable Diffusion 1.5, 2.x e SDXL, compresi i modelli Pony, Illustrious e NoobAI."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari は Stable Diffusion 1.5、2.x、SDXL のチェックポイント（Pony、Illustrious、NoobAI モデルを含む）を実行できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari는 Pony, Illustrious, NoobAI 모델을 포함한 Stable Diffusion 1.5, 2.x, SDXL 체크포인트를 실행합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Ari executa checkpoints do Stable Diffusion 1.5, 2.x e SDXL, incluindo modelos Pony, Illustrious e NoobAI."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari 可运行 Stable Diffusion 1.5、2.x 和 SDXL 检查点，包括 Pony、Illustrious 和 NoobAI 模型。"
+          }
+        }
+      }
+    },
+    "This file isn't a readable .safetensors file.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei ist keine lesbare .safetensors-Datei."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo no es un archivo .safetensors legible."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier n’est pas un fichier .safetensors lisible."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo file non è un file .safetensors leggibile."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このファイルは読み取り可能な .safetensors ファイルではありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 파일은 읽을 수 있는 .safetensors 파일이 아닙니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo não é um arquivo .safetensors legível."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件不是可读取的 .safetensors 文件。"
+          }
+        }
+      }
+    },
+    "This checkpoint is incomplete: the file is shorter than its own header says. If it's still downloading, wait for it to finish.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Checkpoint ist unvollständig: Die Datei ist kürzer, als ihr eigener Header angibt. Falls sie noch geladen wird, warte, bis der Download fertig ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este checkpoint está incompleto: el archivo es más corto de lo que indica su propio encabezado. Si aún se está descargando, espera a que termine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce checkpoint est incomplet : le fichier est plus court que ce qu’indique son propre en-tête. S’il est encore en téléchargement, attendez la fin."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo checkpoint è incompleto: il file è più corto di quanto indichi la sua intestazione. Se è ancora in download, attendi che finisca."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このチェックポイントは不完全です。ファイルがヘッダに記載されたサイズより短くなっています。ダウンロード中の場合は、完了するまでお待ちください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 체크포인트는 불완전합니다. 파일이 헤더에 적힌 크기보다 짧습니다. 아직 다운로드 중이라면 완료될 때까지 기다리세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este checkpoint está incompleto: o arquivo é menor do que o próprio cabeçalho indica. Se ainda estiver sendo baixado, espere terminar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此检查点不完整：文件比其自身标头所述的要短。如果仍在下载，请等待下载完成。"
+          }
+        }
+      }
+    },
+    "This is a LoRA, an add-on for a model rather than a model. Ari can't apply LoRAs; import a full checkpoint instead.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist eine LoRA, eine Erweiterung für ein Modell und kein Modell. Ari kann keine LoRAs anwenden; importiere stattdessen einen vollständigen Checkpoint."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto es un LoRA, un complemento para un modelo y no un modelo. Ari no puede aplicar LoRA; importa un checkpoint completo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il s’agit d’un LoRA, un module complémentaire pour un modèle et non un modèle. Ari ne peut pas appliquer de LoRA ; importez plutôt un checkpoint complet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo è un LoRA, un’aggiunta per un modello e non un modello. Ari non può applicare i LoRA; importa invece un checkpoint completo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは LoRA（モデル用の追加データ）で、モデル本体ではありません。Ari は LoRA を適用できません。完全なチェックポイントを読み込んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이것은 모델이 아니라 모델용 추가 기능인 LoRA입니다. Ari는 LoRA를 적용할 수 없으니 전체 체크포인트를 가져오세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isto é um LoRA, um complemento para um modelo, e não um modelo. O Ari não aplica LoRAs; importe um checkpoint completo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 LoRA，是模型的附加组件而非模型本身。Ari 无法应用 LoRA，请改为导入完整的检查点。"
+          }
+        }
+      }
+    },
+    "This is an inpainting checkpoint. Pictures from a sentence need a regular checkpoint.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist ein Inpainting-Checkpoint. Bilder aus einem Satz brauchen einen normalen Checkpoint."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este es un checkpoint de inpainting. Las imágenes a partir de una frase necesitan un checkpoint normal."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est un checkpoint d’inpainting. Les images à partir d’une phrase nécessitent un checkpoint standard."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo è un checkpoint di inpainting. Le immagini da una frase richiedono un checkpoint normale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これはインペインティング用のチェックポイントです。文章から画像を作るには通常のチェックポイントが必要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "인페인팅용 체크포인트입니다. 문장으로 그림을 만들려면 일반 체크포인트가 필요합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este é um checkpoint de inpainting. Imagens a partir de uma frase precisam de um checkpoint comum."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是局部重绘（inpainting）检查点。根据一句话生成图片需要普通检查点。"
+          }
+        }
+      }
+    },
+    "This is an image-editing (InstructPix2Pix) checkpoint, not a text-to-image model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist ein Bildbearbeitungs-Checkpoint (InstructPix2Pix), kein Text-zu-Bild-Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este es un checkpoint de edición de imágenes (InstructPix2Pix), no un modelo de texto a imagen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est un checkpoint de retouche d’image (InstructPix2Pix), pas un modèle texte vers image."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo è un checkpoint di modifica delle immagini (InstructPix2Pix), non un modello da testo a immagine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは画像編集用（InstructPix2Pix）のチェックポイントで、テキストから画像を生成するモデルではありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 편집용(InstructPix2Pix) 체크포인트이며 텍스트-이미지 모델이 아닙니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este é um checkpoint de edição de imagens (InstructPix2Pix), não um modelo de texto para imagem."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是图像编辑（InstructPix2Pix）检查点，而不是文生图模型。"
+          }
+        }
+      }
+    },
+    "This is the SDXL refiner, which only finishes pictures another model started. Import an SDXL base checkpoint or a model built on it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist der SDXL-Refiner, der nur Bilder fertigstellt, die ein anderes Modell begonnen hat. Importiere einen SDXL-Basis-Checkpoint oder ein darauf aufbauendes Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este es el refinador de SDXL, que solo termina imágenes que empezó otro modelo. Importa un checkpoint base de SDXL o un modelo basado en él."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est le refiner SDXL, qui ne fait que terminer des images commencées par un autre modèle. Importez un checkpoint SDXL de base ou un modèle qui en dérive."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo è il refiner SDXL, che completa soltanto immagini iniziate da un altro modello. Importa un checkpoint base SDXL o un modello basato su di esso."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは SDXL リファイナーで、別のモデルが生成を始めた画像の仕上げにしか使えません。SDXL ベースのチェックポイント、またはそれをもとにしたモデルを読み込んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 모델이 시작한 그림을 마무리하는 용도의 SDXL 리파이너입니다. SDXL 기본 체크포인트나 이를 기반으로 한 모델을 가져오세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este é o refinador do SDXL, que só finaliza imagens iniciadas por outro modelo. Importe um checkpoint base do SDXL ou um modelo baseado nele."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 SDXL 精修模型（refiner），只能完善由其他模型开始生成的图片。请导入 SDXL 基础检查点或基于它的模型。"
+          }
+        }
+      }
+    },
+    "This is a %@ model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist ein %@-Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este es un modelo %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est un modèle %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo è un modello %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは %@ モデルです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 모델입니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este é um modelo %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 %@ 模型。"
+          }
+        }
+      }
+    },
+    "This is one part of a diffusers model, not a whole checkpoint. Choose a single-file checkpoint that contains the whole model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist nur ein Teil eines Diffusers-Modells, kein vollständiger Checkpoint. Wähle einen Checkpoint als einzelne Datei, der das ganze Modell enthält."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto es una parte de un modelo de diffusers, no un checkpoint completo. Elige un checkpoint de un solo archivo que contenga el modelo entero."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est une partie d’un modèle diffusers, pas un checkpoint complet. Choisissez un checkpoint en un seul fichier qui contient tout le modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa è una parte di un modello diffusers, non un checkpoint completo. Scegli un checkpoint in un unico file che contenga l’intero modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは diffusers モデルの一部で、完全なチェックポイントではありません。モデル全体を含む単一ファイルのチェックポイントを選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "diffusers 모델의 일부이며 전체 체크포인트가 아닙니다. 모델 전체가 담긴 단일 파일 체크포인트를 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta é uma parte de um modelo diffusers, não um checkpoint completo. Escolha um checkpoint de arquivo único que contenha o modelo inteiro."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这只是 diffusers 模型的一部分，而不是完整的检查点。请选择包含整个模型的单文件检查点。"
+          }
+        }
+      }
+    },
+    "This is a VAE on its own, not a whole model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist nur ein VAE, kein vollständiges Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto es solo un VAE, no un modelo completo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est un VAE seul, pas un modèle complet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo è solo un VAE, non un modello completo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これは VAE 単体で、モデル全体ではありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VAE만 있는 파일이며 전체 모델이 아닙니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isto é só um VAE, não um modelo completo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这只是一个 VAE，不是完整模型。"
+          }
+        }
+      }
+    },
+    "This is a text encoder on its own, not a whole model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist nur ein Text-Encoder, kein vollständiges Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esto es solo un codificador de texto, no un modelo completo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "C’est un encodeur de texte seul, pas un modèle complet."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo è solo un codificatore di testo, non un modello completo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これはテキストエンコーダ単体で、モデル全体ではありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "텍스트 인코더만 있는 파일이며 전체 모델이 아닙니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isto é só um codificador de texto, não um modelo completo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这只是一个文本编码器，不是完整模型。"
+          }
+        }
+      }
+    },
+    "This checkpoint is missing parts it needs: %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diesem Checkpoint fehlen benötigte Teile: %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A este checkpoint le faltan partes necesarias: %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il manque à ce checkpoint des éléments nécessaires : %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A questo checkpoint mancano parti necessarie: %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このチェックポイントには必要な部分が欠けています：%@。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 체크포인트에 필요한 부분이 없습니다: %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faltam partes necessárias neste checkpoint: %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此检查点缺少所需的部分：%@。"
+          }
+        }
+      }
+    },
+    "This .safetensors file isn't a Stable Diffusion checkpoint Ari recognises.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese .safetensors-Datei ist kein Stable-Diffusion-Checkpoint, den Ari erkennt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo .safetensors no es un checkpoint de Stable Diffusion que Ari reconozca."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier .safetensors n’est pas un checkpoint Stable Diffusion reconnu par Ari."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo file .safetensors non è un checkpoint di Stable Diffusion riconosciuto da Ari."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この .safetensors ファイルは、Ari が認識できる Stable Diffusion チェックポイントではありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 .safetensors 파일은 Ari가 인식하는 Stable Diffusion 체크포인트가 아닙니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo .safetensors não é um checkpoint do Stable Diffusion que o Ari reconheça."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 .safetensors 文件不是 Ari 能识别的 Stable Diffusion 检查点。"
+          }
+        }
+      }
+    },
+    "Stable Diffusion checkpoints need a Mac with at least 16 GB of memory. On this device, download one of the models under On-Device Pictures instead.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable-Diffusion-Checkpoints brauchen einen Mac mit mindestens 16 GB Arbeitsspeicher. Lade auf diesem Gerät stattdessen eines der Modelle unter „Bilder auf dem Gerät“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los checkpoints de Stable Diffusion necesitan un Mac con al menos 16 GB de memoria. En este dispositivo, descarga uno de los modelos de Imágenes en el dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les checkpoints Stable Diffusion nécessitent un Mac avec au moins 16 Go de mémoire. Sur cet appareil, téléchargez plutôt l’un des modèles sous Images sur l’appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I checkpoint di Stable Diffusion richiedono un Mac con almeno 16 GB di memoria. Su questo dispositivo, scarica invece uno dei modelli in Immagini sul dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion のチェックポイントには、16 GB 以上のメモリを搭載した Mac が必要です。このデバイスでは、代わりに「デバイス上の画像」にあるモデルをダウンロードしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion 체크포인트에는 메모리가 16GB 이상인 Mac이 필요합니다. 이 기기에서는 대신 '기기 내 그림'에 있는 모델 중 하나를 다운로드하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoints do Stable Diffusion precisam de um Mac com pelo menos 16 GB de memória. Neste dispositivo, baixe um dos modelos em Imagens no Dispositivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion 检查点需要至少配备 16 GB 内存的 Mac。在此设备上，请改为下载“设备端图片”中的模型。"
+          }
+        }
+      }
+    },
+    "The checkpoint file for %@ has been moved or deleted. Remove the model and import it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Checkpoint-Datei für %@ wurde verschoben oder gelöscht. Entferne das Modell und importiere es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El archivo de checkpoint de %@ se ha movido o eliminado. Quita el modelo e impórtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier de checkpoint de %@ a été déplacé ou supprimé. Supprimez le modèle et importez-le à nouveau."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il file del checkpoint di %@ è stato spostato o eliminato. Rimuovi il modello e importalo di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ のチェックポイントファイルが移動または削除されました。モデルを削除して、もう一度読み込んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 체크포인트 파일이 이동되거나 삭제되었습니다. 모델을 제거한 뒤 다시 가져오세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O arquivo de checkpoint de %@ foi movido ou apagado. Remova o modelo e importe-o novamente."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的检查点文件已被移动或删除。请移除该模型后重新导入。"
+          }
+        }
+      }
+    },
+    "Not enough free memory for this model right now: it needs about %@ and %@ is free. Quit other apps, or choose a smaller picture size, and try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerade ist nicht genug freier Arbeitsspeicher für dieses Modell da: Es braucht etwa %1$@, frei sind %2$@. Beende andere Apps oder wähle eine kleinere Bildgröße und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ahora no hay suficiente memoria libre para este modelo: necesita unos %1$@ y hay %2$@ libres. Cierra otras apps o elige un tamaño de imagen más pequeño e inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pas assez de mémoire libre pour ce modèle pour l’instant : il lui faut environ %1$@ et %2$@ sont libres. Quittez d’autres apps ou choisissez une taille d’image plus petite, puis réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al momento non c’è abbastanza memoria libera per questo modello: servono circa %1$@ e ne sono liberi %2$@. Chiudi altre app o scegli una dimensione dell’immagine più piccola e riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在、このモデルに必要な空きメモリが足りません。約 %1$@ 必要ですが、空きは %2$@ です。ほかのアプリを終了するか、画像サイズを小さくしてから、もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금은 이 모델에 필요한 여유 메모리가 부족합니다. 약 %1$@가 필요하지만 %2$@만 남아 있습니다. 다른 앱을 종료하거나 그림 크기를 줄인 뒤 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há memória livre suficiente para este modelo agora: ele precisa de cerca de %1$@ e há %2$@ livres. Feche outros apps ou escolha um tamanho de imagem menor e tente novamente."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前可用内存不足以运行此模型：大约需要 %1$@，而可用的只有 %2$@。请退出其他 App 或选择更小的图片尺寸后重试。"
+          }
+        }
+      }
+    },
+    "SDXL checkpoint, imported from your files.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SDXL-Checkpoint, aus deinen Dateien importiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint SDXL, importado de tus archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint SDXL, importé depuis vos fichiers."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint SDXL, importato dai tuoi file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SDXL チェックポイント（ファイルから読み込み）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일에서 가져온 SDXL 체크포인트입니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint SDXL, importado dos seus arquivos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SDXL 检查点，从你的文件导入。"
+          }
+        }
+      }
+    },
+    "Stable Diffusion 1.5 checkpoint, imported from your files.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable-Diffusion-1.5-Checkpoint, aus deinen Dateien importiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint de Stable Diffusion 1.5, importado de tus archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint Stable Diffusion 1.5, importé depuis vos fichiers."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint di Stable Diffusion 1.5, importato dai tuoi file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion 1.5 チェックポイント（ファイルから読み込み）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일에서 가져온 Stable Diffusion 1.5 체크포인트입니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint do Stable Diffusion 1.5, importado dos seus arquivos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion 1.5 检查点，从你的文件导入。"
+          }
+        }
+      }
+    },
+    "Stable Diffusion 2 checkpoint, imported from your files.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable-Diffusion-2-Checkpoint, aus deinen Dateien importiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint de Stable Diffusion 2, importado de tus archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint Stable Diffusion 2, importé depuis vos fichiers."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint di Stable Diffusion 2, importato dai tuoi file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion 2 チェックポイント（ファイルから読み込み）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일에서 가져온 Stable Diffusion 2 체크포인트입니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoint do Stable Diffusion 2, importado dos seus arquivos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion 2 检查点，从你的文件导入。"
+          }
+        }
+      }
+    },
+    "Added %@. Ari reads the file where it is, so leave it there. It's under On-Device Pictures.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hinzugefügt. Ari liest die Datei an ihrem Ort, also lass sie dort. Du findest das Modell unter „Bilder auf dem Gerät“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se añadió %@. Ari lee el archivo donde está, así que déjalo ahí. Está en Imágenes en el dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ajouté. Ari lit le fichier à son emplacement actuel : laissez-le là. Il se trouve dans Images sur l’appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ aggiunto. Ari legge il file dove si trova, quindi lascialo lì. Lo trovi in Immagini sul dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を追加しました。Ari はファイルを現在の場所から読み込むため、移動しないでください。「デバイス上の画像」にあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 추가했습니다. Ari는 파일을 현재 위치에서 읽으므로 그대로 두세요. '기기 내 그림'에 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ adicionado. O Ari lê o arquivo onde ele está, então deixe-o lá. Ele está em Imagens no Dispositivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已添加 %@。Ari 会从文件当前所在位置读取，请不要移动它。可在“设备端图片”中找到。"
+          }
+        }
+      }
+    },
+    "Import %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importer %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importa %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を読み込む"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 가져오기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入 %@"
+          }
+        }
+      }
+    },
+    "Copy into Ari": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Ari kopieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar en Ari"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier dans Ari"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia in Ari"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari にコピー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari로 복사"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar para o Ari"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制到 Ari"
+          }
+        }
+      }
+    },
+    "Use the File Where It Is": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datei am aktuellen Ort verwenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar el archivo donde está"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser le fichier là où il est"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa il file dove si trova"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを今の場所のまま使用"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일을 현재 위치에서 사용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar o arquivo onde está"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在当前位置使用该文件"
+          }
+        }
+      }
+    },
+    "A copy keeps working if the original is moved or deleted, and takes another %@. Using the file where it is takes no extra space.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Kopie funktioniert weiter, wenn das Original verschoben oder gelöscht wird, und belegt weitere %@. Die Datei am aktuellen Ort zu verwenden, braucht keinen zusätzlichen Platz."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una copia sigue funcionando si el original se mueve o se elimina, y ocupa otros %@. Usar el archivo donde está no ocupa espacio adicional."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une copie continue de fonctionner si l’original est déplacé ou supprimé, et occupe %@ de plus. Utiliser le fichier là où il est ne prend pas d’espace supplémentaire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una copia continua a funzionare se l’originale viene spostato o eliminato, e occupa altri %@. Usare il file dove si trova non richiede spazio aggiuntivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピーは元のファイルが移動・削除されても使えますが、さらに %@ を使用します。今の場所のまま使う場合、追加の容量は必要ありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사본은 원본이 이동되거나 삭제되어도 계속 작동하지만 %@를 추가로 차지합니다. 파일을 현재 위치에서 사용하면 추가 공간이 필요 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma cópia continua funcionando se o original for movido ou apagado, e ocupa mais %@. Usar o arquivo onde está não ocupa espaço extra."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "副本在原文件被移动或删除后仍可使用，但会额外占用 %@。在当前位置使用该文件则不占用额外空间。"
+          }
+        }
+      }
+    },
+    "Choose a model folder: an MLX language model (config.json, tokenizer and .safetensors weights), or Core ML Stable Diffusion resources (.mlmodelc folders with vocab.json and merges.txt). Or choose a single Stable Diffusion checkpoint file (.safetensors): SDXL, Pony, Illustrious, NoobAI, 1.5 or 2.x.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle einen Modellordner: ein MLX-Sprachmodell (config.json, Tokenizer und .safetensors-Gewichte) oder Core-ML-Ressourcen für Stable Diffusion (.mlmodelc-Ordner mit vocab.json und merges.txt). Oder wähle eine einzelne Stable-Diffusion-Checkpoint-Datei (.safetensors): SDXL, Pony, Illustrious, NoobAI, 1.5 oder 2.x."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige una carpeta de modelo: un modelo de lenguaje MLX (config.json, tokenizador y pesos .safetensors) o recursos Core ML de Stable Diffusion (carpetas .mlmodelc con vocab.json y merges.txt). O elige un único archivo de checkpoint de Stable Diffusion (.safetensors): SDXL, Pony, Illustrious, NoobAI, 1.5 o 2.x."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un dossier de modèle : un modèle de langage MLX (config.json, tokenizer et poids .safetensors) ou des ressources Core ML de Stable Diffusion (dossiers .mlmodelc avec vocab.json et merges.txt). Ou choisissez un seul fichier de checkpoint Stable Diffusion (.safetensors) : SDXL, Pony, Illustrious, NoobAI, 1.5 ou 2.x."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli una cartella di modello: un modello linguistico MLX (config.json, tokenizer e pesi .safetensors) o risorse Core ML di Stable Diffusion (cartelle .mlmodelc con vocab.json e merges.txt). Oppure scegli un singolo file di checkpoint di Stable Diffusion (.safetensors): SDXL, Pony, Illustrious, NoobAI, 1.5 o 2.x."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルフォルダを選択してください：MLX 言語モデル（config.json、トークナイザ、.safetensors の重み）、または Core ML の Stable Diffusion リソース（vocab.json と merges.txt を含む .mlmodelc フォルダ）。または Stable Diffusion のチェックポイントファイル（.safetensors）を 1 つ選択してください：SDXL、Pony、Illustrious、NoobAI、1.5、2.x。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델 폴더를 선택하세요: MLX 언어 모델(config.json, 토크나이저, .safetensors 가중치) 또는 Core ML Stable Diffusion 리소스(vocab.json과 merges.txt가 있는 .mlmodelc 폴더). 또는 Stable Diffusion 체크포인트 파일(.safetensors) 하나를 선택하세요: SDXL, Pony, Illustrious, NoobAI, 1.5, 2.x."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha uma pasta de modelo: um modelo de linguagem MLX (config.json, tokenizador e pesos .safetensors) ou recursos Core ML do Stable Diffusion (pastas .mlmodelc com vocab.json e merges.txt). Ou escolha um único arquivo de checkpoint do Stable Diffusion (.safetensors): SDXL, Pony, Illustrious, NoobAI, 1.5 ou 2.x."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择模型文件夹：MLX 语言模型（config.json、分词器和 .safetensors 权重），或 Core ML Stable Diffusion 资源（包含 vocab.json 和 merges.txt 的 .mlmodelc 文件夹）。也可以选择单个 Stable Diffusion 检查点文件（.safetensors）：SDXL、Pony、Illustrious、NoobAI、1.5 或 2.x。"
+          }
+        }
+      }
+    },
+    "Pictures from a sentence, made on this device — nothing leaves it. Ari uses them when you ask for a picture while Apple Intelligence or a downloaded model is selected. Imported Stable Diffusion checkpoints (.safetensors) run with MLX; .ckpt files can't be used.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder aus einem Satz, auf diesem Gerät erstellt – nichts verlässt es. Ari nutzt sie, wenn du nach einem Bild fragst, während Apple Intelligence oder ein geladenes Modell ausgewählt ist. Importierte Stable-Diffusion-Checkpoints (.safetensors) laufen mit MLX; .ckpt-Dateien können nicht verwendet werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes a partir de una frase, creadas en este dispositivo: nada sale de él. Ari las usa cuando pides una imagen con Apple Intelligence o un modelo descargado seleccionado. Los checkpoints de Stable Diffusion importados (.safetensors) se ejecutan con MLX; los archivos .ckpt no se pueden usar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des images à partir d’une phrase, créées sur cet appareil : rien n’en sort. Ari les utilise quand vous demandez une image alors qu’Apple Intelligence ou un modèle téléchargé est sélectionné. Les checkpoints Stable Diffusion importés (.safetensors) s’exécutent avec MLX ; les fichiers .ckpt ne peuvent pas être utilisés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagini da una frase, create su questo dispositivo: nulla esce da qui. Ari le usa quando chiedi un’immagine con Apple Intelligence o un modello scaricato selezionato. I checkpoint di Stable Diffusion importati (.safetensors) vengono eseguiti con MLX; i file .ckpt non possono essere usati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文章から画像をこのデバイス上で生成します。データは外部に送信されません。Apple Intelligence またはダウンロードしたモデルを選択中に画像を頼むと、Ari はこれを使用します。読み込んだ Stable Diffusion チェックポイント（.safetensors）は MLX で実行されます。.ckpt ファイルは使用できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "문장으로 이 기기에서 그림을 만들며, 아무것도 기기 밖으로 나가지 않습니다. Apple Intelligence나 다운로드한 모델을 선택한 상태에서 그림을 요청하면 Ari가 이를 사용합니다. 가져온 Stable Diffusion 체크포인트(.safetensors)는 MLX로 실행되며, .ckpt 파일은 사용할 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens a partir de uma frase, criadas neste dispositivo: nada sai dele. O Ari as usa quando você pede uma imagem com o Apple Intelligence ou um modelo baixado selecionado. Checkpoints do Stable Diffusion importados (.safetensors) rodam com MLX; arquivos .ckpt não podem ser usados."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "根据一句话在此设备上生成图片，任何内容都不会离开设备。当你在选择 Apple Intelligence 或已下载模型时请求图片，Ari 会使用它们。导入的 Stable Diffusion 检查点（.safetensors）通过 MLX 运行；.ckpt 文件无法使用。"
+          }
+        }
+      }
+    },
+    "Pictures from a sentence, made on this device with Core ML — nothing leaves it. Ari uses them when you ask for a picture while Apple Intelligence or a downloaded model is selected.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder aus einem Satz, auf diesem Gerät mit Core ML erstellt – nichts verlässt es. Ari nutzt sie, wenn du nach einem Bild fragst, während Apple Intelligence oder ein geladenes Modell ausgewählt ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes a partir de una frase, creadas en este dispositivo con Core ML: nada sale de él. Ari las usa cuando pides una imagen con Apple Intelligence o un modelo descargado seleccionado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des images à partir d’une phrase, créées sur cet appareil avec Core ML : rien n’en sort. Ari les utilise quand vous demandez une image alors qu’Apple Intelligence ou un modèle téléchargé est sélectionné."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagini da una frase, create su questo dispositivo con Core ML: nulla esce da qui. Ari le usa quando chiedi un’immagine con Apple Intelligence o un modello scaricato selezionato."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文章から画像を Core ML でこのデバイス上で生成します。データは外部に送信されません。Apple Intelligence またはダウンロードしたモデルを選択中に画像を頼むと、Ari はこれを使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Core ML로 문장에서 이 기기에서 그림을 만들며, 아무것도 기기 밖으로 나가지 않습니다. Apple Intelligence나 다운로드한 모델을 선택한 상태에서 그림을 요청하면 Ari가 이를 사용합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens a partir de uma frase, criadas neste dispositivo com Core ML: nada sai dele. O Ari as usa quando você pede uma imagem com o Apple Intelligence ou um modelo baixado selecionado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Core ML 根据一句话在此设备上生成图片，任何内容都不会离开设备。当你在选择 Apple Intelligence 或已下载模型时请求图片，Ari 会使用它们。"
+          }
+        }
+      }
+    },
+    "Used where it is": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Am aktuellen Ort verwendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se usa donde está"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisé là où il est"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usato dove si trova"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今の場所のまま使用中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 위치에서 사용 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usado onde está"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在原位置使用"
+          }
+        }
+      }
+    },
+    "File not found": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datei nicht gefunden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivo no encontrado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichier introuvable"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File non trovato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルが見つかりません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일을 찾을 수 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo não encontrado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到文件"
+          }
+        }
+      }
+    },
+    "Checkpoint Picture Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen für Checkpoint-Bilder"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes de imágenes de checkpoints"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglages des images de checkpoint"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impostazioni immagini dei checkpoint"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チェックポイント画像の設定"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "체크포인트 그림 설정"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes de imagens de checkpoints"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查点图片设置"
+          }
+        }
+      }
+    },
+    "Model default": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modellstandard"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Predeterminado del modelo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par défaut du modèle"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Predefinito del modello"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルの既定値"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델 기본값"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padrão do modelo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型默认值"
+          }
+        }
+      }
+    },
+    "Steps: %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schritte: %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pasos: %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Étapes : %lld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passaggi: %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ステップ数：%lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단계: %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passos: %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "步数：%lld"
+          }
+        }
+      }
+    },
+    "Guidance: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guidance: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guía: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guidage : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guida: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ガイダンス：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "가이던스: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orientação: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引导强度：%@"
+          }
+        }
+      }
+    },
+    "Negative prompt": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Negativer Prompt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt negativo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt négatif"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt negativo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネガティブプロンプト"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "네거티브 프롬프트"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prompt negativo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "反向提示词"
+          }
+        }
+      }
+    },
+    "Restore Defaults": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standardwerte wiederherstellen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar valores predeterminados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rétablir les valeurs par défaut"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripristina predefiniti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デフォルトに戻す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기본값 복원"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar Padrões"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认设置"
+          }
+        }
+      }
+    },
+    "Larger pictures and more steps take longer and need more memory. SDXL models are made for 1024 × 1024.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Größere Bilder und mehr Schritte dauern länger und brauchen mehr Arbeitsspeicher. SDXL-Modelle sind für 1024 × 1024 gemacht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las imágenes más grandes y con más pasos tardan más y necesitan más memoria. Los modelos SDXL están hechos para 1024 × 1024."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les images plus grandes et les étapes supplémentaires prennent plus de temps et de mémoire. Les modèles SDXL sont conçus pour 1024 × 1024."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagini più grandi e più passaggi richiedono più tempo e più memoria. I modelli SDXL sono pensati per 1024 × 1024."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像を大きくしたりステップ数を増やしたりすると、時間とメモリが多く必要になります。SDXL モデルは 1024 × 1024 向けに作られています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그림이 클수록, 단계가 많을수록 시간이 오래 걸리고 메모리가 더 필요합니다. SDXL 모델은 1024 × 1024에 맞춰져 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens maiores e mais passos levam mais tempo e precisam de mais memória. Modelos SDXL são feitos para 1024 × 1024."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片越大、步数越多，耗时越长，所需内存也越多。SDXL 模型适用于 1024 × 1024。"
           }
         }
       }

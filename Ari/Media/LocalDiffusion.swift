@@ -14,14 +14,15 @@
 //  Packages/StableDiffusionKit/PROVENANCE.md. The weights are Core ML
 //  conversions Apple publishes, fetched on first use like every other model.
 //
-//  What this can and cannot run, because it is the question people ask:
-//  Core ML resources only — a folder of compiled `.mlmodelc` models plus the
-//  tokenizer's `vocab.json` and `merges.txt`. A `.safetensors` or `.ckpt`
-//  checkpoint, the format most Stable Diffusion models are shared in, is
-//  PyTorch weights; turning one into Core ML is Apple's Python converter's job
-//  and needs a Mac with tens of gigabytes of memory. It is not something an
-//  iPhone can do on the way through, so the catalog lists conversions that
-//  already exist and the importer accepts folders that are already converted.
+//  What this can run, because it is the question people ask:
+//  - Core ML resources — a folder of compiled `.mlmodelc` models plus the
+//    tokenizer's `vocab.json` and `merges.txt`. Everything the catalog
+//    downloads is this, and it is what iPhone and iPad run.
+//  - A single-file `.safetensors` checkpoint (SDXL and its Pony/Illustrious/
+//    NoobAI descendants, SD 1.x, SD 2.x), on a Mac, through MLX rather than
+//    Core ML — converting to Core ML needs Apple's Python tools, which an app
+//    can't run. See CheckpointDiffusion.swift. `.ckpt` files are Python
+//    pickles and are never opened.
 //
 //  It was written and verified once (7.0.0) and then never connected to
 //  anything a person could press: the chat routed every local image request to
@@ -36,6 +37,7 @@ import CoreML
 import ImageIO
 import UniformTypeIdentifiers
 import StableDiffusionKit
+import CheckpointKit
 import Hub
 import os
 
@@ -85,6 +87,8 @@ struct LocalDiffusionModel: Identifiable, Sendable, Equatable, Hashable {
     /// like a crash, so the model is not offered at all.
     var minimumMemoryGigabytes: Double = 0
     var isImported: Bool = false
+    /// Set for a single-file checkpoint, which runs on MLX instead of Core ML.
+    var checkpoint: CheckpointInfo?
 
     var sourcePage: URL? {
         repository.flatMap { URL(string: "https://huggingface.co/\($0)") }
@@ -188,6 +192,9 @@ enum LocalDiffusionCatalog {
         _ model: LocalDiffusionModel,
         memoryGigabytes: Double = deviceMemoryGigabytes
     ) -> String? {
+        if let checkpoint = model.checkpoint {
+            return CheckpointSupport.unsupportedReason(checkpoint.family, memoryGigabytes: memoryGigabytes)
+        }
         guard memoryGigabytes + 0.25 < model.minimumMemoryGigabytes else { return nil }
         let needed = Int(model.minimumMemoryGigabytes.rounded())
         let has = Int(memoryGigabytes.rounded())
@@ -263,14 +270,54 @@ enum LocalDiffusionResources {
 actor LocalDiffusionEngine {
 
     private var loaded: (id: String, pipeline: any StableDiffusionPipelineProtocol)?
+    #if !SCREENSHOT_BUILD && canImport(MLXDiffusionKit)
+    private let checkpoints = CheckpointRunner()
+    #endif
 
     func unload() {
         loaded?.pipeline.unloadResources()
         loaded = nil
+        #if !SCREENSHOT_BUILD && canImport(MLXDiffusionKit)
+        checkpoints.unload()
+        #endif
     }
 
     func unload(id: String) {
-        if loaded?.id == id { unload() }
+        if loaded?.id == id {
+            loaded?.pipeline.unloadResources()
+            loaded = nil
+        }
+        #if !SCREENSHOT_BUILD && canImport(MLXDiffusionKit)
+        if checkpoints.loadedID == id { checkpoints.unload() }
+        #endif
+    }
+
+    /// A single-file checkpoint, on MLX. Only one model of either kind is
+    /// held at a time: each is gigabytes.
+    func generateFromCheckpoint(
+        model: LocalDiffusionModel,
+        info: CheckpointInfo,
+        folder: URL,
+        prompt: String,
+        settings: CheckpointGenerationSettings,
+        seed: UInt64,
+        onStage: @escaping @Sendable (LocalDiffusion.Stage) -> Void,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) throws -> CGImage {
+        #if !SCREENSHOT_BUILD && canImport(MLXDiffusionKit)
+        if loaded != nil {
+            loaded?.pipeline.unloadResources()
+            loaded = nil
+        }
+        return try checkpoints.generate(
+            model: model, info: info, folder: folder, prompt: prompt,
+            settings: settings, seed: seed, onStage: onStage, onProgress: onProgress
+        )
+        #else
+        throw LocalDiffusionError.unsupportedDevice(
+            CheckpointSupport.unsupportedReason(info.family) ?? ""
+        )
+        #endif
     }
 
     func generate(
@@ -383,6 +430,9 @@ final class LocalDiffusion: ObservableObject {
     @Published private(set) var downloadProgress: [String: Double] = [:]
     /// Bumped whenever a model is installed, imported or removed.
     @Published private(set) var revision = 0
+    /// Told each denoising step as (done, total), for the chat's live
+    /// progress row. Set by whoever started the generation.
+    var stepHandler: (@MainActor (Int, Int) -> Void)?
 
     private let engine = LocalDiffusionEngine()
     private var downloads: [String: Task<Void, Error>] = [:]
@@ -404,7 +454,10 @@ final class LocalDiffusion: ObservableObject {
     /// pipeline actually needs — a folder that exists but holds half a download
     /// would otherwise read as installed.
     nonisolated func isInstalled(_ model: LocalDiffusionModel) -> Bool {
-        LocalDiffusionResources.architecture(at: location(of: model)) != nil
+        if let checkpoint = model.checkpoint {
+            return CheckpointFiles.resolve(checkpoint, in: location(of: model)) != nil
+        }
+        return LocalDiffusionResources.architecture(at: location(of: model)) != nil
     }
 
     // MARK: Imported models
@@ -415,6 +468,8 @@ final class LocalDiffusion: ObservableObject {
         var displayName: String
         var architecture: LocalDiffusionModel.Architecture
         var importedAt: Date
+        /// Present for a single-file checkpoint.
+        var checkpoint: CheckpointInfo?
     }
 
     nonisolated static let manifestName = ".ari-diffusion-model.json"
@@ -427,9 +482,12 @@ final class LocalDiffusion: ObservableObject {
         ) else { return [] }
         return entries.compactMap { folder -> LocalDiffusionModel? in
             guard let data = try? Data(contentsOf: folder.appendingPathComponent(Self.manifestName)),
-                  let manifest = try? JSONDecoder().decode(ImportedManifest.self, from: data),
-                  let architecture = LocalDiffusionResources.architecture(at: folder)
+                  let manifest = try? JSONDecoder().decode(ImportedManifest.self, from: data)
             else { return nil }
+            if let checkpoint = manifest.checkpoint {
+                return Self.checkpointModel(id: folder.lastPathComponent, manifest: manifest, info: checkpoint)
+            }
+            guard let architecture = LocalDiffusionResources.architecture(at: folder) else { return nil }
             return LocalDiffusionModel(
                 id: folder.lastPathComponent,
                 displayName: manifest.displayName,
@@ -446,6 +504,31 @@ final class LocalDiffusion: ObservableObject {
             )
         }
         .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+    }
+
+    nonisolated static func checkpointModel(id: String, manifest: ImportedManifest, info: CheckpointInfo) -> LocalDiffusionModel {
+        let summary: String
+        switch info.family {
+        case .sdxl: summary = String(localized: "SDXL checkpoint, imported from your files.")
+        case .sd15: summary = String(localized: "Stable Diffusion 1.5 checkpoint, imported from your files.")
+        case .sd2: summary = String(localized: "Stable Diffusion 2 checkpoint, imported from your files.")
+        }
+        return LocalDiffusionModel(
+            id: id,
+            displayName: manifest.displayName,
+            summary: summary,
+            architecture: info.family == .sdxl ? .stableDiffusionXL : .stableDiffusion,
+            repository: nil,
+            resourcePath: "",
+            resources: [],
+            prefersNeuralEngine: false,
+            approximateGigabytes: Double(info.fileSize) / 1_000_000_000,
+            nativeSize: info.family.nativeSize,
+            licence: "",
+            minimumMemoryGigabytes: CheckpointSupport.minimumMemoryGigabytes(info.family),
+            isImported: true,
+            checkpoint: info
+        )
     }
 
     /// Every model the settings list shows: the catalog for this platform,
@@ -622,8 +705,26 @@ final class LocalDiffusion: ObservableObject {
         let onStage: @Sendable (Stage) -> Void = { [weak self] value in
             Task { @MainActor in self?.stage = value }
         }
+        let totalSteps = model.checkpoint.map { CheckpointGenerationSettings.current(for: $0.family).steps } ?? steps
         let onProgress: @Sendable (Double) -> Void = { [weak self] value in
-            Task { @MainActor in self?.progress = value }
+            Task { @MainActor in
+                self?.progress = value
+                self?.stepHandler?(Int((value * Double(totalSteps)).rounded()), totalSteps)
+            }
+        }
+        if let checkpoint = model.checkpoint {
+            var settings = CheckpointGenerationSettings.current(for: checkpoint.family)
+            if !negativePrompt.isEmpty { settings.negativePrompt = negativePrompt }
+            return try await engine.generateFromCheckpoint(
+                model: model,
+                info: checkpoint,
+                folder: location(of: model),
+                prompt: prompt,
+                settings: settings,
+                seed: UInt64(seed ?? UInt32.random(in: 0...UInt32.max)),
+                onStage: onStage,
+                onProgress: onProgress
+            )
         }
         return try await engine.generate(
             model: model,

@@ -15,13 +15,21 @@
 //    `.mlmodelc` folders plus `vocab.json` and `merges.txt` (what Apple
 //    publishes).
 //
+//  - an image model as a single-file Stable Diffusion checkpoint
+//    (`.safetensors`: SDXL and its Pony/Illustrious/NoobAI descendants, SD 1.x
+//    and 2.x), which runs on MLX on a Mac — see CheckpointDiffusion.swift.
+//    What the file is gets decided from its header alone, so a LoRA, an
+//    inpainting model, a refiner, Flux or SD3 is named and refused in a
+//    fraction of a second instead of after a seven-gigabyte copy.
+//
 //  Everything else is turned away BEFORE anything is copied, with a sentence
-//  that says why — a lone `.safetensors` checkpoint, a GGUF file, an
-//  uncompiled `.mlpackage`. Copying three gigabytes and then failing at load
-//  time is the experience this exists to prevent.
+//  that says why — a GGUF file, a `.ckpt` pickle, an uncompiled `.mlpackage`.
+//  Copying gigabytes and then failing at load time is the experience this
+//  exists to prevent.
 //
 
 import Foundation
+import CheckpointKit
 import os
 
 private let importLog = Logger(subsystem: "com.blaineam.Ari", category: "ModelImport")
@@ -30,6 +38,8 @@ private let importLog = Logger(subsystem: "com.blaineam.Ari", category: "ModelIm
 enum ImportedModelKind: Equatable, Sendable {
     case languageModel
     case imageModel(LocalDiffusionModel.Architecture)
+    /// A single-file checkpoint, run with MLX.
+    case imageCheckpoint(CheckpointFamily)
 }
 
 enum ModelImportError: LocalizedError, Equatable {
@@ -46,13 +56,16 @@ enum ModelImportError: LocalizedError, Equatable {
     case notEnoughSpace(needed: Int64, available: Int64)
     case unreadable(String)
     case cancelled
+    case checkpoint(CheckpointRejection)
+    case checkpointUnsupported(String)
+    case bookmarkFailed(String)
 
     var errorDescription: String? {
         switch self {
         case .gguf:
             return String(localized: "GGUF files can't be used. Ari runs MLX models: choose a folder with config.json, the tokenizer and .safetensors weights.")
         case .loneWeights(let ext):
-            return String(localized: "A .\(ext) file on its own can't be used. For a language model, choose the whole MLX folder (config.json, tokenizer and weights). Image models must be converted to Core ML first — Stable Diffusion checkpoints in .safetensors or .ckpt can't run in Ari.")
+            return String(localized: "A .\(ext) file on its own can't be used. For a language model, choose the whole MLX folder (config.json, tokenizer and weights). Stable Diffusion checkpoints work as .safetensors files; .ckpt and .pt files are Python pickles, which Ari doesn't open.")
         case .diffusersCheckpoint:
             return String(localized: "This is a PyTorch Stable Diffusion model. Ari generates pictures with Core ML models only: choose a folder of compiled .mlmodelc resources, or download one in Settings.")
         case .uncompiledCoreML:
@@ -77,6 +90,44 @@ enum ModelImportError: LocalizedError, Equatable {
             return String(localized: "The model couldn't be read: \(detail)")
         case .cancelled:
             return String(localized: "Import cancelled.")
+        case .checkpoint(let rejection):
+            return Self.describe(rejection)
+        case .checkpointUnsupported(let reason):
+            return reason
+        case .bookmarkFailed(let detail):
+            return String(localized: "Ari couldn't keep a reference to the file (\(detail)). Import a copy instead.")
+        }
+    }
+
+    static func describe(_ rejection: CheckpointRejection) -> String {
+        let supported = String(localized: "Ari runs Stable Diffusion 1.5, 2.x and SDXL checkpoints, including Pony, Illustrious and NoobAI models.")
+        switch rejection {
+        case .notSafetensors:
+            return String(localized: "This file isn't a readable .safetensors file.")
+        case .truncated:
+            return String(localized: "This checkpoint is incomplete: the file is shorter than its own header says. If it's still downloading, wait for it to finish.")
+        case .lora:
+            return String(localized: "This is a LoRA, an add-on for a model rather than a model. Ari can't apply LoRAs; import a full checkpoint instead.")
+        case .inpainting:
+            return String(localized: "This is an inpainting checkpoint. Pictures from a sentence need a regular checkpoint.")
+        case .instructPix2Pix:
+            return String(localized: "This is an image-editing (InstructPix2Pix) checkpoint, not a text-to-image model.")
+        case .sdxlRefiner:
+            return String(localized: "This is the SDXL refiner, which only finishes pictures another model started. Import an SDXL base checkpoint or a model built on it.")
+        case .flux:
+            return String(localized: "This is a \("Flux") model.") + " " + supported
+        case .sd3:
+            return String(localized: "This is a \("Stable Diffusion 3") model.") + " " + supported
+        case .diffusersComponent:
+            return String(localized: "This is one part of a diffusers model, not a whole checkpoint. Choose a single-file checkpoint that contains the whole model.")
+        case .vaeOnly:
+            return String(localized: "This is a VAE on its own, not a whole model.")
+        case .textEncoderOnly:
+            return String(localized: "This is a text encoder on its own, not a whole model.")
+        case .missingComponents(let parts):
+            return String(localized: "This checkpoint is missing parts it needs: \(parts.joined(separator: ", ")).")
+        case .unrecognised:
+            return String(localized: "This .safetensors file isn't a Stable Diffusion checkpoint Ari recognises.") + " " + supported
         }
     }
 }
@@ -90,6 +141,8 @@ struct ModelImportPlan: Equatable {
     var displayName: String
     var files: [String]
     var totalBytes: Int64
+    /// What the header said, for a single-file checkpoint.
+    var checkpoint: CheckpointDescription?
 }
 
 enum ModelImporter {
@@ -99,8 +152,16 @@ enum ModelImporter {
 
     // MARK: Looking
 
+    /// Whether a checkpoint family can run here; nil means yes. Injectable so
+    /// tests on a simulator can exercise the import of a checkpoint.
+    typealias CheckpointGate = @Sendable (CheckpointFamily) -> String?
+
+    static let defaultCheckpointGate: CheckpointGate = { family in
+        CheckpointSupport.unsupportedReason(family)
+    }
+
     /// Decides what a picked file or folder is, without copying anything.
-    static func plan(for url: URL) throws -> ModelImportPlan {
+    static func plan(for url: URL, checkpointGate: CheckpointGate = defaultCheckpointGate) throws -> ModelImportPlan {
         let manager = FileManager.default
         var isDirectory: ObjCBool = false
         guard manager.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
@@ -110,6 +171,7 @@ enum ModelImporter {
 
         if !isDirectory.boolValue {
             if ext == "gguf" { throw ModelImportError.gguf }
+            if ext == "safetensors" { return try checkpointPlan(for: url, gate: checkpointGate) }
             if weightExtensions.contains(ext) { throw ModelImportError.loneWeights(ext) }
             if ext == "zip" || ext == "tar" || ext == "gz" || ext == "7z" { throw ModelImportError.archive }
             throw ModelImportError.notAModel
@@ -161,6 +223,28 @@ enum ModelImporter {
             throw ModelImportError.loneWeights(extensions.intersection(["ckpt", "pt", "pth"]).sorted().first ?? "ckpt")
         }
         throw ModelImportError.notAModel
+    }
+
+    /// A single `.safetensors` file: classified from its header, then checked
+    /// against what this device can run.
+    static func checkpointPlan(for url: URL, gate: CheckpointGate) throws -> ModelImportPlan {
+        let description: CheckpointDescription
+        do {
+            description = try CheckpointInspector.inspect(fileAt: url)
+        } catch let rejection as CheckpointRejection {
+            throw ModelImportError.checkpoint(rejection)
+        }
+        if let reason = gate(description.family) {
+            throw ModelImportError.checkpointUnsupported(reason)
+        }
+        return ModelImportPlan(
+            kind: .imageCheckpoint(description.family),
+            source: url.deletingLastPathComponent(),
+            displayName: url.deletingPathExtension().lastPathComponent,
+            files: [url.lastPathComponent],
+            totalBytes: description.fileSize,
+            checkpoint: description
+        )
     }
 
     /// What an MLX folder is missing: the config, a tokenizer, any weights, and
@@ -248,7 +332,7 @@ enum ModelImporter {
         case .languageModel:
             return MLXModelDownloader.modelsDirectory
                 .appendingPathComponent(sanitized(plan.displayName), isDirectory: true)
-        case .imageModel:
+        case .imageModel, .imageCheckpoint:
             return LocalDiffusion.directory
                 .appendingPathComponent("imported-" + sanitized(plan.displayName).lowercased(), isDirectory: true)
         }
@@ -268,15 +352,20 @@ enum ModelImporter {
     /// `url` is whatever the document picker returned. Its security scope is
     /// opened here and held for the whole copy — folders picked on iOS are
     /// only readable while it is open, and that includes every file inside.
+    ///
+    /// `mode` applies to single-file checkpoints only: `.reference` keeps a
+    /// bookmark to the file where it is instead of copying its gigabytes.
     static func importModel(
         from url: URL,
+        mode: CheckpointImportMode = .copy,
+        checkpointGate: @escaping CheckpointGate = defaultCheckpointGate,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> (plan: ModelImportPlan, location: URL) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
         return try await Task.detached(priority: .userInitiated) {
-            let plan = try ModelImporter.coordinatedPlan(for: url)
+            let plan = try ModelImporter.coordinatedPlan(for: url, checkpointGate: checkpointGate)
             let destination = ModelImporter.destination(for: plan)
             let manager = FileManager.default
             if manager.fileExists(atPath: destination.path) {
@@ -284,6 +373,27 @@ enum ModelImporter {
             }
             let parent = destination.deletingLastPathComponent()
             try manager.createDirectory(at: parent, withIntermediateDirectories: true)
+
+            if let description = plan.checkpoint, mode == .reference {
+                let bookmark: Data
+                do {
+                    bookmark = try CheckpointFiles.bookmark(for: url)
+                } catch {
+                    throw ModelImportError.bookmarkFailed(error.localizedDescription)
+                }
+                let staging = parent.appendingPathComponent(".importing-\(UUID().uuidString)", isDirectory: true)
+                try manager.createDirectory(at: staging, withIntermediateDirectories: true)
+                do {
+                    try ModelImporter.writeCheckpointManifest(plan, description, bookmark: bookmark, to: staging)
+                    try manager.moveItem(at: staging, to: destination)
+                } catch {
+                    try? manager.removeItem(at: staging)
+                    throw error
+                }
+                progress(1)
+                importLog.notice("Referenced \(plan.displayName, privacy: .public) in place")
+                return (plan, destination)
+            }
 
             if let available = ModelImporter.availableCapacity(at: parent), available < plan.totalBytes + 200_000_000 {
                 throw ModelImportError.notEnoughSpace(needed: plan.totalBytes, available: available)
@@ -301,6 +411,18 @@ enum ModelImporter {
                     // The same marker a finished download writes, so the
                     // model lists as complete rather than partial.
                     try Data().write(to: staging.appendingPathComponent(MLXModelDownloader.completeMarkerFilename))
+                case .imageCheckpoint:
+                    guard let description = plan.checkpoint else { throw ModelImportError.notAModel }
+                    // Read the copy's header back: a copy cut short by a full
+                    // disk or a vanished network volume fails here, not at the
+                    // first picture.
+                    let copied = staging.appendingPathComponent(plan.files[0])
+                    do {
+                        _ = try CheckpointInspector.inspect(fileAt: copied)
+                    } catch let rejection as CheckpointRejection {
+                        throw ModelImportError.checkpoint(rejection)
+                    }
+                    try ModelImporter.writeCheckpointManifest(plan, description, bookmark: nil, to: staging)
                 case .imageModel(let architecture):
                     let manifest = LocalDiffusion.ImportedManifest(
                         displayName: plan.displayName, architecture: architecture, importedAt: Date()
@@ -324,13 +446,33 @@ enum ModelImporter {
         }.value
     }
 
+    static func writeCheckpointManifest(
+        _ plan: ModelImportPlan, _ description: CheckpointDescription, bookmark: Data?, to folder: URL
+    ) throws {
+        let info = CheckpointInfo(
+            family: description.family,
+            prediction: description.prediction,
+            fileName: plan.files.first ?? "",
+            bookmark: bookmark,
+            fileSize: description.fileSize,
+            parameterCount: description.parameterCount
+        )
+        let manifest = LocalDiffusion.ImportedManifest(
+            displayName: plan.displayName,
+            architecture: description.family == .sdxl ? .stableDiffusionXL : .stableDiffusion,
+            importedAt: Date(),
+            checkpoint: info
+        )
+        try JSONEncoder().encode(manifest).write(to: folder.appendingPathComponent(LocalDiffusion.manifestName))
+    }
+
     /// Plans inside a file coordinator's read, which is what makes a folder
     /// that lives in iCloud Drive or another provider present its contents.
-    private static func coordinatedPlan(for url: URL) throws -> ModelImportPlan {
+    private static func coordinatedPlan(for url: URL, checkpointGate: @escaping CheckpointGate) throws -> ModelImportPlan {
         var result: Result<ModelImportPlan, Error> = .failure(ModelImportError.unreadable(url.lastPathComponent))
         var coordinationError: NSError?
         NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { _ in
-            result = Result { try ModelImporter.plan(for: url) }
+            result = Result { try ModelImporter.plan(for: url, checkpointGate: checkpointGate) }
         }
         if let coordinationError { throw ModelImportError.unreadable(coordinationError.localizedDescription) }
         return try result.get()
