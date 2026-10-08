@@ -91098,214 +91098,6 @@
         }
       }
     },
-    "Used where it is": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Am aktuellen Ort verwendet"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se usa donde está"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Utilisé là où il est"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usato dove si trova"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "今の場所のまま使用中"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "현재 위치에서 사용 중"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usado onde está"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在原位置使用"
-          }
-        }
-      }
-    },
-    "File not found": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Datei nicht gefunden"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Archivo no encontrado"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fichier introuvable"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "File non trovato"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ファイルが見つかりません"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "파일을 찾을 수 없음"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arquivo não encontrado"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "找不到文件"
-          }
-        }
-      }
-    },
-    "Checkpoint Picture Settings": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einstellungen für Checkpoint-Bilder"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajustes de imágenes de checkpoints"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réglages des images de checkpoint"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impostazioni immagini dei checkpoint"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "チェックポイント画像の設定"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "체크포인트 그림 설정"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajustes de imagens de checkpoints"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "检查点图片设置"
-          }
-        }
-      }
-    },
-    "Model default": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modellstandard"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Predeterminado del modelo"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Par défaut du modèle"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Predefinito del modello"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "モデルの既定値"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "모델 기본값"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Padrão do modelo"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模型默认值"
-          }
-        }
-      }
-    },
     "Steps: %lld": {
       "localizations": {
         "de": {
@@ -91514,54 +91306,678 @@
         }
       }
     },
-    "Larger pictures and more steps take longer and need more memory. SDXL models are made for 1024 × 1024.": {
+    "Settings…": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Größere Bilder und mehr Schritte dauern länger und brauchen mehr Arbeitsspeicher. SDXL-Modelle sind für 1024 × 1024 gemacht."
+            "value": "Einstellungen …"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las imágenes más grandes y con más pasos tardan más y necesitan más memoria. Los modelos SDXL están hechos para 1024 × 1024."
+            "value": "Ajustes…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les images plus grandes et les étapes supplémentaires prennent plus de temps et de mémoire. Les modèles SDXL sont conçus pour 1024 × 1024."
+            "value": "Réglages…"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Immagini più grandi e più passaggi richiedono più tempo e più memoria. I modelli SDXL sono pensati per 1024 × 1024."
+            "value": "Impostazioni…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "画像を大きくしたりステップ数を増やしたりすると、時間とメモリが多く必要になります。SDXL モデルは 1024 × 1024 向けに作られています。"
+            "value": "設定…"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "그림이 클수록, 단계가 많을수록 시간이 오래 걸리고 메모리가 더 필요합니다. SDXL 모델은 1024 × 1024에 맞춰져 있습니다."
+            "value": "설정…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Imagens maiores e mais passos levam mais tempo e precisam de mais memória. Modelos SDXL são feitos para 1024 × 1024."
+            "value": "Ajustes…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "图片越大、步数越多，耗时越长，所需内存也越多。SDXL 模型适用于 1024 × 1024。"
+            "value": "设置…"
+          }
+        }
+      }
+    },
+    "Referenced": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verknüpft"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Referenciado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Référencé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collegato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "参照"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "참조됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Referenciado"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引用"
+          }
+        }
+      }
+    },
+    "Can't find the file. It may have been moved, renamed or deleted, or its drive isn't connected.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datei wurde nicht gefunden. Sie wurde vielleicht verschoben, umbenannt oder gelöscht, oder ihr Laufwerk ist nicht verbunden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encuentra el archivo. Puede que se haya movido, renombrado o eliminado, o que su disco no esté conectado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichier introuvable. Il a peut-être été déplacé, renommé ou supprimé, ou son disque n’est pas connecté."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile trovare il file. Potrebbe essere stato spostato, rinominato o eliminato, oppure il suo disco non è collegato."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルが見つかりません。移動、名前変更、削除されたか、ファイルのあるドライブが接続されていない可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일을 찾을 수 없습니다. 이동, 이름 변경 또는 삭제되었거나 해당 드라이브가 연결되어 있지 않을 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível encontrar o arquivo. Ele pode ter sido movido, renomeado ou apagado, ou o disco dele não está conectado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找不到该文件。它可能已被移动、重命名或删除，或所在的磁盘未连接。"
+          }
+        }
+      }
+    },
+    "Locate…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suchen …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Localizar…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Localiser…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Individua…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "場所を指定…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "찾기…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Localizar…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找…"
+          }
+        }
+      }
+    },
+    "Picture Models": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildmodelle"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos de imagen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modèles d’images"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelli di immagini"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像モデル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그림 모델"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelos de imagem"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图片模型"
+          }
+        }
+      }
+    },
+    "8-bit U-Net": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8-Bit-U-Net"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U-Net de 8 bits"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U-Net 8 bits"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U-Net a 8 bit"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8ビット U-Net"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8비트 U-Net"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U-Net de 8 bits"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "8 位 U-Net"
+          }
+        }
+      }
+    },
+    "Uses about 2.5 GB less memory, with little visible difference.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Braucht etwa 2,5 GB weniger Arbeitsspeicher, kaum sichtbarer Unterschied."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa unos 2,5 GB menos de memoria, con poca diferencia visible."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise environ 2,5 Go de mémoire en moins, avec peu de différence visible."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa circa 2,5 GB di memoria in meno, con poca differenza visibile."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メモリ使用量が約 2.5 GB 減り、見た目の違いはほとんどありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메모리를 약 2.5GB 덜 사용하며, 눈에 띄는 차이는 거의 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa cerca de 2,5 GB a menos de memória, com pouca diferença visível."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内存占用约减少 2.5 GB，画面差别很小。"
+          }
+        }
+      }
+    },
+    "Defaults for this kind of model: %lld × %lld, %lld steps, guidance %@. Larger pictures and more steps take longer and need more memory.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Standard für diese Art Modell: %1$lld × %2$lld, %3$lld Schritte, Guidance %4$@. Größere Bilder und mehr Schritte dauern länger und brauchen mehr Arbeitsspeicher."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valores predeterminados para este tipo de modelo: %1$lld × %2$lld, %3$lld pasos, guía %4$@. Las imágenes más grandes y con más pasos tardan más y necesitan más memoria."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valeurs par défaut pour ce type de modèle : %1$lld × %2$lld, %3$lld étapes, guidage %4$@. Les images plus grandes et les étapes supplémentaires prennent plus de temps et de mémoire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Predefiniti per questo tipo di modello: %1$lld × %2$lld, %3$lld passaggi, guida %4$@. Immagini più grandi e più passaggi richiedono più tempo e memoria."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この種類のモデルの既定値：%1$lld × %2$lld、%3$lld ステップ、ガイダンス %4$@。画像を大きくしたりステップ数を増やすと、時間とメモリが多く必要になります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 종류의 모델 기본값: %1$lld × %2$lld, %3$lld단계, 가이던스 %4$@. 그림이 클수록, 단계가 많을수록 시간이 오래 걸리고 메모리가 더 필요합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padrões para este tipo de modelo: %1$lld × %2$lld, %3$lld passos, orientação %4$@. Imagens maiores e mais passos levam mais tempo e precisam de mais memória."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此类模型的默认值：%1$lld × %2$lld，%3$lld 步，引导强度 %4$@。图片越大、步数越多，耗时越长，所需内存也越多。"
+          }
+        }
+      }
+    },
+    "Remove Model": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modell entfernen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitar modelo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer le modèle"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovi modello"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを削除"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델 제거"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover modelo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除模型"
+          }
+        }
+      }
+    },
+    "Remove %@?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ entfernen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Quitar %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer %@ ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rimuovere %@?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ を削除しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 제거하시겠습니까?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover %@?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移除 %@？"
+          }
+        }
+      }
+    },
+    "Ari forgets the model. The file itself stays where it is.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari vergisst das Modell. Die Datei selbst bleibt, wo sie ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari olvida el modelo. El archivo se queda donde está."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari oublie le modèle. Le fichier reste où il est."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari dimentica il modello. Il file resta dove si trova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari はこのモデルを登録から外します。ファイル自体はそのまま残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari에서 모델을 지웁니다. 파일 자체는 원래 위치에 그대로 남습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Ari esquece o modelo. O arquivo continua onde está."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari 会移除该模型，文件本身仍保留在原位置。"
+          }
+        }
+      }
+    },
+    "Ari deletes its copy of the model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari löscht seine Kopie des Modells."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari elimina su copia del modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari supprime sa copie du modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari elimina la sua copia del modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari が保存しているモデルのコピーを削除します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari가 보관한 모델 사본을 삭제합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Ari apaga a cópia do modelo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari 会删除它保存的模型副本。"
+          }
+        }
+      }
+    },
+    "That file is a different kind of model. Choose the same checkpoint, or import it as a new model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei ist eine andere Art Modell. Wähle denselben Checkpoint oder importiere sie als neues Modell."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ese archivo es otro tipo de modelo. Elige el mismo checkpoint o impórtalo como un modelo nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier est un autre type de modèle. Choisissez le même checkpoint, ou importez-le comme nouveau modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quel file è un altro tipo di modello. Scegli lo stesso checkpoint o importalo come nuovo modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このファイルは別の種類のモデルです。同じチェックポイントを選ぶか、新しいモデルとして読み込んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 종류의 모델 파일입니다. 같은 체크포인트를 선택하거나 새 모델로 가져오세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esse arquivo é outro tipo de modelo. Escolha o mesmo checkpoint ou importe-o como um modelo novo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该文件是另一种模型。请选择同一个检查点，或将其作为新模型导入。"
           }
         }
       }

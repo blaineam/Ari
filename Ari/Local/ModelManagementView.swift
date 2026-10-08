@@ -595,6 +595,10 @@ struct ModelManagementView: View {
                         }
                     }
                     ModelImportControl()
+                    // Picture models imported from here are listed here too,
+                    // not only under Voice & Media — that is where a
+                    // checkpoint imported from this page seemed to vanish.
+                    PictureModelsList()
                 }
                 // Vision/Multimodal mmproj Section - only shown when vision is enabled
                 if isLocalVisionEnabled {
@@ -1099,6 +1103,9 @@ struct ModelManagementView: View {
             .buttonStyle(.plain)
 
             ModelImportControl()
+                .padding(.horizontal)
+
+            PictureModelsList()
                 .padding(.horizontal)
         }
     }

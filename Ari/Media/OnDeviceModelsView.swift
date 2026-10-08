@@ -208,23 +208,12 @@ struct OnDeviceImageModelsSection: View {
     var body: some View {
         let _ = diffusion.revision
         let models = diffusion.listedModels()
-        let installed = models.filter { diffusion.isInstalled($0) }
 
         Section {
             ForEach(models) { model in
-                row(for: model)
+                PictureModelRow(model: model, onDownload: { download(model) })
             }
-            if installed.count > 1 {
-                Picker("Use for pictures", selection: $preferredID) {
-                    ForEach(installed) { model in
-                        Text(model.displayName).tag(model.id)
-                    }
-                }
-            }
-            if let family = (installed.first { $0.id == preferredID } ?? installed.first)?.checkpoint?.family
-                ?? installed.first(where: { $0.checkpoint != nil })?.checkpoint?.family {
-                CheckpointPictureSettings(family: family)
-            }
+            PictureModelPicker()
             ModelImportControl()
             if let failure {
                 Text(failure)
@@ -239,73 +228,6 @@ struct OnDeviceImageModelsSection: View {
                  : Text("Pictures from a sentence, made on this device with Core ML — nothing leaves it. Ari uses them when you ask for a picture while Apple Intelligence or a downloaded model is selected."))
                 .font(.caption)
         }
-    }
-
-    @ViewBuilder
-    private func row(for model: LocalDiffusionModel) -> some View {
-        let installed = diffusion.isInstalled(model)
-        let progress = diffusion.downloadProgress[model.id]
-        let unsupported = LocalDiffusionCatalog.unsupportedReason(model)
-
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.displayName)
-                    Text(model.summary)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if let progress {
-                    ProgressView(value: progress)
-                        .frame(width: 80)
-                    Button {
-                        diffusion.cancelDownload(model)
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(Text("Cancel"))
-                } else if installed || model.isImported {
-                    Button("Remove", role: .destructive) {
-                        Task { await diffusion.remove(model) }
-                    }
-                    .buttonStyle(.borderless)
-                } else if unsupported == nil {
-                    Button("Download") { download(model) }
-                        .buttonStyle(.borderless)
-                }
-            }
-
-            HStack(spacing: 6) {
-                if let checkpoint = model.checkpoint, checkpoint.isReferenced {
-                    installed ? Text("Used where it is") : Text("File not found")
-                } else if installed {
-                    Text(ByteCountFormatter.string(
-                        fromByteCount: Int64(diffusion.diskUsage(of: model)), countStyle: .file
-                    ))
-                } else if model.checkpoint != nil {
-                    Text("File not found")
-                } else if let unsupported {
-                    Text(unsupported)
-                } else {
-                    Text(ByteCountFormatter.string(
-                        fromByteCount: Int64(model.approximateGigabytes * 1_000_000_000), countStyle: .file
-                    ))
-                }
-                if !model.licence.isEmpty {
-                    Text("·")
-                    Text(model.licence)
-                }
-                if let page = model.sourcePage {
-                    Text("·")
-                    Link("Source", destination: page)
-                }
-            }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 2)
     }
 
     private func download(_ model: LocalDiffusionModel) {
@@ -323,62 +245,307 @@ struct OnDeviceImageModelsSection: View {
     }
 }
 
+/// "Use for pictures": every model a picture can be made with, whichever way
+/// it arrived. Shown as soon as there is one, so a single imported model is
+/// visibly the one in use.
+struct PictureModelPicker: View {
 
-// MARK: - Checkpoint picture settings
-
-/// Size, steps, guidance and sampler for pictures from imported checkpoints.
-/// Core ML models keep their own fixed settings.
-struct CheckpointPictureSettings: View {
-
-    /// Whose defaults "Model default" shows: the model pictures use.
-    var family: CheckpointFamily
-
-    @AppStorage(CheckpointGenerationSettings.stepsKey) private var steps = 0
-    @AppStorage(CheckpointGenerationSettings.guidanceKey) private var guidance = 0.0
-    @AppStorage(CheckpointGenerationSettings.sizeKey) private var size = 0
-    @AppStorage(CheckpointGenerationSettings.samplerKey) private var sampler = DiffusionSampler.dpmPlusPlus2MKarras.rawValue
-    @AppStorage(CheckpointGenerationSettings.negativePromptKey) private var negativePrompt = ""
+    @ObservedObject private var diffusion = LocalDiffusion.shared
+    @AppStorage(LocalDiffusion.preferredModelKey) private var preferredID = ""
 
     var body: some View {
-        // Zero means "the model's default", which for XL is 1024 pixels,
-        // 25 steps and guidance 6.
-        let defaults = (steps: family.defaultSteps, guidance: family.defaultGuidance)
-        DisclosureGroup("Checkpoint Picture Settings") {
-            Picker("Size", selection: $size) {
-                Text("Model default").tag(0)
-                ForEach(CheckpointGenerationSettings.sizes, id: \.self) { value in
-                    Text(verbatim: "\(value) × \(value)").tag(value)
+        let _ = diffusion.revision
+        let choices = diffusion.selectableModels()
+        if !choices.isEmpty {
+            Picker("Use for pictures", selection: Binding(
+                get: { diffusion.preferredInstalledModel?.id ?? choices[0].id },
+                set: { preferredID = $0 }
+            )) {
+                ForEach(choices) { model in
+                    Text(model.displayName).tag(model.id)
                 }
             }
-            Stepper(value: Binding(
-                get: { steps == 0 ? defaults.steps : steps },
-                set: { steps = $0 }
-            ), in: 5...80) {
-                Text("Steps: \(steps == 0 ? defaults.steps : steps)")
+            .accessibilityIdentifier("pictureModelPicker")
+        }
+    }
+}
+
+/// One picture model: name, what it is, how big, where it lives, and what
+/// can be done with it. A checkpoint's row opens its settings.
+struct PictureModelRow: View {
+
+    var model: LocalDiffusionModel
+    var onDownload: () -> Void = {}
+
+    @ObservedObject private var diffusion = LocalDiffusion.shared
+    @State private var showingSettings = false
+    @State private var locating = false
+    @State private var failure: String?
+
+    var body: some View {
+        let _ = diffusion.revision
+        let installed = diffusion.isInstalled(model)
+        let progress = diffusion.downloadProgress[model.id]
+        let unsupported = LocalDiffusionCatalog.unsupportedReason(model)
+        let missing = model.checkpoint != nil && !installed
+
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.displayName)
+                    Text(model.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let progress {
+                    ProgressView(value: progress)
+                        .frame(width: 80)
+                    Button {
+                        diffusion.cancelDownload(model)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text("Cancel"))
+                } else if model.checkpoint != nil {
+                    if !missing {
+                        Button("Settings…") { showingSettings = true }
+                            .buttonStyle(.borderless)
+                            .accessibilityIdentifier("pictureModelSettings-\(model.displayName)")
+                    }
+                } else if installed || model.isImported {
+                    Button("Remove", role: .destructive) {
+                        Task { await diffusion.remove(model) }
+                    }
+                    .buttonStyle(.borderless)
+                } else if unsupported == nil {
+                    Button("Download", action: onDownload)
+                        .buttonStyle(.borderless)
+                }
             }
-            Stepper(value: Binding(
-                get: { guidance == 0 ? Double(defaults.guidance) : guidance },
-                set: { guidance = $0 }
-            ), in: 1...20, step: 0.5) {
-                Text("Guidance: \(String(format: "%.1f", guidance == 0 ? Double(defaults.guidance) : guidance))")
+
+            if let checkpoint = model.checkpoint {
+                checkpointDetails(checkpoint, missing: missing, unsupported: unsupported)
+            } else {
+                coreMLDetails(installed: installed, unsupported: unsupported)
             }
-            Picker("Sampler", selection: $sampler) {
-                Text(verbatim: "DPM++ 2M Karras").tag(DiffusionSampler.dpmPlusPlus2MKarras.rawValue)
-                Text(verbatim: "Euler").tag(DiffusionSampler.euler.rawValue)
+            if let failure {
+                Text(failure)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            TextField("Negative prompt", text: $negativePrompt, axis: .vertical)
-                .lineLimit(1...3)
-            Button("Restore Defaults") {
-                steps = 0
-                guidance = 0
-                size = 0
-                sampler = DiffusionSampler.dpmPlusPlus2MKarras.rawValue
-                negativePrompt = ""
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pictureModelRow-\(model.displayName)")
+        .sheet(isPresented: $showingSettings) {
+            CheckpointModelSettingsView(model: model)
+        }
+        .fileImporter(isPresented: $locating, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            failure = nil
+            Task {
+                do {
+                    try await diffusion.relocate(model, to: url)
+                } catch {
+                    failure = error.localizedDescription
+                }
             }
-            .buttonStyle(.borderless)
-            Text("Larger pictures and more steps take longer and need more memory. SDXL models are made for 1024 × 1024.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func checkpointDetails(_ checkpoint: CheckpointInfo, missing: Bool, unsupported: String?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(ByteCountFormatter.string(fromByteCount: checkpoint.fileSize, countStyle: .file))
+                Text("·")
+                checkpoint.isReferenced ? Text("Referenced") : Text("Copied")
+                if let unsupported, !missing {
+                    Text("·")
+                    Text(unsupported)
+                }
+            }
+            if missing {
+                Label {
+                    Text("Can't find the file. It may have been moved, renamed or deleted, or its drive isn't connected.")
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                }
+                .foregroundStyle(.orange)
+                HStack {
+                    if checkpoint.isReferenced {
+                        Button("Locate…") { locating = true }
+                            .buttonStyle(.borderless)
+                    }
+                    Button("Remove", role: .destructive) {
+                        Task { await diffusion.remove(model) }
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .font(.caption)
+            }
+            if let path = diffusion.checkpointFileURL(model)?.path ?? checkpoint.originalPath {
+                Text(verbatim: path)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func coreMLDetails(installed: Bool, unsupported: String?) -> some View {
+        HStack(spacing: 6) {
+            if installed {
+                Text(ByteCountFormatter.string(
+                    fromByteCount: Int64(diffusion.diskUsage(of: model)), countStyle: .file
+                ))
+            } else if let unsupported {
+                Text(unsupported)
+            } else {
+                Text(ByteCountFormatter.string(
+                    fromByteCount: Int64(model.approximateGigabytes * 1_000_000_000), countStyle: .file
+                ))
+            }
+            if !model.licence.isEmpty {
+                Text("·")
+                Text(model.licence)
+            }
+            if let page = model.sourcePage {
+                Text("·")
+                Link("Source", destination: page)
+            }
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// The picture models, for the Local Models page: the same rows and picker
+/// as On-Device Pictures, so a checkpoint imported from here is visible here.
+struct PictureModelsList: View {
+
+    @ObservedObject private var diffusion = LocalDiffusion.shared
+
+    var body: some View {
+        let _ = diffusion.revision
+        let models = diffusion.listedModels().filter { $0.isImported || diffusion.isInstalled($0) }
+        if !models.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Picture Models")
+                    .font(.headline)
+                    .padding(.top, 8)
+                ForEach(models) { model in
+                    PictureModelRow(model: model)
+                    Divider()
+                }
+                PictureModelPicker()
+            }
+        }
+    }
+}
+
+// MARK: - Per-checkpoint settings
+
+/// Size, steps, guidance, sampler, negative prompt and precision for one
+/// checkpoint, plus Remove. Starts from the defaults of the model's family.
+struct CheckpointModelSettingsView: View {
+
+    var model: LocalDiffusionModel
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var settings: CheckpointGenerationSettings
+    @State private var confirmingRemove = false
+
+    init(model: LocalDiffusionModel) {
+        self.model = model
+        let info = model.checkpoint ?? CheckpointInfo(family: .sdxl, prediction: .epsilon, fileName: "", bookmark: nil, fileSize: 0, parameterCount: 0)
+        _settings = State(initialValue: CheckpointGenerationSettings.load(modelID: model.id, info: info))
+    }
+
+    private var defaults: CheckpointGenerationSettings {
+        model.checkpoint.map(CheckpointGenerationSettings.defaults(for:)) ?? settings
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Size", selection: $settings.size) {
+                        ForEach(CheckpointGenerationSettings.sizes, id: \.self) { value in
+                            Text(verbatim: "\(value) × \(value)").tag(value)
+                        }
+                    }
+                    .accessibilityIdentifier("checkpointSizePicker")
+                    Stepper(value: $settings.steps, in: CheckpointGenerationSettings.stepRange) {
+                        Text("Steps: \(settings.steps)")
+                    }
+                    .accessibilityIdentifier("checkpointStepsStepper")
+                    Stepper(value: Binding(
+                        get: { Double(settings.guidance) },
+                        set: { settings.guidance = Float($0) }
+                    ), in: 1...20, step: 0.5) {
+                        Text("Guidance: \(String(format: "%.1f", settings.guidance))")
+                    }
+                    Picker("Sampler", selection: $settings.sampler) {
+                        Text(verbatim: "DPM++ 2M Karras").tag(DiffusionSampler.dpmPlusPlus2MKarras)
+                        Text(verbatim: "Euler").tag(DiffusionSampler.euler)
+                    }
+                    TextField("Negative prompt", text: $settings.negativePrompt, axis: .vertical)
+                        .lineLimit(1...4)
+                    if CheckpointSupport.isAvailable, model.checkpoint?.family == .sdxl {
+                        Toggle(isOn: Binding(
+                            get: { settings.unetBits() == 8 },
+                            set: { settings.eightBitUNet = $0 }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("8-bit U-Net")
+                                Text("Uses about 2.5 GB less memory, with little visible difference.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } footer: {
+                    Text("Defaults for this kind of model: \(defaults.size) × \(defaults.size), \(defaults.steps) steps, guidance \(String(format: "%.1f", defaults.guidance)). Larger pictures and more steps take longer and need more memory.")
+                }
+                Section {
+                    Button("Restore Defaults") { settings = defaults }
+                    Button("Remove Model", role: .destructive) { confirmingRemove = true }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(model.displayName)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("checkpointSettingsDone")
+                }
+            }
+            .confirmationDialog(Text("Remove \(model.displayName)?"), isPresented: $confirmingRemove, titleVisibility: .visible) {
+                Button("Remove Model", role: .destructive) {
+                    Task {
+                        await LocalDiffusion.shared.remove(model)
+                        dismiss()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                (model.checkpoint?.isReferenced == true
+                    ? Text("Ari forgets the model. The file itself stays where it is.")
+                    : Text("Ari deletes its copy of the model."))
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 440)
+        #endif
+        .onChange(of: settings) { _, value in
+            value.save(modelID: model.id)
         }
     }
 }

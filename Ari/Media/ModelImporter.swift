@@ -455,7 +455,8 @@ enum ModelImporter {
             fileName: plan.files.first ?? "",
             bookmark: bookmark,
             fileSize: description.fileSize,
-            parameterCount: description.parameterCount
+            parameterCount: description.parameterCount,
+            originalPath: bookmark == nil ? nil : plan.source.appendingPathComponent(plan.files.first ?? "").path
         )
         let manifest = LocalDiffusion.ImportedManifest(
             displayName: plan.displayName,

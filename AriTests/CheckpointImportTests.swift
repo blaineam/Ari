@@ -441,28 +441,141 @@ final class CheckpointImportTests: XCTestCase {
 
     // MARK: Settings and memory
 
-    func testSettingsFallBackToTheFamilysDefaults() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "checkpoint-settings-\(UUID().uuidString)"))
-        let xl = CheckpointGenerationSettings.current(for: .sdxl, defaults: defaults)
-        XCTAssertEqual(xl.size, 1024)
-        XCTAssertEqual(xl.steps, 25)
+    private func info(_ family: CheckpointFamily, _ prediction: CheckpointPrediction = .epsilon) -> CheckpointInfo {
+        CheckpointInfo(family: family, prediction: prediction, fileName: "m.safetensors", bookmark: nil,
+                       fileSize: 1, parameterCount: 1)
+    }
+
+    func testEachModelGetsDefaultsForItsArchitecture() {
+        let xl = CheckpointGenerationSettings.defaults(for: info(.sdxl))
+        XCTAssertEqual([xl.size, xl.steps], [1024, 25])
         XCTAssertEqual(xl.guidance, 6)
         XCTAssertEqual(xl.sampler, .dpmPlusPlus2MKarras)
-        XCTAssertEqual(CheckpointGenerationSettings.current(for: .sd15, defaults: defaults).size, 512)
+        let vpred = CheckpointGenerationSettings.defaults(for: info(.sdxl, .velocity))
+        XCTAssertEqual(vpred.sampler, .euler)
+        XCTAssertLessThan(vpred.guidance, xl.guidance)
+        XCTAssertEqual(CheckpointGenerationSettings.defaults(for: info(.sd15)).size, 512)
+        XCTAssertEqual(CheckpointGenerationSettings.defaults(for: info(.sd2, .velocity)).size, 768)
+        XCTAssertEqual(CheckpointGenerationSettings.defaults(for: info(.sd2, .epsilon)).size, 512)
+    }
 
-        defaults.set(768, forKey: CheckpointGenerationSettings.sizeKey)
-        defaults.set(12, forKey: CheckpointGenerationSettings.stepsKey)
-        defaults.set(4.5, forKey: CheckpointGenerationSettings.guidanceKey)
-        defaults.set(DiffusionSampler.euler.rawValue, forKey: CheckpointGenerationSettings.samplerKey)
-        defaults.set(999, forKey: CheckpointGenerationSettings.stepsKey + "-unused")
-        let chosen = CheckpointGenerationSettings.current(for: .sdxl, defaults: defaults)
-        XCTAssertEqual(chosen.size, 768)
-        XCTAssertEqual(chosen.steps, 12)
-        XCTAssertEqual(chosen.guidance, 4.5)
-        XCTAssertEqual(chosen.sampler, .euler)
+    func testSettingsArePerModelAndPersist() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "checkpoint-settings-\(UUID().uuidString)"))
+        XCTAssertEqual(CheckpointGenerationSettings.load(modelID: "a", info: info(.sdxl), defaults: defaults),
+                       CheckpointGenerationSettings.defaults(for: info(.sdxl)))
 
-        defaults.set(333, forKey: CheckpointGenerationSettings.sizeKey)
-        XCTAssertEqual(CheckpointGenerationSettings.current(for: .sdxl, defaults: defaults).size, 1024, "an unknown size falls back")
+        var a = CheckpointGenerationSettings.defaults(for: info(.sdxl))
+        a.steps = 12
+        a.guidance = 4.5
+        a.size = 768
+        a.sampler = .euler
+        a.negativePrompt = "blurry"
+        a.eightBitUNet = true
+        a.save(modelID: "a", defaults: defaults)
+
+        XCTAssertEqual(CheckpointGenerationSettings.load(modelID: "a", info: info(.sdxl), defaults: defaults), a)
+        XCTAssertEqual(CheckpointGenerationSettings.load(modelID: "b", info: info(.sdxl), defaults: defaults).steps, 25,
+                       "another model keeps its own settings")
+        XCTAssertEqual(a.unetBits(memoryGigabytes: 64), 8, "an explicit 8-bit choice wins over the memory default")
+        a.eightBitUNet = nil
+        XCTAssertNil(a.unetBits(memoryGigabytes: 64))
+        XCTAssertEqual(a.unetBits(memoryGigabytes: 16), 8)
+
+        var broken = a
+        broken.steps = 999
+        broken.size = 333
+        broken.save(modelID: "a", defaults: defaults)
+        let clamped = CheckpointGenerationSettings.load(modelID: "a", info: info(.sdxl), defaults: defaults)
+        XCTAssertEqual(clamped.steps, 25)
+        XCTAssertEqual(clamped.size, 1024)
+
+        CheckpointGenerationSettings.reset(modelID: "a", defaults: defaults)
+        XCTAssertEqual(CheckpointGenerationSettings.load(modelID: "a", info: info(.sdxl), defaults: defaults).steps, 25)
+    }
+
+    // MARK: Referenced checkpoints
+
+    @MainActor
+    func testABookmarkSurvivesARoundTripThroughTheManifest() async throws {
+        let name = "Bookmark \(UUID().uuidString.prefix(6))"
+        let source = try checkpoint(name + ".safetensors", sdxl())
+        let result = try await ModelImporter.importModel(from: source, mode: .reference, checkpointGate: anywhere) { _ in }
+        defer { try? FileManager.default.removeItem(at: result.location) }
+
+        // What's on disk, read back cold — as after a relaunch.
+        let manifestURL = result.location.appendingPathComponent(LocalDiffusion.manifestName)
+        let manifest = try JSONDecoder().decode(LocalDiffusion.ImportedManifest.self, from: Data(contentsOf: manifestURL))
+        let stored = try XCTUnwrap(manifest.checkpoint)
+        XCTAssertNotNil(stored.bookmark)
+        XCTAssertEqual(stored.originalPath.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path },
+                       source.resolvingSymlinksInPath().path)
+        let resolved = try XCTUnwrap(CheckpointFiles.resolve(stored, in: result.location))
+        XCTAssertEqual(resolved.url.resolvingSymlinksInPath().path, source.resolvingSymlinksInPath().path)
+        XCTAssertTrue(resolved.scoped)
+
+        // A bookmark follows a rename on the same volume.
+        let renamed = source.deletingLastPathComponent().appendingPathComponent("renamed \(name).safetensors")
+        try FileManager.default.moveItem(at: source, to: renamed)
+        let followed = try XCTUnwrap(CheckpointFiles.resolve(stored, in: result.location), "a renamed file was lost")
+        XCTAssertEqual(followed.url.lastPathComponent, renamed.lastPathComponent)
+    }
+
+    @MainActor
+    func testAMissingReferencedFileStaysListedAndCanBeLocated() async throws {
+        let name = "Locate \(UUID().uuidString.prefix(6))"
+        let source = try checkpoint(name + ".safetensors", sdxl())
+        let result = try await ModelImporter.importModel(from: source, mode: .reference, checkpointGate: anywhere) { _ in }
+        defer { try? FileManager.default.removeItem(at: result.location) }
+        let copy = try Data(contentsOf: source)
+        try FileManager.default.removeItem(at: source)
+
+        let diffusion = LocalDiffusion.shared
+        let listed = try XCTUnwrap(diffusion.importedModels().first { $0.id == result.location.lastPathComponent },
+                                   "a referenced model whose file is gone must still be listed")
+        XCTAssertFalse(diffusion.isInstalled(listed))
+        XCTAssertFalse(diffusion.selectableModels(unsupportedReason: { _ in nil }).contains { $0.id == listed.id })
+
+        // A different kind of model is refused.
+        let other = try checkpoint("other.safetensors", sd(context: 768))
+        do {
+            try await diffusion.relocate(listed, to: other)
+            XCTFail("relocated onto an SD 1.5 model")
+        } catch CheckpointGenerationError.differentModel {}
+
+        // The same model, found somewhere else, brings it back.
+        let found = root.appendingPathComponent("moved/\(name).safetensors")
+        try FileManager.default.createDirectory(at: found.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try copy.write(to: found)
+        try await diffusion.relocate(listed, to: found)
+        let back = try XCTUnwrap(diffusion.importedModels().first { $0.id == listed.id })
+        XCTAssertTrue(diffusion.isInstalled(back))
+        XCTAssertEqual(diffusion.checkpointFileURL(back)?.resolvingSymlinksInPath().path, found.resolvingSymlinksInPath().path)
+    }
+
+    @MainActor
+    func testCopiedAndReferencedCheckpointsAreSelectableAndConfigurable() async throws {
+        let tag = UUID().uuidString.prefix(6)
+        let copied = try checkpoint("Copied \(tag).safetensors", sdxl())
+        let referenced = try checkpoint("Referenced \(tag).safetensors", sdxl())
+        let one = try await ModelImporter.importModel(from: copied, mode: .copy, checkpointGate: anywhere) { _ in }
+        let two = try await ModelImporter.importModel(from: referenced, mode: .reference, checkpointGate: anywhere) { _ in }
+        defer {
+            try? FileManager.default.removeItem(at: one.location)
+            try? FileManager.default.removeItem(at: two.location)
+        }
+        let diffusion = LocalDiffusion.shared
+        let choices = diffusion.selectableModels(unsupportedReason: { _ in nil }).map(\.id)
+        XCTAssertTrue(choices.contains(one.location.lastPathComponent), "a copied checkpoint isn't selectable")
+        XCTAssertTrue(choices.contains(two.location.lastPathComponent), "a referenced checkpoint isn't selectable")
+
+        // Removing one forgets its settings and, for a reference, leaves the file.
+        let model = try XCTUnwrap(diffusion.importedModels().first { $0.id == two.location.lastPathComponent })
+        var settings = CheckpointGenerationSettings.load(modelID: model.id, info: try XCTUnwrap(model.checkpoint))
+        settings.steps = 40
+        settings.save(modelID: model.id)
+        await diffusion.remove(model)
+        XCTAssertNil(UserDefaults.standard.data(forKey: CheckpointGenerationSettings.key(for: model.id)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: referenced.path), "removing a reference deleted the original")
     }
 
     func testMemoryGates() {

@@ -1320,6 +1320,15 @@ struct ChatView: View {
                     switch AriScreenshotMode.scene {
                     case "sidebar":          isDrawerOpen = true
                     case "model-management": showingModelDownload = true
+                    #if DEBUG
+                    case "picture-models":
+                        // QA: two tiny synthetic checkpoints, one copied and
+                        // one referenced, then the Local Models page.
+                        Task {
+                            await LocalDiffusion.seedUITestCheckpoints()
+                            showingModelDownload = true
+                        }
+                    #endif
                     case "api-settings":     showingAPISettings = true
                     #if os(iOS)
                     case "browser":          showingBrowserSheet = true

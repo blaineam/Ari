@@ -553,6 +553,36 @@ final class LocalDiffusion: ObservableObject {
 
     func didImport() { revision += 1 }
 
+    /// Every model a picture can be made with right now — what each picture
+    /// picker offers. Core ML downloads, imported Core ML folders and
+    /// checkpoints, copied or referenced, alike.
+    nonisolated func selectableModels(
+        unsupportedReason: (LocalDiffusionModel) -> String? = { LocalDiffusionCatalog.unsupportedReason($0) }
+    ) -> [LocalDiffusionModel] {
+        listedModels().filter { isInstalled($0) && unsupportedReason($0) == nil }
+    }
+
+    /// Where a checkpoint is read from, for showing: the resolved original
+    /// for a referenced one, Ari's copy otherwise. Nil when it can't be found.
+    nonisolated func checkpointFileURL(_ model: LocalDiffusionModel) -> URL? {
+        guard let checkpoint = model.checkpoint else { return nil }
+        return CheckpointFiles.resolve(checkpoint, in: location(of: model))?.url
+    }
+
+    /// "Locate…": point a referenced checkpoint whose file moved at the file
+    /// the person picked.
+    func relocate(_ model: LocalDiffusionModel, to url: URL) async throws {
+        guard let checkpoint = model.checkpoint else { return }
+        await engine.unload(id: model.id)
+        let folder = location(of: model)
+        try await Task.detached(priority: .userInitiated) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            _ = try CheckpointFiles.relocate(checkpoint, in: folder, to: url)
+        }.value
+        revision += 1
+    }
+
     nonisolated func diskUsage(of model: LocalDiffusionModel) -> Int {
         guard let enumerator = FileManager.default.enumerator(
             at: location(of: model), includingPropertiesForKeys: [.fileSizeKey]
@@ -574,6 +604,7 @@ final class LocalDiffusion: ObservableObject {
         if UserDefaults.standard.string(forKey: Self.preferredModelKey) == model.id {
             UserDefaults.standard.removeObject(forKey: Self.preferredModelKey)
         }
+        CheckpointGenerationSettings.reset(modelID: model.id)
         revision += 1
     }
 
@@ -705,7 +736,7 @@ final class LocalDiffusion: ObservableObject {
         let onStage: @Sendable (Stage) -> Void = { [weak self] value in
             Task { @MainActor in self?.stage = value }
         }
-        let totalSteps = model.checkpoint.map { CheckpointGenerationSettings.current(for: $0.family).steps } ?? steps
+        let totalSteps = model.checkpoint.map { CheckpointGenerationSettings.load(modelID: model.id, info: $0).steps } ?? steps
         let onProgress: @Sendable (Double) -> Void = { [weak self] value in
             Task { @MainActor in
                 self?.progress = value
@@ -713,7 +744,7 @@ final class LocalDiffusion: ObservableObject {
             }
         }
         if let checkpoint = model.checkpoint {
-            var settings = CheckpointGenerationSettings.current(for: checkpoint.family)
+            var settings = CheckpointGenerationSettings.load(modelID: model.id, info: checkpoint)
             if !negativePrompt.isEmpty { settings.negativePrompt = negativePrompt }
             return try await engine.generateFromCheckpoint(
                 model: model,

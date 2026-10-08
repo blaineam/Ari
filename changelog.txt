@@ -22,12 +22,20 @@ Ari Changelog
   named and turned away in a moment. You can copy the checkpoint into Ari or
   use it where it is, saving the 6–7 GB. It appears under On-Device Pictures
   by its file name; chat uses it for pictures when it is the selected model,
-  and Checkpoint Picture Settings sets the size (1024 for SDXL), steps (25),
-  guidance (6), sampler (DPM++ 2M Karras or Euler) and a negative prompt.
+  and its settings set the size (1024 for SDXL), steps (25), guidance (6),
+  sampler (DPM++ 2M Karras or Euler) and a negative prompt.
   Generation runs off the main thread, shows its progress and can be
   cancelled; Ari checks free memory first, lets go of a loaded language model
   if that makes room, and says so plainly rather than slowing the Mac to a
   crawl. Needs 16 GB of memory; under 24 GB the U-Net is held at 8 bits.
+  Every picture model — downloaded, imported, copied or used in place — is
+  listed both under On-Device Pictures and on the Local Models page where
+  Import Model… lives, with its size, whether it is a copy or a reference,
+  and where the file is; "Use for pictures" appears as soon as there is one.
+  Each checkpoint has its own settings (size, steps, guidance, sampler,
+  negative prompt, 8-bit U-Net) starting from its architecture's defaults,
+  and a referenced file that has moved or whose drive is unplugged says so,
+  with Locate… and Remove, instead of disappearing.
   iPhone and iPad keep the Core ML downloads: an SDXL checkpoint needs more
   memory than they give an app, and iOS stops GPU work the moment an app
   leaves the screen. .ckpt files are Python pickles and are never opened.
