@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import CheckpointKit
 import SwiftUI
 import os
 
@@ -540,6 +541,7 @@ final class ImageProgressSync: ObservableObject {
     @Published private(set) var remote: [UUID: ImageProgressPayload] = [:]
 
     private var lastWrite: [UUID: Date] = [:]
+    private var throttles: [UUID: ProgressThrottle] = [:]
     /// When each conversation's last generation finished, so a straggler frame
     /// from it cannot repopulate the preview after the fact.
     private var finishedAt: [UUID: Date] = [:]
@@ -561,9 +563,10 @@ final class ImageProgressSync: ObservableObject {
 
     private let log = Logger(subsystem: "com.blaineam.Ari", category: "image-sync")
 
-    /// Rewriting more often than this wastes iCloud round-trips; a sampling step
-    /// is ~2s at 1024², so every update would be near-continuous writes.
-    private let writeInterval: TimeInterval = 3
+    /// Every step would be near-continuous iCloud writes.
+    /// About once a second: often enough for the step count, ETA and preview
+    /// on the other device to read as live, rare enough for iCloud Drive.
+    private let writeInterval: TimeInterval = 1
 
     private static func syncDirectory() -> URL {
         Storage.getCloudURL().appendingPathComponent("ConversationSync", isDirectory: true)
@@ -579,9 +582,10 @@ final class ImageProgressSync: ObservableObject {
     func publish(_ progress: DrawThingsProgress, conversationID: UUID, isPrivate: Bool) {
         let now = Date()
         let finished = progress.stage == .finished
-        if !finished, let last = lastWrite[conversationID], now.timeIntervalSince(last) < writeInterval {
-            return
-        }
+        var throttle = throttles[conversationID] ?? ProgressThrottle(interval: writeInterval)
+        let emit = throttle.shouldEmit(at: now.timeIntervalSinceReferenceDate, force: finished)
+        throttles[conversationID] = throttle
+        guard emit else { return }
         lastWrite[conversationID] = now
 
         // The latent preview is 1/8 scale, so a JPEG of it is a few KB — small
@@ -701,6 +705,7 @@ final class ImageProgressSync: ObservableObject {
     /// linger on the sending device.
     func finish(conversationID: UUID) {
         lastWrite.removeValue(forKey: conversationID)
+        throttles.removeValue(forKey: conversationID)
 
         let done = ImageProgressPayload(
             conversationID: conversationID,

@@ -13366,19 +13366,23 @@ struct ChatView: View {
         if imageProvider == .local {
             let progressConversationID = targetConversation.id
             await MainActor.run {
-                LocalDiffusion.shared.stepHandler = { step, total in
+                LocalDiffusion.shared.progressHandler = { local in
                     var progress = DrawThingsProgress()
-                    progress.stage = .sampling
-                    progress.step = step
-                    progress.totalSteps = total
-                    progress.fractionCompleted = total > 0 ? Double(step) / Double(total) : 0
+                    progress.isOnDevice = true
+                    progress.stage = local.isDecoding ? .decoding : .sampling
+                    progress.step = local.step
+                    progress.totalSteps = local.totalSteps
+                    progress.fractionCompleted = local.totalSteps > 0 ? Double(local.step) / Double(local.totalSteps) : 0
+                    progress.estimatedTimeRemaining = local.estimatedTimeRemaining
+                    progress.stepDuration = local.stepDuration
+                    progress.previewPNG = local.previewPNG
                     updateDrawThingsProgress(progress, conversationID: progressConversationID)
                 }
             }
         }
         defer {
             if imageProvider == .local {
-                Task { @MainActor in LocalDiffusion.shared.stepHandler = nil }
+                Task { @MainActor in LocalDiffusion.shared.progressHandler = nil }
             }
             bot.selectedModelClient.drawThingsProgressHandler = nil
             // Drop the live row on every exit, not just a clean finish. A run

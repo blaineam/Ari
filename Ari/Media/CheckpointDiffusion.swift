@@ -347,8 +347,7 @@ final class CheckpointRunner {
         prompt: String,
         settings: CheckpointGenerationSettings,
         seed: UInt64,
-        onStage: @escaping @Sendable (LocalDiffusion.Stage) -> Void,
-        onProgress: @escaping @Sendable (Double) -> Void
+        report: DiffusionReporter
     ) throws -> CGImage {
         let bits = settings.unetBits()
         let pipeline: CheckpointPipeline
@@ -356,7 +355,7 @@ final class CheckpointRunner {
             pipeline = loaded.pipeline
         } else {
             unload()
-            onStage(.loading)
+            report.stage(.loading)
             guard let file = CheckpointFiles.resolve(info, in: folder) else {
                 throw CheckpointGenerationError.fileMissing(model.displayName)
             }
@@ -381,8 +380,8 @@ final class CheckpointRunner {
             loaded = (model.id, bits, pipeline)
         }
 
-        onStage(.generating)
-        onProgress(0)
+        report.stage(.generating)
+        report.progress(0)
         do {
             let image = try pipeline.generate(
                 CheckpointGenerationParameters(
@@ -390,10 +389,11 @@ final class CheckpointRunner {
                     width: settings.size, height: settings.size,
                     steps: settings.steps, guidance: settings.guidance,
                     seed: seed, sampler: settings.sampler
-                )
+                ),
+                onPreview: { _, preview in report.preview(preview) }
             ) { done, total in
-                onProgress(Double(done) / Double(max(1, total)))
-                return !Task.isCancelled
+                report.progress(Double(done) / Double(max(1, total)))
+                return report.shouldContinue()
             }
             MLX.Memory.clearCache()
             return image

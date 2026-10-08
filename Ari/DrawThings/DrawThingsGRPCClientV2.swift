@@ -197,6 +197,9 @@ struct DrawThingsProgress: Sendable {
     var isVideo: Bool = false
     /// Model download progress, when the server is fetching weights.
     var downloadFraction: Double?
+    /// True when the picture is being made inside Ari (Core ML or MLX), not
+    /// by Draw Things.
+    var isOnDevice: Bool = false
 
     var statusText: String {
         var text = stage.label

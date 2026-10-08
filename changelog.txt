@@ -39,6 +39,15 @@ Ari Changelog
   iPhone and iPad keep the Core ML downloads: an SDXL checkpoint needs more
   memory than they give an app, and iOS stops GPU work the moment an app
   leaves the screen. .ckpt files are Python pickles and are never opened.
+* Watching a picture form. Every picture made inside Ari — Core ML or a
+  checkpoint — shows a live preview in the chat that sharpens every couple
+  of steps, a bar, "Step 12 of 25" and an estimate of the time left. The
+  preview is a direct colour projection of the model's latent, so it costs
+  nothing; the full decoder still runs once, at the end. The estimate leaves
+  out the slow first step and adds the final decode, timed from the last
+  picture. A Cancel button sits next to it, VoiceOver reads the progress at
+  each quarter, and a picture dispatched to another of your devices streams
+  the same step count, estimate and preview back about once a second.
 * Import Model… in Local Models and in On-Device Pictures brings in a model
   you already have: an MLX language model folder (config.json, tokenizer,
   .safetensors), a folder of Core ML Stable Diffusion resources, or (on the

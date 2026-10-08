@@ -239,9 +239,14 @@ public final class CheckpointPipeline: @unchecked Sendable {
     // MARK: Generating
 
     /// Generates one picture. `onStep(done, total)` is called after every
-    /// denoising step; returning false cancels.
+    /// denoising step; returning false cancels. `onPreview` receives a
+    /// one-eighth-size picture of the current estimate every `previewEvery`
+    /// steps — a linear projection of the latent, not the VAE, so it costs
+    /// next to nothing.
     public func generate(
         _ parameters: CheckpointGenerationParameters,
+        previewEvery: Int = 2,
+        onPreview: ((Int, CGImage) -> Void)? = nil,
         onStep: (Int, Int) -> Bool = { _, _ in true }
     ) throws -> CGImage {
         let width = parameters.width
@@ -291,6 +296,10 @@ public final class CheckpointPipeline: @unchecked Sendable {
             x = next
             eval(x, denoised)
             previousDenoised = denoised
+            if let onPreview, previewEvery > 0, (index + 1) % previewEvery == 0, index + 1 < steps,
+               let preview = Self.preview(of: denoised, family: checkpoint.family) {
+                onPreview(index + 1, preview)
+            }
             if !onStep(index + 1, steps) { throw CheckpointPipelineError.cancelled }
         }
 
@@ -301,12 +310,26 @@ public final class CheckpointPipeline: @unchecked Sendable {
         return try Self.cgImage(from: pixels[0])
     }
 
+    /// The latent's linear colour projection as a small CGImage.
+    static func preview(of latent: MLXArray, family: CheckpointFamily) -> CGImage? {
+        let height = latent.dim(1)
+        let width = latent.dim(2)
+        let values = latent[0].asType(.float32).asArray(Float.self)
+        let rgb = LatentPreview.rgb(latent: values, width: width, height: height, family: family)
+        return try? cgImage(rgb: rgb, width: width, height: height, requireContent: false)
+    }
+
     /// [height, width, 3] uint8 → CGImage.
     static func cgImage(from pixels: MLXArray) throws -> CGImage {
         let height = pixels.dim(0)
         let width = pixels.dim(1)
-        let bytes = pixels.asArray(UInt8.self)
-        guard bytes.contains(where: { $0 > 2 }) else { throw CheckpointPipelineError.blankImage }
+        return try cgImage(rgb: pixels.asArray(UInt8.self), width: width, height: height, requireContent: true)
+    }
+
+    static func cgImage(rgb bytes: [UInt8], width: Int, height: Int, requireContent: Bool) throws -> CGImage {
+        if requireContent {
+            guard bytes.contains(where: { $0 > 2 }) else { throw CheckpointPipelineError.blankImage }
+        }
         guard let provider = CGDataProvider(data: Data(bytes) as CFData),
               let space = CGColorSpace(name: CGColorSpace.sRGB),
               let image = CGImage(

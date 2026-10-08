@@ -259,6 +259,102 @@ enum LocalDiffusionResources {
     }
 }
 
+// MARK: - Progress
+
+/// What the chat shows while a picture is made here.
+struct LocalGenerationProgress: Sendable, Equatable {
+    var step: Int
+    var totalSteps: Int
+    /// After the last step: the VAE is decoding.
+    var isDecoding: Bool
+    var estimatedTimeRemaining: TimeInterval?
+    var stepDuration: TimeInterval?
+    var previewPNG: Data?
+}
+
+/// The engine's channel back to the app. Called from the engine's thread.
+struct DiffusionReporter: Sendable {
+    var stage: @Sendable (LocalDiffusion.Stage) -> Void
+    var progress: @Sendable (Double) -> Void
+    var preview: @Sendable (CGImage) -> Void
+    var shouldContinue: @Sendable () -> Bool
+}
+
+final class CancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
+}
+
+/// Times the steps as they are reported and keeps the latest preview, so
+/// every report carries step, ETA and picture together.
+final class ProgressTracker: @unchecked Sendable {
+    private let lock = NSLock()
+    private var estimator: StepTimeEstimator
+    private var lastStepAt: Date?
+    private var lastStep = 0
+    private var preview: Data?
+    private let clock: () -> Date
+
+    init(totalSteps: Int, decodeEstimate: TimeInterval, clock: @escaping () -> Date = Date.init) {
+        estimator = StepTimeEstimator(totalSteps: totalSteps, decodeEstimate: decodeEstimate)
+        self.clock = clock
+    }
+
+    /// A progress fraction from the engine. Fraction 0 starts the clock.
+    func step(fraction: Double) -> LocalGenerationProgress {
+        lock.withLock {
+            let now = clock()
+            let step = Int((fraction * Double(estimator.totalSteps)).rounded())
+            if step == 0 {
+                lastStepAt = now
+            } else if step > lastStep {
+                if let lastStepAt {
+                    let each = now.timeIntervalSince(lastStepAt) / Double(step - lastStep)
+                    for _ in lastStep..<step { estimator.record(stepDuration: each) }
+                }
+                lastStepAt = now
+                lastStep = step
+            }
+            return snapshot()
+        }
+    }
+
+    func preview(_ png: Data) -> LocalGenerationProgress {
+        lock.withLock {
+            preview = png
+            return snapshot()
+        }
+    }
+
+    /// Seconds since the last step finished — the decode, when called after
+    /// the picture is back.
+    func decodeSecondsSinceLastStep() -> TimeInterval? {
+        lock.withLock {
+            guard lastStep >= estimator.totalSteps, let lastStepAt else { return nil }
+            return clock().timeIntervalSince(lastStepAt)
+        }
+    }
+
+    private func snapshot() -> LocalGenerationProgress {
+        let decoding = lastStep >= estimator.totalSteps
+        var remaining = estimator.remaining
+        if decoding, let lastStepAt {
+            // The decode counts down from its estimate rather than standing still.
+            remaining = max(0, estimator.decodeEstimate - clock().timeIntervalSince(lastStepAt))
+        }
+        return LocalGenerationProgress(
+            step: lastStep,
+            totalSteps: estimator.totalSteps,
+            isDecoding: decoding,
+            estimatedTimeRemaining: remaining,
+            stepDuration: estimator.averageStepDuration,
+            previewPNG: preview
+        )
+    }
+}
+
 // MARK: - The engine
 
 /// Owns the loaded pipeline and does the heavy work, off the main actor.
@@ -301,8 +397,7 @@ actor LocalDiffusionEngine {
         prompt: String,
         settings: CheckpointGenerationSettings,
         seed: UInt64,
-        onStage: @escaping @Sendable (LocalDiffusion.Stage) -> Void,
-        onProgress: @escaping @Sendable (Double) -> Void
+        report: DiffusionReporter
     ) throws -> CGImage {
         #if !SCREENSHOT_BUILD && canImport(MLXDiffusionKit)
         if loaded != nil {
@@ -311,7 +406,7 @@ actor LocalDiffusionEngine {
         }
         return try checkpoints.generate(
             model: model, info: info, folder: folder, prompt: prompt,
-            settings: settings, seed: seed, onStage: onStage, onProgress: onProgress
+            settings: settings, seed: seed, report: report
         )
         #else
         throw LocalDiffusionError.unsupportedDevice(
@@ -328,15 +423,14 @@ actor LocalDiffusionEngine {
         steps: Int,
         guidance: Float,
         seed: UInt32,
-        onStage: @escaping @Sendable (LocalDiffusion.Stage) -> Void,
-        onProgress: @escaping @Sendable (Double) -> Void
+        report: DiffusionReporter
     ) throws -> CGImage {
         let pipeline: any StableDiffusionPipelineProtocol
         if let loaded, loaded.id == model.id {
             pipeline = loaded.pipeline
         } else {
             unload()
-            onStage(.loading)
+            report.stage(.loading)
             let configuration = MLModelConfiguration()
             #if os(iOS)
             // Never the GPU on a phone: iOS refuses GPU work from an app that
@@ -389,18 +483,27 @@ actor LocalDiffusionEngine {
             parameters.targetSize = Float32(model.nativeSize)
         }
 
-        onStage(.generating)
-        onProgress(0)
+        report.stage(.generating)
+        report.progress(0)
+        let family: CheckpointFamily = model.architecture == .stableDiffusionXL ? .sdxl : .sd15
         let images: [CGImage?]
         do {
             images = try pipeline.generateImages(configuration: parameters) { update in
-                onProgress(Double(update.step) / Double(max(1, update.stepCount)))
-                return !Task.isCancelled
+                report.progress(Double(update.step) / Double(max(1, update.stepCount)))
+                // Core ML hands over the latents each step; their linear
+                // colour projection is the preview. `currentImages` would run
+                // the whole VAE decoder every time.
+                if update.step % 2 == 0, update.step < update.stepCount,
+                   let latent = update.currentLatentSamples.first,
+                   let preview = LocalDiffusion.preview(coreMLLatent: latent, family: family) {
+                    report.preview(preview)
+                }
+                return report.shouldContinue()
             }
         } catch {
             throw LocalDiffusionError.pipelineFailed(error.localizedDescription)
         }
-        if Task.isCancelled { throw LocalDiffusionError.cancelled }
+        if !report.shouldContinue() { throw LocalDiffusionError.cancelled }
         guard let image = images.compactMap({ $0 }).first else {
             throw LocalDiffusionError.noImage
         }
@@ -430,9 +533,10 @@ final class LocalDiffusion: ObservableObject {
     @Published private(set) var downloadProgress: [String: Double] = [:]
     /// Bumped whenever a model is installed, imported or removed.
     @Published private(set) var revision = 0
-    /// Told each denoising step as (done, total), for the chat's live
+    /// Told each denoising step and each preview, for the chat's live
     /// progress row. Set by whoever started the generation.
-    var stepHandler: (@MainActor (Int, Int) -> Void)?
+    var progressHandler: (@MainActor (LocalGenerationProgress) -> Void)?
+    private var currentCancel: CancelFlag?
 
     private let engine = LocalDiffusionEngine()
     private var downloads: [String: Task<Void, Error>] = [:]
@@ -731,42 +835,101 @@ final class LocalDiffusion: ObservableObject {
 
         stage = .loading
         progress = nil
-        defer { stage = nil; progress = nil }
+        let cancel = CancelFlag()
+        currentCancel = cancel
+        defer { stage = nil; progress = nil; currentCancel = nil }
 
-        let onStage: @Sendable (Stage) -> Void = { [weak self] value in
-            Task { @MainActor in self?.stage = value }
-        }
         let totalSteps = model.checkpoint.map { CheckpointGenerationSettings.load(modelID: model.id, info: $0).steps } ?? steps
-        let onProgress: @Sendable (Double) -> Void = { [weak self] value in
-            Task { @MainActor in
-                self?.progress = value
-                self?.stepHandler?(Int((value * Double(totalSteps)).rounded()), totalSteps)
-            }
-        }
+        let size = model.checkpoint.map { CheckpointGenerationSettings.load(modelID: model.id, info: $0).size } ?? model.nativeSize
+        let decodeKey = "LocalDiffusionDecodeSeconds.\(model.id).\(size)"
+        let storedDecode = UserDefaults.standard.double(forKey: decodeKey)
+        let decodeEstimate = storedDecode > 0 ? storedDecode : Self.guessDecodeSeconds(size: size)
+        let tracker = ProgressTracker(totalSteps: totalSteps, decodeEstimate: decodeEstimate)
+
+        let report = DiffusionReporter(
+            stage: { [weak self] value in
+                Task { @MainActor in self?.stage = value }
+            },
+            progress: { [weak self] value in
+                let snapshot = tracker.step(fraction: value)
+                Task { @MainActor in
+                    self?.progress = value
+                    self?.progressHandler?(snapshot)
+                }
+            },
+            preview: { [weak self] image in
+                guard let png = LocalDiffusion.pngData(image) else { return }
+                let snapshot = tracker.preview(png)
+                Task { @MainActor in self?.progressHandler?(snapshot) }
+            },
+            shouldContinue: { !Task.isCancelled && !cancel.isSet }
+        )
+
+        let image: CGImage
         if let checkpoint = model.checkpoint {
             var settings = CheckpointGenerationSettings.load(modelID: model.id, info: checkpoint)
             if !negativePrompt.isEmpty { settings.negativePrompt = negativePrompt }
-            return try await engine.generateFromCheckpoint(
+            image = try await engine.generateFromCheckpoint(
                 model: model,
                 info: checkpoint,
                 folder: location(of: model),
                 prompt: prompt,
                 settings: settings,
                 seed: UInt64(seed ?? UInt32.random(in: 0...UInt32.max)),
-                onStage: onStage,
-                onProgress: onProgress
+                report: report
+            )
+        } else {
+            image = try await engine.generate(
+                model: model,
+                resourcesAt: location(of: model),
+                prompt: prompt,
+                negativePrompt: negativePrompt,
+                steps: steps,
+                guidance: guidance,
+                seed: seed ?? UInt32.random(in: 0...UInt32.max),
+                report: report
             )
         }
-        return try await engine.generate(
-            model: model,
-            resourcesAt: location(of: model),
-            prompt: prompt,
-            negativePrompt: negativePrompt,
-            steps: steps,
-            guidance: guidance,
-            seed: seed ?? UInt32.random(in: 0...UInt32.max),
-            onStage: onStage,
-            onProgress: onProgress
+        // Remember how long the decode after the last step took, so the next
+        // estimate includes it.
+        if let decode = tracker.decodeSecondsSinceLastStep(), decode > 0.05, decode < 600 {
+            UserDefaults.standard.set(decode, forKey: decodeKey)
+        }
+        return image
+    }
+
+    /// A first guess at the VAE decode, before one has been timed: about
+    /// three seconds for a 1024-pixel picture, scaling with its area.
+    nonisolated static func guessDecodeSeconds(size: Int) -> TimeInterval {
+        3 * Double(size * size) / Double(1024 * 1024)
+    }
+
+    /// Stops the generation that is running, from a Cancel button. The chat's
+    /// own stop cancels the task, which works too.
+    func cancelGeneration() {
+        currentCancel?.set()
+    }
+
+    /// The latent preview for a Core ML step, whose latents are [1, 4, H, W].
+    nonisolated static func preview(coreMLLatent latent: MLShapedArray<Float32>, family: CheckpointFamily) -> CGImage? {
+        let shape = latent.shape
+        guard shape.count == 4, shape[1] == 4 else { return nil }
+        let height = shape[2]
+        let width = shape[3]
+        let rgb = LatentPreview.rgb(latent: latent.scalars, width: width, height: height, family: family, channelsLast: false)
+        return previewImage(rgb: rgb, width: width, height: height)
+    }
+
+    nonisolated static func previewImage(rgb: [UInt8], width: Int, height: Int) -> CGImage? {
+        guard rgb.count == width * height * 3,
+              let provider = CGDataProvider(data: Data(rgb) as CFData),
+              let space = CGColorSpace(name: CGColorSpace.sRGB)
+        else { return nil }
+        return CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 24,
+            bytesPerRow: width * 3, space: space,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent
         )
     }
 

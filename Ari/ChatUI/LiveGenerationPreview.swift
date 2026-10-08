@@ -119,9 +119,45 @@ struct LiveGenerationPreview: View {
     }
 
     private static func localLine(_ progress: DrawThingsProgress) -> String {
+        if progress.isOnDevice { return onDeviceLine(progress) }
         let subject = progress.isVideo ? "video" : "image"
         return "Generating \(subject) with Draw Things… \(progress.statusText)"
     }
+
+    /// "Step 12 of 25 · about 30 s left", or the decode at the end.
+    static func onDeviceLine(_ progress: DrawThingsProgress) -> String {
+        var text: String
+        if progress.stage == .decoding {
+            text = String(localized: "Finishing the picture…")
+        } else if progress.totalSteps > 0, progress.step > 0 {
+            text = String(localized: "Step \(min(progress.step, progress.totalSteps)) of \(progress.totalSteps)")
+        } else {
+            text = String(localized: "Making a picture on this device…")
+        }
+        if let eta = progress.estimatedTimeRemaining, eta >= 1 {
+            text += " · " + String(localized: "about \(DrawThingsProgress.format(eta)) left")
+        }
+        return text
+    }
+
+    /// The fraction for the bar, from whichever side is generating.
+    private var fraction: Double? {
+        if preferLocal, let local = freshLocal?.progress, local.totalSteps > 0 {
+            return min(1, Double(local.step) / Double(local.totalSteps))
+        }
+        if let payload = freshRemote?.payload, payload.totalSteps > 0 {
+            return min(1, Double(payload.step) / Double(payload.totalSteps))
+        }
+        return nil
+    }
+
+    /// Only an on-device run here can be stopped from this row; the chat's
+    /// own stop button works for everything.
+    private var canCancelHere: Bool {
+        preferLocal && freshLocal?.progress.isOnDevice == true
+    }
+
+    @State private var lastAnnouncedQuarter = -1
 
     private var remoteLine: String? {
         guard let payload = freshRemote?.payload else {
@@ -159,6 +195,7 @@ struct LiveGenerationPreview: View {
                                 .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
                         )
                         .transition(.opacity)
+                        .accessibilityLabel(Text("Preview of the picture being made"))
                     #else
                     Image(uiImage: preview)
                         .resizable()
@@ -171,26 +208,55 @@ struct LiveGenerationPreview: View {
                                 .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
                         )
                         .transition(.opacity)
+                        .accessibilityLabel(Text("Preview of the picture being made"))
                     #endif
                 }
 
+                if let fraction {
+                    ProgressView(value: fraction)
+                        .progressViewStyle(.linear)
+                        .frame(maxWidth: 320)
+                        .accessibilityHidden(true)
+                }
                 if let statusLine {
                     HStack(spacing: 6) {
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .controlSize(.small)
+                        if fraction == nil {
+                            ProgressView()
+                                .progressViewStyle(.circular)
+                                .controlSize(.small)
+                        }
                         Text(statusLine)
                             .font(.caption2)
                             .foregroundColor(.secondary)
                             .monospacedDigit()
+                        if canCancelHere {
+                            Button("Cancel") { LocalDiffusion.shared.cancelGeneration() }
+                                .buttonStyle(.borderless)
+                                .font(.caption2)
+                                .accessibilityIdentifier("cancelOnDevicePicture")
+                        }
                     }
                 }
+            }
+            .onChange(of: fraction) { _, value in
+                announce(value)
             }
             // Only when hanging off the user's bubble: claim the row and pin
             // to the assistant side. Left alone inside an assistant bubble this
             // would stretch the bubble to the full width of the chat.
             .modifier(AssistantSideAlignment(active: anchoredToUserMessage))
         }
+    }
+}
+
+extension LiveGenerationPreview {
+    /// VoiceOver hears the progress at each quarter, not every step.
+    fileprivate func announce(_ fraction: Double?) {
+        guard let fraction, let line = statusLine else { return }
+        let quarter = Int(fraction * 4)
+        guard quarter != lastAnnouncedQuarter, quarter > 0 else { return }
+        lastAnnouncedQuarter = quarter
+        AccessibilityNotification.Announcement(line).post()
     }
 }
 
