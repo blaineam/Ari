@@ -1,7 +1,7 @@
 Ari Changelog
 =============
 
-Unreleased
+7.1.0
 --------------------
 * Pictures on the device, for real this time. The 7.0.0 notes said Ari could
   generate without Draw Things; the pipeline was in the app but nothing could

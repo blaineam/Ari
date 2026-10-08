@@ -52,13 +52,11 @@ GPT 5,chat,IA,inteligência artificial,gerar texto,assistente,ia offline,ia loca
 Converse, gere e restaure — no dispositivo, self-hosted ou na nuvem. Agora com estúdio de cinema, editor de fotos e uma câmera que responde.
 
 ## whats_new
-"Reparar danos" agora não para nos cruzamentos.
+Crie imagens neste dispositivo. Em Ajustes › Voz e mídia › Imagens no dispositivo, baixe o Stable Diffusion 2.1 ou o Stable Diffusion XL, convertidos para Core ML. Peça uma imagem com o Apple Intelligence ou um modelo baixado selecionado e ela é criada aqui — nada sai do dispositivo. O XL aparece quando o dispositivo tem memória suficiente.
 
-Onde dois arranhões se cruzam, o cruzamento é mais espesso do que qualquer um deles — e o Ari encontra o dano justamente pelo quanto ele é fino, então ali ele via fotografia em vez de dano e deixava um pontinho para trás no meio de uma linha que, de resto, havia removido.
+Importar modelo… traz um modelo que você já tem: uma pasta de modelo de linguagem MLX ou recursos Core ML do Stable Diffusion. O Ari verifica a pasta antes de copiar qualquer coisa e diz o que falta ou por que ela não serve — um checkpoint .safetensors ou .ckpt precisa ser convertido para Core ML antes.
 
-Agora uma marca é seguida um pouco além do último ponto do qual o Ari tem certeza: um ponto que responde só pela metade ao teste conta como dano onde dá continuidade a um dano, e não conta nada por conta própria. Isso leva o arranhão através dos seus cruzamentos e dos trechos em que ele corre por cima de algo tão claro quanto ele.
-
-Em uma fotografia arranhada, ele agora encontra 95% dos danos, contra 92% antes.
+“O que cada ferramenta faz” não congela mais o app. O exemplo de filme processava cada quadro na thread principal; agora trabalha em segundo plano, e as imagens rolam junto com a página.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

@@ -52,13 +52,11 @@ IA,chat,inteligencia artificial,asistente,generador texto,llm local,privada,api,
 Chatea, genera y restaura: en local, autoalojado o en la nube. Ahora con estudio de cine, editor de fotos y una cámara que responde.
 
 ## whats_new
-«Reparar daños» ya no se detiene en un cruce.
+Crea imágenes en este dispositivo. En Ajustes › Voz y contenido › Imágenes en el dispositivo puedes descargar Stable Diffusion 2.1 o Stable Diffusion XL, convertidos a Core ML. Pide una imagen con Apple Intelligence o un modelo descargado seleccionado y se crea aquí: nada sale del dispositivo. XL aparece cuando el dispositivo tiene memoria suficiente.
 
-Donde dos arañazos se cruzan, el cruce es más grueso que cualquiera de ellos —y Ari detecta el daño por lo fino que es—, así que veía imagen en vez de daño y dejaba una mota en mitad de una línea que por lo demás había eliminado.
+Importar modelo… añade un modelo que ya tienes: una carpeta de modelo de lenguaje MLX o recursos Core ML de Stable Diffusion. Ari revisa la carpeta antes de copiar nada y te dice qué falta o por qué no sirve: un checkpoint .safetensors o .ckpt debe convertirse antes a Core ML.
 
-Ahora una marca se sigue un poco más allá del último punto del que Ari está seguro: un lugar que solo responde a medias a la prueba cuenta como daño si continúa un daño, y no cuenta nada por sí solo. Eso lleva un arañazo a través de sus cruces y de los tramos en los que corre sobre algo tan luminoso como él.
-
-En una fotografía arañada encuentra ahora el 95 % del daño, frente al 92 % anterior.
+«Qué hace cada herramienta» ya no congela la app. Su ejemplo de película procesaba cada fotograma en el hilo principal; ahora trabaja en segundo plano y las imágenes se desplazan con el resto de la página.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

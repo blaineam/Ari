@@ -52,13 +52,11 @@ GPT 5,chat,IA,intelligenza artificiale,assistente,llm locale,llm privato,api,off
 Chatta, genera e ripristina: in locale, self-hosted o nel cloud. Ora con uno studio cinematografico, un editor fotografico e una fotocamera che risponde.
 
 ## whats_new
-«Ripara i danni» ora non si ferma più agli incroci.
+Crea immagini su questo dispositivo. In Impostazioni › Voce e contenuti › Immagini sul dispositivo puoi scaricare Stable Diffusion 2.1 o Stable Diffusion XL, convertiti per Core ML. Chiedi un'immagine mentre è selezionato Apple Intelligence o un modello scaricato: viene creata qui e nulla lascia il dispositivo. XL compare quando il dispositivo ha memoria sufficiente.
 
-Dove due graffi si incrociano, l'incrocio è più spesso di ciascuno dei due — e Ari riconosce i danni da quanto sono sottili: lì vedeva fotografia anziché danno e lasciava un puntino al centro di una linea che per il resto aveva rimosso.
+Importa modello… aggiunge un modello che hai già: una cartella di modello linguistico MLX o risorse Core ML di Stable Diffusion. Ari controlla la cartella prima di copiare qualsiasi cosa e ti dice cosa manca o perché non va bene: un checkpoint .safetensors o .ckpt va prima convertito in Core ML.
 
-Ora un segno viene seguito ancora un po' oltre l'ultimo punto di cui Ari è certa: un punto che risponde solo a metà al test conta come danno dove prosegue un danno, e non conta affatto per conto suo. Così un graffio attraversa i suoi incroci, e i tratti in cui corre sopra qualcosa di luminoso quanto lui.
-
-Su una fotografia graffiata ora individua il 95% dei danni, contro il 92% di prima.
+«Cosa fa ogni strumento» non blocca più l'app. Il suo esempio di filmato elaborava ogni fotogramma sul thread principale; ora lavora in background e le immagini scorrono con il resto della pagina.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

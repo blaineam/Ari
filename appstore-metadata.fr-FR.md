@@ -52,13 +52,11 @@ GPT 5,chat,IA,intelligence artificielle,assistant,llm,api,locale,privé,hors lig
 Discuter, générer et restaurer : en local, auto-hébergé ou dans le cloud. Avec un studio vidéo, un éditeur photo et un appareil photo qui répond.
 
 ## whats_new
-« Réparer les dégâts » ne s'arrête plus aux croisements.
+Créez des images sur cet appareil. Dans Réglages › Voix et médias › Images sur l'appareil, téléchargez Stable Diffusion 2.1 ou Stable Diffusion XL, convertis pour Core ML. Demandez une image alors qu'Apple Intelligence ou un modèle téléchargé est sélectionné : elle est créée ici, et rien ne quitte l'appareil. XL apparaît lorsque l'appareil a assez de mémoire.
 
-Là où deux rayures se croisent, le croisement est plus épais que chacune d'elles — et comme Ari repère les dommages à leur finesse, elle y voyait l'image plutôt que le dégât et laissait un point résiduel au milieu d'une ligne qu'elle avait par ailleurs effacée.
+Importer un modèle… ajoute un modèle que vous avez déjà : un dossier de modèle de langage MLX, ou des ressources Core ML Stable Diffusion. Ari vérifie le dossier avant de copier quoi que ce soit et indique ce qui manque ou pourquoi il ne convient pas — un checkpoint .safetensors ou .ckpt doit d'abord être converti en Core ML.
 
-Une marque est désormais suivie un peu au-delà du dernier point dont Ari est certaine : un endroit qui ne répond qu'à moitié au test compte comme un dommage là où il prolonge un dommage, et pas du tout isolément. De quoi mener une rayure jusqu'au bout de ses croisements, et à travers les portions où elle court sur un fond aussi clair qu'elle.
-
-Sur une photographie rayée, elle trouve maintenant 95 % des dommages, contre 92 % auparavant.
+« Rôle de chaque outil » ne fige plus l'app. Son exemple de film traitait chaque image sur le fil principal ; il travaille désormais en arrière-plan, et les images défilent avec le reste de la page.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

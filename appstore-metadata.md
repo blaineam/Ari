@@ -50,13 +50,11 @@ GPT 5, Chat, AI, ML, Text Generation, Assistant, on device ai, local ai, llm, ap
 Chat, generate and restore — on your device, self-hosted or in the cloud. Now with a film studio, a photo editor and a camera that answers.
 
 ## whats_new
-Repair damage no longer stops at a crossing.
+Make pictures on this device. Settings › Voice & Media › On-Device Pictures downloads Stable Diffusion 2.1 or Stable Diffusion XL, converted for Core ML. Ask for a picture while Apple Intelligence or a downloaded model is selected, and it is made here — nothing leaves the device. XL appears where the device has the memory for it.
 
-Where two scratches cross, the crossing is thicker than either of them — and Ari finds damage by how thin it is, so it saw picture rather than damage and left a speck behind in the middle of a line it had otherwise taken out.
+Import Model… brings in a model you already have: an MLX language model folder, or Core ML Stable Diffusion resources. Ari checks the folder before copying anything and says what is missing or why it can't be used — a .safetensors or .ckpt checkpoint has to be converted to Core ML first.
 
-A mark is now followed a little way past the last point Ari is sure of: a spot that only half answers the test counts as damage where it continues damage, and not at all on its own. That carries a scratch through its crossings, and through the stretches where it runs over something as bright as itself.
-
-On a scratched photograph it now finds 95% of the damage, against 92% before.
+"What each tool does" no longer freezes the app. Its film example ran every frame on the main thread; it works in the background now, and the pictures scroll with the rest of the page.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/

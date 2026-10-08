@@ -52,13 +52,11 @@ KI Chat,Chatbot,GPT,LLM,Textgenerator,Assistent,lokale KI,offline KI,privat,API
 Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Jetzt mit Filmstudio, Fotoeditor und einer Kamera, die antwortet.
 
 ## whats_new
-„Schäden reparieren“ macht jetzt an Kreuzungen nicht mehr halt.
+Bilder direkt auf diesem Gerät. Unter Einstellungen › Stimme & Medien › Bilder auf dem Gerät lädst du Stable Diffusion 2.1 oder Stable Diffusion XL, umgewandelt für Core ML. Bittest du um ein Bild, während Apple Intelligence oder ein geladenes Modell ausgewählt ist, entsteht es hier – nichts verlässt das Gerät. XL erscheint, wo das Gerät genug Arbeitsspeicher dafür hat.
 
-Wo sich zwei Kratzer kreuzen, ist die Kreuzung dicker als jeder von ihnen – und Ari erkennt Schäden an ihrer Feinheit. Dort sah es also Bild statt Schaden und ließ mitten in einer Linie, die es sonst entfernt hatte, einen Fleck stehen.
+„Modell importieren …“ holt ein Modell, das du schon hast: einen MLX-Sprachmodellordner oder Core-ML-Ressourcen für Stable Diffusion. Ari prüft den Ordner, bevor etwas kopiert wird, und sagt, was fehlt oder warum er nicht passt – ein Checkpoint im Format .safetensors oder .ckpt muss zuerst in Core ML umgewandelt werden.
 
-Eine Spur wird jetzt ein Stück über den letzten sicheren Punkt hinaus verfolgt: Eine Stelle, die den Test nur halb besteht, gilt als Schaden, wenn sie einen Schaden fortsetzt – allein für sich dagegen gar nicht. Das trägt einen Kratzer durch seine Kreuzungen und durch die Abschnitte, in denen er über etwas verläuft, das genauso hell ist wie er selbst.
-
-Auf einem zerkratzten Foto findet es jetzt 95 % der Schäden statt bisher 92 %.
+„Was die Tools können“ friert die App nicht mehr ein. Das Filmbeispiel lief Bild für Bild im Hauptthread; jetzt arbeitet es im Hintergrund, und die Bilder scrollen mit der Seite.
 
 ## marketing_url
 https://wemiller.com/apps/ari-helper/
