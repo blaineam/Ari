@@ -54,7 +54,9 @@ Chatten, generieren, restaurieren – lokal, self‑hosted oder in der Cloud. Je
 ## whats_new
 Bilder direkt auf diesem Gerät. Unter Einstellungen › Stimme & Medien › Bilder auf dem Gerät lädst du Stable Diffusion 2.1 oder Stable Diffusion XL, umgewandelt für Core ML. Bittest du um ein Bild, während Apple Intelligence oder ein geladenes Modell ausgewählt ist, entsteht es hier – nichts verlässt das Gerät. XL erscheint, wo das Gerät genug Arbeitsspeicher dafür hat.
 
-„Modell importieren …“ holt ein Modell, das du schon hast: einen MLX-Sprachmodellordner oder Core-ML-Ressourcen für Stable Diffusion. Ari prüft den Ordner, bevor etwas kopiert wird, und sagt, was fehlt oder warum er nicht passt – ein Checkpoint im Format .safetensors oder .ckpt muss zuerst in Core ML umgewandelt werden.
+„Modell importieren …“ holt ein Modell, das du schon hast: einen MLX-Sprachmodellordner oder Core-ML-Ressourcen für Stable Diffusion. Ari prüft den Ordner, bevor etwas kopiert wird, und sagt, was fehlt oder warum er nicht passt.
+
+Neu: SDXL-Checkpoints (.safetensors) importieren, auch Pony-, Illustrious- und NoobAI-Modelle, und damit Bilder direkt auf dem Gerät erstellen. Benötigt 16 GB Arbeitsspeicher.
 
 „Was die Tools können“ friert die App nicht mehr ein. Das Filmbeispiel lief Bild für Bild im Hauptthread; jetzt arbeitet es im Hintergrund, und die Bilder scrollen mit der Seite.
 

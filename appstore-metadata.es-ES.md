@@ -54,7 +54,9 @@ Chatea, genera y restaura: en local, autoalojado o en la nube. Ahora con estudio
 ## whats_new
 Crea imágenes en este dispositivo. En Ajustes › Voz y contenido › Imágenes en el dispositivo puedes descargar Stable Diffusion 2.1 o Stable Diffusion XL, convertidos a Core ML. Pide una imagen con Apple Intelligence o un modelo descargado seleccionado y se crea aquí: nada sale del dispositivo. XL aparece cuando el dispositivo tiene memoria suficiente.
 
-Importar modelo… añade un modelo que ya tienes: una carpeta de modelo de lenguaje MLX o recursos Core ML de Stable Diffusion. Ari revisa la carpeta antes de copiar nada y te dice qué falta o por qué no sirve: un checkpoint .safetensors o .ckpt debe convertirse antes a Core ML.
+Importar modelo… añade un modelo que ya tienes: una carpeta de modelo de lenguaje MLX o recursos Core ML de Stable Diffusion. Ari revisa la carpeta antes de copiar nada y te dice qué falta o por qué no sirve.
+
+Novedad: importa un checkpoint SDXL (.safetensors), incluidos los modelos Pony, Illustrious y NoobAI, y crea imágenes con él en el dispositivo. Requiere 16 GB de memoria.
 
 «Qué hace cada herramienta» ya no congela la app. Su ejemplo de película procesaba cada fotograma en el hilo principal; ahora trabaja en segundo plano y las imágenes se desplazan con el resto de la página.
 

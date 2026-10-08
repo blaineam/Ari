@@ -13,16 +13,31 @@ Ari Changelog
   picture while Apple Intelligence or a downloaded model is selected and it is
   made here, with nothing leaving the device. Loading and generating run off
   the main thread, so the app stays usable while it works.
-* What can and can't run, said plainly: Ari generates pictures from Core ML
-  models only. A .safetensors or .ckpt Stable Diffusion checkpoint is PyTorch
-  weights and has to be converted to Core ML on a Mac first; the app says so
-  instead of failing later.
+* Stable Diffusion checkpoints on the Mac. Import Model… now takes a single
+  .safetensors checkpoint — the file community models are shared as: SDXL and
+  the Pony, Illustrious and NoobAI models built on it, and SD 1.5 and 2.x —
+  and runs it with MLX, with no conversion, no Python and no Draw Things. Ari
+  reads the file's header before copying a byte, so a LoRA, an inpainting
+  model, the SDXL refiner, Flux, SD3, a lone VAE or a half-downloaded file is
+  named and turned away in a moment. You can copy the checkpoint into Ari or
+  use it where it is, saving the 6–7 GB. It appears under On-Device Pictures
+  by its file name; chat uses it for pictures when it is the selected model,
+  and Checkpoint Picture Settings sets the size (1024 for SDXL), steps (25),
+  guidance (6), sampler (DPM++ 2M Karras or Euler) and a negative prompt.
+  Generation runs off the main thread, shows its progress and can be
+  cancelled; Ari checks free memory first, lets go of a loaded language model
+  if that makes room, and says so plainly rather than slowing the Mac to a
+  crawl. Needs 16 GB of memory; under 24 GB the U-Net is held at 8 bits.
+  iPhone and iPad keep the Core ML downloads: an SDXL checkpoint needs more
+  memory than they give an app, and iOS stops GPU work the moment an app
+  leaves the screen. .ckpt files are Python pickles and are never opened.
 * Import Model… in Local Models and in On-Device Pictures brings in a model
   you already have: an MLX language model folder (config.json, tokenizer,
-  .safetensors), or a folder of Core ML Stable Diffusion resources. It checks
-  the folder before copying anything and names what is missing; a GGUF file,
-  a lone checkpoint, an uncompiled .mlpackage or a zip gets a sentence saying
-  why. Copying shows its progress and can be cancelled.
+  .safetensors), a folder of Core ML Stable Diffusion resources, or (on the
+  Mac) a Stable Diffusion checkpoint. It checks before copying anything and
+  names what is missing; a GGUF file, a .ckpt, an uncompiled .mlpackage or a
+  zip gets a sentence saying why. Copying shows its progress and can be
+  cancelled.
 * "What each tool does" no longer freezes the app. Its film demo starts by
   itself once the denoiser is downloaded, and the video pipeline ran every
   frame — decoding, grain removal, re-encoding — on the main thread, so the

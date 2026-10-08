@@ -52,7 +52,9 @@ Chat, generate and restore — on your device, self-hosted or in the cloud. Now 
 ## whats_new
 Make pictures on this device. Settings › Voice & Media › On-Device Pictures downloads Stable Diffusion 2.1 or Stable Diffusion XL, converted for Core ML. Ask for a picture while Apple Intelligence or a downloaded model is selected, and it is made here — nothing leaves the device. XL appears where the device has the memory for it.
 
-Import Model… brings in a model you already have: an MLX language model folder, or Core ML Stable Diffusion resources. Ari checks the folder before copying anything and says what is missing or why it can't be used — a .safetensors or .ckpt checkpoint has to be converted to Core ML first.
+Import Model… brings in a model you already have: an MLX language model folder, or Core ML Stable Diffusion resources. Ari checks the folder before copying anything and says what is missing or why it can't be used.
+
+New: import an SDXL checkpoint (.safetensors), including Pony, Illustrious and NoobAI models, and make pictures with it on the device. Needs 16 GB of memory.
 
 "What each tool does" no longer freezes the app. Its film example ran every frame on the main thread; it works in the background now, and the pictures scroll with the rest of the page.
 

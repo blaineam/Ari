@@ -54,7 +54,9 @@ AI,GPT,大模型,聊天机器人,人工智能,本地大模型,离线AI,端侧AI,
 ## whats_new
 现在可以在本设备上生成图片。在“设置 › 语音与媒体 › 设备端图片”中下载为 Core ML 转换的 Stable Diffusion 2.1 或 Stable Diffusion XL。选择 Apple Intelligence 或已下载的模型后请求图片，图片会在本设备上生成，数据不会离开设备。内存足够的设备上会显示 XL。
 
-“导入模型…”可以添加你已有的模型：MLX 语言模型文件夹，或 Core ML Stable Diffusion 资源。Ari 会在复制前检查文件夹，并说明缺少什么或为何无法使用——.safetensors 或 .ckpt 检查点需要先转换为 Core ML。
+“导入模型…”可以添加你已有的模型：MLX 语言模型文件夹，或 Core ML Stable Diffusion 资源。Ari 会在复制前检查文件夹，并说明缺少什么或为何无法使用。
+
+新功能：导入 SDXL 检查点（.safetensors），包括 Pony、Illustrious 和 NoobAI 模型，直接在设备上生成图片。需要 16 GB 内存。
 
 “各工具的用途”不会再让应用卡住。其中的影片示例原先在主线程上逐帧处理，现在改为在后台运行，图片也能随页面一起滚动。
 
