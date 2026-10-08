@@ -87861,6 +87861,1838 @@
           }
         }
       }
+    },
+    "512-pixel pictures in a few seconds.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder mit 512 Pixeln in wenigen Sekunden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes de 512 píxeles en pocos segundos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des images de 512 pixels en quelques secondes."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagini da 512 pixel in pochi secondi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512ピクセルの画像を数秒で。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512픽셀 이미지를 몇 초 만에."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens de 512 pixels em poucos segundos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "几秒内生成 512 像素的图片。"
+          }
+        }
+      }
+    },
+    "1024-pixel pictures. Slower, and needs a lot of memory.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder mit 1024 Pixeln. Langsamer und braucht viel Arbeitsspeicher."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes de 1024 píxeles. Más lento y necesita mucha memoria."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des images de 1024 pixels. Plus lent, et demande beaucoup de mémoire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagini da 1024 pixel. Più lento e richiede molta memoria."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1024ピクセルの画像。時間がかかり、多くのメモリが必要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1024픽셀 이미지. 더 느리고 메모리가 많이 필요합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens de 1024 pixels. Mais lento e precisa de muita memória."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1024 像素的图片。速度较慢，需要大量内存。"
+          }
+        }
+      }
+    },
+    "512-pixel pictures, compressed for iPhone and iPad.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder mit 512 Pixeln, komprimiert für iPhone und iPad."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes de 512 píxeles, comprimido para iPhone y iPad."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des images de 512 pixels, compressé pour iPhone et iPad."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagini da 512 pixel, compresso per iPhone e iPad."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512ピクセルの画像。iPhone・iPad向けに圧縮済み。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512픽셀 이미지. iPhone과 iPad용으로 압축됨."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens de 512 pixels, compactado para iPhone e iPad."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "512 像素的图片，已为 iPhone 和 iPad 压缩。"
+          }
+        }
+      }
+    },
+    "768-pixel pictures, compressed for iPhone and iPad. Needs 8 GB of memory.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder mit 768 Pixeln, komprimiert für iPhone und iPad. Braucht 8 GB Arbeitsspeicher."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes de 768 píxeles, comprimido para iPhone y iPad. Necesita 8 GB de memoria."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des images de 768 pixels, compressé pour iPhone et iPad. Demande 8 Go de mémoire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagini da 768 pixel, compresso per iPhone e iPad. Richiede 8 GB di memoria."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "768ピクセルの画像。iPhone・iPad向けに圧縮済み。8 GBのメモリが必要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "768픽셀 이미지. iPhone과 iPad용으로 압축됨. 8GB 메모리가 필요합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens de 768 pixels, compactado para iPhone e iPad. Precisa de 8 GB de memória."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "768 像素的图片，已为 iPhone 和 iPad 压缩。需要 8 GB 内存。"
+          }
+        }
+      }
+    },
+    "Needs %lld GB of memory; this device has %lld GB.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Needs %1$lld GB of memory; this device has %2$lld GB."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Braucht %1$lld GB Arbeitsspeicher; dieses Gerät hat %2$lld GB."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Necesita %1$lld GB de memoria; este dispositivo tiene %2$lld GB."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demande %1$lld Go de mémoire ; cet appareil en a %2$lld Go."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Richiede %1$lld GB di memoria; questo dispositivo ne ha %2$lld GB."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld GBのメモリが必要です。このデバイスは%2$lld GBです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lldGB 메모리가 필요합니다. 이 기기는 %2$lldGB입니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Precisa de %1$lld GB de memória; este dispositivo tem %2$lld GB."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 %1$lld GB 内存；此设备有 %2$lld GB。"
+          }
+        }
+      }
+    },
+    "%@ isn't downloaded yet.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist noch nicht geladen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ aún no se ha descargado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ n'est pas encore téléchargé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ non è ancora stato scaricato."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@はまだダウンロードされていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@이(가) 아직 다운로드되지 않았습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ainda não foi baixado."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 尚未下载。"
+          }
+        }
+      }
+    },
+    "On-device generation failed: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generierung auf dem Gerät fehlgeschlagen: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falló la generación en el dispositivo: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de la génération sur l'appareil : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generazione sul dispositivo non riuscita: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイス上での生成に失敗しました：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기에서 생성하지 못했습니다: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha na geração no dispositivo: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备端生成失败：%@"
+          }
+        }
+      }
+    },
+    "The pipeline finished without producing a picture.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Pipeline wurde ohne Bild beendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El proceso terminó sin producir una imagen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le pipeline s'est terminé sans produire d'image."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La pipeline è terminata senza produrre un'immagine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パイプラインは画像を生成せずに終了しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파이프라인이 이미지를 만들지 못하고 끝났습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O processo terminou sem produzir uma imagem."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流程结束，但未生成图片。"
+          }
+        }
+      }
+    },
+    "Generation was cancelled.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Generierung wurde abgebrochen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se canceló la generación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La génération a été annulée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La generazione è stata annullata."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成をキャンセルしました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "생성이 취소되었습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A geração foi cancelada."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消生成。"
+          }
+        }
+      }
+    },
+    "Imported from your files.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus deinen Dateien importiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importado de tus archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importé depuis vos fichiers."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importato dai tuoi file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルから読み込みました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일에서 가져왔습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importado dos seus arquivos."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从你的文件导入。"
+          }
+        }
+      }
+    },
+    "An on-device image model": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Bildmodell auf dem Gerät"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un modelo de imagen en el dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un modèle d'image sur l'appareil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un modello di immagini sul dispositivo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイス上の画像モデル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기 내 이미지 모델"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um modelo de imagem no dispositivo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备端图像模型"
+          }
+        }
+      }
+    },
+    "GGUF files can't be used. Ari runs MLX models: choose a folder with config.json, the tokenizer and .safetensors weights.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GGUF-Dateien können nicht verwendet werden. Ari nutzt MLX-Modelle: Wähle einen Ordner mit config.json, dem Tokenizer und .safetensors-Gewichten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pueden usar archivos GGUF. Ari ejecuta modelos MLX: elige una carpeta con config.json, el tokenizador y los pesos .safetensors."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les fichiers GGUF ne peuvent pas être utilisés. Ari exécute des modèles MLX : choisissez un dossier contenant config.json, le tokenizer et les poids .safetensors."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I file GGUF non possono essere usati. Ari esegue modelli MLX: scegli una cartella con config.json, il tokenizer e i pesi .safetensors."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GGUFファイルは使用できません。AriはMLXモデルを実行します。config.json、トークナイザ、.safetensorsの重みを含むフォルダを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GGUF 파일은 사용할 수 없습니다. Ari는 MLX 모델을 실행합니다. config.json, 토크나이저, .safetensors 가중치가 있는 폴더를 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivos GGUF não podem ser usados. O Ari executa modelos MLX: escolha uma pasta com config.json, o tokenizador e os pesos .safetensors."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法使用 GGUF 文件。Ari 运行 MLX 模型：请选择包含 config.json、分词器和 .safetensors 权重的文件夹。"
+          }
+        }
+      }
+    },
+    "A .%@ file on its own can't be used. For a language model, choose the whole MLX folder (config.json, tokenizer and weights). Image models must be converted to Core ML first — Stable Diffusion checkpoints in .safetensors or .ckpt can't run in Ari.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine einzelne .%@-Datei kann nicht verwendet werden. Wähle für ein Sprachmodell den ganzen MLX-Ordner (config.json, Tokenizer und Gewichte). Bildmodelle müssen zuerst in Core ML umgewandelt werden – Stable-Diffusion-Checkpoints im Format .safetensors oder .ckpt laufen in Ari nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un archivo .%@ por sí solo no se puede usar. Para un modelo de lenguaje, elige la carpeta MLX completa (config.json, tokenizador y pesos). Los modelos de imagen deben convertirse primero a Core ML: los checkpoints de Stable Diffusion en .safetensors o .ckpt no funcionan en Ari."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un fichier .%@ seul ne peut pas être utilisé. Pour un modèle de langage, choisissez le dossier MLX complet (config.json, tokenizer et poids). Les modèles d'image doivent d'abord être convertis en Core ML : les checkpoints Stable Diffusion en .safetensors ou .ckpt ne fonctionnent pas dans Ari."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un file .%@ da solo non può essere usato. Per un modello linguistico, scegli l'intera cartella MLX (config.json, tokenizer e pesi). I modelli di immagini devono prima essere convertiti in Core ML: i checkpoint di Stable Diffusion in .safetensors o .ckpt non funzionano in Ari."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".%@ファイル単体では使用できません。言語モデルの場合は、MLXフォルダ全体（config.json、トークナイザ、重み）を選んでください。画像モデルは先にCore MLへの変換が必要です。.safetensorsや.ckpt形式のStable DiffusionチェックポイントはAriでは動作しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ".%@ 파일 하나만으로는 사용할 수 없습니다. 언어 모델은 MLX 폴더 전체(config.json, 토크나이저, 가중치)를 선택하세요. 이미지 모델은 먼저 Core ML로 변환해야 합니다. .safetensors나 .ckpt 형식의 Stable Diffusion 체크포인트는 Ari에서 실행되지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um arquivo .%@ sozinho não pode ser usado. Para um modelo de linguagem, escolha a pasta MLX inteira (config.json, tokenizador e pesos). Modelos de imagem precisam ser convertidos para Core ML antes — checkpoints do Stable Diffusion em .safetensors ou .ckpt não rodam no Ari."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "单独的 .%@ 文件无法使用。语言模型请选择完整的 MLX 文件夹（config.json、分词器和权重）。图像模型需先转换为 Core ML——.safetensors 或 .ckpt 格式的 Stable Diffusion 检查点无法在 Ari 中运行。"
+          }
+        }
+      }
+    },
+    "This is a PyTorch Stable Diffusion model. Ari generates pictures with Core ML models only: choose a folder of compiled .mlmodelc resources, or download one in Settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist ein PyTorch-Modell für Stable Diffusion. Ari erzeugt Bilder nur mit Core-ML-Modellen: Wähle einen Ordner mit kompilierten .mlmodelc-Ressourcen oder lade eines in den Einstellungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este es un modelo de Stable Diffusion en PyTorch. Ari genera imágenes solo con modelos Core ML: elige una carpeta con recursos .mlmodelc compilados o descarga uno en Ajustes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il s'agit d'un modèle Stable Diffusion PyTorch. Ari génère des images uniquement avec des modèles Core ML : choisissez un dossier de ressources .mlmodelc compilées, ou téléchargez-en un dans les Réglages."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo è un modello Stable Diffusion PyTorch. Ari genera immagini solo con modelli Core ML: scegli una cartella di risorse .mlmodelc compilate o scaricane uno nelle Impostazioni."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これはPyTorch形式のStable Diffusionモデルです。AriはCore MLモデルでのみ画像を生成します。コンパイル済みの.mlmodelcリソースのフォルダを選ぶか、設定でダウンロードしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PyTorch 형식의 Stable Diffusion 모델입니다. Ari는 Core ML 모델로만 이미지를 생성합니다. 컴파일된 .mlmodelc 리소스 폴더를 선택하거나 설정에서 다운로드하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este é um modelo Stable Diffusion em PyTorch. O Ari gera imagens apenas com modelos Core ML: escolha uma pasta com recursos .mlmodelc compilados ou baixe um em Ajustes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是 PyTorch 格式的 Stable Diffusion 模型。Ari 仅使用 Core ML 模型生成图片：请选择包含已编译 .mlmodelc 资源的文件夹，或在设置中下载。"
+          }
+        }
+      }
+    },
+    "These are uncompiled Core ML packages (.mlpackage). Choose the folder of compiled resources (.mlmodelc) instead — Apple publishes them in a folder named \"compiled\".": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das sind unkompilierte Core-ML-Pakete (.mlpackage). Wähle stattdessen den Ordner mit kompilierten Ressourcen (.mlmodelc) – Apple veröffentlicht sie in einem Ordner namens „compiled“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son paquetes Core ML sin compilar (.mlpackage). Elige en su lugar la carpeta de recursos compilados (.mlmodelc): Apple los publica en una carpeta llamada «compiled»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce sont des paquets Core ML non compilés (.mlpackage). Choisissez plutôt le dossier des ressources compilées (.mlmodelc) — Apple les publie dans un dossier nommé « compiled »."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questi sono pacchetti Core ML non compilati (.mlpackage). Scegli invece la cartella delle risorse compilate (.mlmodelc): Apple le pubblica in una cartella chiamata “compiled”."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらはコンパイルされていないCore MLパッケージ（.mlpackage）です。代わりにコンパイル済みリソース（.mlmodelc）のフォルダを選んでください。Appleは「compiled」という名前のフォルダで公開しています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴파일되지 않은 Core ML 패키지(.mlpackage)입니다. 대신 컴파일된 리소스(.mlmodelc) 폴더를 선택하세요. Apple은 'compiled'라는 폴더에 게시합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estes são pacotes Core ML não compilados (.mlpackage). Escolha a pasta de recursos compilados (.mlmodelc) — a Apple os publica em uma pasta chamada “compiled”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些是未编译的 Core ML 包（.mlpackage）。请改选已编译资源（.mlmodelc）所在的文件夹——Apple 将其发布在名为“compiled”的文件夹中。"
+          }
+        }
+      }
+    },
+    "Unzip the archive first, then choose the folder it contains.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entpacke zuerst das Archiv und wähle dann den enthaltenen Ordner."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descomprime primero el archivo y luego elige la carpeta que contiene."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décompressez d'abord l'archive, puis choisissez le dossier qu'elle contient."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decomprimi prima l'archivio, poi scegli la cartella che contiene."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先にアーカイブを展開してから、中のフォルダを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "먼저 압축을 푼 다음, 안에 있는 폴더를 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descompacte o arquivo primeiro e depois escolha a pasta que ele contém."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先解压归档，再选择其中的文件夹。"
+          }
+        }
+      }
+    },
+    "This language model is incomplete. Missing: %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Sprachmodell ist unvollständig. Es fehlt: %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo de lenguaje está incompleto. Falta: %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce modèle de langage est incomplet. Manquant : %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo modello linguistico è incompleto. Manca: %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この言語モデルは不完全です。不足：%@。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 언어 모델이 불완전합니다. 누락됨: %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo de linguagem está incompleto. Falta: %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此语言模型不完整。缺少：%@。"
+          }
+        }
+      }
+    },
+    "This image model is incomplete. Missing: %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Bildmodell ist unvollständig. Es fehlt: %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo de imagen está incompleto. Falta: %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce modèle d'image est incomplet. Manquant : %@."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo modello di immagini è incompleto. Manca: %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この画像モデルは不完全です。不足：%@。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 이미지 모델이 불완전합니다. 누락됨: %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este modelo de imagem está incompleto. Falta: %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此图像模型不完整。缺少：%@。"
+          }
+        }
+      }
+    },
+    "config.json couldn't be read, or doesn't name a model type.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.json konnte nicht gelesen werden oder nennt keinen Modelltyp."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer config.json o no indica un tipo de modelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.json est illisible ou n'indique aucun type de modèle."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile leggere config.json, oppure non indica un tipo di modello."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.jsonを読み取れないか、モデルの種類が指定されていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.json을 읽을 수 없거나 모델 유형이 지정되어 있지 않습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler o config.json, ou ele não indica um tipo de modelo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取 config.json，或其中未指明模型类型。"
+          }
+        }
+      }
+    },
+    "This isn't a model Ari can use. Choose an MLX language model folder, or a folder of Core ML Stable Diffusion resources.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist kein Modell, das Ari verwenden kann. Wähle einen MLX-Sprachmodellordner oder einen Ordner mit Core-ML-Ressourcen für Stable Diffusion."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este no es un modelo que Ari pueda usar. Elige una carpeta de modelo de lenguaje MLX o una carpeta de recursos Core ML de Stable Diffusion."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce n'est pas un modèle qu'Ari peut utiliser. Choisissez un dossier de modèle de langage MLX, ou un dossier de ressources Core ML Stable Diffusion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo non è un modello che Ari può usare. Scegli una cartella di modello linguistico MLX o una cartella di risorse Core ML di Stable Diffusion."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ariで使用できるモデルではありません。MLX言語モデルのフォルダ、またはCore ML版Stable Diffusionリソースのフォルダを選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari에서 사용할 수 있는 모델이 아닙니다. MLX 언어 모델 폴더나 Core ML Stable Diffusion 리소스 폴더를 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este não é um modelo que o Ari possa usar. Escolha uma pasta de modelo de linguagem MLX ou uma pasta de recursos Core ML do Stable Diffusion."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是 Ari 可以使用的模型。请选择 MLX 语言模型文件夹，或 Core ML Stable Diffusion 资源文件夹。"
+          }
+        }
+      }
+    },
+    "A model named \"%@\" is already installed. Remove it first, or rename the folder.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Modell namens „%@“ ist bereits installiert. Entferne es zuerst oder benenne den Ordner um."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya hay un modelo llamado «%@» instalado. Quítalo primero o cambia el nombre de la carpeta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un modèle nommé « %@ » est déjà installé. Supprimez-le d'abord, ou renommez le dossier."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un modello chiamato “%@” è già installato. Rimuovilo prima o rinomina la cartella."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」という名前のモデルはすでにインストールされています。先に削除するか、フォルダ名を変更してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "'%@' 모델이 이미 설치되어 있습니다. 먼저 삭제하거나 폴더 이름을 바꾸세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um modelo chamado “%@” já está instalado. Remova-o primeiro ou renomeie a pasta."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名为“%@”的模型已安装。请先移除它，或重命名文件夹。"
+          }
+        }
+      }
+    },
+    "Not enough space: the model needs %@ and %@ is free.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Not enough space: the model needs %1$@ and %2$@ is free."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht genug Speicher: Das Modell braucht %1$@, frei sind %2$@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay espacio suficiente: el modelo necesita %1$@ y hay %2$@ libres."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espace insuffisant : le modèle demande %1$@ et %2$@ sont libres."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spazio insufficiente: il modello richiede %1$@ e sono liberi %2$@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空き容量が足りません。モデルには%1$@必要ですが、空きは%2$@です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "공간이 부족합니다. 모델에 %1$@이(가) 필요하고 여유 공간은 %2$@입니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espaço insuficiente: o modelo precisa de %1$@ e há %2$@ livres."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空间不足：模型需要 %1$@，可用空间为 %2$@。"
+          }
+        }
+      }
+    },
+    "The model couldn't be read: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Modell konnte nicht gelesen werden: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer el modelo: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lire le modèle : %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile leggere il modello: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを読み取れませんでした：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델을 읽을 수 없습니다: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível ler o modelo: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取模型：%@"
+          }
+        }
+      }
+    },
+    "Import cancelled.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import abgebrochen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importación cancelada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importation annulée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importazione annullata."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み込みをキャンセルしました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "가져오기가 취소되었습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importação cancelada."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消导入。"
+          }
+        }
+      }
+    },
+    "Imported %@. It's in the list of downloaded models.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importiert. Es steht in der Liste der geladenen Modelle."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importado. Está en la lista de modelos descargados."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importé. Il figure dans la liste des modèles téléchargés."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importato. È nell'elenco dei modelli scaricati."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@を読み込みました。ダウンロード済みモデルの一覧にあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 가져왔습니다. 다운로드한 모델 목록에 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importado. Está na lista de modelos baixados."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入 %@。它位于已下载模型列表中。"
+          }
+        }
+      }
+    },
+    "Imported %@. It's under On-Device Pictures.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importiert. Es steht unter „Bilder auf dem Gerät“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importado. Está en Imágenes en el dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importé. Il se trouve dans Images sur l'appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importato. Si trova in Immagini sul dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@を読み込みました。「デバイス上の画像生成」にあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@을(를) 가져왔습니다. 기기 내 이미지 생성에 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ importado. Está em Imagens no dispositivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入 %@。它位于“设备端图片”下。"
+          }
+        }
+      }
+    },
+    "Import Model…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modell importieren …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar modelo…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importer un modèle…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importa modello…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを読み込む…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델 가져오기…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importar modelo…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入模型…"
+          }
+        }
+      }
+    },
+    "Importing %@…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wird importiert …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importando %@…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importation de %@…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importazione di %@…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@を読み込み中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 가져오는 중…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importando %@…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在导入 %@…"
+          }
+        }
+      }
+    },
+    "Choose a model folder: an MLX language model (config.json, tokenizer and .safetensors weights), or Core ML Stable Diffusion resources (.mlmodelc folders with vocab.json and merges.txt).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle einen Modellordner: ein MLX-Sprachmodell (config.json, Tokenizer und .safetensors-Gewichte) oder Core-ML-Ressourcen für Stable Diffusion (.mlmodelc-Ordner mit vocab.json und merges.txt)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige una carpeta de modelo: un modelo de lenguaje MLX (config.json, tokenizador y pesos .safetensors) o recursos Core ML de Stable Diffusion (carpetas .mlmodelc con vocab.json y merges.txt)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un dossier de modèle : un modèle de langage MLX (config.json, tokenizer et poids .safetensors), ou des ressources Core ML Stable Diffusion (dossiers .mlmodelc avec vocab.json et merges.txt)."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli una cartella di modello: un modello linguistico MLX (config.json, tokenizer e pesi .safetensors) oppure risorse Core ML di Stable Diffusion (cartelle .mlmodelc con vocab.json e merges.txt)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルのフォルダを選んでください：MLX言語モデル（config.json、トークナイザ、.safetensorsの重み）、またはCore ML版Stable Diffusionリソース（vocab.jsonとmerges.txtを含む.mlmodelcフォルダ）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델 폴더를 선택하세요: MLX 언어 모델(config.json, 토크나이저, .safetensors 가중치) 또는 Core ML Stable Diffusion 리소스(vocab.json과 merges.txt가 있는 .mlmodelc 폴더)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha uma pasta de modelo: um modelo de linguagem MLX (config.json, tokenizador e pesos .safetensors) ou recursos Core ML do Stable Diffusion (pastas .mlmodelc com vocab.json e merges.txt)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请选择模型文件夹：MLX 语言模型（config.json、分词器和 .safetensors 权重），或 Core ML Stable Diffusion 资源（包含 vocab.json 和 merges.txt 的 .mlmodelc 文件夹）。"
+          }
+        }
+      }
+    },
+    "Use for pictures": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für Bilder verwenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar para imágenes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser pour les images"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa per le immagini"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画像生成に使用"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 생성에 사용"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar para imagens"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用于生成图片"
+          }
+        }
+      }
+    },
+    "On-Device Pictures": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder auf dem Gerät"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes en el dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Images sur l'appareil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagini sul dispositivo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイス上の画像生成"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기 내 이미지 생성"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens no dispositivo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备端图片"
+          }
+        }
+      }
+    },
+    "Pictures from a sentence, made on this device with Core ML — nothing leaves it. Ari uses them when you ask for a picture while Apple Intelligence or a downloaded model is selected. Stable Diffusion checkpoints in .safetensors or .ckpt can't be used; import a Core ML conversion instead.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder aus einem Satz, auf diesem Gerät mit Core ML erzeugt – nichts verlässt es. Ari nutzt sie, wenn du um ein Bild bittest, während Apple Intelligence oder ein geladenes Modell ausgewählt ist. Stable-Diffusion-Checkpoints im Format .safetensors oder .ckpt können nicht verwendet werden; importiere stattdessen eine Core-ML-Umwandlung."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imágenes a partir de una frase, creadas en este dispositivo con Core ML: nada sale de él. Ari las usa cuando pides una imagen con Apple Intelligence o un modelo descargado seleccionado. Los checkpoints de Stable Diffusion en .safetensors o .ckpt no se pueden usar; importa una conversión a Core ML."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Des images à partir d'une phrase, créées sur cet appareil avec Core ML — rien n'en sort. Ari les utilise quand vous demandez une image alors qu'Apple Intelligence ou un modèle téléchargé est sélectionné. Les checkpoints Stable Diffusion en .safetensors ou .ckpt ne peuvent pas être utilisés ; importez plutôt une conversion Core ML."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immagini da una frase, create su questo dispositivo con Core ML: nulla esce dal dispositivo. Ari le usa quando chiedi un'immagine mentre è selezionato Apple Intelligence o un modello scaricato. I checkpoint di Stable Diffusion in .safetensors o .ckpt non possono essere usati; importa invece una conversione Core ML."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文章から画像を、このデバイス上でCore MLを使って生成します。データはデバイスの外に出ません。Apple Intelligenceまたはダウンロード済みモデルを選んだ状態で画像を頼むと使われます。.safetensorsや.ckpt形式のStable Diffusionチェックポイントは使えないため、Core MLに変換したものを読み込んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "문장으로 이미지를 이 기기에서 Core ML로 만듭니다. 어떤 데이터도 기기를 떠나지 않습니다. Apple Intelligence나 다운로드한 모델을 선택한 상태에서 이미지를 요청하면 사용됩니다. .safetensors나 .ckpt 형식의 Stable Diffusion 체크포인트는 사용할 수 없으니 Core ML 변환본을 가져오세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imagens a partir de uma frase, feitas neste dispositivo com Core ML — nada sai dele. O Ari as usa quando você pede uma imagem com o Apple Intelligence ou um modelo baixado selecionado. Checkpoints do Stable Diffusion em .safetensors ou .ckpt não podem ser usados; importe uma conversão para Core ML."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用一句话生成图片，在本设备上通过 Core ML 完成——数据不会离开设备。当选择 Apple Intelligence 或已下载的模型并请求图片时，Ari 会使用它们。无法使用 .safetensors 或 .ckpt 格式的 Stable Diffusion 检查点；请改为导入 Core ML 转换版本。"
+          }
+        }
+      }
+    },
+    "%@ on this device": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ auf diesem Gerät"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ en este dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ sur cet appareil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ su questo dispositivo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイス上の%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기의 %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ neste dispositivo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本设备上的 %@"
+          }
+        }
+      }
+    },
+    "Generating image on this device…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bild wird auf diesem Gerät erzeugt …"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generando la imagen en este dispositivo…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Génération de l'image sur cet appareil…"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generazione dell'immagine su questo dispositivo…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスで画像を生成中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에서 이미지를 생성하는 중…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerando a imagem neste dispositivo…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在本设备上生成图片…"
+          }
+        }
+      }
+    },
+    "Spoken replies, on-device pictures, enhancement models, generated-image mark": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gesprochene Antworten, Bilder auf dem Gerät, Verbesserungsmodelle, Markierung generierter Bilder"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respuestas habladas, imágenes en el dispositivo, modelos de mejora, marca de imagen generada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réponses énoncées, images sur l'appareil, modèles d'amélioration, marque des images générées"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risposte vocali, immagini sul dispositivo, modelli di miglioramento, filigrana immagini generate"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "読み上げ、デバイス上の画像生成、強化モデル、生成画像マーク"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "음성 답변, 기기 내 이미지 생성, 향상 모델, 생성된 이미지 표시"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respostas faladas, imagens no dispositivo, modelos de melhoria, marca de imagem gerada"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语音回复、设备端图片、增强模型、生成图像标记"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

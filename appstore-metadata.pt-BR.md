@@ -29,7 +29,7 @@ E tem mais: leitura em voz alta (voz do sistema ou Ava); toque e segure para cop
 
 Com o Apple Intelligence (iOS 26 / macOS 26 ou posterior), o Ari usa o modelo de fundação do dispositivo por padrão — privado, sem chave de API nem rede. Anexe imagens: no iOS 27 e no macOS 27 o modelo as enxerga diretamente; no OS 26, o Ari as descreve localmente com o Vision (textos, tabelas, códigos de barras, objetos). Prefere visão completa? Escolha outro modelo no menu.
 
-Baixe modelos locais com um toque. Na primeira execução, o Ari pode instalar o modelo de visão Gemma 4, do Google, no tamanho ideal do aparelho. Ou cole a URL de um modelo. Hospede você mesmo com o Ollama ou qualquer servidor compatível com a OpenAI — LM Studio, vLLM, llama.cpp, LiteLLM —, ou gere imagens com o DrawThings via gRPC.
+Baixe modelos locais com um toque — o Gemma 4, do Google, para conversar e o Stable Diffusion convertido para Core ML para imagens — ou importe sua própria pasta de modelo. Hospede você mesmo com o Ollama ou qualquer servidor compatível com a OpenAI (LM Studio, vLLM, llama.cpp, LiteLLM), ou gere imagens com o Draw Things via gRPC.
 
 Novidades do Ari 7: ele cria imagens e filmes — e restaura os que você já tem. Films é um estúdio: escreva o filme como uma lista de tomadas, renderize uma por vez, guarde as boas e veja a montagem tomar forma no player sobre a linha do tempo. As imagens ganham um editor em tela: pincele sobre um vinco e corrija, apague uma coleira ou um estranho do quadro, ou trate a foto toda — reparar, reduzir ruído, corrigir tremido, colorizar, ampliar 4x. Todo modelo de restauração roda no seu dispositivo, baixado no primeiro uso.
 

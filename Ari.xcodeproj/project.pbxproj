@@ -142,7 +142,11 @@
 		0DAA5E030000000000000300 /* StableDiffusionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DAA5E020000000000000200 /* StableDiffusionKit */; };
 		0DAA5E030000000000000301 /* StableDiffusionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DAA5E020000000000000201 /* StableDiffusionKit */; };
 		0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
+		0DABE6DDCDE9A9FC8C38BAD6 /* OnDeviceModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */; };
+		0DAB41FD544A7695A9234878 /* ModelImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABC2B59B53D386D2915C27 /* ModelImporter.swift */; };
 		0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
+		0DABD2C8578B7E73B9366FA9 /* OnDeviceModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */; };
+		0DABFF657886270A9B91B502 /* ModelImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABC2B59B53D386D2915C27 /* ModelImporter.swift */; };
 		0DAA60020000000000000200 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
 		0DAA60030000000000000300 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
 		0DAA60050000000000000500 /* VideoPipelineSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60040000000000000400 /* VideoPipelineSheet.swift */; };
@@ -640,6 +644,8 @@
 		0DAA531517AEC56581DB3B31 /* FilmLibraryStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmLibraryStorage.swift; path = Storyboard/FilmLibraryStorage.swift; sourceTree = "<group>"; };
 		0DAA54FC5A9B38F7F59B219F /* ModelShowcaseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ModelShowcaseView.swift; path = Media/ModelShowcaseView.swift; sourceTree = "<group>"; };
 		0DAA5F010000000000000100 /* LocalDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalDiffusion.swift; path = Media/LocalDiffusion.swift; sourceTree = "<group>"; };
+		0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OnDeviceModelsView.swift; path = Media/OnDeviceModelsView.swift; sourceTree = "<group>"; };
+		0DABC2B59B53D386D2915C27 /* ModelImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ModelImporter.swift; path = Media/ModelImporter.swift; sourceTree = "<group>"; };
 		0DAA60010000000000000100 /* VideoPipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipeline.swift; path = Media/VideoPipeline.swift; sourceTree = "<group>"; };
 		0DAA60040000000000000400 /* VideoPipelineSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = VideoPipelineSheet.swift; path = Media/VideoPipelineSheet.swift; sourceTree = "<group>"; };
 		0DAA70010000000000000100 /* LiveCameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LiveCameraSession.swift; path = Camera/LiveCameraSession.swift; sourceTree = "<group>"; };
@@ -944,6 +950,8 @@
 				0DAA111600000000000000F4 /* InvisibleWatermark.swift */,
 				0DAA111900000000000000A1 /* Colorizer.swift */,
 				0DAA5F010000000000000100 /* LocalDiffusion.swift */,
+				0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */,
+				0DABC2B59B53D386D2915C27 /* ModelImporter.swift */,
 				0DAA60010000000000000100 /* VideoPipeline.swift */,
 				0DAA80010000000000000100 /* PhotoRestorer.swift */,
 				0DAA70040000000000000400 /* LiveCameraView.swift */,
@@ -1723,6 +1731,8 @@
 				0DAA111700000000000000F5 /* InvisibleWatermark.swift in Sources */,
 				0DAA111A00000000000000A5 /* Colorizer.swift in Sources */,
 				0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */,
+				0DABE6DDCDE9A9FC8C38BAD6 /* OnDeviceModelsView.swift in Sources */,
+				0DAB41FD544A7695A9234878 /* ModelImporter.swift in Sources */,
 				0DAA60020000000000000200 /* VideoPipeline.swift in Sources */,
 				0DAA80020000000000000200 /* PhotoRestorer.swift in Sources */,
 				0DAA70050000000000000500 /* LiveCameraView.swift in Sources */,
@@ -1901,6 +1911,8 @@
 				0DAA111800000000000000F6 /* InvisibleWatermark.swift in Sources */,
 				0DAA111B00000000000000A6 /* Colorizer.swift in Sources */,
 				0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */,
+				0DABD2C8578B7E73B9366FA9 /* OnDeviceModelsView.swift in Sources */,
+				0DABFF657886270A9B91B502 /* ModelImporter.swift in Sources */,
 				0DAA60030000000000000300 /* VideoPipeline.swift in Sources */,
 				0DAA80030000000000000300 /* PhotoRestorer.swift in Sources */,
 				0DAA70060000000000000600 /* LiveCameraView.swift in Sources */,

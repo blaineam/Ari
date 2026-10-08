@@ -113,12 +113,15 @@ final class VideoPipeline: ObservableObject {
     /// already done rather than guessed from the file's length.
     @Published private(set) var remaining: TimeInterval?
 
-    private var passStartedAt: Date?
-    private var cancelled = false
+    /// Read by the frame loop, which runs off the main actor.
+    private let cancelFlag = CancelFlag()
+    /// Changes at the start and end of every run, so a progress report still
+    /// in flight from a finished run can't put a bar back up.
+    private var runToken = 0
 
     private init() {}
 
-    func cancel() { cancelled = true }
+    func cancel() { cancelFlag.set(true) }
 
     /// Runs the operations over `source` and writes the result to `destination`.
     @discardableResult
@@ -127,14 +130,15 @@ final class VideoPipeline: ObservableObject {
         destination: URL,
         operations: [VideoOperation]
     ) async throws -> URL {
-        cancelled = false
+        cancelFlag.set(false)
         let ordered = orderedForPipeline(operations)
         guard !ordered.isEmpty else { return source }
+        runToken += 1
 
         let perFrame = ordered.filter { !$0.isTemporal }
         let temporal = ordered.filter(\.isTemporal)
 
-        defer { stage = nil; progress = nil; pass = nil; remaining = nil }
+        defer { runToken += 1; stage = nil; progress = nil; pass = nil; remaining = nil }
 
         // Interpolation is its own pass; everything else shares one sweep over
         // the frames, so the count people see matches the work that happens.
@@ -178,10 +182,68 @@ final class VideoPipeline: ObservableObject {
 
     // MARK: One pass over the frames
 
+    /// What the frame loop tells the interface.
+    enum FrameReport: Sendable {
+        case stage(String)
+        case progress(Double, remaining: TimeInterval?)
+    }
+
+    /// A flag both sides of the actor boundary can read.
+    final class CancelFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.withLock { value } }
+        func set(_ newValue: Bool) { lock.withLock { value = newValue } }
+    }
+
+    /// Runs the per-frame operations, OFF the main actor.
+    ///
+    /// Decoding a frame, converting it to planes and back, de-interlacing and
+    /// grain removal are synchronous work on every one of hundreds of frames.
+    /// This loop used to run on the main actor, where it held the main thread
+    /// for as long as the clip took — a ten-second clip at 960×540 is minutes
+    /// of that on an iPhone, and the "What each tool does" showcase starts its
+    /// film demo by itself when the model is already downloaded, so opening
+    /// the sheet locked up the whole app. Only the progress crosses back now.
     private func applyPerFrame(
         _ operations: [VideoOperation],
         source: URL,
         destination: URL
+    ) async throws -> URL {
+        let flag = cancelFlag
+        let token = runToken
+        let report: @Sendable (FrameReport) -> Void = { [weak self] update in
+            Task { @MainActor in self?.receive(update, token: token) }
+        }
+        let work = Task.detached(priority: .userInitiated) {
+            try await VideoPipeline.processFrames(
+                operations, source: source, destination: destination, cancel: flag, report: report
+            )
+        }
+        return try await withTaskCancellationHandler {
+            try await work.value
+        } onCancel: {
+            work.cancel()
+        }
+    }
+
+    private func receive(_ update: FrameReport, token: Int) {
+        guard token == runToken else { return }
+        switch update {
+        case .stage(let label):
+            if stage != label { stage = label }
+        case .progress(let done, let left):
+            progress = done
+            remaining = left
+        }
+    }
+
+    nonisolated private static func processFrames(
+        _ operations: [VideoOperation],
+        source: URL,
+        destination: URL,
+        cancel: CancelFlag,
+        report: @escaping @Sendable (FrameReport) -> Void
     ) async throws -> URL {
         let asset = AVURLAsset(url: source)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
@@ -198,7 +260,9 @@ final class VideoPipeline: ObservableObject {
         reader.add(output)
         reader.startReading()
 
-        passStartedAt = Date()
+        let passStartedAt = Date()
+        var lastReportedAt = Date.distantPast
+        var lastStage: String?
 
         // Prepared lazily: an upscaling step changes the frame size, and the
         // writer has to be told the real one. Waiting for the first finished
@@ -224,7 +288,7 @@ final class VideoPipeline: ObservableObject {
 
         while let sample = output.copyNextSampleBuffer() {
             try Task.checkCancellation()
-            if cancelled { break }
+            if cancel.isSet { break }
             guard let buffer = CMSampleBufferGetImageBuffer(sample),
                   let image = FramePixels.image(from: buffer) else { continue }
 
@@ -238,13 +302,18 @@ final class VideoPipeline: ObservableObject {
 
             for operation in operations {
                 try Task.checkCancellation()
+                let label = operation.label
+                if label != lastStage {
+                    lastStage = label
+                    report(.stage(label))
+                }
                 working = try await apply(
                     operation, to: working, window: window, windowSize: windowSize
                 )
             }
 
             if writer == nil {
-                let prepared = try Self.makeWriter(
+                let prepared = try makeWriter(
                     destination: destination, width: working.width, height: working.height, transform: transform
                 )
                 writer = prepared.writer
@@ -265,14 +334,20 @@ final class VideoPipeline: ObservableObject {
             adaptor.append(outBuffer, withPresentationTime: time)
             index += 1
             let done = min(1, Double(index) / Double(expectedFrames))
-            progress = done
             // Measured, not modelled: how long the frames so far took, scaled by
             // how many are left. The first few frames include model loading, so
             // it settles down rather than being right immediately — which is
             // still better than a spinner that promises nothing at all.
-            if let startedAt = passStartedAt, done > 0.02 {
-                let elapsed = Date().timeIntervalSince(startedAt)
-                remaining = elapsed / done - elapsed
+            var left: TimeInterval?
+            if done > 0.02 {
+                let elapsed = Date().timeIntervalSince(passStartedAt)
+                left = elapsed / done - elapsed
+            }
+            // A few times a second is plenty for a bar, and it keeps the main
+            // actor's queue from filling with one hop per frame.
+            if Date().timeIntervalSince(lastReportedAt) > 0.1 || done >= 1 {
+                lastReportedAt = Date()
+                report(.progress(done, remaining: left))
             }
         }
 
@@ -287,13 +362,12 @@ final class VideoPipeline: ObservableObject {
         return destination
     }
 
-    private func apply(
+    nonisolated private static func apply(
         _ operation: VideoOperation,
         to image: CGImage,
         window: [[Float]],
         windowSize: (Int, Int)
     ) async throws -> CGImage {
-        stage = operation.label
         switch operation {
         case .deinterlace(let order):
             // The middle of the window is the frame being rebuilt; the ones
@@ -320,7 +394,7 @@ final class VideoPipeline: ObservableObject {
             // else. A per-frame denoiser cannot use that and has to guess which
             // detail is grain; this does not have to guess.
             guard window.count >= 3 else { return image }
-            let rebuilt = Self.degrain(
+            let rebuilt = degrain(
                 previous: window[0], current: window[1], next: window[2],
                 width: windowSize.0, height: windowSize.1
             )
@@ -354,7 +428,7 @@ final class VideoPipeline: ObservableObject {
     /// The threshold is deliberately generous. Under-cleaning a moving edge is
     /// invisible; over-cleaning it leaves a trail behind everything that moves,
     /// which is the artefact people recognise instantly as "processed".
-    static func degrain(
+    nonisolated static func degrain(
         previous: [Float], current: [Float], next: [Float], width: Int, height: Int
     ) -> [Float] {
         let count = min(current.count, min(previous.count, next.count))
@@ -452,13 +526,13 @@ final class VideoPipeline: ObservableObject {
         try FileManager.default.moveItem(at: muxed, to: processed)
     }
 
-    static let colorProperties: [String: String] = [
+    nonisolated static let colorProperties: [String: String] = [
         AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
         AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
         AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
     ]
 
-    private static func makeWriter(
+    nonisolated private static func makeWriter(
         destination: URL, width: Int, height: Int, transform: CGAffineTransform = .identity
     ) throws -> (writer: AVAssetWriter, input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor) {
         try? FileManager.default.removeItem(at: destination)

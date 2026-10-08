@@ -14,25 +14,51 @@
 //  Packages/StableDiffusionKit/PROVENANCE.md. The weights are Core ML
 //  conversions Apple publishes, fetched on first use like every other model.
 //
+//  What this can and cannot run, because it is the question people ask:
+//  Core ML resources only — a folder of compiled `.mlmodelc` models plus the
+//  tokenizer's `vocab.json` and `merges.txt`. A `.safetensors` or `.ckpt`
+//  checkpoint, the format most Stable Diffusion models are shared in, is
+//  PyTorch weights; turning one into Core ML is Apple's Python converter's job
+//  and needs a Mac with tens of gigabytes of memory. It is not something an
+//  iPhone can do on the way through, so the catalog lists conversions that
+//  already exist and the importer accepts folders that are already converted.
+//
+//  It was written and verified once (7.0.0) and then never connected to
+//  anything a person could press: the chat routed every local image request to
+//  Draw Things or the cloud. It also ran its 35-second pipeline load and every
+//  denoising step on the main actor, which would have frozen the app for the
+//  whole generation had anything called it. Both are fixed here.
+//
 
 import Foundation
 import CoreGraphics
 import CoreML
+import ImageIO
+import UniformTypeIdentifiers
 import StableDiffusionKit
 import Hub
+import os
+
+private let diffusionLog = Logger(subsystem: "com.blaineam.Ari", category: "LocalDiffusion")
 
 /// A set of Core ML weights for on-device generation.
-struct LocalDiffusionModel: Identifiable, Sendable, Equatable {
+struct LocalDiffusionModel: Identifiable, Sendable, Equatable, Hashable {
+
+    /// Which of Apple's two pipelines the resources are for. The file layout
+    /// says which: only XL has a second text encoder.
+    enum Architecture: String, Codable, Sendable {
+        case stableDiffusion
+        case stableDiffusionXL
+    }
+
     var id: String
     var displayName: String
     /// What it is good for and what it costs, in the user's terms.
     var summary: String
-    /// The Hugging Face repository holding the compiled resources.
-    var repository: String
-    /// Which variant inside the repository. `split_einsum` is the one that runs
-    /// on the Neural Engine; `original` is faster on the GPU of a Mac with one
-    /// worth using.
-    var variant: String
+    var architecture: Architecture
+    /// The Hugging Face repository holding the compiled resources, or nil for
+    /// a model someone imported from their own files.
+    var repository: String?
     /// Path inside the repository holding the compiled resources.
     ///
     /// Stored rather than derived from the variant, because the repositories
@@ -41,24 +67,45 @@ struct LocalDiffusionModel: Identifiable, Sendable, Equatable {
     /// have been right for one of them and silently downloaded nothing for the
     /// other.
     var resourcePath: String
+    /// The entries under `resourcePath` actually needed for text-to-image.
+    ///
+    /// Apple's folders also carry an image encoder (for image-to-image) and,
+    /// for 2.1, the U-Net twice — whole and split in two — so pulling the
+    /// folder wholesale fetched 4.3 GB for a model that needs 2.5.
+    var resources: [String]
+    /// Whether the conversion is for the Neural Engine (`split_einsum`) or the
+    /// GPU (`original`). Using the wrong one is not an error, just markedly
+    /// slower, so the compute units follow it.
+    var prefersNeuralEngine: Bool
     var approximateGigabytes: Double
     var nativeSize: Int
     var licence: String
+    /// Physical memory the device needs, in gigabytes. Below it the pipeline
+    /// is killed for memory partway through a picture, which looks exactly
+    /// like a crash, so the model is not offered at all.
+    var minimumMemoryGigabytes: Double = 0
+    var isImported: Bool = false
 
-    var sourcePage: URL { URL(string: "https://huggingface.co/\(repository)")! }
+    var sourcePage: URL? {
+        repository.flatMap { URL(string: "https://huggingface.co/\($0)") }
+    }
 }
 
 enum LocalDiffusionCatalog {
 
-    /// Small, quick, and the most forgiving about prompts of the three.
+    // MARK: Mac
+
+    /// Small, quick, and the most forgiving about prompts.
     static let sd21 = LocalDiffusionModel(
         id: "sd-2-1-base",
         displayName: "Stable Diffusion 2.1",
-        summary: "512-pixel pictures in a few seconds. About 2.5 GB.",
+        summary: String(localized: "512-pixel pictures in a few seconds."),
+        architecture: .stableDiffusion,
         repository: "apple/coreml-stable-diffusion-2-1-base",
-        variant: "split_einsum",
         resourcePath: "split_einsum/compiled",
-        approximateGigabytes: 2.5,
+        resources: ["TextEncoder.mlmodelc", "Unet.mlmodelc", "VAEDecoder.mlmodelc", "vocab.json", "merges.txt"],
+        prefersNeuralEngine: true,
+        approximateGigabytes: 2.6,
         nativeSize: 512,
         licence: "CreativeML Open RAIL++-M"
     )
@@ -67,36 +114,254 @@ enum LocalDiffusionCatalog {
     static let sdxl = LocalDiffusionModel(
         id: "sdxl-base",
         displayName: "Stable Diffusion XL",
-        summary: "1024-pixel pictures, slower, and about 6 GB.",
+        summary: String(localized: "1024-pixel pictures. Slower, and needs a lot of memory."),
+        architecture: .stableDiffusionXL,
         repository: "apple/coreml-stable-diffusion-xl-base",
-        variant: "original",
         resourcePath: "compiled",
-        approximateGigabytes: 6,
+        resources: ["TextEncoder.mlmodelc", "TextEncoder2.mlmodelc", "Unet.mlmodelc",
+                    "VAEDecoder.mlmodelc", "vocab.json", "merges.txt"],
+        prefersNeuralEngine: false,
+        approximateGigabytes: 6.9,
         nativeSize: 1024,
-        licence: "CreativeML Open RAIL++-M"
+        licence: "CreativeML Open RAIL++-M",
+        minimumMemoryGigabytes: 16
     )
 
-    static let all: [LocalDiffusionModel] = [sd21, sdxl]
+    // MARK: iPhone and iPad
+    //
+    // The Mac conversions are float16 and, for XL, run on the GPU. An iPhone
+    // has neither the memory for them nor permission to use the GPU once the
+    // app leaves the screen. Apple publishes compressed Neural Engine
+    // conversions for exactly this, so those are what a phone downloads.
 
-    static func model(id: String) -> LocalDiffusionModel? { all.first { $0.id == id } }
+    static let sd21Mobile = LocalDiffusionModel(
+        id: "sd-2-1-base-palettized",
+        displayName: "Stable Diffusion 2.1",
+        summary: String(localized: "512-pixel pictures, compressed for iPhone and iPad."),
+        architecture: .stableDiffusion,
+        repository: "apple/coreml-stable-diffusion-2-1-base-palettized",
+        resourcePath: "split_einsum_v2/compiled",
+        resources: ["TextEncoder.mlmodelc", "Unet.mlmodelc", "VAEDecoder.mlmodelc", "vocab.json", "merges.txt"],
+        prefersNeuralEngine: true,
+        approximateGigabytes: 1.0,
+        nativeSize: 512,
+        licence: "CreativeML Open RAIL++-M",
+        minimumMemoryGigabytes: 4
+    )
+
+    static let sdxlMobile = LocalDiffusionModel(
+        id: "sdxl-base-ios",
+        displayName: "Stable Diffusion XL",
+        summary: String(localized: "768-pixel pictures, compressed for iPhone and iPad. Needs 8 GB of memory."),
+        architecture: .stableDiffusionXL,
+        repository: "apple/coreml-stable-diffusion-xl-base-ios",
+        resourcePath: "coreml-stable-diffusion-xl-base-ios_split_einsum_compiled",
+        resources: ["TextEncoder.mlmodelc", "TextEncoder2.mlmodelc", "UnetChunk1.mlmodelc",
+                    "UnetChunk2.mlmodelc", "VAEDecoder.mlmodelc", "vocab.json", "merges.txt"],
+        prefersNeuralEngine: true,
+        approximateGigabytes: 3.1,
+        nativeSize: 768,
+        licence: "CreativeML Open RAIL++-M",
+        minimumMemoryGigabytes: 7.5
+    )
+
+    /// Every model this platform can download.
+    static var all: [LocalDiffusionModel] {
+        #if os(macOS)
+        return [sd21, sdxl]
+        #else
+        return [sd21Mobile, sdxlMobile]
+        #endif
+    }
+
+    static func model(id: String) -> LocalDiffusionModel? {
+        ([sd21, sdxl, sd21Mobile, sdxlMobile]).first { $0.id == id }
+    }
+
+    /// Physical memory in gigabytes.
+    static var deviceMemoryGigabytes: Double {
+        Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
+    }
+
+    /// Why this device can't run a model, or nil when it can.
+    static func unsupportedReason(
+        _ model: LocalDiffusionModel,
+        memoryGigabytes: Double = deviceMemoryGigabytes
+    ) -> String? {
+        guard memoryGigabytes + 0.25 < model.minimumMemoryGigabytes else { return nil }
+        let needed = Int(model.minimumMemoryGigabytes.rounded())
+        let has = Int(memoryGigabytes.rounded())
+        return String(localized: "Needs \(needed) GB of memory; this device has \(has) GB.")
+    }
 }
 
 enum LocalDiffusionError: LocalizedError {
     case notInstalled(String)
     case pipelineFailed(String)
     case noImage
+    case cancelled
+    case unsupportedDevice(String)
 
     var errorDescription: String? {
         switch self {
         case .notInstalled(let name):
-            return "\(name) isn't downloaded yet."
+            return String(localized: "\(name) isn't downloaded yet.")
         case .pipelineFailed(let detail):
-            return "On-device generation failed: \(detail)"
+            return String(localized: "On-device generation failed: \(detail)")
         case .noImage:
-            return "The pipeline finished without producing a picture."
+            return String(localized: "The pipeline finished without producing a picture.")
+        case .cancelled:
+            return String(localized: "Generation was cancelled.")
+        case .unsupportedDevice(let reason):
+            return reason
         }
     }
 }
+
+// MARK: - Resources on disk
+
+/// What a folder of Core ML diffusion resources has to contain.
+///
+/// Shared by the downloader's "is this installed" check and the importer's
+/// "is this something Ari can run" check, so the two can never disagree.
+enum LocalDiffusionResources {
+
+    static let tokenizerFiles = ["vocab.json", "merges.txt"]
+
+    /// The architecture the folder holds, or nil when it is not a complete set.
+    static func architecture(at folder: URL) -> LocalDiffusionModel.Architecture? {
+        guard missingPieces(at: folder).isEmpty else { return nil }
+        let manager = FileManager.default
+        return manager.fileExists(atPath: folder.appendingPathComponent("TextEncoder2.mlmodelc").path)
+            ? .stableDiffusionXL : .stableDiffusion
+    }
+
+    /// What is missing, by file name.
+    static func missingPieces(at folder: URL) -> [String] {
+        let manager = FileManager.default
+        func has(_ name: String) -> Bool {
+            manager.fileExists(atPath: folder.appendingPathComponent(name).path)
+        }
+        var missing: [String] = tokenizerFiles.filter { !has($0) }
+        if !has("TextEncoder.mlmodelc") && !has("TextEncoder2.mlmodelc") { missing.append("TextEncoder.mlmodelc") }
+        if !has("VAEDecoder.mlmodelc") { missing.append("VAEDecoder.mlmodelc") }
+        if !has("Unet.mlmodelc") && !(has("UnetChunk1.mlmodelc") && has("UnetChunk2.mlmodelc")) {
+            missing.append("Unet.mlmodelc")
+        }
+        return missing
+    }
+}
+
+// MARK: - The engine
+
+/// Owns the loaded pipeline and does the heavy work, off the main actor.
+///
+/// Loading a pipeline takes half a minute and a picture takes several seconds
+/// more, all of it synchronous Core ML calls. On the main actor that is half a
+/// minute of an app that does not respond to touch; on this actor it is a
+/// progress bar.
+actor LocalDiffusionEngine {
+
+    private var loaded: (id: String, pipeline: any StableDiffusionPipelineProtocol)?
+
+    func unload() {
+        loaded?.pipeline.unloadResources()
+        loaded = nil
+    }
+
+    func unload(id: String) {
+        if loaded?.id == id { unload() }
+    }
+
+    func generate(
+        model: LocalDiffusionModel,
+        resourcesAt folder: URL,
+        prompt: String,
+        negativePrompt: String,
+        steps: Int,
+        guidance: Float,
+        seed: UInt32,
+        onStage: @escaping @Sendable (LocalDiffusion.Stage) -> Void,
+        onProgress: @escaping @Sendable (Double) -> Void
+    ) throws -> CGImage {
+        let pipeline: any StableDiffusionPipelineProtocol
+        if let loaded, loaded.id == model.id {
+            pipeline = loaded.pipeline
+        } else {
+            unload()
+            onStage(.loading)
+            let configuration = MLModelConfiguration()
+            #if os(iOS)
+            // Never the GPU on a phone: iOS refuses GPU work from an app that
+            // isn't on screen and kills it for trying, and a picture that is
+            // still denoising when someone switches apps would take Ari with it.
+            configuration.computeUnits = .cpuAndNeuralEngine
+            let reduceMemory = true
+            #else
+            configuration.computeUnits = model.prefersNeuralEngine ? .cpuAndNeuralEngine : .cpuAndGPU
+            let reduceMemory = LocalDiffusionCatalog.deviceMemoryGigabytes < 32
+            #endif
+            do {
+                switch model.architecture {
+                case .stableDiffusion:
+                    pipeline = try StableDiffusionPipeline(
+                        resourcesAt: folder,
+                        controlNet: [],
+                        configuration: configuration,
+                        reduceMemory: reduceMemory
+                    )
+                case .stableDiffusionXL:
+                    pipeline = try StableDiffusionXLPipeline(
+                        resourcesAt: folder,
+                        configuration: configuration,
+                        reduceMemory: reduceMemory
+                    )
+                }
+                try pipeline.loadResources()
+            } catch {
+                throw LocalDiffusionError.pipelineFailed(error.localizedDescription)
+            }
+            loaded = (model.id, pipeline)
+        }
+
+        var parameters = PipelineConfiguration(prompt: prompt)
+        parameters.negativePrompt = negativePrompt
+        parameters.stepCount = steps
+        parameters.guidanceScale = guidance
+        parameters.seed = seed
+        parameters.disableSafety = false
+        if model.architecture == .stableDiffusionXL {
+            // What Apple's own command line sets for XL. Its latents are scaled
+            // differently from 1.x/2.x, and the default factor decodes them
+            // into a washed-out, over-exposed picture.
+            parameters.encoderScaleFactor = 0.13025
+            parameters.decoderScaleFactor = 0.13025
+            parameters.schedulerType = .dpmSolverMultistepScheduler
+            parameters.schedulerTimestepSpacing = .karras
+            parameters.originalSize = Float32(model.nativeSize)
+            parameters.targetSize = Float32(model.nativeSize)
+        }
+
+        onStage(.generating)
+        onProgress(0)
+        let images: [CGImage?]
+        do {
+            images = try pipeline.generateImages(configuration: parameters) { update in
+                onProgress(Double(update.step) / Double(max(1, update.stepCount)))
+                return !Task.isCancelled
+            }
+        } catch {
+            throw LocalDiffusionError.pipelineFailed(error.localizedDescription)
+        }
+        if Task.isCancelled { throw LocalDiffusionError.cancelled }
+        guard let image = images.compactMap({ $0 }).first else {
+            throw LocalDiffusionError.noImage
+        }
+        return image
+    }
+}
+
+// MARK: - The app-facing side
 
 /// Runs Stable Diffusion inside Ari.
 @MainActor
@@ -104,36 +369,108 @@ final class LocalDiffusion: ObservableObject {
 
     static let shared = LocalDiffusion()
 
-    @Published private(set) var stage: String?
-    @Published private(set) var progress: Double?
+    enum Stage: Sendable, Equatable {
+        case loading
+        case generating
+    }
 
-    private var loaded: (id: String, pipeline: StableDiffusionPipeline)?
+    /// The model chat uses for "make a picture" when the selection is local.
+    static let preferredModelKey = "LocalDiffusionModelID"
+
+    @Published private(set) var stage: Stage?
+    @Published private(set) var progress: Double?
+    /// Fraction downloaded per model id while one is in flight.
+    @Published private(set) var downloadProgress: [String: Double] = [:]
+    /// Bumped whenever a model is installed, imported or removed.
+    @Published private(set) var revision = 0
+
+    private let engine = LocalDiffusionEngine()
+    private var downloads: [String: Task<Void, Error>] = [:]
 
     private init() {}
 
-    private var directory: URL {
+    nonisolated static var directory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Ari/DiffusionModels", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         return base
     }
 
-    func location(of model: LocalDiffusionModel) -> URL {
-        directory.appendingPathComponent(model.id, isDirectory: true)
+    nonisolated func location(of model: LocalDiffusionModel) -> URL {
+        Self.directory.appendingPathComponent(model.id, isDirectory: true)
     }
 
     /// A model is present when its compiled resources are, which is what the
     /// pipeline actually needs — a folder that exists but holds half a download
     /// would otherwise read as installed.
-    func isInstalled(_ model: LocalDiffusionModel) -> Bool {
-        let root = location(of: model)
-        let required = ["TextEncoder.mlmodelc", "Unet.mlmodelc", "VAEDecoder.mlmodelc", "vocab.json"]
-        return required.allSatisfy {
-            FileManager.default.fileExists(atPath: root.appendingPathComponent($0).path)
-        }
+    nonisolated func isInstalled(_ model: LocalDiffusionModel) -> Bool {
+        LocalDiffusionResources.architecture(at: location(of: model)) != nil
     }
 
-    func diskUsage(of model: LocalDiffusionModel) -> Int {
+    // MARK: Imported models
+
+    /// What the importer writes beside the resources, so an imported folder
+    /// keeps the name it was given.
+    struct ImportedManifest: Codable {
+        var displayName: String
+        var architecture: LocalDiffusionModel.Architecture
+        var importedAt: Date
+    }
+
+    nonisolated static let manifestName = ".ari-diffusion-model.json"
+
+    /// Models brought in from the person's own files.
+    nonisolated func importedModels() -> [LocalDiffusionModel] {
+        let manager = FileManager.default
+        guard let entries = try? manager.contentsOfDirectory(
+            at: Self.directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        ) else { return [] }
+        return entries.compactMap { folder -> LocalDiffusionModel? in
+            guard let data = try? Data(contentsOf: folder.appendingPathComponent(Self.manifestName)),
+                  let manifest = try? JSONDecoder().decode(ImportedManifest.self, from: data),
+                  let architecture = LocalDiffusionResources.architecture(at: folder)
+            else { return nil }
+            return LocalDiffusionModel(
+                id: folder.lastPathComponent,
+                displayName: manifest.displayName,
+                summary: String(localized: "Imported from your files."),
+                architecture: architecture,
+                repository: nil,
+                resourcePath: "",
+                resources: [],
+                prefersNeuralEngine: true,
+                approximateGigabytes: 0,
+                nativeSize: architecture == .stableDiffusionXL ? 1024 : 512,
+                licence: "",
+                isImported: true
+            )
+        }
+        .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+    }
+
+    /// Every model the settings list shows: the catalog for this platform,
+    /// then anything imported.
+    nonisolated func listedModels() -> [LocalDiffusionModel] {
+        LocalDiffusionCatalog.all + importedModels()
+    }
+
+    /// The model chat should generate with: the one picked in Settings when it
+    /// is still here, otherwise the first one that is.
+    var preferredInstalledModel: LocalDiffusionModel? {
+        _ = revision
+        let installed = listedModels().filter {
+            isInstalled($0) && LocalDiffusionCatalog.unsupportedReason($0) == nil
+        }
+        if let chosen = UserDefaults.standard.string(forKey: Self.preferredModelKey),
+           let match = installed.first(where: { $0.id == chosen }) {
+            return match
+        }
+        return installed.first
+    }
+
+    func didImport() { revision += 1 }
+
+    nonisolated func diskUsage(of model: LocalDiffusionModel) -> Int {
         guard let enumerator = FileManager.default.enumerator(
             at: location(of: model), includingPropertiesForKeys: [.fileSizeKey]
         ) else { return 0 }
@@ -144,69 +481,120 @@ final class LocalDiffusion: ObservableObject {
         return total
     }
 
-    func remove(_ model: LocalDiffusionModel) {
-        if loaded?.id == model.id { loaded = nil }
-        try? FileManager.default.removeItem(at: location(of: model))
+    func remove(_ model: LocalDiffusionModel) async {
+        downloads[model.id]?.cancel()
+        await engine.unload(id: model.id)
+        let folder = location(of: model)
+        await Task.detached(priority: .utility) {
+            try? FileManager.default.removeItem(at: folder)
+        }.value
+        if UserDefaults.standard.string(forKey: Self.preferredModelKey) == model.id {
+            UserDefaults.standard.removeObject(forKey: Self.preferredModelKey)
+        }
+        revision += 1
     }
 
     // MARK: Downloading
 
+    func cancelDownload(_ model: LocalDiffusionModel) {
+        downloads[model.id]?.cancel()
+    }
+
     /// Fetches the compiled resources for a model.
     ///
-    /// Apple publishes each variant in its own folder inside the repository, so
-    /// only that folder is pulled — asking for the whole repository would drag
-    /// down every variant and multiply a 2.5 GB download by four.
+    /// Only the entries text-to-image needs are pulled, from the one variant
+    /// folder — asking for the whole repository would drag down every variant
+    /// and multiply a 2.5 GB download by four.
     func install(_ model: LocalDiffusionModel) async throws {
         if isInstalled(model) { return }
+        if let reason = LocalDiffusionCatalog.unsupportedReason(model) {
+            throw LocalDiffusionError.unsupportedDevice(reason)
+        }
+        guard let repository = model.repository else {
+            throw LocalDiffusionError.notInstalled(model.displayName)
+        }
+        if let running = downloads[model.id] {
+            return try await running.value
+        }
 
-        stage = String(localized: "Downloading \(model.displayName)")
-        progress = 0
-        defer { stage = nil; progress = nil }
-
+        downloadProgress[model.id] = 0
         let destination = location(of: model)
-        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let modelID = model.id
+        let report: @Sendable (Double) -> Void = { [weak self] fraction in
+            Task { @MainActor in self?.downloadProgress[modelID] = fraction }
+        }
+        let task = Task<Void, Error>.detached(priority: .userInitiated) {
+            try await LocalDiffusion.download(
+                model, repository: repository, to: destination, progress: report
+            )
+        }
+        downloads[model.id] = task
+        defer {
+            downloads[model.id] = nil
+            downloadProgress[model.id] = nil
+            revision += 1
+        }
+        try await task.value
+
+        guard isInstalled(model) else {
+            throw LocalDiffusionError.notInstalled(model.displayName)
+        }
+        diffusionLog.notice("Installed \(model.id, privacy: .public)")
+    }
+
+    private nonisolated static func download(
+        _ model: LocalDiffusionModel,
+        repository: String,
+        to destination: URL,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws {
+        let manager = FileManager.default
+        try manager.createDirectory(at: destination, withIntermediateDirectories: true)
 
         let hub = HubApi(downloadBase: destination)
-        let repo = Hub.Repo(id: model.repository)
+        let patterns = model.resources.map { name -> String in
+            name.hasSuffix(".mlmodelc")
+                ? "\(model.resourcePath)/\(name)/*"
+                : "\(model.resourcePath)/\(name)"
+        }
         do {
             let downloaded = try await hub.snapshot(
-                from: repo, matching: ["\(model.resourcePath)/*"]
+                from: Hub.Repo(id: repository), matching: patterns
             ) { fraction in
-                Task { @MainActor in self.progress = fraction.fractionCompleted }
+                progress(fraction.fractionCompleted)
             }
+            try Task.checkCancellation()
             // The resources land under the variant folder; the pipeline wants
             // them at the top of the model's own directory.
             let variantFolder = downloaded.appendingPathComponent(model.resourcePath)
-            if FileManager.default.fileExists(atPath: variantFolder.path) {
-                for item in try FileManager.default.contentsOfDirectory(
+            if manager.fileExists(atPath: variantFolder.path) {
+                for item in try manager.contentsOfDirectory(
                     at: variantFolder, includingPropertiesForKeys: nil
                 ) {
                     let target = destination.appendingPathComponent(item.lastPathComponent)
-                    try? FileManager.default.removeItem(at: target)
-                    try FileManager.default.moveItem(at: item, to: target)
+                    try? manager.removeItem(at: target)
+                    try manager.moveItem(at: item, to: target)
                 }
                 // Everything the download left behind: the repository's own
                 // wrapper folder, and Hub's `models/<owner>/<repo>` tree with
                 // its .cache of per-file metadata. Small, but it is the sort of
                 // residue that makes a model look installed twice and makes
                 // "how much is this taking up" answer wrongly.
-                try? FileManager.default.removeItem(at: downloaded)
+                try? manager.removeItem(at: downloaded)
                 var prune = downloaded.deletingLastPathComponent()
                 while prune.path.hasPrefix(destination.path), prune.path != destination.path {
-                    let remaining = (try? FileManager.default.contentsOfDirectory(
-                        atPath: prune.path
-                    )) ?? []
+                    let remaining = (try? manager.contentsOfDirectory(atPath: prune.path)) ?? []
                     guard remaining.isEmpty else { break }
-                    try? FileManager.default.removeItem(at: prune)
+                    try? manager.removeItem(at: prune)
                     prune = prune.deletingLastPathComponent()
                 }
             }
+        } catch is CancellationError {
+            throw LocalDiffusionError.cancelled
+        } catch let error as LocalDiffusionError {
+            throw error
         } catch {
             throw LocalDiffusionError.pipelineFailed(error.localizedDescription)
-        }
-
-        guard isInstalled(model) else {
-            throw LocalDiffusionError.notInstalled(model.displayName)
         }
     }
 
@@ -215,7 +603,7 @@ final class LocalDiffusion: ObservableObject {
     func generate(
         prompt: String,
         negativePrompt: String = "",
-        model: LocalDiffusionModel = LocalDiffusionCatalog.sd21,
+        model: LocalDiffusionModel,
         steps: Int = 20,
         guidance: Float = 7.5,
         seed: UInt32? = nil
@@ -223,63 +611,60 @@ final class LocalDiffusion: ObservableObject {
         guard isInstalled(model) else {
             throw LocalDiffusionError.notInstalled(model.displayName)
         }
+        if let reason = LocalDiffusionCatalog.unsupportedReason(model) {
+            throw LocalDiffusionError.unsupportedDevice(reason)
+        }
 
-        stage = String(localized: "Loading \(model.displayName)")
+        stage = .loading
         progress = nil
         defer { stage = nil; progress = nil }
 
-        let pipeline: StableDiffusionPipeline
-        if let loaded, loaded.id == model.id {
-            pipeline = loaded.pipeline
-        } else {
-            let configuration = MLModelConfiguration()
-            // split_einsum is converted for the Neural Engine; the original
-            // attention wants the GPU. Using the wrong one is not an error,
-            // just markedly slower, so the choice follows the variant.
-            configuration.computeUnits = model.variant == "split_einsum"
-                ? .cpuAndNeuralEngine
-                : .cpuAndGPU
-            do {
-                pipeline = try StableDiffusionPipeline(
-                    resourcesAt: location(of: model),
-                    controlNet: [],
-                    configuration: configuration,
-                    reduceMemory: true
-                )
-                try pipeline.loadResources()
-            } catch {
-                throw LocalDiffusionError.pipelineFailed(error.localizedDescription)
+        let onStage: @Sendable (Stage) -> Void = { [weak self] value in
+            Task { @MainActor in self?.stage = value }
+        }
+        let onProgress: @Sendable (Double) -> Void = { [weak self] value in
+            Task { @MainActor in self?.progress = value }
+        }
+        return try await engine.generate(
+            model: model,
+            resourcesAt: location(of: model),
+            prompt: prompt,
+            negativePrompt: negativePrompt,
+            steps: steps,
+            guidance: guidance,
+            seed: seed ?? UInt32.random(in: 0...UInt32.max),
+            onStage: onStage,
+            onProgress: onProgress
+        )
+    }
+
+    /// Generates with the preferred model and writes a PNG to a temp file —
+    /// the shape every other image provider hands back to the chat.
+    func generatePNGFile(prompt: String) async throws -> URL {
+        guard let model = preferredInstalledModel else {
+            throw LocalDiffusionError.notInstalled(String(localized: "An on-device image model"))
+        }
+        let image = try await generate(prompt: prompt, model: model)
+        let url = TempFileManager.shared.createTempURL(filename: "generated_image", ext: "png")
+        try await Task.detached(priority: .userInitiated) {
+            guard let data = LocalDiffusion.pngData(image) else {
+                throw LocalDiffusionError.noImage
             }
-            loaded = (model.id, pipeline)
-        }
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+        }.value
+        return url
+    }
 
-        var parameters = StableDiffusionPipeline.Configuration(prompt: prompt)
-        parameters.negativePrompt = negativePrompt
-        parameters.stepCount = steps
-        parameters.guidanceScale = guidance
-        parameters.seed = seed ?? UInt32.random(in: 0...UInt32.max)
-        parameters.disableSafety = false
-
-        stage = String(localized: "Generating")
-        let images: [CGImage?]
-        do {
-            images = try pipeline.generateImages(configuration: parameters) { update in
-                Task { @MainActor in
-                    self.progress = Double(update.step) / Double(max(1, update.stepCount))
-                }
-                return true
-            }
-        } catch {
-            throw LocalDiffusionError.pipelineFailed(error.localizedDescription)
-        }
-
-        guard let image = images.compactMap({ $0 }).first else {
-            throw LocalDiffusionError.noImage
-        }
-        return image
+    nonisolated static func pngData(_ image: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            data, UTType.png.identifier as CFString, 1, nil
+        ) else { return nil }
+        CGImageDestinationAddImage(destination, image, nil)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
     /// Frees the loaded weights. Worth doing: a pipeline holds gigabytes, and
     /// nothing else on the machine can use that memory while it sits idle.
-    func unload() { loaded = nil }
+    func unload() async { await engine.unload() }
 }

@@ -9898,6 +9898,10 @@ struct ChatView: View {
                 if currentConv.selectedModel.isEmpty {
                     currentConv.selectedModel = selectedDrawThingsModel.isEmpty ? "draw-things" : selectedDrawThingsModel
                 }
+            } else if provider == .local || provider == .appleIntelligence, selectedImages.isEmpty,
+                      LocalDiffusion.shared.preferredInstalledModel != nil {
+                // An on-device image model is installed: the picture is made
+                // here, so the conversation keeps its local selection.
             } else if provider == .local || provider == .ollama || provider == .openAICompatible {
                 // For local/Ollama/self-hosted endpoints, use Draw Things for image generation
                 currentConv.selectedProvider = .drawThings
@@ -12370,7 +12374,10 @@ struct ChatView: View {
             pendingImageGenerationText = inputText
             // Calculate target image model based on current provider
             let provider = currentConv.selectedProvider
-            if provider == .local || provider == .ollama || provider == .openAICompatible || provider == .drawThings {
+            if provider == .local || provider == .appleIntelligence, selectedImages.isEmpty,
+               let onDevice = LocalDiffusion.shared.preferredInstalledModel {
+                pendingImageGenerationTargetModel = String(localized: "\(onDevice.displayName) on this device")
+            } else if provider == .local || provider == .ollama || provider == .openAICompatible || provider == .drawThings {
                 pendingImageGenerationTargetModel = "Draw Things"
             } else if provider == .grok {
                 pendingImageGenerationTargetModel = "Grok Imagine (grok-imagine-image)"
@@ -12389,6 +12396,20 @@ struct ChatView: View {
 
         // Use CONVERSATION-SPECIFIC settings to determine model type
         let currentConvProvider = currentConv.selectedProvider
+
+        // A local picture request stays on the device when an on-device image
+        // model is installed — no cloud switch, no privacy warning. Only text
+        // to image: an attached picture is an edit, which these pipelines
+        // can't do, so that still goes to Draw Things or the cloud.
+        if (currentConvProvider == .local || currentConvProvider == .appleIntelligence)
+            && isImageRequest && !isVideoRequest
+            && selectedImages.isEmpty && LocalDiffusion.shared.preferredInstalledModel != nil {
+            hasUsedNonCloudModel = true
+            hasShownPrivacyWarningThisSession = false
+            pendingIsImageRequest = true
+            executeQuery()
+            return
+        }
 
         // If using local model but requesting image/video generation, warn about cloud API usage
         if currentConvProvider == .local && (isImageRequest || isVideoRequest) {
@@ -13182,7 +13203,15 @@ struct ChatView: View {
         var providerExplicitlySelected = false  // Track if user explicitly selected a provider
 
         // Check if conversation's provider supports image generation
-        if conversationProvider == .drawThings {
+        if conversationProvider == .local || conversationProvider == .appleIntelligence,
+           inputImageDataArray.isEmpty,
+           let onDevice = await MainActor.run(body: { LocalDiffusion.shared.preferredInstalledModel }) {
+            // Made on this device with an installed Core ML model.
+            imageProvider = .local
+            imageModel = onDevice.displayName
+            apiKey = "local"
+            providerExplicitlySelected = true
+        } else if conversationProvider == .drawThings {
             // Use Draw Things if selected (no API key needed)
             imageProvider = .drawThings
             imageModel = selectedDrawThingsModel.isEmpty ? "draw-things" : selectedDrawThingsModel
@@ -13301,7 +13330,9 @@ struct ChatView: View {
         if let lastMessage = targetConversation.messages.last,
            !lastMessage.isCurrentUser {
             let lastIndex = targetConversation.messages.count - 1
-            targetConversation.messages[lastIndex].content = "Generating image with \(imageProvider.rawValue)..."
+            targetConversation.messages[lastIndex].content = imageProvider == .local
+                ? String(localized: "Generating image on this device…")
+                : "Generating image with \(imageProvider.rawValue)..."
 
             await MainActor.run {
                 chatModel.update(targetConversation)

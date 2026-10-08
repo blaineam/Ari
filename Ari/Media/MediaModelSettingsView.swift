@@ -95,6 +95,8 @@ struct MediaModelSettingsView: View {
             Text("Downloaded the first time you use one, and kept until you remove it.")
                 .font(.caption)
         }
+
+        OnDeviceImageModelsSection()
     }
 
     @ViewBuilder

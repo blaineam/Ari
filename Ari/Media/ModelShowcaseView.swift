@@ -292,9 +292,17 @@ private struct BeforeAfter: View {
             .overlay(alignment: .topLeading) { tag(beforeLabel) }
             .overlay(alignment: .topTrailing) { if after != nil { tag("After") } }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+            // Horizontal drags move the divider; vertical ones are left to the
+            // scroll view. A zero-distance drag claimed every touch that began
+            // on a picture, and on an iPhone the pictures are most of the
+            // sheet — so it barely scrolled, and read as the app locking up.
+            .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { value in
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
                 split = min(max(value.location.x / max(width, 1), 0), 1)
             })
+            .onTapGesture { location in
+                split = min(max(location.x / max(width, 1), 0), 1)
+            }
         }
         .aspectRatio(aspect, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 12))

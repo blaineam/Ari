@@ -29,7 +29,7 @@ Ari 也在你的手腕上：Apple Watch App 可远程操控 iPhone 上的 Ari。
 
 在 Apple Intelligence（iOS 26 / macOS 26 及更高版本）上，Ari 默认使用设备端基础模型——私密、无需 API 密钥、无需联网。也可添加图片：在 iOS 27 和 macOS 27 上模型会直接看图；在 OS 26 上，Ari 会用 Vision 框架在设备端描述图片内容（文字、表格、条形码、主体）。想要完整的视觉模型？从菜单中挑一个即可。
 
-轻点即可下载设备端模型。首次启动时可安装适配你设备规格的 Google Gemma 4 视觉模型，或直接粘贴模型链接。也支持用 Ollama 自建服务，或填入地址接入任意兼容 OpenAI 的服务器（LM Studio、vLLM、llama.cpp、LiteLLM），还可通过 gRPC 调用 DrawThings 生成图片。
+轻点即可下载设备端模型：聊天用 Google Gemma 4，生成图片用为 Core ML 转换的 Stable Diffusion；也可以导入你自己的模型文件夹。也支持用 Ollama 自建服务，或填入地址接入任意兼容 OpenAI 的服务器（LM Studio、vLLM、llama.cpp、LiteLLM），还可通过 gRPC 调用 Draw Things 生成图片。
 
 Ari 7 新功能：Ari 不仅能生成图片与影片，还能修复你手中的旧作。Films 就是一间工作室——把影片写成一份分镜清单，逐个渲染，留下满意的镜头，在时间轴上方的播放器里看着成片逐渐成形。图片则拥有画布编辑器：涂抹折痕即可修复，把牵绳或路人从画面中抹去，也可整体处理照片——修复、降噪、消除手抖模糊、上色、四倍放大。所有修复模型均在设备端运行，首次使用时下载，不会打包进 App。
 

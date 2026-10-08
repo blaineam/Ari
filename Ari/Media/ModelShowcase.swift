@@ -525,24 +525,29 @@ final class ModelShowcase: ObservableObject {
             }
             let input = try await Self.prepared(demo)
             let output = try await MediaEnhancementService.shared.run(model, on: input)
-            try Self.write(output, to: destination)
+            try await Self.write(output, to: destination)
 
         case .healMarked:
             let input = try await Self.prepared(demo)
-            guard let original = ShowcaseMedia.original(for: demo) else {
-                throw MediaEnhancementError.processingFailed("the sample picture couldn't be read")
-            }
-            let mask = ShowcaseMedia.changedMask(from: original, to: input)
+            // Decoding the sample and comparing it pixel by pixel with the
+            // damaged copy is a million-pixel loop; it belongs off the main
+            // actor like everything else this sheet runs.
+            let mask = try await Task.detached(priority: .userInitiated) { () throws -> [UInt8] in
+                guard let original = ShowcaseMedia.original(for: demo) else {
+                    throw MediaEnhancementError.processingFailed("the sample picture couldn't be read")
+                }
+                return ShowcaseMedia.changedMask(from: original, to: input)
+            }.value
             let restorer = try await PhotoRestorer.make()
             let output = try await restorer.restore(input, mask: mask).image
-            try Self.write(output, to: destination)
+            try await Self.write(output, to: destination)
 
         case .remove(let region):
             let input = try await Self.prepared(demo)
             let mask = ShowcaseMedia.mask(for: region, width: input.width, height: input.height)
             let restorer = try await PhotoRestorer.make()
             let output = try await restorer.restore(input, mask: mask).image
-            try Self.write(output, to: destination)
+            try await Self.write(output, to: destination)
 
         case .film(let operations, _):
             guard let source = demo.sampleURL else {
@@ -566,11 +571,13 @@ final class ModelShowcase: ObservableObject {
         return image
     }
 
-    private static func write(_ image: CGImage, to url: URL) throws {
-        guard let data = ShowcaseMedia.png(image) else {
-            throw MediaEnhancementError.processingFailed("couldn't encode the result")
-        }
-        try data.write(to: url, options: .atomic)
+    private static func write(_ image: CGImage, to url: URL) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            guard let data = ShowcaseMedia.png(image) else {
+                throw MediaEnhancementError.processingFailed("couldn't encode the result")
+            }
+            try data.write(to: url, options: .atomic)
+        }.value
     }
 
     /// Forgets every result, so the showcase can be run again from scratch.

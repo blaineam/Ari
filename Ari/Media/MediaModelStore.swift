@@ -380,6 +380,7 @@ final class MediaModelStore: ObservableObject {
     }
 
     func remove(_ model: MediaModel) {
+        CoreMLImageProcessor.forgetCached()
         try? FileManager.default.removeItem(at: compiledURL(for: model))
         installedRevision += 1
     }
@@ -420,7 +421,12 @@ final class MediaModelStore: ObservableObject {
         defer { try? FileManager.default.removeItem(at: staging) }
 
         do {
-            try ZipArchive.extract(archive, to: staging)
+            // Off the main actor: inflating a model archive is tens of
+            // megabytes of decompression, and on the main actor it froze the
+            // app between "downloaded" and "running".
+            try await Task.detached(priority: .userInitiated) {
+                try ZipArchive.extract(archive, to: staging)
+            }.value
         } catch {
             throw MediaModelError.archiveUnreadable(error.localizedDescription)
         }

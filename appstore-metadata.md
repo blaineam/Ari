@@ -27,7 +27,7 @@ More to love: Text-to-Speech (device voice or Ava); long-press to copy or retry 
 
 On Apple Intelligence (iOS 26 / macOS 26 and later), Ari uses the on-device foundation model by default — private, no API key, no network. Attach images: on iOS 27 and macOS 27 the model sees them directly; on OS 26 Ari describes them on-device with the Vision framework (text, tables, barcodes, subjects). Prefer full vision models? Pick one from the menu.
 
-Download on-device models with a tap. First launch can install Google's Gemma 4 vision model sized to your device. Or paste a model URL. Self-host with Ollama or any OpenAI-compatible server — LM Studio, vLLM, llama.cpp, LiteLLM — by entering its address, or generate images with DrawThings over gRPC.
+Download on-device models with a tap — Google's Gemma 4 for chat, Stable Diffusion converted for Core ML for pictures — or import a model folder of your own. Self-host with Ollama or any OpenAI-compatible server (LM Studio, vLLM, llama.cpp, LiteLLM), or generate images with Draw Things over gRPC.
 
 New in Ari 7: Ari makes pictures and films, and repairs the ones you already have. Films is a studio — write a film as a list of shots, render them one at a time, keep the ones that work, and watch the cut come together in a player above the timeline. Pictures get a canvas editor: brush over a crease and heal it, paint a leash or a stranger out of the frame, or treat the whole photograph — repair, denoise, sharpen camera shake, colorize, upscale four times. Every restoration model runs on your device and downloads on first use rather than shipping in the app.
 

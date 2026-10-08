@@ -962,6 +962,7 @@ struct ImageGenerationContent: View {
             VStack(alignment: .leading, spacing: 12) {
                 BulletPoint(text: "GPT Image 1.5 (OpenAI) - High-quality, detailed images")
                 BulletPoint(text: "Grok 2 Image (xAI) - Fast, creative image generation")
+                BulletPoint(text: "On this device - Stable Diffusion converted for Core ML, nothing leaves the device")
                 BulletPoint(text: "Draw Things (Local) - Privacy-focused local image generation with SDXL models")
             }
 
@@ -1007,6 +1008,19 @@ struct ImageGenerationContent: View {
                 UseCaseExample(title: "Artistic", description: "An oil painting of a bustling city street in the style of Van Gogh")
                 UseCaseExample(title: "Technical", description: "A technical diagram showing how a combustion engine works")
                 UseCaseExample(title: "Creative", description: "A fantasy scene with a dragon perched on a medieval castle tower")
+            }
+
+            Divider()
+
+            Text("On-Device Pictures")
+                .font(.title2)
+                .fontWeight(.semibold)
+
+            VStack(alignment: .leading, spacing: 8) {
+                BulletPoint(text: "Stable Diffusion 2.1 and XL, converted for Core ML, download in Settings › Voice & Media")
+                BulletPoint(text: "Generated on this device: used when you ask for a picture while Apple Intelligence or a downloaded model is selected")
+                BulletPoint(text: "Import Model… brings in your own Core ML conversion (.mlmodelc folders with vocab.json and merges.txt)")
+                BulletPoint(text: ".safetensors and .ckpt checkpoints can't run in Ari — they must be converted to Core ML first")
             }
 
             Divider()

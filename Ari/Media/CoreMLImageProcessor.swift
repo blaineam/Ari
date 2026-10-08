@@ -77,17 +77,35 @@ actor CoreMLImageProcessor {
     }
 
     /// Loads the model, fetching it first if this is the first use.
+    ///
+    /// The most recent one is kept. The video pipeline asks for its model once
+    /// per FRAME, and loading a Core ML model is the slowest thing in that
+    /// loop — three hundred loads of the same denoiser for a ten-second clip.
     static func make(_ descriptor: MediaModel) async throws -> CoreMLImageProcessor {
         let url = try await MediaModelStore.shared.install(descriptor)
+        let units = descriptor.computeUnits(memoryConstrained: PhotoCanvas.memoryConstrained)
+        let key = "\(descriptor.id)|\(url.path)|\(units.rawValue)"
+        if let hit = cacheLock.withLock({ cached?.key == key ? cached?.processor : nil }) {
+            return hit
+        }
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = descriptor.computeUnits(memoryConstrained: PhotoCanvas.memoryConstrained)
+        configuration.computeUnits = units
         let model = try MLModel(contentsOf: url, configuration: configuration)
         guard let processor = CoreMLImageProcessor(model: model) else {
             throw MediaModelError.compileFailed(
                 "\(descriptor.displayName) isn't a tiled image-to-image model"
             )
         }
+        cacheLock.withLock { cached = (key, processor) }
         return processor
+    }
+
+    private static let cacheLock = NSLock()
+    nonisolated(unsafe) private static var cached: (key: String, processor: CoreMLImageProcessor)?
+
+    /// Drops the kept model — after its files are removed, for one.
+    static func forgetCached() {
+        cacheLock.withLock { cached = nil }
     }
 
     /// What this model does to a picture's dimensions.

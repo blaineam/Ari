@@ -51,7 +51,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .cloudProviders: return String(localized: "Apple Intelligence, OpenAI, Anthropic, Gemini, Grok, AWS Bedrock")
         case .selfHosted:     return String(localized: "Ollama, Draw Things, custom endpoints, local inference API")
         case .localModels:    return String(localized: "Download and manage on-device models")
-        case .media:          return String(localized: "Spoken replies, enhancement models, generated-image mark")
+        case .media:          return String(localized: "Spoken replies, on-device pictures, enhancement models, generated-image mark")
         case .privacy:        return String(localized: "Fortress Mode, encryption passphrase, image indexing")
         case .devices:        return String(localized: "Direct Device Link and dispatch priority")
         }

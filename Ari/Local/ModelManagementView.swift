@@ -594,6 +594,7 @@ struct ModelManagementView: View {
                             Spacer()
                         }
                     }
+                    ModelImportControl()
                 }
                 // Vision/Multimodal mmproj Section - only shown when vision is enabled
                 if isLocalVisionEnabled {
@@ -1096,6 +1097,9 @@ struct ModelManagementView: View {
                 .cornerRadius(8)
             }
             .buttonStyle(.plain)
+
+            ModelImportControl()
+                .padding(.horizontal)
         }
     }
 

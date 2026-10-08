@@ -1,6 +1,36 @@
 Ari Changelog
 =============
 
+Unreleased
+--------------------
+* Pictures on the device, for real this time. The 7.0.0 notes said Ari could
+  generate without Draw Things; the pipeline was in the app but nothing could
+  reach it — no download button, and every local picture request went to Draw
+  Things or the cloud. Settings › Voice & Media now has On-Device Pictures:
+  Stable Diffusion 2.1 and XL as Apple's Core ML conversions. iPhone and iPad
+  get the compressed Neural Engine builds (2.1 at about 1 GB; XL at about 3 GB,
+  offered only with 8 GB of memory), the Mac gets the full ones. Ask for a
+  picture while Apple Intelligence or a downloaded model is selected and it is
+  made here, with nothing leaving the device. Loading and generating run off
+  the main thread, so the app stays usable while it works.
+* What can and can't run, said plainly: Ari generates pictures from Core ML
+  models only. A .safetensors or .ckpt Stable Diffusion checkpoint is PyTorch
+  weights and has to be converted to Core ML on a Mac first; the app says so
+  instead of failing later.
+* Import Model… in Local Models and in On-Device Pictures brings in a model
+  you already have: an MLX language model folder (config.json, tokenizer,
+  .safetensors), or a folder of Core ML Stable Diffusion resources. It checks
+  the folder before copying anything and names what is missing; a GGUF file,
+  a lone checkpoint, an uncompiled .mlpackage or a zip gets a sentence saying
+  why. Copying shows its progress and can be cancelled.
+* "What each tool does" no longer freezes the app. Its film demo starts by
+  itself once the denoiser is downloaded, and the video pipeline ran every
+  frame — decoding, grain removal, re-encoding — on the main thread, so the
+  whole app stopped answering until the clip was done. The frame loop runs in
+  the background now, the denoiser is loaded once per clip instead of once per
+  frame, and unpacking a downloaded model no longer blocks the interface
+  either. "Process video…" benefits the same way.
+
 7.0.3
 --------------------
 Repair damage no longer stops at a crossing. Where two scratches cross, the

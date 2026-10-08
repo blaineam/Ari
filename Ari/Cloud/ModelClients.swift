@@ -3001,6 +3001,16 @@ extension CloudModelClient {
 extension CloudModelClient {
     func generateImage(from prompt: String, apiKey: String, provider: ModelProvider = .openai, inputImageDataArray: [Data] = []) async -> URL? {
         lastImageGenerationError = nil
+        // On this device, with Apple's Core ML Stable Diffusion. Text to image
+        // only: the pipelines Ari downloads carry no image encoder.
+        if provider == .local {
+            do {
+                return try await LocalDiffusion.shared.generatePNGFile(prompt: prompt)
+            } catch {
+                lastImageGenerationError = error.localizedDescription
+                return nil
+            }
+        }
         // Handle Draw Things separately as it doesn't require an API key
         if provider == .drawThings {
             let selectedModel = UserDefaults.standard.string(forKey: "SelectedDrawThingsModel")
