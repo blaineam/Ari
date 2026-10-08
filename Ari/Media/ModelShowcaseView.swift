@@ -259,6 +259,7 @@ private struct BeforeAfter: View {
     let after: CGImage?
     let beforeLabel: LocalizedStringKey
     @State private var split: CGFloat = 0.5
+    private static let space = "showcase.beforeAfter"
 
     var body: some View {
         let aspect = CGFloat(before.width) / CGFloat(max(before.height, 1))
@@ -287,20 +288,28 @@ private struct BeforeAfter: View {
                         }
                         .shadow(radius: 3)
                         .offset(x: width * split - 14)
+                    // The handle: a 44-point strip along the divider is the only
+                    // place a drag moves it. The whole picture used to take the
+                    // drag, and on an iPhone the pictures are most of the sheet,
+                    // so a swipe almost always landed on one and the sheet would
+                    // not scroll — a page that won't move reads as a frozen app.
+                    Color.clear
+                        .frame(width: 44)
+                        .contentShape(Rectangle())
+                        .offset(x: width * split - 22)
+                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+                            .onChanged { value in
+                                split = min(max(value.location.x / max(width, 1), 0), 1)
+                            })
+                        .accessibilityHidden(true)
                 }
             }
+            .coordinateSpace(.named(Self.space))
             .overlay(alignment: .topLeading) { tag(beforeLabel) }
             .overlay(alignment: .topTrailing) { if after != nil { tag("After") } }
-            .contentShape(Rectangle())
-            // Horizontal drags move the divider; vertical ones are left to the
-            // scroll view. A zero-distance drag claimed every touch that began
-            // on a picture, and on an iPhone the pictures are most of the
-            // sheet — so it barely scrolled, and read as the app locking up.
-            .simultaneousGesture(DragGesture(minimumDistance: 8).onChanged { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                split = min(max(value.location.x / max(width, 1), 0), 1)
-            })
-            .onTapGesture { location in
+            // A tap anywhere puts the divider there; it never claims a swipe.
+            .onTapGesture(coordinateSpace: .named(Self.space)) { location in
+                guard after != nil else { return }
                 split = min(max(location.x / max(width, 1), 0), 1)
             }
         }
