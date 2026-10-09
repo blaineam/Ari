@@ -578,6 +578,28 @@ final class CheckpointImportTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: referenced.path), "removing a reference deleted the original")
     }
 
+    /// Phones hold one network at a time and decode in tiles (the whole
+    /// decode with the U-Net resident is what ended Ari at "Finishing the
+    /// picture…"); Macs tile below 24 GB and keep everything loaded.
+    func testMemoryPlan() {
+        XCTAssertEqual(CheckpointSupport.memoryPlan(platformIsMac: false, memoryGigabytes: 12),
+                       .init(oneNetworkAtATime: true, tiledDecode: true))
+        XCTAssertEqual(CheckpointSupport.memoryPlan(platformIsMac: false, memoryGigabytes: 16),
+                       .init(oneNetworkAtATime: true, tiledDecode: true))
+        XCTAssertEqual(CheckpointSupport.memoryPlan(platformIsMac: true, memoryGigabytes: 16),
+                       .init(oneNetworkAtATime: false, tiledDecode: true))
+        XCTAssertEqual(CheckpointSupport.memoryPlan(platformIsMac: true, memoryGigabytes: 48),
+                       .init(oneNetworkAtATime: false, tiledDecode: false))
+    }
+
+    func testMemoryLineReportsFootprint() {
+        XCTAssertGreaterThan(CheckpointSupport.footprintBytes(), 0)
+        XCTAssertGreaterThanOrEqual(CheckpointSupport.peakFootprintBytes(), CheckpointSupport.footprintBytes() / 2)
+        let line = CheckpointSupport.memoryLine("decode", mlxActive: 3 << 20, mlxCache: 0)
+        XCTAssertTrue(line.contains("memory at decode: footprint "), line)
+        XCTAssertTrue(line.contains("MLX active 3 MB"), line)
+    }
+
     func testMemoryGates() {
         XCTAssertNil(CheckpointSupport.unetBits(memoryGigabytes: 48))
         XCTAssertEqual(CheckpointSupport.unetBits(memoryGigabytes: 16), 8)
@@ -588,11 +610,12 @@ final class CheckpointImportTests: XCTestCase {
         XCTAssertGreaterThan(full, 9_000_000_000)
         XCTAssertLessThan(quantized, full - 2_000_000_000)
         XCTAssertLessThan(CheckpointSupport.requiredBytes(info, size: 512, unetBits: nil), full)
-        // A 4-bit on-device copy at 768: its 3.5 GB plus about 3 GB of work —
-        // inside what a 12 GB iPhone gives an app with the larger memory limit.
+        // A 4-bit on-device copy at 768, one network at a time with a tiled
+        // decode: its 3.7 GB plus about 1.3 GB (measured peak: weights + 0.5).
         let compact = CheckpointSupport.requiredBytes(info, size: 768, unetBits: 4, compactBytes: 3_700_000_000)
-        XCTAssertLessThan(compact, 7_500_000_000)
-        XCTAssertGreaterThan(compact, 6_000_000_000)
+        XCTAssertLessThan(compact, 5_500_000_000)
+        XCTAssertGreaterThan(compact, 4_300_000_000)
+        XCTAssertLessThan(CheckpointSupport.requiredBytes(info, size: 512, unetBits: 4, compactBytes: 3_700_000_000), compact)
 
         // The Mac runs originals from 16 GB.
         XCTAssertNil(CheckpointSupport.unsupportedReason(.sdxl, memoryGigabytes: 16, platformIsMac: true, hasRuntime: true))

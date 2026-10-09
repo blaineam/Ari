@@ -46,6 +46,14 @@ Ari Changelog
   runs on the graphics processor, which iOS takes from apps that leave the
   screen, so leaving Ari stops a picture or a copy at once and says so.
   Devices with less memory keep the Core ML downloads.
+  Fixed: the app closed at "Finishing the picture…" after the last step.
+  Everything stayed loaded while the picture was decoded, and MLX kept
+  freed memory for reuse, so Ari's footprint jumped from 4.3 GB to 9.2 GB at
+  512 pixels and iOS ended it. Now Ari holds one part of the model at a time,
+  caps that reserve, and decodes the picture in tiles: the most it uses is
+  about 4.1 GB at 512 or 768 pixels, and the picture is the same. If memory
+  is still short when the picture is ready to decode, Ari says so instead of
+  closing. Macs with less than 24 GB decode in tiles too.
 * Or let the Mac make it. A Mac's picture models — checkpoints included —
   appear in the iPhone's "Use for pictures" picker as "<model> on <Mac>".
   Choose one and a picture request is sent to that Mac through Ari's remote

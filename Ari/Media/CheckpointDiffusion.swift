@@ -158,8 +158,68 @@ enum CheckpointSupport {
         // Measured on XL with guidance: about 5 GB of activations and decode
         // at 1024 pixels on top of the weights, 3.5 GB at 768.
         let pixels = Double(size * size) / Double(1024 * 1024)
+        if compactBytes != nil {
+            // The phone's way (CheckpointMemoryPolicy.constrained): one
+            // network at a time, MLX's cache held small, a tiled decode.
+            // Measured on a 4-bit XL copy: the footprint peaks 0.5 GB above
+            // the weights at 512 and 768 pixels, while loading.
+            return weights + Int64((0.75 + pixels) * 1_073_741_824)
+        }
         let activations = Int64((info.family == .sdxl ? 5.5 : 2.0) * pixels * 1_073_741_824)
         return weights + activations
+    }
+
+    /// How a checkpoint picture is made here, as far as memory goes.
+    struct MemoryPlan: Equatable {
+        /// Text encoders out before denoising, U-Net out before the decode,
+        /// MLX's cache held small and a limit from os_proc_available_memory.
+        var oneNetworkAtATime: Bool
+        /// The VAE decodes in tiles.
+        var tiledDecode: Bool
+    }
+
+    /// Phones and iPads hold one network at a time and decode in tiles: the
+    /// whole-picture decode with everything still loaded took Ari's
+    /// footprint from 4.3 to 9.2 GB at 512 pixels (12.9 GB at 768) — the
+    /// iPhone ended the app at "Finishing the picture…". Macs below 24 GB
+    /// decode in tiles too; the whole-picture decode needs 4.8 GB at 1024.
+    static func memoryPlan(platformIsMac: Bool = isMac, memoryGigabytes: Double = LocalDiffusionCatalog.deviceMemoryGigabytes) -> MemoryPlan {
+        if !platformIsMac { return MemoryPlan(oneNetworkAtATime: true, tiledDecode: true) }
+        return MemoryPlan(oneNetworkAtATime: false, tiledDecode: memoryGigabytes < quantizeBelowGigabytes)
+    }
+
+    /// The process's physical footprint — what iOS's memory limit counts.
+    static func footprintBytes() -> Int64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int64(info.phys_footprint) : 0
+    }
+
+    /// The footprint's high-water mark for the life of the process.
+    static func peakFootprintBytes() -> Int64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int64(info.ledger_phys_footprint_peak) : 0
+    }
+
+    /// One line for the memory log at a stage of a checkpoint picture.
+    static func memoryLine(_ stage: String, mlxActive: Int, mlxCache: Int) -> String {
+        func mb(_ bytes: Int64) -> String { "\(bytes >> 20) MB" }
+        var line = "[Pictures] memory at \(stage): footprint \(mb(footprintBytes())), peak \(mb(peakFootprintBytes())), MLX active \(mb(Int64(mlxActive))), cache \(mb(Int64(mlxCache)))"
+        #if os(iOS)
+        line += ", available \(mb(Int64(os_proc_available_memory())))"
+        #endif
+        return line
     }
 
     /// Memory the system could hand over now without paging: free, inactive,
@@ -604,12 +664,14 @@ final class CheckpointRunner {
                 MLX.Memory.clearCache()
                 throw LocalDiffusionError.pipelineFailed(error.localizedDescription)
             }
+            Self.logMemory("loaded \(info.isCompact ? "on-device copy" : "checkpoint"), \(settings.size) px")
             checkpointLog.notice("Loaded \(model.id, privacy: .public) in \(Date().timeIntervalSince(started), format: .fixed(precision: 1)) s, bits \(bits ?? 16)")
             loaded = (model.id, bits, pipeline)
         }
 
         report.stage(.generating)
         report.progress(0)
+        let policy = Self.memoryPolicy(info: info)
         do {
             let image = try pipeline.generate(
                 CheckpointGenerationParameters(
@@ -618,13 +680,20 @@ final class CheckpointRunner {
                     steps: settings.steps, guidance: settings.guidance,
                     seed: seed, sampler: settings.sampler
                 ),
-                onPreview: { _, preview in report.preview(preview) }
+                memory: policy,
+                onPreview: { _, preview in report.preview(preview) },
+                shouldContinue: { report.shouldContinue() }
             ) { done, total in
                 report.progress(Double(done) / Double(max(1, total)))
                 return report.shouldContinue()
             }
             MLX.Memory.clearCache()
+            Self.logMemory("done")
             return image
+        } catch CheckpointPipelineError.notEnoughMemoryToDecode(let needed, let available) {
+            MLX.Memory.clearCache()
+            Self.logMemory("refused decode (needs \(needed >> 20) MB, \(available >> 20) MB available)")
+            throw CheckpointGenerationError.notEnoughMemory(needed: needed, available: available)
         } catch CheckpointPipelineError.cancelled {
             MLX.Memory.clearCache()
             throw LocalDiffusionError.cancelled
@@ -632,6 +701,38 @@ final class CheckpointRunner {
             MLX.Memory.clearCache()
             throw LocalDiffusionError.pipelineFailed(error.localizedDescription)
         }
+    }
+
+    /// The pipeline's memory policy here (see `CheckpointSupport.memoryPlan`).
+    static func memoryPolicy(info: CheckpointInfo) -> CheckpointMemoryPolicy {
+        let plan = CheckpointSupport.memoryPlan()
+        let log: @Sendable (String) -> Void = { stage in logMemory(stage) }
+        guard plan.oneNetworkAtATime else {
+            return CheckpointMemoryPolicy(tiling: plan.tiledDecode ? .standard : nil, stageLog: log)
+        }
+        #if os(iOS)
+        // Everything MLX holds now, plus what iOS would still hand over,
+        // less room for the rest of the app: above it MLX gives back its
+        // cache and waits rather than allocating.
+        let reserve = 512 << 20
+        let budget = Int(os_proc_available_memory()) + MLX.Memory.activeMemory + MLX.Memory.cacheMemory - reserve
+        return .constrained(
+            budgetBytes: max(budget, 1 << 30),
+            availableBytes: { Int64(os_proc_available_memory()) },
+            stageLog: log
+        )
+        #else
+        return .constrained(budgetBytes: nil, availableBytes: nil, stageLog: log)
+        #endif
+    }
+
+    /// A memory line per stage, to the unified log and to Logs/Ari/dispatch.log
+    /// (written before returning, so a line survives the app being ended
+    /// straight after it).
+    static func logMemory(_ stage: String) {
+        let line = CheckpointSupport.memoryLine(stage, mlxActive: MLX.Memory.activeMemory, mlxCache: MLX.Memory.cacheMemory)
+        checkpointLog.notice("\(line, privacy: .public)")
+        DispatchDiagnosticLog.log(line, synchronously: true)
     }
 
     /// Frees what can be freed, then refuses rather than letting the system

@@ -19,6 +19,8 @@ Changes:
   with the end token, so `argMax` of the ids is ambiguous).
 - The VAE's mid-block attention uses `MLXFast.scaledDotProductAttention`
   (the unfused score matrix is a gigabyte at 1024 pixels).
+- `TiledDecode.swift` is new: the VAE decode over a grid of tiles with the
+  whole map's GroupNorm statistics, matching the whole-picture decode.
 - The pipeline (`CheckpointPipeline.swift`), the k-diffusion samplers and the
   SDXL size conditioning are new. The original hard-coded SDXL's size ids to
   512 (it targeted SDXL Turbo) and used a timestep-space Euler sampler.

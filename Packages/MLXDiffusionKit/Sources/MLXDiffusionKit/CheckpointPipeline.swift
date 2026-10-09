@@ -27,6 +27,72 @@ public struct CheckpointLoadOptions: Sendable {
     }
 }
 
+/// What a generation may do to stay inside a memory budget. The defaults
+/// change nothing: every network stays loaded and the VAE decodes the whole
+/// picture at once, the fastest way when memory is plentiful.
+public struct CheckpointMemoryPolicy: Sendable {
+    /// Drop the text encoders once the prompt is encoded (about 1.6 GB for
+    /// XL). They are read back from the on-device copy for the next picture.
+    public var releaseTextEncodersAfterEncoding: Bool
+    /// Drop the U-Net before the VAE decodes. It is read back from the
+    /// on-device copy for the next picture; a pipeline loaded from an
+    /// original checkpoint can't, and must be loaded again.
+    public var releaseUNetBeforeDecode: Bool
+    /// Decode in tiles instead of the whole picture at once.
+    public var tiling: VAETiling?
+    /// MLX's buffer cache, for the duration of the generation. Left alone it
+    /// grows to the size of the GPU working set, and none of it is free
+    /// memory as far as iOS is concerned.
+    public var cacheLimitBytes: Int?
+    /// MLX's memory limit for the duration: above it, MLX reclaims its cache
+    /// and waits for work in flight before allocating more.
+    public var memoryLimitBytes: Int?
+    /// What the process can still allocate before the system ends it
+    /// (`os_proc_available_memory` on iOS). Asked right before the decode;
+    /// when it is short the generation throws `notEnoughMemoryToDecode`
+    /// instead of being killed.
+    public var availableBytes: (@Sendable () -> Int64)?
+    /// Told at every stage boundary ("encoded", "denoised", "decode start"…),
+    /// for a memory log.
+    public var stageLog: (@Sendable (String) -> Void)?
+
+    public init(
+        releaseTextEncodersAfterEncoding: Bool = false,
+        releaseUNetBeforeDecode: Bool = false,
+        tiling: VAETiling? = nil,
+        cacheLimitBytes: Int? = nil,
+        memoryLimitBytes: Int? = nil,
+        availableBytes: (@Sendable () -> Int64)? = nil,
+        stageLog: (@Sendable (String) -> Void)? = nil
+    ) {
+        self.releaseTextEncodersAfterEncoding = releaseTextEncodersAfterEncoding
+        self.releaseUNetBeforeDecode = releaseUNetBeforeDecode
+        self.tiling = tiling
+        self.cacheLimitBytes = cacheLimitBytes
+        self.memoryLimitBytes = memoryLimitBytes
+        self.availableBytes = availableBytes
+        self.stageLog = stageLog
+    }
+
+    public static let unconstrained = CheckpointMemoryPolicy()
+
+    /// The phone's: hold one network at a time where possible, decode in
+    /// tiles, keep MLX's cache small and stay inside `budgetBytes`.
+    public static func constrained(
+        budgetBytes: Int?, availableBytes: (@Sendable () -> Int64)?, stageLog: (@Sendable (String) -> Void)? = nil
+    ) -> CheckpointMemoryPolicy {
+        CheckpointMemoryPolicy(
+            releaseTextEncodersAfterEncoding: true,
+            releaseUNetBeforeDecode: true,
+            tiling: .standard,
+            cacheLimitBytes: 128 << 20,
+            memoryLimitBytes: budgetBytes,
+            availableBytes: availableBytes,
+            stageLog: stageLog
+        )
+    }
+}
+
 public struct CheckpointGenerationParameters: Sendable {
     public var prompt: String
     public var negativePrompt: String
@@ -58,6 +124,8 @@ public enum CheckpointPipelineError: LocalizedError, Equatable {
     case invalidSize(Int, Int)
     case cancelled
     case blankImage
+    case notEnoughMemoryToDecode(needed: Int64, available: Int64)
+    case networksReleased
 
     public var errorDescription: String? {
         switch self {
@@ -72,6 +140,12 @@ public enum CheckpointPipelineError: LocalizedError, Equatable {
             return "Generation was cancelled."
         case .blankImage:
             return "The model produced an empty picture."
+        case .notEnoughMemoryToDecode(let needed, let available):
+            let neededText = ByteCountFormatter.string(fromByteCount: needed, countStyle: .memory)
+            let availableText = ByteCountFormatter.string(fromByteCount: available, countStyle: .memory)
+            return "Not enough free memory to finish the picture: it needs about \(neededText) and \(availableText) is free."
+        case .networksReleased:
+            return "The model was unloaded to save memory; load it again."
         }
     }
 }
@@ -90,10 +164,16 @@ public final class CheckpointPipeline: @unchecked Sendable {
     }
 
     public let checkpoint: CheckpointDescription
-    let unet: UNetModel
-    let textEncoder: CLIPTextModel
-    let textEncoder2: CLIPTextModel?
+    // Optional so a memory policy can drop them between uses; see
+    // `CheckpointMemoryPolicy`. A compact cache reads them back on demand.
+    private(set) var unet: UNetModel?
+    private(set) var textEncoder: CLIPTextModel?
+    private(set) var textEncoder2: CLIPTextModel?
     let autoencoder: Autoencoder
+    /// The on-device copy this was loaded from: released networks are read
+    /// back from it.
+    private let compactCacheURL: URL?
+    private let compactBits: Int
     let tokenizer: CLIPTokenizer
     let schedule = NoiseSchedule()
     let modelDType: DType = .float16
@@ -107,6 +187,8 @@ public final class CheckpointPipeline: @unchecked Sendable {
     ) throws {
         guard Self.isSupported else { throw CheckpointPipelineError.unsupportedDevice }
         self.checkpoint = checkpoint
+        self.compactCacheURL = nil
+        self.compactBits = options.unetBits ?? 16
         let family = checkpoint.family
         self.tokenizer = try CLIPTokenizer.bundled()
 
@@ -199,8 +281,8 @@ public final class CheckpointPipeline: @unchecked Sendable {
         func add(_ prefix: String, _ module: Module) {
             for (key, value) in module.parameters().flattened() { arrays[prefix + key] = value }
         }
-        add("unet.", pipeline.unet)
-        add("te.", pipeline.textEncoder)
+        add("unet.", pipeline.unet!)
+        add("te.", pipeline.textEncoder!)
         if let second = pipeline.textEncoder2 { add("te2.", second) }
         add("vae.", pipeline.autoencoder)
         let metadata = CompactCacheInfo(family: checkpoint.family, prediction: checkpoint.prediction, unetBits: bits).metadata
@@ -211,8 +293,7 @@ public final class CheckpointPipeline: @unchecked Sendable {
     /// Loads a compact cache written by `writeCompactCache`.
     public init(compactCacheAt url: URL, progress: (Double) -> Void = { _ in }) throws {
         guard Self.isSupported else { throw CheckpointPipelineError.unsupportedDevice }
-        let (arrays, metadata) = try loadArraysAndMetadata(url: url)
-        guard let info = CompactCacheInfo(metadata: metadata) else {
+        guard let info = CompactCacheInfo.read(fileAt: url) else {
             throw CheckpointPipelineError.missingWeights(.unet, ["ari cache metadata"])
         }
         let family = info.family
@@ -221,41 +302,89 @@ public final class CheckpointPipeline: @unchecked Sendable {
             parameterCount: 0, fileSize: (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
         )
         self.tokenizer = try CLIPTokenizer.bundled()
-
-        func part(_ prefix: String) -> [String: MLXArray] {
-            var out: [String: MLXArray] = [:]
-            for (key, value) in arrays where key.hasPrefix(prefix) { out[String(key.dropFirst(prefix.count))] = value }
-            return out
-        }
-        func fill(_ model: Module, _ weights: [String: MLXArray], _ component: CheckpointComponent) throws {
-            let expected = Set(model.parameters().flattened().map(\.0))
-            let missing = expected.subtracting(weights.keys).sorted()
-            guard missing.isEmpty else { throw CheckpointPipelineError.missingWeights(component, missing) }
-            try model.update(parameters: ModuleParameters.unflattened(weights.filter { expected.contains($0.key) }), verify: [.shapeMismatch])
-            eval(model)
-        }
+        self.compactCacheURL = url
+        self.compactBits = info.unetBits
 
         progress(0)
-        let unet = UNetModel(configuration: FamilyConfiguration.unet(family))
-        quantize(model: unet, groupSize: 64, bits: info.unetBits, filter: { _, module in module is Linear })
-        try fill(unet, part("unet."), .unet)
-        self.unet = unet
+        // The arrays are lazy: each network reads only its own tensors.
+        let (arrays, _) = try loadArraysAndMetadata(url: url)
+        self.unet = try Self.compactUNet(arrays, family: family, bits: info.unetBits)
         progress(0.6)
-
-        let textEncoder = CLIPTextModel(configuration: family == .sd2 ? FamilyConfiguration.clipH : FamilyConfiguration.clipL)
-        try fill(textEncoder, part("te."), .textEncoder)
-        self.textEncoder = textEncoder
-        if family == .sdxl {
-            let second = CLIPTextModel(configuration: FamilyConfiguration.clipG)
-            try fill(second, part("te2."), .textEncoder2)
-            self.textEncoder2 = second
-        } else {
-            self.textEncoder2 = nil
-        }
+        let encoders = try Self.compactTextEncoders(arrays, family: family)
+        self.textEncoder = encoders.0
+        self.textEncoder2 = encoders.1
         let autoencoder = Autoencoder(configuration: FamilyConfiguration.autoencoder(family))
-        try fill(autoencoder, part("vae."), .vae)
+        try Self.fill(autoencoder, Self.part(arrays, "vae."), .vae)
         self.autoencoder = autoencoder
         progress(1)
+    }
+
+    private static func part(_ arrays: [String: MLXArray], _ prefix: String) -> [String: MLXArray] {
+        var out: [String: MLXArray] = [:]
+        for (key, value) in arrays where key.hasPrefix(prefix) { out[String(key.dropFirst(prefix.count))] = value }
+        return out
+    }
+
+    private static func fill(_ model: Module, _ weights: [String: MLXArray], _ component: CheckpointComponent) throws {
+        let expected = Set(model.parameters().flattened().map(\.0))
+        let missing = expected.subtracting(weights.keys).sorted()
+        guard missing.isEmpty else { throw CheckpointPipelineError.missingWeights(component, missing) }
+        try model.update(parameters: ModuleParameters.unflattened(weights.filter { expected.contains($0.key) }), verify: [.shapeMismatch])
+        eval(model)
+    }
+
+    private static func compactUNet(_ arrays: [String: MLXArray], family: CheckpointFamily, bits: Int) throws -> UNetModel {
+        let unet = UNetModel(configuration: FamilyConfiguration.unet(family))
+        quantize(model: unet, groupSize: 64, bits: bits, filter: { _, module in module is Linear })
+        try fill(unet, part(arrays, "unet."), .unet)
+        return unet
+    }
+
+    private static func compactTextEncoders(_ arrays: [String: MLXArray], family: CheckpointFamily) throws -> (CLIPTextModel, CLIPTextModel?) {
+        let first = CLIPTextModel(configuration: family == .sd2 ? FamilyConfiguration.clipH : FamilyConfiguration.clipL)
+        try fill(first, part(arrays, "te."), .textEncoder)
+        guard family == .sdxl else { return (first, nil) }
+        let second = CLIPTextModel(configuration: FamilyConfiguration.clipG)
+        try fill(second, part(arrays, "te2."), .textEncoder2)
+        return (first, second)
+    }
+
+    // MARK: Releasing networks
+
+    /// Whether `generate` can run without loading anything again.
+    public var isFullyLoaded: Bool { unet != nil && textEncoder != nil }
+
+    /// Whether released networks can be read back (only from a compact cache).
+    public var canReloadReleasedNetworks: Bool { compactCacheURL != nil }
+
+    /// Drops the U-Net and text encoders, keeping the VAE. Their memory
+    /// returns to MLX's cache; clear it to hand it back to the system.
+    public func releaseDenoiser() {
+        unet = nil
+        releaseTextEncoders()
+    }
+
+    public func releaseTextEncoders() {
+        textEncoder = nil
+        textEncoder2 = nil
+    }
+
+    /// Reads the text encoders back from the compact cache.
+    func reloadTextEncoders() throws {
+        guard textEncoder == nil else { return }
+        guard let url = compactCacheURL else { throw CheckpointPipelineError.networksReleased }
+        let (arrays, _) = try loadArraysAndMetadata(url: url)
+        let encoders = try Self.compactTextEncoders(arrays, family: checkpoint.family)
+        textEncoder = encoders.0
+        textEncoder2 = encoders.1
+    }
+
+    /// Reads the U-Net back from the compact cache.
+    func reloadUNet() throws {
+        guard unet == nil else { return }
+        guard let url = compactCacheURL else { throw CheckpointPipelineError.networksReleased }
+        let (arrays, _) = try loadArraysAndMetadata(url: url)
+        unet = try Self.compactUNet(arrays, family: checkpoint.family, bits: compactBits)
     }
 
     static func load(
@@ -298,7 +427,7 @@ public final class CheckpointPipeline: @unchecked Sendable {
         case .sdxl:
             let (ids1, ends1) = batch(.endToken)
             let (ids2, ends2) = batch(.zero)
-            let first = textEncoder(ids1, endIndices: ends1)
+            let first = textEncoder!(ids1, endIndices: ends1)
             let second = textEncoder2!(ids2, endIndices: ends2)
             // Both from the penultimate layer, without the final norm.
             let context = concatenated(
@@ -312,10 +441,10 @@ public final class CheckpointPipeline: @unchecked Sendable {
             return Conditioning(context: context, textTime: (pooled, timeIds))
         case .sd15:
             let (ids, ends) = batch(.endToken)
-            return Conditioning(context: textEncoder(ids, endIndices: ends).lastHiddenState, textTime: nil)
+            return Conditioning(context: textEncoder!(ids, endIndices: ends).lastHiddenState, textTime: nil)
         case .sd2:
             let (ids, ends) = batch(.zero)
-            return Conditioning(context: textEncoder(ids, endIndices: ends).lastHiddenState, textTime: nil)
+            return Conditioning(context: textEncoder!(ids, endIndices: ends).lastHiddenState, textTime: nil)
         }
     }
 
@@ -325,11 +454,15 @@ public final class CheckpointPipeline: @unchecked Sendable {
     /// denoising step; returning false cancels. `onPreview` receives a
     /// one-eighth-size picture of the current estimate every `previewEvery`
     /// steps — a linear projection of the latent, not the VAE, so it costs
-    /// next to nothing.
+    /// next to nothing. `onDecode` is called as the VAE starts, and
+    /// `shouldContinue` between decode tiles.
     public func generate(
         _ parameters: CheckpointGenerationParameters,
+        memory policy: CheckpointMemoryPolicy = .unconstrained,
         previewEvery: Int = 2,
         onPreview: ((Int, CGImage) -> Void)? = nil,
+        onDecode: () -> Void = {},
+        shouldContinue: () -> Bool = { true },
         onStep: (Int, Int) -> Bool = { _, _ in true }
     ) throws -> CGImage {
         let width = parameters.width
@@ -337,15 +470,74 @@ public final class CheckpointPipeline: @unchecked Sendable {
         guard width >= 256, height >= 256, width <= 2048, height <= 2048,
               width % 64 == 0, height % 64 == 0
         else { throw CheckpointPipelineError.invalidSize(width, height) }
+
+        let previousCacheLimit = policy.cacheLimitBytes.map { limit in
+            let previous = Memory.cacheLimit
+            Memory.cacheLimit = limit
+            return previous
+        }
+        let previousMemoryLimit = policy.memoryLimitBytes.map { limit in
+            let previous = Memory.memoryLimit
+            Memory.memoryLimit = limit
+            return previous
+        }
+        defer {
+            if let previousCacheLimit { Memory.cacheLimit = previousCacheLimit }
+            if let previousMemoryLimit { Memory.memoryLimit = previousMemoryLimit }
+        }
+
+        // Denoising in its own scope, so the conditioning and the sampler's
+        // history are gone before the VAE allocates.
+        let latent = try denoise(parameters, policy: policy, previewEvery: previewEvery, onPreview: onPreview, onStep: onStep)
+
+        policy.stageLog?("denoised")
+        if policy.releaseUNetBeforeDecode { releaseDenoiser() }
+        Memory.clearCache()
+        policy.stageLog?("before decode (U-Net \(unet == nil ? "released" : "kept"))")
+        if let available = policy.availableBytes {
+            let needed = Self.decodeBytes(width: width, height: height, tiling: policy.tiling)
+            let free = available()
+            guard free >= needed else {
+                throw CheckpointPipelineError.notEnoughMemoryToDecode(needed: needed, available: free)
+            }
+        }
+        guard shouldContinue() else { throw CheckpointPipelineError.cancelled }
+        onDecode()
+        let image = try decode(latent, tiling: policy.tiling, shouldContinue: shouldContinue)
+        policy.stageLog?("decoded (\(policy.tiling == nil ? "whole" : "tiled"))")
+        Memory.clearCache()
+        return image
+    }
+
+    /// The denoising loop; returns the final latent ([1, h/8, w/8, 4], float32).
+    func denoise(
+        _ parameters: CheckpointGenerationParameters,
+        policy: CheckpointMemoryPolicy,
+        previewEvery: Int,
+        onPreview: ((Int, CGImage) -> Void)?,
+        onStep: (Int, Int) -> Bool
+    ) throws -> MLXArray {
+        let width = parameters.width
+        let height = parameters.height
         let steps = max(1, parameters.steps)
         let guided = parameters.guidance > 1
 
+        policy.stageLog?("start")
+        try reloadTextEncoders()
         let conditioning = encode(
             prompt: parameters.prompt, negative: parameters.negativePrompt,
             guided: guided, width: width, height: height
         )
         eval(conditioning.context)
         if let textTime = conditioning.textTime { eval(textTime.0, textTime.1) }
+        policy.stageLog?("encoded")
+        if policy.releaseTextEncodersAfterEncoding {
+            releaseTextEncoders()
+            Memory.clearCache()
+        }
+        try reloadUNet()
+        policy.stageLog?("U-Net ready")
+        guard let unet else { throw CheckpointPipelineError.networksReleased }
 
         let sigmas = schedule.sigmas(for: parameters.sampler, steps: steps)
         let key = MLXRandom.key(parameters.seed)
@@ -383,14 +575,35 @@ public final class CheckpointPipeline: @unchecked Sendable {
                let preview = Self.preview(of: denoised, family: checkpoint.family) {
                 onPreview(index + 1, preview)
             }
+            if index == 0 { policy.stageLog?("first step") }
             if !onStep(index + 1, steps) { throw CheckpointPipelineError.cancelled }
         }
+        return x
+    }
 
-        var pixels = autoencoder.decode(x.asType(.bfloat16)).asType(.float32)
+    /// Latent → picture, whole or in tiles.
+    func decode(_ latent: MLXArray, tiling: VAETiling?, shouldContinue: () -> Bool = { true }) throws -> CGImage {
+        if let tiling {
+            let rgb = try autoencoder.decodeTiled(latent.asType(.bfloat16), tiling: tiling, shouldContinue: shouldContinue)
+            return try Self.cgImage(rgb: rgb.bytes, width: rgb.width, height: rgb.height, requireContent: true)
+        }
+        var pixels = autoencoder.decode(latent.asType(.bfloat16)).asType(.float32)
         pixels = clip((pixels + 1) / 2, min: 0, max: 1)
         pixels = (pixels * 255).round().asType(.uint8)
         eval(pixels)
         return try Self.cgImage(from: pixels[0])
+    }
+
+    /// What the decode needs on top of what is already allocated, from
+    /// the process footprint measured on the Mac with the on-device copy
+    /// (DecodeMemoryLiveTests): whole-picture decodes rose by 1.4, 3.0 and
+    /// 4.8 GB at 512, 768 and 1024 pixels, tiled ones by at most 0.5, 0.7
+    /// and 1.2 GB. A margin for the picture's own buffers is added.
+    public static func decodeBytes(width: Int, height: Int, tiling: VAETiling?) -> Int64 {
+        let megapixels = Double(width * height) / 1_048_576
+        let gigabytes = tiling != nil ? megapixels * 1.2 + 0.25 : megapixels * 5.5
+        let bytes = gigabytes * 1_073_741_824
+        return Int64(bytes) + (256 << 20)
     }
 
     /// The latent's linear colour projection as a small CGImage.

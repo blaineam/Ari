@@ -50,11 +50,14 @@ enum DispatchDiagnosticLog {
     }
 
     /// Log a dispatch decision. Also mirrored to stdout so an Xcode run shows it.
-    static func log(_ message: String) {
+    /// `synchronously` waits for the write — for a line that must survive
+    /// the process being ended right after it (memory before a big
+    /// allocation).
+    static func log(_ message: String, synchronously: Bool = false) {
         print("📮 [Dispatch] \(message)")
         guard let url = fileURL else { return }
         let stamped = "\(Self.timestamp()) \(message)\n"
-        queue.async {
+        let write = {
             guard let data = stamped.data(using: .utf8) else { return }
             if let handle = try? FileHandle(forWritingTo: url) {
                 defer { try? handle.close() }
@@ -64,6 +67,11 @@ enum DispatchDiagnosticLog {
                 try? data.write(to: url)
             }
             rotateIfNeeded(url)
+        }
+        if synchronously {
+            queue.sync(execute: write)
+        } else {
+            queue.async(execute: write)
         }
     }
 
