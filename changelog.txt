@@ -153,6 +153,11 @@ Ari Changelog
   close the sheet, load the damage-repair model once for the two examples
   that use it, decode their pictures before they reach the screen, and a
   model download no longer redraws the sheet thousands of times.
+* Colorize gives colour back on iPhone and iPad. The colourizer ran on the
+  Neural Engine there, whose half-precision arithmetic left almost no colour,
+  so pictures came back black and white; the Mac was unaffected. It now runs
+  on the GPU, a colourless result is redone on the CPU before it is shown,
+  and the showcase's saved grey demo is made again.
 
 7.0.3
 --------------------

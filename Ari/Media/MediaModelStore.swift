@@ -45,8 +45,14 @@ struct MediaModel: Identifiable, Sendable, Equatable {
     /// NAFNet 620 vs 315 MB, the colourizer 317 vs 192 MB — but
     /// Real-ESRGAN 381 MB vs 1.1 GB, the other way round. Unmeasured models
     /// take the CPU, which was the smaller peak everywhere but upscaling.
+    ///
+    /// The colourizer never gets the Neural Engine. It computes in float16,
+    /// and DDColor's colour collapses to grey there: an iPhone given `.all`
+    /// returned the picture black and white (7.1.0 build 733) where the Mac
+    /// and the simulator's CPU gave colour. The GPU computes a float32 model in
+    /// float32. See Colorizer.
     func computeUnits(memoryConstrained: Bool) -> MLComputeUnits {
-        guard memoryConstrained else { return .all }
+        guard memoryConstrained else { return role == .colorize ? .cpuAndGPU : .all }
         return role == .upscale ? .all : .cpuOnly
     }
 }

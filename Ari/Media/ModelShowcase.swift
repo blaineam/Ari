@@ -85,7 +85,10 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
     /// A stable digest of the flaw, the work and the models' ids (FNV-1a;
     /// `hashValue` changes between launches).
     var fingerprint: String {
-        let text = "\(Self.faultRevision)|\(fault)|\(work)|\(models.map(\.id).joined(separator: ","))"
+        let modelIDs = models.map { model in
+            Self.modelRevisions[model.id].map { "\(model.id)@\($0)" } ?? model.id
+        }
+        let text = "\(Self.faultRevision)|\(fault)|\(work)|\(modelIDs.joined(separator: ","))"
         var hash: UInt64 = 0xCBF2_9CE4_8422_2325
         for byte in text.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01B3 }
         return String(hash, radix: 16)
@@ -94,6 +97,12 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
     /// Bump when the way a fault is drawn changes, so results made from the
     /// old drawing are not shown against the new one.
     static let faultRevision = 7
+
+    /// Bump a model's entry when the way Ari runs it changes what it
+    /// produces, so a saved result from the old way is made again. Only the
+    /// demos using that model rerun. Colorize is at 2: before it, an iPhone
+    /// ran the colourizer on the Neural Engine and saved a grey result.
+    static let modelRevisions: [String: Int] = [MediaModelCatalog.colorizer.id: 2]
 
     var sampleURL: URL? {
         Bundle.main.url(forResource: sample, withExtension: sampleExtension)
@@ -390,6 +399,15 @@ enum ShowcaseMedia {
         return mask
     }
 
+    /// How much colour a picture gained, in mean Lab chroma. A grey picture
+    /// is 0; the colourised showcase sample is in the tens.
+    static func colourGained(from input: CGImage, to output: CGImage) -> Float {
+        Colorizer.meanChroma(of: output) - Colorizer.meanChroma(of: input)
+    }
+
+    /// Less than this and the colourised picture is still black and white.
+    static let minimumColourGain: Float = 3
+
     static func png(_ image: CGImage) -> Data? {
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(
@@ -602,6 +620,16 @@ final class ModelShowcase: ObservableObject {
             let input = try await Self.prepared(demo)
             try Task.checkCancellation()
             let output = try await MediaEnhancementService.shared.run(model, on: input)
+            // A colourised demo that is still grey is a failure, not a
+            // result: saved, it would be shown as one for good.
+            if model.role == .colorize {
+                let gained = await Task.detached(priority: .userInitiated) {
+                    ShowcaseMedia.colourGained(from: input, to: output)
+                }.value
+                guard gained >= ShowcaseMedia.minimumColourGain else {
+                    throw MediaEnhancementError.processingFailed("the colorizer returned no color")
+                }
+            }
             try await Self.write(output, to: destination)
 
         case .healMarked:

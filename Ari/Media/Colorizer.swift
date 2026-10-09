@@ -24,10 +24,23 @@
 //  are laid over the picture. It is a setting, shared by Photo Studio and the
 //  film pipeline.
 //
+//  It never runs on the Neural Engine. DDColor is a float32 ML program; given
+//  `.all`, an iPhone places it on the Neural Engine, which computes in
+//  float16, and the a and b came back as next to nothing: the picture stayed
+//  as grey as it went in (iPhone 17 Pro Max, 7.1.0 build 733), while the same
+//  code on the Mac and on the simulator's CPU gave colour (the showcase sample
+//  reaches a mean chroma of about 17). ConvNeXt's layer norms square their
+//  activations, which is where float16 runs out of range. The CPU and GPU
+//  compute in float32. As a second line, a prediction whose colour has
+//  collapsed is run again on the CPU before anything is shown.
+//
 
 import Foundation
 import CoreML
 import CoreGraphics
+import os
+
+private let colorizerLog = Logger(subsystem: "com.blaineam.Ari", category: "Colorize")
 
 actor Colorizer {
 
@@ -37,8 +50,13 @@ actor Colorizer {
     private let takesRGB: Bool
     private let inputName: String
     private let outputName: String
+    /// Where the compiled model is, so a collapsed prediction can be run again
+    /// on the CPU. Nil when the model was handed over already loaded.
+    private let modelURL: URL?
+    private let computeUnits: MLComputeUnits
+    private var cpuModel: MLModel?
 
-    init?(model: MLModel) {
+    init?(model: MLModel, url: URL? = nil, computeUnits: MLComputeUnits = .cpuOnly) {
         let description = model.modelDescription
         guard let input = description.inputDescriptionsByName.first,
               let output = description.outputDescriptionsByName.first,
@@ -53,14 +71,17 @@ actor Colorizer {
         self.inputName = input.key
         self.outputName = output.key
         self.side = inputShape[2]
+        self.modelURL = url
+        self.computeUnits = computeUnits
     }
 
     static func make(_ descriptor: MediaModel) async throws -> Colorizer {
         let url = try await MediaModelStore.shared.install(descriptor)
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = descriptor.computeUnits(memoryConstrained: PhotoCanvas.memoryConstrained)
+        let units = descriptor.computeUnits(memoryConstrained: PhotoCanvas.memoryConstrained)
+        configuration.computeUnits = units
         let model = try MLModel(contentsOf: url, configuration: configuration)
-        guard let colorizer = Colorizer(model: model) else {
+        guard let colorizer = Colorizer(model: model, url: url, computeUnits: units) else {
             throw MediaModelError.compileFailed(
                 "\(descriptor.displayName) isn't a lightness-to-color model"
             )
@@ -107,25 +128,143 @@ actor Colorizer {
             scaled.withUnsafeBufferPointer { pointer.update(from: $0.baseAddress!, count: scaled.count) }
         }
 
+        var chroma = try predict(input, on: model)
+        if Self.hasCollapsed(chroma), computeUnits != .cpuOnly, let modelURL {
+            // Colour that came back as almost nothing is a precision failure,
+            // not a grey picture: DDColor gives even a grey wall some tint.
+            // The CPU computes in float32 and is always right, just slower.
+            colorizerLog.error("Colorize: the prediction had no colour (mean chroma \(Self.meanChroma(chroma), format: .fixed(precision: 2))), running it again on the CPU")
+            let configuration = MLModelConfiguration()
+            configuration.computeUnits = .cpuOnly
+            let cpu = try cpuModel ?? MLModel(contentsOf: modelURL, configuration: configuration)
+            cpuModel = cpu
+            chroma = try predict(input, on: cpu)
+        }
+        // The original lightness, not the resized one: detail is all in L.
+        return try Self.compose(l: source.l, chroma: chroma, side: side,
+                                width: width, height: height, strength: strength)
+    }
+
+    private func predict(_ input: MLMultiArray, on model: MLModel) throws -> [Float] {
         let features = try MLDictionaryFeatureProvider(dictionary: [inputName: input])
         let output = try model.prediction(from: features)
         guard let array = output.featureValue(for: outputName)?.multiArrayValue else {
             throw MediaEnhancementError.processingFailed("the model returned nothing")
         }
-        let plane = side * side
-        let values: [Float]
-        if array.dataType == .float16 {
-            let raw = array.dataPointer.bindMemory(to: Float16.self, capacity: array.count)
-            values = (0..<(2 * plane)).map { Float(raw[$0]) * strength }
-        } else {
-            let raw = array.dataPointer.bindMemory(to: Float.self, capacity: array.count)
-            values = (0..<(2 * plane)).map { raw[$0] * strength }
-        }
-        let a = Self.resample(Array(values[0..<plane]), from: (side, side), to: (width, height))
-        let b = Self.resample(Array(values[plane..<(2 * plane)]), from: (side, side), to: (width, height))
+        return try Self.chromaPlanes(array, side: side)
+    }
 
-        // The original lightness, not the resized one: detail is all in L.
-        return try Self.image(l: source.l, a: a, b: b, width: width, height: height)
+    // MARK: Reading the prediction
+
+    /// The a and b planes, a then b, each `side`×`side`, as plain floats.
+    ///
+    /// Read through the array's own strides: an output that comes back from
+    /// the GPU or the Neural Engine can be laid out with padded rows, and
+    /// reading it as if it were packed shears the colour off its picture.
+    static func chromaPlanes(_ array: MLMultiArray, side: Int) throws -> [Float] {
+        let shape = array.shape.map(\.intValue)
+        let strides = array.strides.map(\.intValue)
+        guard shape.count == 4, shape[1] == 2, shape[2] == side, shape[3] == side else {
+            throw MediaEnhancementError.processingFailed("the model returned colour of the wrong shape \(shape)")
+        }
+        let plane = side * side
+        var values = [Float](repeating: 0, count: 2 * plane)
+        func gather(_ read: (Int) -> Float) {
+            for channel in 0..<2 {
+                for row in 0..<side {
+                    let source = channel * strides[1] + row * strides[2]
+                    let target = channel * plane + row * side
+                    for column in 0..<side {
+                        values[target + column] = read(source + column * strides[3])
+                    }
+                }
+            }
+        }
+        switch array.dataType {
+        case .float16:
+            let raw = array.dataPointer.assumingMemoryBound(to: Float16.self)
+            gather { Float(raw[$0]) }
+        case .float32:
+            let raw = array.dataPointer.assumingMemoryBound(to: Float.self)
+            gather { raw[$0] }
+        case .double:
+            let raw = array.dataPointer.assumingMemoryBound(to: Double.self)
+            gather { Float(raw[$0]) }
+        default:
+            throw MediaEnhancementError.processingFailed("the model returned colour in an unreadable format")
+        }
+        return values
+    }
+
+    /// Mean chroma, √(a² + b²), of a and b planes laid end to end. NaN when any
+    /// value is not finite.
+    static func meanChroma(_ chroma: [Float]) -> Float {
+        let plane = chroma.count / 2
+        guard plane > 0 else { return 0 }
+        var total: Float = 0
+        for index in 0..<plane {
+            let a = chroma[index], b = chroma[plane + index]
+            guard a.isFinite, b.isFinite else { return .nan }
+            total += (a * a + b * b).squareRoot()
+        }
+        return total / Float(plane)
+    }
+
+    /// Colour below this is no colour at all. DDColor gives a real
+    /// photograph a mean chroma in the tens; a float16 collapse leaves it
+    /// under a tenth.
+    static let collapsedChroma: Float = 1
+
+    static func hasCollapsed(_ chroma: [Float]) -> Bool {
+        let mean = meanChroma(chroma)
+        return !mean.isFinite || mean < collapsedChroma
+    }
+
+    /// Mean chroma of a picture, in Lab units — 0 for a grey one. For tests
+    /// and the showcase's own check.
+    static func meanChroma(of image: CGImage) -> Float {
+        let width = image.width, height = image.height
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        guard width > 0, height > 0, let context = CGContext(
+            data: &rgba, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var total: Float = 0
+        for index in 0..<(width * height) {
+            let (a, b) = chromaticity(rgba[index * 4], rgba[index * 4 + 1], rgba[index * 4 + 2])
+            total += (a * a + b * b).squareRoot()
+        }
+        return total / Float(width * height)
+    }
+
+    /// sRGB to Lab a and b, D65.
+    static func chromaticity(_ r8: UInt8, _ g8: UInt8, _ b8: UInt8) -> (Float, Float) {
+        let r = linear(Float(r8) / 255), g = linear(Float(g8) / 255), b = linear(Float(b8) / 255)
+        let x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        let z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+        let fx = pivot(x), fy = pivot(y), fz = pivot(z)
+        return (500 * (fx - fy), 200 * (fy - fz))
+    }
+
+    /// The colourised picture from its lightness and the predicted a and b at
+    /// the model's size: the step after the network, on its own so it can be
+    /// checked with a known prediction.
+    static func compose(
+        l: [Float], chroma: [Float], side: Int, width: Int, height: Int, strength: Float
+    ) throws -> CGImage {
+        let plane = side * side
+        let values = chroma.map { $0 * strength }
+        let a = resample(Array(values[0..<plane]), from: (side, side), to: (width, height))
+        let b = resample(Array(values[plane..<(2 * plane)]), from: (side, side), to: (width, height))
+        return try image(l: l, a: a, b: b, width: width, height: height)
+    }
+
+    /// The lightness plane of a picture, as `colorize` reads it.
+    static func lightnessPlane(of image: CGImage) -> [Float]? {
+        lab(from: image)?.l
     }
 
     // MARK: Lab
