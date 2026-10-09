@@ -407,7 +407,7 @@ private struct LoopingClip: View {
     var body: some View {
         Group {
             if let player {
-                VideoPlayer(player: player)
+                PlatformVideoPlayer(player: player)
             } else {
                 Color.black
             }

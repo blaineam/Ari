@@ -117,6 +117,13 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
     /// — is often newer by `lastModified` (it appended a message) and would
     /// otherwise put the old choice straight back.
     var pictureChoiceModified: Date? = nil
+    /// Set when a picture model was chosen under Select Model: this is then a
+    /// PICTURE conversation, and every send makes a picture with this model
+    /// (a local id, or a remote tag for a model on another device) — no
+    /// language model involved. Nil for a text conversation. Kept apart from
+    /// `pictureModelID`, which is only what a text conversation draws with.
+    /// Reconciled with the other picture fields on `pictureChoiceModified`.
+    var picturesOnlyModelID: String? = nil
 
     // Explicit memberwise initializer (needed because custom init(from:) suppresses the default one)
     init(
@@ -178,6 +185,7 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         case codeSessionWorkspacePaths, codeSessionIsActive
         case remoteDispatchIsSticky, remoteDispatchTargetDeviceID, remoteDispatchWorkspacePath
         case pictureModelID, pictureOverrides, pictureChoiceModified
+        case picturesOnlyModelID
     }
 
     // Custom decoder to handle missing keys from older conversation files
@@ -222,6 +230,7 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         pictureModelID = try container.decodeIfPresent(String.self, forKey: .pictureModelID)
         pictureOverrides = try? container.decodeIfPresent(PictureOverrides.self, forKey: .pictureOverrides)
         pictureChoiceModified = try? container.decodeIfPresent(Date.self, forKey: .pictureChoiceModified)
+        picturesOnlyModelID = try? container.decodeIfPresent(String.self, forKey: .picturesOnlyModelID)
     }
 }
 
@@ -233,11 +242,23 @@ extension Conversation {
         var modelID: String?
         var overrides: PictureOverrides?
         var modified: Date
+        var picturesOnlyModelID: String? = nil
     }
 
     var pictureChoice: PictureChoice? {
-        pictureChoiceModified.map { PictureChoice(modelID: pictureModelID, overrides: pictureOverrides, modified: $0) }
+        pictureChoiceModified.map {
+            PictureChoice(modelID: pictureModelID, overrides: pictureOverrides, modified: $0,
+                          picturesOnlyModelID: picturesOnlyModelID)
+        }
     }
+
+    /// A picture conversation: every send makes a picture.
+    var makesPictures: Bool { picturesOnlyModelID != nil }
+
+    /// The picture model this conversation's pictures are made with: the
+    /// picture conversation's model, else the one chosen for drawing, else
+    /// nil (the default from On-Device Pictures).
+    var effectivePictureModelID: String? { picturesOnlyModelID ?? pictureModelID }
 
     /// Takes `other`'s picture model and settings when they were chosen more
     /// recently than this copy's. Never-chosen (nil date) loses to any choice.
@@ -246,6 +267,7 @@ extension Conversation {
         if let mine = pictureChoiceModified, mine >= other.modified { return }
         pictureModelID = other.modelID
         pictureOverrides = other.overrides
+        picturesOnlyModelID = other.picturesOnlyModelID
         pictureChoiceModified = other.modified
     }
 }
@@ -2255,6 +2277,12 @@ if let contents = contents {
     /// Makes `modelID` the conversation's picture model (nil: the default).
     func setPictureModel(_ modelID: String?, for conversationID: UUID, at date: Date = Date()) {
         changePictureChoice(of: conversationID, at: date) { $0.pictureModelID = modelID }
+    }
+
+    /// Makes the conversation a picture conversation with `modelID` (every
+    /// send makes a picture), or a text conversation again with nil.
+    func setPicturesOnlyModel(_ modelID: String?, for conversationID: UUID, at date: Date = Date()) {
+        changePictureChoice(of: conversationID, at: date) { $0.picturesOnlyModelID = modelID }
     }
 
     /// Sets the conversation's own picture settings (nil: the model's own).

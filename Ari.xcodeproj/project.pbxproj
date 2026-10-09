@@ -79,6 +79,7 @@
 		0D9BDEC32D584D0F008DB7C4 /* RoundedCorner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC22D584D0F008DB7C4 /* RoundedCorner.swift */; };
 		0DAACFDD130F9B724C780E66 /* ModelShowcase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAA7B9E0F3C6D794623B77 /* ModelShowcase.swift */; };
 		0DAA3DDA01CE65E2EF64DA5D /* ModelShowcaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA54FC5A9B38F7F59B219F /* ModelShowcaseView.swift */; };
+		A8A64362701D7B110989B7CC /* PlatformVideoPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5229C940AEA247387A3F8701 /* PlatformVideoPlayer.swift */; };
 		0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEC82D585339008DB7C4 /* ChatModel.swift */; };
 		0D9BDEFB2D588EFF008DB7C4 /* Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9BDEFA2D588DD5008DB7C4 /* Storage.swift */; };
 		0DA110C22BB28950009D69B2 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 0DA110C12BB28950009D69B1 /* Localizable.xcstrings */; };
@@ -142,6 +143,7 @@
 		0DAA5E030000000000000300 /* StableDiffusionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DAA5E020000000000000200 /* StableDiffusionKit */; };
 		0DAA5E030000000000000301 /* StableDiffusionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DAA5E020000000000000201 /* StableDiffusionKit */; };
 		0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
+		708E94B85623E9310BA64E0A /* PictureModelSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66CFE6985A18D66753486C26 /* PictureModelSelection.swift */; };
 		0DABE6DDCDE9A9FC8C38BAD6 /* OnDeviceModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */; };
 		0DAB41FD544A7695A9234878 /* ModelImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABC2B59B53D386D2915C27 /* ModelImporter.swift */; };
 		0DCKPT0000000000000000B1 /* CheckpointDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DCKPT0000000000000000F1 /* CheckpointDiffusion.swift */; };
@@ -150,6 +152,7 @@
 		0DCKPT0000000000000000B4 /* CheckpointKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DCKPT0000000000000000D2 /* CheckpointKit */; };
 		0DCKPT0000000000000000B5 /* MLXDiffusionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 0DCKPT0000000000000000D3 /* MLXDiffusionKit */; };
 		0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA5F010000000000000100 /* LocalDiffusion.swift */; };
+		711C4514852837DDA36E3E26 /* PictureModelSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66CFE6985A18D66753486C26 /* PictureModelSelection.swift */; };
 		0DABD2C8578B7E73B9366FA9 /* OnDeviceModelsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */; };
 		0DABFF657886270A9B91B502 /* ModelImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DABC2B59B53D386D2915C27 /* ModelImporter.swift */; };
 		0DAA60020000000000000200 /* VideoPipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA60010000000000000100 /* VideoPipeline.swift */; };
@@ -197,10 +200,12 @@
 		0DAA8472D3519A0E8F0AB8DA /* ObjectRefinement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */; };
 		0DAA86D612F860E20780829C /* showcase-grand_canyon.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAA4FE356C188E81764B496 /* showcase-grand_canyon.jpg */; };
 		0DAA93B9E16194C2C05C1992 /* ModelShowcaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA54FC5A9B38F7F59B219F /* ModelShowcaseView.swift */; };
+		5027AF50595070213E0B3ABF /* PlatformVideoPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5229C940AEA247387A3F8701 /* PlatformVideoPlayer.swift */; };
 		0DAAA93C334E410BB6EDA2B7 /* showcase-beach_rock.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAAC1126498046A0351970F /* showcase-beach_rock.jpg */; };
 		0DAAAA1510BF9D80DD031A46 /* ConversationStoreRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAF7C805A5FD12A54E2F86 /* ConversationStoreRepair.swift */; };
 		0DAACF6045986D2A913BAC2D /* ObjectRefinement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAC4FEABA305FBAC79ED4B /* ObjectRefinement.swift */; };
 		0DAAD6B5EF1F56F460AA7BF7 /* ModelShowcaseView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAA54FC5A9B38F7F59B219F /* ModelShowcaseView.swift */; };
+		7164FAD1AE6BF44EC44A15EF /* PlatformVideoPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5229C940AEA247387A3F8701 /* PlatformVideoPlayer.swift */; };
 		0DAAF10BDF688253A9749301 /* showcase-beach_sunset.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0DAA3087080457E88225D007 /* showcase-beach_sunset.jpg */; };
 		0DAAF87B214A67736D3D3E82 /* ConversationStoreRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAAF7C805A5FD12A54E2F86 /* ConversationStoreRepair.swift */; };
 		0DAB20002FE0000000000002 /* AssistantStreamSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DAB10002FE0000000000001 /* AssistantStreamSync.swift */; };
@@ -650,7 +655,9 @@
 		0DAA4FE356C188E81764B496 /* showcase-grand_canyon.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; name = "showcase-grand_canyon.jpg"; path = "Showcase/showcase-grand_canyon.jpg"; sourceTree = "<group>"; };
 		0DAA531517AEC56581DB3B31 /* FilmLibraryStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FilmLibraryStorage.swift; path = Storyboard/FilmLibraryStorage.swift; sourceTree = "<group>"; };
 		0DAA54FC5A9B38F7F59B219F /* ModelShowcaseView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ModelShowcaseView.swift; path = Media/ModelShowcaseView.swift; sourceTree = "<group>"; };
+		5229C940AEA247387A3F8701 /* PlatformVideoPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlatformVideoPlayer.swift; path = Media/PlatformVideoPlayer.swift; sourceTree = "<group>"; };
 		0DAA5F010000000000000100 /* LocalDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = LocalDiffusion.swift; path = Media/LocalDiffusion.swift; sourceTree = "<group>"; };
+		66CFE6985A18D66753486C26 /* PictureModelSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PictureModelSelection.swift; path = Media/PictureModelSelection.swift; sourceTree = "<group>"; };
 		0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = OnDeviceModelsView.swift; path = Media/OnDeviceModelsView.swift; sourceTree = "<group>"; };
 		0DABC2B59B53D386D2915C27 /* ModelImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ModelImporter.swift; path = Media/ModelImporter.swift; sourceTree = "<group>"; };
 		0DCKPT0000000000000000F1 /* CheckpointDiffusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CheckpointDiffusion.swift; path = Media/CheckpointDiffusion.swift; sourceTree = "<group>"; };
@@ -962,6 +969,7 @@
 				0DAA111600000000000000F4 /* InvisibleWatermark.swift */,
 				0DAA111900000000000000A1 /* Colorizer.swift */,
 				0DAA5F010000000000000100 /* LocalDiffusion.swift */,
+				66CFE6985A18D66753486C26 /* PictureModelSelection.swift */,
 				0DABE10B60C5866450A3F0C2 /* OnDeviceModelsView.swift */,
 				0DABC2B59B53D386D2915C27 /* ModelImporter.swift */,
 				0DCKPT0000000000000000F1 /* CheckpointDiffusion.swift */,
@@ -989,6 +997,7 @@
 				0DAA112600000000000000B7 /* StoryboardStore.swift */,
 				0DAAA7B9E0F3C6D794623B77 /* ModelShowcase.swift */,
 				0DAA54FC5A9B38F7F59B219F /* ModelShowcaseView.swift */,
+				5229C940AEA247387A3F8701 /* PlatformVideoPlayer.swift */,
 				0DAA259F837455BE5A754806 /* showcase-apollo11.mp4 */,
 				0DAAD3DEA75291FEEC8E8F40 /* showcase-earthrise.jpg */,
 				0DAA4FE356C188E81764B496 /* showcase-grand_canyon.jpg */,
@@ -1731,6 +1740,7 @@
 				0D9BDEC92D585344008DB7C4 /* ChatModel.swift in Sources */,
 				0DAA435C3F1245D91D9707DF /* ModelShowcase.swift in Sources */,
 				0DAA93B9E16194C2C05C1992 /* ModelShowcaseView.swift in Sources */,
+				5027AF50595070213E0B3ABF /* PlatformVideoPlayer.swift in Sources */,
 				0DAAAA1510BF9D80DD031A46 /* ConversationStoreRepair.swift in Sources */,
 				AA0000010000000CSPOTLIT2 /* ConversationSpotlight.swift in Sources */,
 				AA0000010000000CVISIDX02 /* VisualMediaIndexing.swift in Sources */,
@@ -1750,6 +1760,7 @@
 				0DAA111700000000000000F5 /* InvisibleWatermark.swift in Sources */,
 				0DAA111A00000000000000A5 /* Colorizer.swift in Sources */,
 				0DAA5F020000000000000200 /* LocalDiffusion.swift in Sources */,
+				708E94B85623E9310BA64E0A /* PictureModelSelection.swift in Sources */,
 				0DCKPT0000000000000000B1 /* CheckpointDiffusion.swift in Sources */,
 				0DABE6DDCDE9A9FC8C38BAD6 /* OnDeviceModelsView.swift in Sources */,
 				0DAB41FD544A7695A9234878 /* ModelImporter.swift in Sources */,
@@ -1913,6 +1924,7 @@
 				0DFFAA302FD006BE00286A0D /* ChatModel.swift in Sources */,
 				0DAA4550EF461D209246A964 /* ModelShowcase.swift in Sources */,
 				0DAAD6B5EF1F56F460AA7BF7 /* ModelShowcaseView.swift in Sources */,
+				7164FAD1AE6BF44EC44A15EF /* PlatformVideoPlayer.swift in Sources */,
 				0DAAF87B214A67736D3D3E82 /* ConversationStoreRepair.swift in Sources */,
 				AA0000010000000CSPOTLIT3 /* ConversationSpotlight.swift in Sources */,
 				AA0000010000000CVISIDX03 /* VisualMediaIndexing.swift in Sources */,
@@ -1932,6 +1944,7 @@
 				0DAA111800000000000000F6 /* InvisibleWatermark.swift in Sources */,
 				0DAA111B00000000000000A6 /* Colorizer.swift in Sources */,
 				0DAA5F030000000000000300 /* LocalDiffusion.swift in Sources */,
+				711C4514852837DDA36E3E26 /* PictureModelSelection.swift in Sources */,
 				0DCKPT0000000000000000B2 /* CheckpointDiffusion.swift in Sources */,
 				0DABD2C8578B7E73B9366FA9 /* OnDeviceModelsView.swift in Sources */,
 				0DABFF657886270A9B91B502 /* ModelImporter.swift in Sources */,
@@ -1995,6 +2008,7 @@
 				PEBF00000000000000011 /* PhotoStudioView.swift in Sources */,
 				0DAACFDD130F9B724C780E66 /* ModelShowcase.swift in Sources */,
 				0DAA3DDA01CE65E2EF64DA5D /* ModelShowcaseView.swift in Sources */,
+				A8A64362701D7B110989B7CC /* PlatformVideoPlayer.swift in Sources */,
 				PEBF00000000000000012 /* PhotoGenerativeInfill.swift in Sources */,
 				PEBF00000000000000013 /* TempFileManager.swift in Sources */,
 				PEBF00000000000000014 /* DownloadProgressDelegate.swift in Sources */,
@@ -2251,6 +2265,11 @@
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 7.1.0;
+				"OTHER_LDFLAGS[sdk=macosx*]" = (
+					"$(inherited)",
+					"-framework",
+					AVKit,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -2332,6 +2351,11 @@
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 7.1.0;
+				"OTHER_LDFLAGS[sdk=macosx*]" = (
+					"$(inherited)",
+					"-framework",
+					AVKit,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -2473,6 +2497,11 @@
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 7.1.0;
+				"OTHER_LDFLAGS[sdk=macosx*]" = (
+					"$(inherited)",
+					"-framework",
+					AVKit,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -2698,6 +2727,11 @@
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 7.1.0;
+				"OTHER_LDFLAGS[sdk=macosx*]" = (
+					"$(inherited)",
+					"-framework",
+					AVKit,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -2780,6 +2814,11 @@
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 7.1.0;
+				"OTHER_LDFLAGS[sdk=macosx*]" = (
+					"$(inherited)",
+					"-framework",
+					AVKit,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -2862,6 +2901,11 @@
 				LIBRARY_SEARCH_PATHS = "$(inherited)";
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 7.1.0;
+				"OTHER_LDFLAGS[sdk=macosx*]" = (
+					"$(inherited)",
+					"-framework",
+					AVKit,
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.blaineam.Ari;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";

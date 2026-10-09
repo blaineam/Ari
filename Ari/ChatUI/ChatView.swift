@@ -2744,16 +2744,7 @@ struct ChatView: View {
             
             modelSelectionMenu
 
-            if LocalDiffusion.shared.pictureModel(for: chatModel.current) != nil {
-                Button {
-                    if let id = chatModel.current?.id {
-                        pictureSettingsTarget = PictureSettingsTarget(id: id)
-                    }
-                } label: {
-                    Label("Picture Settings…", systemImage: "slider.horizontal.3")
-                }
-                .accessibilityIdentifier("chat.menu.pictureSettings")
-            }
+            picturesMenu
             
             Divider()
             
@@ -3341,48 +3332,126 @@ struct ChatView: View {
         )
     }
     
-    // MARK: - Picture model for this conversation
+    // MARK: - Picture models
 
-    /// Every picture model — downloaded, imported, copied, linked, or on
-    /// another device — in the Local Models menu. Choosing one makes it this
-    /// conversation's picture model; text models are unaffected, and a
-    /// conversation that hasn't chosen uses the default from On-Device
-    /// Pictures.
+    /// Every send in this conversation makes a picture (a picture model was
+    /// chosen under Select Model).
+    private var isPictureConversation: Bool {
+        chatModel.current?.makesPictures == true
+    }
+
+    /// Select Model › Picture Models. Choosing one makes this a PICTURE
+    /// conversation: every send makes a picture with that model, here or on
+    /// the device that has it, and no language model is involved. Choosing a
+    /// text model turns it back into a text conversation. (Build 732 listed
+    /// these inside Local Models among the language models, where a choice
+    /// looked like — and could end up as — the conversation's text model.)
     @ViewBuilder
-    private var pictureModelMenuSection: some View {
+    private var pictureConversationMenu: some View {
         let local = LocalDiffusion.shared.selectableModels()
         let remote = RemotePictureModel.available(on: AriHelpersRegistry.shared.registeredDevices,
                                                   excluding: DeviceIdentification.deviceID)
         if !local.isEmpty || !remote.isEmpty {
-            Divider()
-            // An inline Picker, not Buttons with a checkmark Image in an
-            // HStack: a menu item has one image, and for these rows that was
-            // the Label's own icon, so the checkmark was dropped on the Mac
-            // and iOS alike and a choice looked as if it hadn't taken.
-            Picker(selection: Binding<String?>(
-                get: { chatModel.current?.pictureModelID },
-                set: { setConversationPictureModel($0) }
-            )) {
-                Text("Default (\(LocalDiffusion.shared.preferredInstalledModel?.displayName ?? LocalDiffusion.shared.preferredRemotePictureModel?.name ?? "—"))")
-                    .tag(String?.none)
-                ForEach(local) { model in
-                    Label(model.displayName, systemImage: "photo")
-                        .tag(String?.some(model.id))
+            Menu {
+                // An inline Picker so the menu shows native checkmarks (a
+                // Button's second Image is dropped in a menu item).
+                Picker(selection: Binding<String?>(
+                    get: { chatModel.current?.picturesOnlyModelID },
+                    set: { id in if let id { choosePictureConversationModel(id) } }
+                )) {
+                    ForEach(local) { model in
+                        Label(model.displayName, systemImage: "photo")
+                            .tag(String?.some(model.id))
+                    }
+                    ForEach(remote) { model in
+                        Label("\(model.name) on \(model.deviceName)", systemImage: "desktopcomputer")
+                            .tag(String?.some(model.id))
+                    }
+                } label: {
+                    Text("Picture Models")
                 }
-                ForEach(remote) { model in
-                    Label("\(model.name) on \(model.deviceName)", systemImage: "desktopcomputer")
-                        .tag(String?.some(model.id))
+                .pickerStyle(.inline)
+            } label: {
+                HStack {
+                    Label("Picture Models", systemImage: "photo.on.rectangle")
+                    if isPictureConversation {
+                        Spacer()
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.accentColor)
+                    }
+                }
+            }
+            .accessibilityIdentifier("chat.menu.pictureModels")
+        }
+    }
+
+    /// Cog menu › Pictures: Picture Model for Drawing — which picture model
+    /// a TEXT conversation draws with when asked to ("draw me…"), changing
+    /// nothing about the text model; hidden in a picture conversation, whose
+    /// model is the one chosen under Select Model — and Picture Settings….
+    /// One row in the cog menu, so the menu's last rows stay on screen.
+    @ViewBuilder
+    private var picturesMenu: some View {
+        let local = LocalDiffusion.shared.selectableModels()
+        let remote = RemotePictureModel.available(on: AriHelpersRegistry.shared.registeredDevices,
+                                                  excluding: DeviceIdentification.deviceID)
+        let offersDrawingModel = !isPictureConversation && (!local.isEmpty || !remote.isEmpty)
+        let offersSettings = LocalDiffusion.shared.pictureModel(for: chatModel.current) != nil
+        if offersDrawingModel || offersSettings {
+            Menu {
+                if offersDrawingModel {
+                    Picker(selection: Binding<String?>(
+                        get: { chatModel.current?.pictureModelID },
+                        set: { setConversationPictureModel($0) }
+                    )) {
+                        Text("Default (\(LocalDiffusion.shared.preferredInstalledModel?.displayName ?? LocalDiffusion.shared.preferredRemotePictureModel?.name ?? "—"))")
+                            .tag(String?.none)
+                        ForEach(local) { model in
+                            Label(model.displayName, systemImage: "photo")
+                                .tag(String?.some(model.id))
+                        }
+                        ForEach(remote) { model in
+                            Label("\(model.name) on \(model.deviceName)", systemImage: "desktopcomputer")
+                                .tag(String?.some(model.id))
+                        }
+                    } label: {
+                        Text("Picture Model for Drawing")
+                    }
+                    .pickerStyle(.inline)
+                }
+                if offersSettings {
+                    Button {
+                        if let id = chatModel.current?.id {
+                            pictureSettingsTarget = PictureSettingsTarget(id: id)
+                        }
+                    } label: {
+                        Label("Picture Settings…", systemImage: "slider.horizontal.3")
+                    }
+                    .accessibilityIdentifier("chat.menu.pictureSettings")
                 }
             } label: {
-                Text("Picture Models")
+                Label("Pictures", systemImage: "photo")
             }
-            .pickerStyle(.inline)
+            .accessibilityIdentifier("chat.menu.pictures")
         }
     }
 
     private func setConversationPictureModel(_ id: String?) {
         guard let conversationID = chatModel.current?.id else { return }
         chatModel.setPictureModel(id, for: conversationID)
+    }
+
+    /// Makes the current conversation a picture conversation with `id`. The
+    /// text-model selection is left exactly as it was: it is a different slot.
+    private func choosePictureConversationModel(_ id: String) {
+        guard let conversationID = chatModel.current?.id else { return }
+        chatModel.setPicturesOnlyModel(id, for: conversationID)
+    }
+
+    /// A text model was chosen: the current conversation is a text one again.
+    private func leavePictureConversation() {
+        guard let conversation = chatModel.current, conversation.makesPictures else { return }
+        chatModel.setPicturesOnlyModel(nil, for: conversation.id)
     }
 
     // MARK: - Model Selection Menu
@@ -3403,7 +3472,7 @@ struct ChatView: View {
                                 : "Apple Intelligence (Unavailable)",
                             systemImage: "apple.intelligence"
                         )
-                        if useSelectedModel && selectedCloudProvider == .appleIntelligence {
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .appleIntelligence {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -3430,24 +3499,27 @@ struct ChatView: View {
                         }) {
                             HStack {
                                 Text(model.replacingOccurrences(of: ".gguf", with: ""))
-                                if !useSelectedModel && selectedLocalModel == model {
+                                if !isPictureConversation && !useSelectedModel && selectedLocalModel == model {
                                     Image(systemName: "checkmark")
                                 }
                             }
                         }
                     }
                 }
-                pictureModelMenuSection
             } label: {
                 HStack {
                     Label("Local Models", systemImage: "cpu")
-                    if !useSelectedModel {
+                    if !isPictureConversation && !useSelectedModel {
                         Spacer()
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundColor(.accentColor)
                     }
                 }
             }
+
+            // Picture models: choosing one makes this a picture conversation —
+            // every send makes a picture with it. Never a text model.
+            pictureConversationMenu
 
             // OpenAI Models - only show if API key is configured and not blocked by Fortress mode
             if !FortressMode.shared.isEnabled, let apiKey = KeychainManager.shared.getString(forKey: KeychainManager.openAIAPIKey), !apiKey.isEmpty {
@@ -3466,12 +3538,13 @@ struct ChatView: View {
                                 autoSelectOpenAI = true
                                 selectedCloudProvider = .openai
                                 useSelectedModel = true
+                                leavePictureConversation()
                             }
                         }
                     }) {
                         HStack {
                             Text("Auto-select (Optimal)")
-                            if useSelectedModel && selectedCloudProvider == .openai && autoSelectOpenAI {
+                            if !isPictureConversation && useSelectedModel && selectedCloudProvider == .openai && autoSelectOpenAI {
                                 Image(systemName: "checkmark")
                             }
                         }
@@ -3493,7 +3566,7 @@ struct ChatView: View {
                         }) {
                             HStack {
                                 Text(ModelSelectionHelper.getDisplayName(for: model, provider: .openai))
-                                if useSelectedModel && selectedCloudProvider == .openai && !autoSelectOpenAI && selectedOpenAIModel == model {
+                                if !isPictureConversation && useSelectedModel && selectedCloudProvider == .openai && !autoSelectOpenAI && selectedOpenAIModel == model {
                                     Image(systemName: "checkmark")
                                 }
                             }
@@ -3502,7 +3575,7 @@ struct ChatView: View {
                 } label: {
                     HStack {
                         Label("OpenAI", systemImage: "cloud")
-                        if useSelectedModel && selectedCloudProvider == .openai {
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .openai {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -3523,11 +3596,12 @@ struct ChatView: View {
                             autoSelectGrok = true
                             selectedCloudProvider = .grok
                             useSelectedModel = true
+                            leavePictureConversation()
                         }
                     }) {
                         HStack {
                             Text("Auto-select (Optimal)")
-                            if useSelectedModel && selectedCloudProvider == .grok && autoSelectGrok {
+                            if !isPictureConversation && useSelectedModel && selectedCloudProvider == .grok && autoSelectGrok {
                                 Image(systemName: "checkmark")
                             }
                         }
@@ -3542,7 +3616,7 @@ struct ChatView: View {
                         }) {
                             HStack {
                                 Text(ModelSelectionHelper.getDisplayName(for: model, provider: .grok))
-                                if useSelectedModel && selectedCloudProvider == .grok && !autoSelectGrok && selectedGrokModel == model {
+                                if !isPictureConversation && useSelectedModel && selectedCloudProvider == .grok && !autoSelectGrok && selectedGrokModel == model {
                                     Image(systemName: "checkmark")
                                 }
                             }
@@ -3551,7 +3625,7 @@ struct ChatView: View {
                 } label: {
                     HStack {
                         Label("Grok (xAI)", systemImage: "xmark.octagon")
-                        if useSelectedModel && selectedCloudProvider == .grok {
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .grok {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -3572,11 +3646,12 @@ struct ChatView: View {
                             autoSelectAnthropic = true
                             selectedCloudProvider = .anthropic
                             useSelectedModel = true
+                            leavePictureConversation()
                         }
                     }) {
                         HStack {
                             Text("Auto-select (Optimal)")
-                            if useSelectedModel && selectedCloudProvider == .anthropic && autoSelectAnthropic {
+                            if !isPictureConversation && useSelectedModel && selectedCloudProvider == .anthropic && autoSelectAnthropic {
                                 Image(systemName: "checkmark")
                             }
                         }
@@ -3591,7 +3666,7 @@ struct ChatView: View {
                         }) {
                             HStack {
                                 Text(ModelSelectionHelper.getDisplayName(for: model, provider: .anthropic))
-                                if useSelectedModel && selectedCloudProvider == .anthropic && !autoSelectAnthropic && selectedAnthropicModel == model {
+                                if !isPictureConversation && useSelectedModel && selectedCloudProvider == .anthropic && !autoSelectAnthropic && selectedAnthropicModel == model {
                                     Image(systemName: "checkmark")
                                 }
                             }
@@ -3600,7 +3675,7 @@ struct ChatView: View {
                 } label: {
                     HStack {
                         Label("Anthropic", systemImage: "brain")
-                        if useSelectedModel && selectedCloudProvider == .anthropic {
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .anthropic {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -3622,11 +3697,12 @@ struct ChatView: View {
                             autoSelectClaudeAgent = true
                             selectedCloudProvider = .claudeAgent
                             useSelectedModel = true
+                            leavePictureConversation()
                         }
                     }) {
                         HStack {
                             Text("Auto-select (Optimal)")
-                            if useSelectedModel && selectedCloudProvider == .claudeAgent && autoSelectClaudeAgent {
+                            if !isPictureConversation && useSelectedModel && selectedCloudProvider == .claudeAgent && autoSelectClaudeAgent {
                                 Image(systemName: "checkmark")
                             }
                         }
@@ -3641,7 +3717,7 @@ struct ChatView: View {
                         }) {
                             HStack {
                                 Text(ModelSelectionHelper.getDisplayName(for: model, provider: .claudeAgent))
-                                if useSelectedModel && selectedCloudProvider == .claudeAgent && !autoSelectClaudeAgent && selectedClaudeAgentModel == model {
+                                if !isPictureConversation && useSelectedModel && selectedCloudProvider == .claudeAgent && !autoSelectClaudeAgent && selectedClaudeAgentModel == model {
                                     Image(systemName: "checkmark")
                                 }
                             }
@@ -3650,7 +3726,7 @@ struct ChatView: View {
                 } label: {
                     HStack {
                         Label("Claude Agent", systemImage: "terminal.fill")
-                        if useSelectedModel && selectedCloudProvider == .claudeAgent {
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .claudeAgent {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -3672,11 +3748,12 @@ struct ChatView: View {
                             autoSelectGemini = true
                             selectedCloudProvider = .gemini
                             useSelectedModel = true
+                            leavePictureConversation()
                         }
                     }) {
                         HStack {
                             Text("Auto-select (Optimal)")
-                            if useSelectedModel && selectedCloudProvider == .gemini && autoSelectGemini {
+                            if !isPictureConversation && useSelectedModel && selectedCloudProvider == .gemini && autoSelectGemini {
                                 Image(systemName: "checkmark")
                             }
                         }
@@ -3691,7 +3768,7 @@ struct ChatView: View {
                         }) {
                             HStack {
                                 Text(ModelSelectionHelper.getDisplayName(for: model, provider: .gemini))
-                                if useSelectedModel && selectedCloudProvider == .gemini && !autoSelectGemini && selectedGeminiModel == model {
+                                if !isPictureConversation && useSelectedModel && selectedCloudProvider == .gemini && !autoSelectGemini && selectedGeminiModel == model {
                                     Image(systemName: "checkmark")
                                 }
                             }
@@ -3700,7 +3777,7 @@ struct ChatView: View {
                 } label: {
                     HStack {
                         Label("Google Gemini", systemImage: "sparkles")
-                        if useSelectedModel && selectedCloudProvider == .gemini {
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .gemini {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -3719,7 +3796,7 @@ struct ChatView: View {
                         }) {
                             HStack {
                                 Text(model)
-                                if useSelectedModel && selectedCloudProvider == .ollama && selectedOllamaModel == model {
+                                if !isPictureConversation && useSelectedModel && selectedCloudProvider == .ollama && selectedOllamaModel == model {
                                     Image(systemName: "checkmark")
                                 }
                             }
@@ -3728,7 +3805,7 @@ struct ChatView: View {
                 } label: {
                     HStack {
                         Label("Ollama (Self-hosted)", systemImage: "server.rack")
-                        if useSelectedModel && selectedCloudProvider == .ollama {
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .ollama {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -3750,7 +3827,7 @@ struct ChatView: View {
                             }) {
                                 HStack {
                                     Text(model)
-                                    if useSelectedModel && selectedCloudProvider == .openAICompatible && selectedCustomEndpointModel == composed {
+                                    if !isPictureConversation && useSelectedModel && selectedCloudProvider == .openAICompatible && selectedCustomEndpointModel == composed {
                                         Image(systemName: "checkmark")
                                     }
                                 }
@@ -3759,7 +3836,7 @@ struct ChatView: View {
                     } label: {
                         HStack {
                             Label(endpoint.displayName, systemImage: "server.rack")
-                            if useSelectedModel && selectedCloudProvider == .openAICompatible,
+                            if !isPictureConversation && useSelectedModel && selectedCloudProvider == .openAICompatible,
                                CustomEndpointRegistry.resolve(selectedCustomEndpointModel)?.endpoint.id == endpoint.id {
                                 Spacer()
                                 Image(systemName: "checkmark.circle.fill")
@@ -3784,7 +3861,7 @@ struct ChatView: View {
                         }) {
                             HStack {
                                 Text(model.isVideo ? "\(model.name) (video)" : model.name)
-                                if useSelectedModel && selectedCloudProvider == .drawThings && selectedDrawThingsModel == model.file {
+                                if !isPictureConversation && useSelectedModel && selectedCloudProvider == .drawThings && selectedDrawThingsModel == model.file {
                                     Image(systemName: "checkmark")
                                 }
                             }
@@ -3793,7 +3870,7 @@ struct ChatView: View {
                 } label: {
                     HStack {
                         Label("Draw Things (Images)", systemImage: "paintbrush")
-                        if useSelectedModel && selectedCloudProvider == .drawThings {
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .drawThings {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -3811,7 +3888,7 @@ struct ChatView: View {
                         }) {
                             HStack {
                                 Text("\(model.displayName) (\(model.provider))")
-                                if useSelectedModel && selectedCloudProvider == .bedrock && selectedBedrockModel == model.modelID {
+                                if !isPictureConversation && useSelectedModel && selectedCloudProvider == .bedrock && selectedBedrockModel == model.modelID {
                                     Image(systemName: "checkmark")
                                 }
                             }
@@ -3820,7 +3897,7 @@ struct ChatView: View {
                 } label: {
                     HStack {
                         Label("AWS Bedrock", systemImage: "cloud.fill")
-                        if useSelectedModel && selectedCloudProvider == .bedrock {
+                        if !isPictureConversation && useSelectedModel && selectedCloudProvider == .bedrock {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundColor(.accentColor)
@@ -5978,6 +6055,7 @@ struct ChatView: View {
                     .padding(.vertical, 5)
                     .padding(.horizontal, 8)
                     .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                    .accessibilityIdentifier("chat.modelPill")
 
                 // Show lock icon for private conversations
                 if chatModel.current?.isPrivate == true {
@@ -6403,6 +6481,7 @@ struct ChatView: View {
                     .glassEffect(.regular, in: .rect(cornerRadius: 20))
                     .cornerRadius(20)
                     .textFieldStyle(.plain)
+                    .accessibilityIdentifier("chat.input")
                     .focused($inputFocused)
                     .onSubmit {
                         withAnimation {
@@ -6585,6 +6664,7 @@ struct ChatView: View {
                 .background(chatModel.current?.remoteDispatchIsSticky == true ? Color.blue : Color.accentColor)
                 .cornerRadius(30)
                 .glassEffect(.regular, in: .circle)
+                .accessibilityIdentifier("chat.send")
                 .buttonStyle(PlainButtonStyle())
                 .contextMenu {
                     #if os(iOS)
@@ -7720,7 +7800,8 @@ struct ChatView: View {
     private func getModelPath(for modelName: String) -> String {
         // No bundled model anymore — resolve from downloaded models only.
         // Empty path means "not downloaded"; callers fall back gracefully.
-        if let resolved = MLXModelDownloader.resolveModelDirectory(modelName) {
+        // A picture model never resolves here (LocalTextModelResolver).
+        if case .found(let resolved) = LocalTextModelResolver.resolve(modelName) {
             return resolved.path
         }
         return ""
@@ -7743,7 +7824,16 @@ struct ChatView: View {
             }
         }
 
-        return models
+        // Language models only: a picture model's id or name must never be
+        // offered as a text model (it would be written to SelectedLocalModel
+        // and handed to the LLM loader).
+        let pictures = PictureModelGuard.Catalog(models: LocalDiffusion.shared.listedModels())
+        return models.filter { name in
+            !PictureModelGuard.isPictureModel(
+                name, catalog: pictures,
+                resolvesAsTextModel: MLXModelDownloader.resolveModelDirectory(name) != nil
+            )
+        }
     }
     
     // Microphone button helper functions - shared by iOS and macOS
@@ -9515,6 +9605,7 @@ struct ChatView: View {
             overrideModel: overrideModel,
             imageData: queuedPrompt.imageData,
             forceImageGeneration: queuedPrompt.pictureModelID != nil,
+            dispatchedPictureModelID: queuedPrompt.pictureModelID,
             targetConversationID: conversationID
         )
 
@@ -11279,6 +11370,17 @@ struct ChatView: View {
     }
 
     private func performModelSwitch(provider: ModelProvider, model: String) {
+        // A picture model is never a text model. Should one reach here (a
+        // stale list, an old setting), make it the picture conversation it
+        // was meant to be instead of writing it into the text-model slot.
+        if provider == .local, PictureModelGuard.isPictureModel(model) {
+            if let id = PictureModelGuard.pictureModelID(for: model) {
+                choosePictureConversationModel(id)
+            }
+            return
+        }
+        // Choosing a text model makes this a text conversation again.
+        leavePictureConversation()
         // CRITICAL: Log if switching away from local model while conversations are using it
         // We'll allow the UI switch but protect the model from unloading
         if provider != .local && !chatModel.conversationsUsingLocalModel.isEmpty {
@@ -12383,6 +12485,14 @@ struct ChatView: View {
 
         guard chatModel.current != nil else { return }
 
+        // A picture conversation whose model is on another device: the prompt
+        // goes there as it was typed (dispatch expands nothing for it).
+        if let conv = chatModel.current, conv.makesPictures,
+           case .remote = PictureConversationRouter.route(for: conv, hasAttachments: !selectedImages.isEmpty) {
+            sendInPictureConversation(conv)
+            return
+        }
+
         // CRITICAL: Determine which provider will ACTUALLY be used (from global UI settings, not conversation settings)
         // This matches what will happen in executeQuery when it syncs settings
         let providerToUse = useSelectedModel ? selectedCloudProvider : .local
@@ -12454,6 +12564,13 @@ struct ChatView: View {
                 print("❌ Unexpected template parsing error: \(error)")
                 return
             }
+        }
+
+        // A picture conversation: every send makes a picture with its picture
+        // model. No text model, no keyword guessing, no cloud switch.
+        if let conv = chatModel.current, conv.makesPictures {
+            sendInPictureConversation(conv)
+            return
         }
 
         // Check if input is an image or video generation request
@@ -12629,6 +12746,32 @@ struct ChatView: View {
         executeQuery()
     }
     
+    /// A send in a picture conversation (Select Model › Picture Models): a
+    /// picture, made here, or on the device that has the model through
+    /// dispatch. Never the text path.
+    private func sendInPictureConversation(_ conv: Conversation) {
+        guard !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        switch PictureConversationRouter.route(for: conv, hasAttachments: !selectedImages.isEmpty) {
+        case .remote(let deviceID, let modelID):
+            queuePromptForRemoteDispatch(
+                deviceID: deviceID,
+                executionType: .single,
+                repeatCount: 1,
+                modelProvider: conv.selectedProvider.rawValue,
+                modelID: conv.selectedModel,
+                disableTemplate: true,
+                pictureModelID: modelID
+            )
+        case .text, .onDevice, .unavailable, .cannotEdit:
+            // Made on this device. An unreachable model or an attached
+            // picture is explained in the reply by handleImageGeneration.
+            hasUsedNonCloudModel = true
+            hasShownPrivacyWarningThisSession = false
+            pendingIsImageRequest = true
+            executeQuery()
+        }
+    }
+
     /// - Parameter onFinished: called exactly once when this run is over,
     ///   whether it completed, failed or was refused before starting. Batch
     ///   loops use it instead of polling `conversationsLoading`, which raced:
@@ -12642,7 +12785,10 @@ struct ChatView: View {
     ///   other and both loops resolved to the same conversation — every prompt
     ///   from the loser was refused as "already-loading" against the winner's
     ///   in-flight run. That is why cross-conversation queueing never worked.
-    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil, imageData: [Data]? = nil, forceImageGeneration: Bool = false, targetConversationID: UUID? = nil, onFinished: (@MainActor @Sendable (Bool) -> Void)? = nil) {
+    /// - Parameter dispatchedPictureModelID: a dispatched prompt named one of
+    ///   this device's picture models: make the picture here with it,
+    ///   whatever the text provider.
+    private func executeQuery(message: String? = nil, overrideProvider: ModelProvider? = nil, overrideModel: String? = nil, imageData: [Data]? = nil, forceImageGeneration: Bool = false, dispatchedPictureModelID: String? = nil, targetConversationID: UUID? = nil, onFinished: (@MainActor @Sendable (Bool) -> Void)? = nil) {
         print("🔵 executeQuery() called - message: \(message?.prefix(50) ?? "nil"), inputText: \(inputText.prefix(50)), pendingUserMessage: \(pendingUserMessage.prefix(50))")
         print("🔵 Current conversation: \(chatModel.current?.id.uuidString ?? "nil")")
         print("🔵 Model overrides - provider: \(overrideProvider?.rawValue ?? "nil"), model: \(overrideModel ?? "nil")")
@@ -12848,8 +12994,13 @@ struct ChatView: View {
             var conversationProvider = overrideProvider ?? currentConversation.selectedProvider
             let conversationModel = overrideModel ?? currentConversation.selectedModel
 
+            // A picture made on this device: a picture conversation, or a
+            // dispatched prompt naming one of this device's picture models.
+            // The text provider plays no part — no LLM is loaded for it.
+            let picturesOnly = dispatchedPictureModelID != nil || currentConversation.makesPictures
+
             // Fortress Mode: block requests to non-compliant providers and fall back to local
-            if FortressMode.shared.isEnabled && !FortressMode.shared.isProviderAllowed(conversationProvider) {
+            if !picturesOnly && FortressMode.shared.isEnabled && !FortressMode.shared.isProviderAllowed(conversationProvider) {
                 let blockedProvider = conversationProvider
                 conversationProvider = .local
                 await MainActor.run {
@@ -12875,7 +13026,29 @@ struct ChatView: View {
             print("   - model: \(conversationModel)")
 
             // Determine if using local model (provider = .local) or cloud model
-            let isUsingLocalModel = (conversationProvider == .local)
+            let isUsingLocalModel = (conversationProvider == .local) && !picturesOnly
+
+            // The LLM never gets a picture model. Should one be in the text
+            // slot (an old setting, another device's stale copy), say so
+            // plainly instead of "Local Model is not available".
+            if isUsingLocalModel,
+               case .pictureModel(let pictureName) = await MainActor.run(body: { LocalTextModelResolver.resolve(conversationModel) }) {
+                await MainActor.run {
+                    currentConversation.messages.append(Message(content: messageToProcess, isCurrentUser: true))
+                    currentConversation.messages.append(Message(
+                        content: LocalTextModelResolver.pictureModelMessage(
+                            PictureConversationRouter.displayName(for: PictureModelGuard.pictureModelID(for: pictureName) ?? pictureName)
+                        ),
+                        isCurrentUser: false
+                    ))
+                    chatModel.update(currentConversation)
+                    if !isBackgroundExecution {
+                        inputText = ""
+                        pendingUserMessage = ""
+                    }
+                }
+                return
+            }
 
             // Create or get a dedicated Bot instance for this conversation
             // This ensures parallel executions don't interfere with each other
@@ -13043,7 +13216,7 @@ struct ChatView: View {
             // those have third-party terms of use to violate)
             // CRITICAL: Use conversation-specific settings
             let selfHostedConversationEndpoint = conversationProvider == .openAICompatible && CustomEndpointSettings.isPrivateEndpoint
-            if conversationProvider != .local && conversationProvider != .ollama && conversationProvider != .drawThings && !selfHostedConversationEndpoint {
+            if !picturesOnly && conversationProvider != .local && conversationProvider != .ollama && conversationProvider != .drawThings && !selfHostedConversationEndpoint {
                 if containsInappropriateContent(messageToProcess) {
                     await MainActor.run {
                         let warningMessage = Message(content: String(localized: "⚠️ Your request appears to contain content that may violate API terms of use."), isCurrentUser: false)
@@ -13247,8 +13420,8 @@ struct ChatView: View {
             // Image detection: use pending flag (set by confirmation dialog) or keyword detection
             // Draw Things during background execution (remote dispatch) still forces image generation
             let isDrawThingsBackground = conversationProvider == .drawThings && isBackgroundExecution
-            let isImageReq = forceImageGeneration || isDrawThingsBackground || (!isBackgroundExecution && pendingIsImageRequest) || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
-            let isVideoReq = (!isBackgroundExecution && pendingIsVideoRequest) || isVideoGenerationRequest(temporaryInput, conversation: currentConversation)
+            let isImageReq = picturesOnly || forceImageGeneration || isDrawThingsBackground || (!isBackgroundExecution && pendingIsImageRequest) || (shouldCheckKeywords && isImageGenerationRequest(temporaryInput, conversation: currentConversation))
+            let isVideoReq = !picturesOnly && ((!isBackgroundExecution && pendingIsVideoRequest) || isVideoGenerationRequest(temporaryInput, conversation: currentConversation))
 
             print("🤖 About to process query - conversation provider: \(conversationProvider.rawValue), model: \(conversationModel)")
 
@@ -13257,7 +13430,7 @@ struct ChatView: View {
             // dispatch execution — funnels through here, so this is the one
             // place that has to be fair. Conversations rotate one prompt at a
             // time instead of one batch at a time.
-            let slotProvider = conversationProvider
+            let slotProvider: ModelProvider = picturesOnly ? .local : conversationProvider
             let slotConversationID = currentConversation.id
             await LocalRunScheduler.shared.acquire(
                 provider: slotProvider,
@@ -13297,7 +13470,7 @@ struct ChatView: View {
                     return NSBitmapImageRep(data: tiff)?.representation(using: .jpeg, properties: [.compressionFactor: 0.9])
                 }
                 #endif
-                await handleImageGeneration(temporaryInput, conversationID: currentConversation.id, inputImageDataArray: editImageData)
+                await handleImageGeneration(temporaryInput, conversationID: currentConversation.id, inputImageDataArray: editImageData, picturesOnly: picturesOnly, dispatchedPictureModelID: dispatchedPictureModelID)
             } else {
                 #if DEBUG
                 print("🖼️ [Route] imageReq=FALSE provider=\(currentConversation.selectedProvider.rawValue) attached=\(imagesToProcess.count) — going to TEXT path")
@@ -13318,7 +13491,12 @@ struct ChatView: View {
         queryLLM()
     }
     
-    private func handleImageGeneration(_ prompt: String, conversationID: UUID, inputImageDataArray: [Data] = []) async {
+    /// - Parameters:
+    ///   - picturesOnly: a picture made on this device with a picture model —
+    ///     a picture conversation, or a dispatched prompt — never another
+    ///     provider in its place.
+    ///   - dispatchedPictureModelID: the model a dispatched prompt named.
+    private func handleImageGeneration(_ prompt: String, conversationID: UUID, inputImageDataArray: [Data] = [], picturesOnly: Bool = false, dispatchedPictureModelID: String? = nil) async {
         // Start from a clean preview. A run that was interrupted or cancelled
         // never emits `.finished`, so its last latent frame would otherwise
         // stay on screen and the new generation would appear to be showing the
@@ -13353,8 +13531,52 @@ struct ChatView: View {
         var apiKey: String? = nil
         var providerExplicitlySelected = false  // Track if user explicitly selected a provider
 
+        // The picture model this picture is made with, when it is made here.
+        var onDevicePictureModelID: String? = nil
+
+        if picturesOnly {
+            // A picture conversation (or a dispatched picture): its model, on
+            // this device, or a plain explanation. Never a cloud or Draw
+            // Things fallback, and never a language model.
+            let pictureConversation = targetConversation
+            let resolved: (model: LocalDiffusionModel?, name: String) = await MainActor.run {
+                let model = dispatchedPictureModelID.flatMap { LocalDiffusion.shared.pictureModel(forID: $0) }
+                    ?? LocalDiffusion.shared.pictureModel(for: pictureConversation)
+                let tag = dispatchedPictureModelID ?? pictureConversation.effectivePictureModelID
+                return (model, tag.map { PictureConversationRouter.displayName(for: $0) } ?? String(localized: "The picture model"))
+            }
+            let notice: String?
+            if !inputImageDataArray.isEmpty {
+                notice = PictureConversationRouter.cannotEditMessage
+            } else if resolved.model == nil {
+                notice = PictureConversationRouter.unavailableMessage(resolved.name)
+            } else {
+                notice = nil
+            }
+            if let notice {
+                if let lastMessage = targetConversation.messages.last, !lastMessage.isCurrentUser {
+                    targetConversation.messages[targetConversation.messages.count - 1].content = notice
+                } else {
+                    targetConversation.messages.append(Message(content: notice, isCurrentUser: false))
+                }
+                await MainActor.run {
+                    chatModel.update(targetConversation)
+                    if targetResult.isCurrentlyViewed {
+                        chatModel.current = targetConversation
+                        scrollID = UUID()
+                    }
+                    self.loading = false
+                }
+                return
+            }
+            imageProvider = .local
+            imageModel = resolved.model?.displayName ?? resolved.name
+            apiKey = "local"
+            providerExplicitlySelected = true
+            onDevicePictureModelID = resolved.model?.id
+        }
         // Check if conversation's provider supports image generation
-        if conversationProvider == .local || conversationProvider == .appleIntelligence,
+        else if conversationProvider == .local || conversationProvider == .appleIntelligence,
            inputImageDataArray.isEmpty,
            let onDevice = await MainActor.run(body: { [pictureConversation = targetConversation] in
                LocalDiffusion.shared.pictureModel(for: pictureConversation)
@@ -13510,7 +13732,7 @@ struct ChatView: View {
         if imageProvider == .local {
             let progressConversationID = targetConversation.id
             let context = LocalDiffusion.PictureContext(
-                modelID: targetConversation.pictureModelID,
+                modelID: onDevicePictureModelID ?? targetConversation.effectivePictureModelID,
                 overrides: targetConversation.pictureOverrides
             )
             await MainActor.run {
@@ -15036,6 +15258,12 @@ struct ChatView: View {
     private func getCurrentModelName() -> String {
         // Screenshot mode never shows the owner's real provider/model — the Mac
         // rig runs the real app in the real container. Always Apple Intelligence.
+        // A picture conversation shows its picture model, not the text model
+        // it isn't using. (Before the screenshot pin: only a picture model
+        // chosen in that very session can be here, never the owner's provider.)
+        if let picture = chatModel.current?.picturesOnlyModelID {
+            return String(localized: "Picture: \(PictureConversationRouter.displayName(for: picture))")
+        }
         if AriScreenshotMode.isActive { return "Apple Intelligence" }
         guard let currentConv = chatModel.current else {
             // Fallback to global settings if no conversation
@@ -15158,6 +15386,7 @@ struct ChatView: View {
     private func getCurrentModelIcon() -> String {
         // Screenshot mode never shows the owner's real provider/model — the Mac
         // rig runs the real app in the real container. Always Apple Intelligence.
+        if chatModel.current?.makesPictures == true { return "photo" }
         if AriScreenshotMode.isActive { return "apple.intelligence" }
         guard let currentConv = chatModel.current else {
             return useSelectedModel ? "cloud" : "desktopcomputer"
@@ -15205,6 +15434,7 @@ struct ChatView: View {
     private func getCurrentModelColor() -> Color {
         // Screenshot mode never shows the owner's real provider/model — the Mac
         // rig runs the real app in the real container. Always Apple Intelligence.
+        if chatModel.current?.makesPictures == true { return .pink }
         if AriScreenshotMode.isActive { return .indigo }
         guard let currentConv = chatModel.current else {
             return useSelectedModel ? .green : .gray
@@ -18514,6 +18744,7 @@ extension ChatView {
     /// solve in reasonable time. Same code, just somewhere it can be checked
     /// on its own.
     private func applyPendingCloudSelection() {
+        leavePictureConversation()
         switch pendingCloudProvider {
         case .openai:
             if pendingCloudModel == "auto" {

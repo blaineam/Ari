@@ -229,6 +229,7 @@ struct LiveGenerationPreview: View {
                             .font(.caption2)
                             .foregroundColor(.secondary)
                             .monospacedDigit()
+                            .accessibilityIdentifier("liveGenerationStatus")
                         if canCancelHere {
                             Button("Cancel") { LocalDiffusion.shared.cancelGeneration() }
                                 .buttonStyle(.borderless)

@@ -98,6 +98,7 @@ enum ConversationMerge {
         // otherwise change it straight back (7.1.0, build 731).
         result.pictureModelID = local.pictureModelID
         result.pictureOverrides = local.pictureOverrides
+        result.picturesOnlyModelID = local.picturesOnlyModelID
         result.pictureChoiceModified = local.pictureChoiceModified
         result.adoptPictureChoice(from: incoming.pictureChoice)
 
@@ -143,7 +144,8 @@ enum ConversationMerge {
         if old.messages.count != new.messages.count { return .structural }
         if old.title != new.title { return .structural }
         // Picture model and settings chosen on another device travel too.
-        if old.pictureModelID != new.pictureModelID || old.pictureOverrides != new.pictureOverrides { return .structural }
+        if old.pictureModelID != new.pictureModelID || old.pictureOverrides != new.pictureOverrides
+            || old.picturesOnlyModelID != new.picturesOnlyModelID { return .structural }
 
         var sawContentDifference = false
         for (a, b) in zip(old.messages, new.messages) {

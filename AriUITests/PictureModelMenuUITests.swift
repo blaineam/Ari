@@ -38,7 +38,7 @@ final class PictureModelMenuUITests: XCTestCase {
 
         openPictureModels(app, menu: menu)
         let choice = app.buttons["UITest Pictures B"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 10), "the imported picture models aren't in Local Models")
+        XCTAssertTrue(choice.waitForExistence(timeout: 10), "the imported picture models aren't in Picture Model for Drawing")
         XCTAssertFalse(choice.isSelected, "nothing was chosen yet")
         choice.tap()
 
@@ -53,6 +53,7 @@ final class PictureModelMenuUITests: XCTestCase {
         // Picture Settings… opens, for the chosen model.
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.tap()
+        openPicturesSubmenu(app)
         let settingsItem = app.buttons["chat.menu.pictureSettings"].exists
             ? app.buttons["chat.menu.pictureSettings"]
             : app.buttons["Picture Settings…"]
@@ -66,15 +67,21 @@ final class PictureModelMenuUITests: XCTestCase {
         app.buttons["Done"].firstMatch.tap()
     }
 
+    /// The drawing model (what a TEXT conversation draws with) lives in the
+    /// cog menu's Pictures submenu since 7.1.0 build 733; Select Model › Picture Models now
+    /// makes a picture conversation (PictureConversationUITests).
     private func openPictureModels(_ app: XCUIApplication, menu: XCUIElement) {
         XCTAssertTrue(menu.waitForExistence(timeout: 10))
         menu.tap()
-        let select = app.buttons["Select Model"]
-        XCTAssertTrue(select.waitForExistence(timeout: 10), "Select Model isn't in the menu")
-        select.tap()
-        let local = app.buttons["Local Models"]
-        XCTAssertTrue(local.waitForExistence(timeout: 10), "Local Models isn't under Select Model")
-        local.tap()
+        openPicturesSubmenu(app)
+    }
+
+    private func openPicturesSubmenu(_ app: XCUIApplication) {
+        let pictures = app.buttons["chat.menu.pictures"].exists
+            ? app.buttons["chat.menu.pictures"]
+            : app.buttons["Pictures"]
+        XCTAssertTrue(pictures.waitForExistence(timeout: 10), "Pictures isn't in the cog menu")
+        pictures.tap()
     }
 
     private func dismissMenus(_ app: XCUIApplication) {

@@ -266,7 +266,7 @@ struct LocalVideoView: View {
     var body: some View {
         Group {
             if let player = player {
-                VideoPlayer(player: player)
+                PlatformVideoPlayer(player: player)
                     .onAppear {
                         // Configure audio session for playback
                         #if os(iOS)

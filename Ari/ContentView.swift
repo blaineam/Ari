@@ -58,7 +58,8 @@ struct ContentView: View {
         // An empty path means "not downloaded"; LLM.init / Bot treat that as a
         // no-local-model state and fall back to the cloud / Apple Intelligence
         // backend, while the first-launch sheet offers the Gemma download.
-        if let resolved = MLXModelDownloader.resolveModelDirectory(modelName) {
+        // A picture model never resolves (LocalTextModelResolver).
+        if case .found(let resolved) = LocalTextModelResolver.resolve(modelName) {
             return resolved.path
         }
         return ""

@@ -69,6 +69,25 @@ Ari Changelog
   when it was changed, or a synced copy from a dispatch — can no longer put
   the previous model back. Picture Settings… opens on the Mac too; its sheet
   had been left out of the Mac build.
+* Picture conversations (TestFlight build 733). Choosing a picture model
+  under Select Model › Picture Models — its own entry now, next to Local
+  Models — makes the conversation a picture conversation: the model pill
+  reads "Picture: <model>" with a picture icon, and every message you send
+  makes a picture with that model, with its live preview, step count and
+  time left, and no language model involved. A model on another of your
+  devices works the same way, through dispatch. Choosing a text model makes
+  it a text conversation again. What a text conversation draws with when you
+  ask it to ("draw me…") is now set in the cog menu under Pictures › Picture
+  Model for Drawing, next to Picture Settings…. In build 732 a picture model chosen in Select Model could end up
+  as the conversation's text model, so sending replied "Local Model is not
+  available": a picture model is now never offered, stored or loaded as a
+  text model, and one left behind by that build is put back on launch.
+* Fixed in the same release (build 733): on the Mac, scrolling "What each
+  tool does" to the camera-shake example quit the app. Video players on the
+  Mac — that example, the other film demos, and videos in chat — used
+  SwiftUI's player, which needs AVKit loaded; nothing in the Mac app loaded
+  it, so the player could not be built and the app stopped. The Mac app now
+  links AVKit and shows video in AVKit's own player view.
 * Fixed in the same release: a 12 GB iPhone or iPad was told it had too
   little memory for checkpoints. The system reports memory net of what it
   keeps for itself — about 11.2 GB on a 12 GB iPhone 17 Pro Max — and that

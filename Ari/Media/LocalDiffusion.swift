@@ -689,6 +689,11 @@ final class LocalDiffusion: ObservableObject {
     /// choice when that runs on this device, else the default.
     func pictureModel(for conversation: Conversation?) -> LocalDiffusionModel? {
         _ = revision
+        // A picture conversation uses exactly its model: never the default
+        // in its place, which would quietly make the picture with another one.
+        if let only = conversation?.picturesOnlyModelID {
+            return pictureModel(forID: only)
+        }
         if let chosen = conversation?.pictureModelID {
             if let model = pictureModel(forID: chosen) { return model }
             // Chosen, but on another device: nothing to make it with here.
@@ -701,7 +706,7 @@ final class LocalDiffusion: ObservableObject {
     /// choice if it names one that is online, else the default's.
     func remotePictureModel(for conversation: Conversation?) -> RemotePictureModel? {
         let online = RemotePictureModel.available(on: AriHelpersRegistry.shared.registeredDevices, excluding: DeviceIdentification.deviceID)
-        if let chosen = conversation?.pictureModelID {
+        if let chosen = conversation?.effectivePictureModelID {
             guard let parsed = RemotePictureModel.parse(tag: chosen) else { return nil }
             return online.first { $0.deviceID == parsed.deviceID && $0.modelID == parsed.modelID }
         }
@@ -1021,7 +1026,9 @@ final class LocalDiffusion: ObservableObject {
 
         let image: CGImage
         do {
-        if let checkpoint = model.checkpoint {
+        if UITestPictureStub.isActive {
+            image = try await UITestPictureStub.run(steps: totalSteps, report: report)
+        } else if let checkpoint = model.checkpoint {
             image = try await engine.generateFromCheckpoint(
                 model: model,
                 info: checkpoint,
@@ -1196,5 +1203,49 @@ enum DeviceMemoryTier {
 
     static func marketedGigabytes(physicalBytes: UInt64) -> Double {
         marketedGigabytes(gibibytes: Double(physicalBytes) / 1_073_741_824)
+    }
+}
+
+
+/// UI tests only (`-AriStubPictureGenerator`, Debug builds; always off in
+/// Release): a generator that walks the
+/// same progress path as a real one — steps, previews, ETA — and returns a
+/// flat picture, so the chat's picture flow can be driven on a simulator,
+/// where Core ML pipelines can't load stand-in models and MLX aborts.
+enum UITestPictureStub {
+    static var isActive: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-AriStubPictureGenerator")
+        #else
+        false
+        #endif
+    }
+
+    static func run(steps: Int, report: DiffusionReporter) async throws -> CGImage {
+        let total = max(1, min(steps, 12))
+        let picture = try solid(size: 64)
+        report.stage(.generating)
+        for step in 1...total {
+            guard report.shouldContinue() else { throw LocalDiffusionError.cancelled }
+            try await Task.sleep(nanoseconds: 450_000_000)
+            report.progress(Double(step) / Double(total))
+            if step % 3 == 0 { report.preview(picture) }
+        }
+        return picture
+    }
+
+    static func solid(size: Int) throws -> CGImage {
+        let bytes = [UInt8](repeating: 0, count: size * size * 3).enumerated().map { index, _ in
+            UInt8(truncatingIfNeeded: index % 3 == 0 ? 220 : index % 3 == 1 ? 120 : 160)
+        }
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let image = CGImage(
+                width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 24,
+                bytesPerRow: size * 3, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+              )
+        else { throw LocalDiffusionError.noImage }
+        return image
     }
 }

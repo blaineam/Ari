@@ -281,6 +281,18 @@ struct AriApp: App {
             }
         }
 
+        // Build 732 could leave a PICTURE model in the text-model slot (picked
+        // from Select Model, then loaded as an LLM: "Local Model is not
+        // available"). Put the text model back; pictures are chosen per
+        // conversation under Select Model › Picture Models.
+        if LocalTextModelResolver.healStoredTextModel(
+            fallback: MLXModelRegistry.recommendedLocalModelName,
+            isPictureModel: { PictureModelGuard.isPictureModel($0) },
+            directory: { MLXModelDownloader.resolveModelDirectory($0) }
+        ) {
+            print("🖼️ SelectedLocalModel named a picture model — reset to the recommended text model")
+        }
+
         // Patch downloaded models that are missing chat templates
         MLXModelDownloader.patchExistingModels()
 
