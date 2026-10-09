@@ -18,6 +18,7 @@
 import Foundation
 import CoreML
 import Compression
+import CryptoKit
 import Hub
 
 // MARK: - Catalog
@@ -34,6 +35,13 @@ struct MediaModel: Identifiable, Sendable, Equatable {
     var licence: String
     /// What the model is for, which decides where it appears in a menu.
     var role: MediaModelRole
+    /// The SHA-256 of the zip as published, checked on arrival when known.
+    var sha256: String? = nil
+    /// Bumped to make every device fetch and compile the model again. A copy
+    /// on disk whose install record carries a different revision — or none,
+    /// which is every copy installed before records existed — is not
+    /// installed. Zero means the model keeps no record and any copy is used.
+    var revision: Int = 0
 
     var approximateMegabytes: Int { source.approximateBytes / 1_000_000 }
 
@@ -208,7 +216,12 @@ enum MediaModelCatalog {
         source: .zip(URL(string: "https://huggingface.co/mlboydaisuke/coreml-zoo/resolve/main/ddcolor/DDColor_Tiny.mlpackage.zip")!, bytes: 212_344_570),
         sourcePage: URL(string: "https://huggingface.co/mlboydaisuke/coreml-zoo")!,
         licence: "Apache-2.0 (DDColor)",
-        role: .colorize
+        role: .colorize,
+        sha256: "bfecea37d66005f602efe13978360b8e4707923234c3d1d00beeb4e36cb1b02c",
+        // 1: the copies compiled since 7.0.1 are fetched and compiled again,
+        // checked against the published hash. An iPhone's copy gave no
+        // colour where a fresh one in the simulator gave plenty (7.1.0).
+        revision: 1
     )
 
     /// The earlier colorizer, withheld: reads lightness and predicts the two
@@ -379,7 +392,72 @@ final class MediaModelStore: ObservableObject {
     }
 
     func isInstalled(_ model: MediaModel) -> Bool {
-        FileManager.default.fileExists(atPath: compiledURL(for: model).path)
+        guard FileManager.default.fileExists(atPath: compiledURL(for: model).path) else { return false }
+        return isCurrent(model)
+    }
+
+    // MARK: Install records
+    //
+    // A model's files say nothing about where they came from or when they
+    // were compiled, so a copy left from an older release looks exactly like
+    // a fresh one. A model with a `revision` gets a small record beside its
+    // compiled folder; a copy without a matching record is fetched again.
+
+    struct InstallRecord: Codable, Equatable, Sendable {
+        var revision: Int
+        /// SHA-256 of the archive this copy was compiled from.
+        var archiveSHA256: String?
+        /// The OS the copy was compiled under.
+        var compiledOn: String
+        var installedAt: Date
+    }
+
+    nonisolated static func recordURL(forCompiled compiled: URL) -> URL {
+        compiled.deletingPathExtension().appendingPathExtension("install.json")
+    }
+
+    func recordURL(for model: MediaModel) -> URL {
+        Self.recordURL(forCompiled: compiledURL(for: model))
+    }
+
+    /// The record beside a compiled model, if it has one.
+    nonisolated static func installRecord(forCompiled compiled: URL) -> InstallRecord? {
+        guard let data = try? Data(contentsOf: recordURL(forCompiled: compiled)) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(InstallRecord.self, from: data)
+    }
+
+    /// Models whose record was found current this launch; `isInstalled` runs
+    /// on every redraw of the showcase. Only a current answer is kept: the
+    /// Photos extension can install the model while the app is running.
+    private var currentRecords: [String: Bool] = [:]
+
+    func isCurrent(_ model: MediaModel) -> Bool {
+        guard model.revision > 0 else { return true }
+        if currentRecords[model.id] == true { return true }
+        let current = Self.installRecord(forCompiled: compiledURL(for: model))?.revision == model.revision
+        if current { currentRecords[model.id] = true }
+        return current
+    }
+
+    private func writeRecord(for model: MediaModel, archiveSHA256: String?) {
+        guard model.revision > 0 else { return }
+        let record = InstallRecord(
+            revision: model.revision, archiveSHA256: archiveSHA256,
+            compiledOn: ProcessInfo.processInfo.operatingSystemVersionString,
+            installedAt: Date()
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(record) {
+            try? data.write(to: recordURL(for: model), options: .atomic)
+        }
+        currentRecords[model.id] = true
+    }
+
+    nonisolated static func sha256Hex(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     func installedModels() -> [MediaModel] {
@@ -402,6 +480,8 @@ final class MediaModelStore: ObservableObject {
     func remove(_ model: MediaModel) {
         CoreMLImageProcessor.forgetCached()
         try? FileManager.default.removeItem(at: compiledURL(for: model))
+        try? FileManager.default.removeItem(at: recordURL(for: model))
+        currentRecords[model.id] = nil
         installedRevision += 1
     }
 
@@ -410,13 +490,22 @@ final class MediaModelStore: ObservableObject {
     func install(_ model: MediaModel) async throws -> URL {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let destination = compiledURL(for: model)
-        if FileManager.default.fileExists(atPath: destination.path) { return destination }
+        if FileManager.default.fileExists(atPath: destination.path) {
+            if isCurrent(model) { return destination }
+            // Left by an older release: fetched and compiled again.
+            DispatchDiagnosticLog.log("Media model \(model.id): the copy on disk has install record \(Self.installRecord(forCompiled: destination).map { "revision \($0.revision)" } ?? "none"), want revision \(model.revision) — fetching it again")
+            CoreMLImageProcessor.forgetCached()
+            try? FileManager.default.removeItem(at: destination)
+            try? FileManager.default.removeItem(at: recordURL(for: model))
+            currentRecords[model.id] = nil
+        }
 
         downloadProgress[model.id] = 0
         defer { downloadProgress[model.id] = nil }
 
         if case .repositoryFolder(let repository, let matching, _) = model.source {
             try await installFromRepository(model, repository: repository, matching: matching)
+            writeRecord(for: model, archiveSHA256: nil)
             installedRevision += 1
             return destination
         }
@@ -434,6 +523,17 @@ final class MediaModelStore: ObservableObject {
             throw MediaModelError.downloadFailed(
                 "expected \(expected) bytes, got \(archive.count)"
             )
+        }
+
+        // A copy that is the right size but not the published bytes is
+        // refused too, when the publisher's hash is known.
+        var archiveSHA256: String?
+        if model.sha256 != nil || model.revision > 0 {
+            let digest = await Task.detached(priority: .userInitiated) { Self.sha256Hex(archive) }.value
+            archiveSHA256 = digest
+            if let expected = model.sha256, digest != expected {
+                throw MediaModelError.downloadFailed("the archive's hash is \(digest.prefix(12)), expected \(expected.prefix(12))")
+            }
         }
 
         let staging = directory.appendingPathComponent("staging-\(model.id)", isDirectory: true)
@@ -464,6 +564,7 @@ final class MediaModelStore: ObservableObject {
         }
         try? FileManager.default.removeItem(at: destination)
         try FileManager.default.moveItem(at: compiled, to: destination)
+        writeRecord(for: model, archiveSHA256: archiveSHA256)
         installedRevision += 1
         return destination
     }

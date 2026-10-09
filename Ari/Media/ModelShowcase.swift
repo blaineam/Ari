@@ -100,9 +100,10 @@ struct ShowcaseDemo: Identifiable, Hashable, Sendable {
 
     /// Bump a model's entry when the way Ari runs it changes what it
     /// produces, so a saved result from the old way is made again. Only the
-    /// demos using that model rerun. Colorize is at 2: before it, an iPhone
-    /// ran the colourizer on the Neural Engine and saved a grey result.
-    static let modelRevisions: [String: Int] = [MediaModelCatalog.colorizer.id: 2]
+    /// demos using that model rerun. Colorize is at 3: at 2 an iPhone ran the
+    /// colourizer on the Neural Engine and saved a grey result; 3 makes the
+    /// grey picture on the CPU and refetches the model (revision 1).
+    static let modelRevisions: [String: Int] = [MediaModelCatalog.colorizer.id: 3]
 
     var sampleURL: URL? {
         Bundle.main.url(forResource: sample, withExtension: sampleExtension)
@@ -228,7 +229,10 @@ enum ShowcaseMedia {
                 kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1.0
             ])
         case .grayscale:
-            result = base.applyingFilter("CIPhotoEffectMono")
+            // Not Core Image's mono filter: the colorize demo's grey picture
+            // is made on the CPU as DDColor expects it (Lab lightness, no a
+            // or b), identically on every device.
+            return Colorizer.greyscale(image)
         case .damage:
             return damaged(image)
         case .softFace:

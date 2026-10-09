@@ -166,6 +166,16 @@ Ari Changelog
   so pictures came back black and white; the Mac was unaffected. It now runs
   on the GPU, a colourless result is redone on the CPU before it is shown,
   and the showcase's saved grey demo is made again.
+* Colorize, second pass. A result with a little colour but far too little now
+  also gets the CPU retry (the cut-off was a mean chroma of 1, so a weak
+  answer went straight to the showcase, which called it "no color"). The
+  colour model keeps an install record: a copy compiled by an earlier release
+  is fetched again, checked against the publisher's SHA-256 and recompiled
+  once. The showcase's grey picture is the original's Lab lightness, made on
+  the CPU, which is what DDColor was trained on. Every colourise writes a line
+  to Logs/Ari/dispatch.log: the picture's format, the lightness and network
+  input, the output's type, shape, strides and a/b ranges, where it ran and
+  which copy of the model it was.
 
 7.0.3
 --------------------

@@ -38,6 +38,7 @@
 import Foundation
 import CoreML
 import CoreGraphics
+import CryptoKit
 import os
 
 private let colorizerLog = Logger(subsystem: "com.blaineam.Ari", category: "Colorize")
@@ -116,7 +117,9 @@ actor Colorizer {
         )
         let pointer = input.dataPointer.bindMemory(to: Float.self, capacity: input.count)
         if takesRGB {
-            // The grey the picture would have with no colour at all, in sRGB.
+            // The grey the picture would have with no colour at all, in sRGB
+            // 0…1 — what DDColor was trained on: the L of Lab with a = b = 0,
+            // back to RGB. Its ImageNet normalisation is inside the model.
             let plane = side * side
             for index in 0..<plane {
                 let grey = Float(Self.rgb(l: scaled[index], a: 0, b: 0).0) / 255
@@ -128,30 +131,57 @@ actor Colorizer {
             scaled.withUnsafeBufferPointer { pointer.update(from: $0.baseAddress!, count: scaled.count) }
         }
 
-        var chroma = try predict(input, on: model)
-        if Self.hasCollapsed(chroma), computeUnits != .cpuOnly, let modelURL {
-            // Colour that came back as almost nothing is a precision failure,
-            // not a grey picture: DDColor gives even a grey wall some tint.
-            // The CPU computes in float32 and is always right, just slower.
-            colorizerLog.error("Colorize: the prediction had no colour (mean chroma \(Self.meanChroma(chroma), format: .fixed(precision: 2))), running it again on the CPU")
+        let started = Date()
+        var prediction = try predict(input, on: model)
+        var units = Self.describe(computeUnits)
+        var retried = false
+        if Self.hasCollapsed(prediction.chroma), computeUnits != .cpuOnly, let modelURL {
+            // Colour that came back as almost nothing is a failure of where
+            // the model ran, not a grey picture: DDColor gives even a grey
+            // wall some tint. The CPU computes in float32 and is always
+            // right, just slower.
+            colorizerLog.error("Colorize: the prediction had too little colour (mean chroma \(Self.meanChroma(prediction.chroma), format: .fixed(precision: 2))), running it again on the CPU")
+            Self.diagnose(image: image, l: source.l, input: input, prediction: prediction,
+                          units: units, model: modelURL, seconds: Date().timeIntervalSince(started),
+                          note: "too little colour, retrying on the CPU")
             let configuration = MLModelConfiguration()
             configuration.computeUnits = .cpuOnly
             let cpu = try cpuModel ?? MLModel(contentsOf: modelURL, configuration: configuration)
             cpuModel = cpu
-            chroma = try predict(input, on: cpu)
+            prediction = try predict(input, on: cpu)
+            units = "cpuOnly (retry)"
+            retried = true
         }
+        Self.diagnose(image: image, l: source.l, input: input, prediction: prediction,
+                      units: units, model: modelURL, seconds: Date().timeIntervalSince(started),
+                      note: retried ? "after the CPU retry" : nil)
         // The original lightness, not the resized one: detail is all in L.
-        return try Self.compose(l: source.l, chroma: chroma, side: side,
+        return try Self.compose(l: source.l, chroma: prediction.chroma, side: side,
                                 width: width, height: height, strength: strength)
     }
 
-    private func predict(_ input: MLMultiArray, on model: MLModel) throws -> [Float] {
+    /// One prediction: the a and b planes, plus how Core ML returned them.
+    struct Prediction {
+        var chroma: [Float]
+        var dataType: MLMultiArrayDataType
+        var shape: [Int]
+        var strides: [Int]
+        var pixelBufferBacked: Bool
+    }
+
+    private func predict(_ input: MLMultiArray, on model: MLModel) throws -> Prediction {
         let features = try MLDictionaryFeatureProvider(dictionary: [inputName: input])
         let output = try model.prediction(from: features)
         guard let array = output.featureValue(for: outputName)?.multiArrayValue else {
             throw MediaEnhancementError.processingFailed("the model returned nothing")
         }
-        return try Self.chromaPlanes(array, side: side)
+        return Prediction(
+            chroma: try Self.chromaPlanes(array, side: side),
+            dataType: array.dataType,
+            shape: array.shape.map(\.intValue),
+            strides: array.strides.map(\.intValue),
+            pixelBufferBacked: array.pixelBuffer != nil
+        )
     }
 
     // MARK: Reading the prediction
@@ -180,17 +210,25 @@ actor Colorizer {
                 }
             }
         }
-        switch array.dataType {
-        case .float16:
-            let raw = array.dataPointer.assumingMemoryBound(to: Float16.self)
-            gather { Float(raw[$0]) }
-        case .float32:
-            let raw = array.dataPointer.assumingMemoryBound(to: Float.self)
-            gather { raw[$0] }
-        case .double:
-            let raw = array.dataPointer.assumingMemoryBound(to: Double.self)
-            gather { Float(raw[$0]) }
-        default:
+        // Through `withUnsafeBytes`, which locks an output that Core ML
+        // backed with a pixel buffer; `dataPointer` reads it unlocked.
+        let readable = array.withUnsafeBytes { raw -> Bool in
+            switch array.dataType {
+            case .float16:
+                let typed = raw.bindMemory(to: Float16.self)
+                gather { Float(typed[$0]) }
+            case .float32:
+                let typed = raw.bindMemory(to: Float.self)
+                gather { typed[$0] }
+            case .double:
+                let typed = raw.bindMemory(to: Double.self)
+                gather { Float(typed[$0]) }
+            default:
+                return false
+            }
+            return true
+        }
+        guard readable else {
             throw MediaEnhancementError.processingFailed("the model returned colour in an unreadable format")
         }
         return values
@@ -210,10 +248,13 @@ actor Colorizer {
         return total / Float(plane)
     }
 
-    /// Colour below this is no colour at all. DDColor gives a real
-    /// photograph a mean chroma in the tens; a float16 collapse leaves it
-    /// under a tenth.
-    static let collapsedChroma: Float = 1
+    /// Colour below this is too little to be DDColor's own answer. It gives
+    /// a real photograph a mean chroma in the tens (the showcase sample about
+    /// 17–23); a float16 collapse leaves it under a tenth. It was 1, which let
+    /// a weak-but-not-zero prediction through without the CPU retry — and the
+    /// showcase, which wants a gain of 3 in the finished picture, then refused
+    /// it as "no color" (iPhone 17 Pro Max, 7.1.0 build 734).
+    static let collapsedChroma: Float = 4
 
     static func hasCollapsed(_ chroma: [Float]) -> Bool {
         let mean = meanChroma(chroma)
@@ -262,6 +303,17 @@ actor Colorizer {
         return try image(l: l, a: a, b: b, width: width, height: height)
     }
 
+    /// The picture with its colour taken out the way DDColor's own training
+    /// did: the L of Lab kept, a and b set to 0, back to sRGB. Worked out on
+    /// the CPU in a known format, so the showcase's grey picture is the same
+    /// bytes on every device.
+    static func greyscale(_ image: CGImage) -> CGImage? {
+        guard let l = lab(from: image)?.l else { return nil }
+        let width = image.width, height = image.height
+        let zeros = [Float](repeating: 0, count: width * height)
+        return try? self.image(l: l, a: zeros, b: zeros, width: width, height: height)
+    }
+
     /// The lightness plane of a picture, as `colorize` reads it.
     static func lightnessPlane(of image: CGImage) -> [Float]? {
         lab(from: image)?.l
@@ -272,12 +324,18 @@ actor Colorizer {
     private static func lab(from image: CGImage) -> (l: [Float], count: Int)? {
         let width = image.width, height = image.height
         var rgba = [UInt8](repeating: 0, count: width * height * 4)
-        guard let context = CGContext(
+        // Explicitly sRGB, 8-bit, alpha last and opaque underneath, whatever
+        // the picture arrived as — grey, 16-bit, half-float, Display P3,
+        // alpha first. The Lab maths below is sRGB's.
+        guard width > 0, height > 0, let context = CGContext(
             data: &rgba, width: width, height: height, bitsPerComponent: 8,
-            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        context.setFillColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        context.fill(bounds)
+        context.draw(image, in: bounds)
 
         var l = [Float](repeating: 0, count: width * height)
         for index in 0..<(width * height) {
@@ -363,7 +421,7 @@ actor Colorizer {
         }
         guard let context = CGContext(
             data: &rgba, width: width, height: height, bitsPerComponent: 8,
-            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ), let image = context.makeImage() else {
             throw MediaEnhancementError.processingFailed("couldn't assemble the result")
@@ -371,3 +429,139 @@ actor Colorizer {
         return image
     }
 }
+
+// MARK: - Diagnostics
+//
+// One line per colourise to Logs/Ari/dispatch.log: what the picture arrived
+// as, what the network was given and returned, where it ran and which copy
+// of the model it was. An iPhone gave no colour where the simulator gave
+// plenty from the same code, and nothing on the device said why.
+
+extension Colorizer {
+
+    /// How a picture is laid out in memory, for the log.
+    static func formatDescription(of image: CGImage) -> String {
+        let space = image.colorSpace.flatMap { $0.name as String? } ?? (image.colorSpace == nil ? "none" : "unnamed(\(image.colorSpace!.model.rawValue))")
+        let alpha: String
+        switch image.alphaInfo {
+        case .none: alpha = "none"
+        case .premultipliedLast: alpha = "premultipliedLast"
+        case .premultipliedFirst: alpha = "premultipliedFirst"
+        case .last: alpha = "last"
+        case .first: alpha = "first"
+        case .noneSkipLast: alpha = "noneSkipLast"
+        case .noneSkipFirst: alpha = "noneSkipFirst"
+        case .alphaOnly: alpha = "alphaOnly"
+        @unknown default: alpha = "raw\(image.alphaInfo.rawValue)"
+        }
+        let order: String
+        switch image.byteOrderInfo {
+        case .orderDefault: order = "default"
+        case .order16Little: order = "16Little"
+        case .order32Little: order = "32Little"
+        case .order16Big: order = "16Big"
+        case .order32Big: order = "32Big"
+        case .orderMask: order = "mask"
+        @unknown default: order = "raw\(image.byteOrderInfo.rawValue)"
+        }
+        let float = image.bitmapInfo.contains(.floatComponents) ? " float" : ""
+        return "\(image.width)x\(image.height) bpc=\(image.bitsPerComponent) bpp=\(image.bitsPerPixel)\(float) space=\(space) alpha=\(alpha) byteOrder=\(order)"
+    }
+
+    static func describe(_ units: MLComputeUnits) -> String {
+        switch units {
+        case .cpuOnly: return "cpuOnly"
+        case .cpuAndGPU: return "cpuAndGPU"
+        case .all: return "all"
+        case .cpuAndNeuralEngine: return "cpuAndNeuralEngine"
+        @unknown default: return "units\(units.rawValue)"
+        }
+    }
+
+    static func describe(_ type: MLMultiArrayDataType) -> String {
+        switch type {
+        case .float16: return "float16"
+        case .float32: return "float32"
+        case .double: return "float64"
+        case .int32: return "int32"
+        default: return "type\(type.rawValue)"
+        }
+    }
+
+    /// Mean, minimum and maximum, ignoring nothing: a NaN shows as NaN.
+    static func stats(_ values: ArraySlice<Float>) -> String {
+        guard !values.isEmpty else { return "empty" }
+        var total: Double = 0, low = Float.infinity, high = -Float.infinity
+        for value in values {
+            total += Double(value)
+            low = min(low, value); high = max(high, value)
+        }
+        return String(format: "mean %.2f min %.2f max %.2f", total / Double(values.count), low, high)
+    }
+
+    private static func diagnose(
+        image: CGImage, l: [Float], input: MLMultiArray, prediction: Prediction,
+        units: String, model: URL?, seconds: TimeInterval, note: String?
+    ) {
+        let plane = prediction.chroma.count / 2
+        let inputPlane = input.count / max(1, input.shape[1].intValue)
+        let given = UnsafeBufferPointer(
+            start: input.dataPointer.assumingMemoryBound(to: Float.self), count: inputPlane)
+        let line = "Colorize: " + [
+            "input \(formatDescription(of: image))",
+            "L \(stats(l[...]))",
+            "given \(input.shape.map(\.intValue)) float32 \(stats(Array(given)[...]))",
+            "output \(describe(prediction.dataType)) shape \(prediction.shape) strides \(prediction.strides)\(prediction.pixelBufferBacked ? " pixelBuffer" : "")",
+            "a \(stats(prediction.chroma[0..<plane]))",
+            "b \(stats(prediction.chroma[plane...]))",
+            String(format: "chroma %.2f", meanChroma(prediction.chroma)),
+            "units \(units)",
+            String(format: "%.1fs", seconds),
+            "model \(model.map(ModelFingerprint.describe) ?? "in memory")",
+        ].joined(separator: " | ") + (note.map { " (\($0))" } ?? "")
+        colorizerLog.notice("\(line, privacy: .public)")
+        DispatchDiagnosticLog.log(line)
+    }
+}
+
+/// Which copy of a compiled model is on disk: its install record, and a hash
+/// of its files. The small files (the program, the description) are hashed
+/// whole and the weights by size, so it costs nothing at 200 MB; it is worked
+/// out once per copy.
+enum ModelFingerprint {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: String] = [:]
+
+    static func describe(_ compiled: URL) -> String {
+        let manager = FileManager.default
+        let modified = (try? manager.attributesOfItem(atPath: compiled.path)[.modificationDate] as? Date)?
+            .timeIntervalSince1970 ?? 0
+        let key = "\(compiled.path)|\(modified)"
+        if let hit = lock.withLock({ cache[key] }) { return hit }
+
+        var hasher = SHA256()
+        var total = 0
+        let files = (manager.enumerator(at: compiled, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey])?
+            .compactMap { $0 as? URL } ?? [])
+            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+            .sorted { $0.path < $1.path }
+        for file in files {
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            total += size
+            let relative = String(file.path.dropFirst(compiled.path.count))
+            hasher.update(data: Data("\(relative):\(size);".utf8))
+            if size <= 4_000_000, let data = try? Data(contentsOf: file) {
+                hasher.update(data: data)
+            }
+        }
+        let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        let record = MediaModelStore.installRecord(forCompiled: compiled)
+        let recordText = record.map {
+            "record r\($0.revision) zip \($0.archiveSHA256.map { String($0.prefix(12)) } ?? "?") compiled on \($0.compiledOn) at \(ISO8601DateFormatter().string(from: $0.installedAt))"
+        } ?? "no install record"
+        let text = "\(compiled.lastPathComponent) files \(digest.prefix(16)) \(total / 1_000_000) MB, \(recordText)"
+        lock.withLock { cache[key] = text }
+        return text
+    }
+}
+
