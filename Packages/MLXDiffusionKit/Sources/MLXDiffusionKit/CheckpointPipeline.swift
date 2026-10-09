@@ -175,6 +175,89 @@ public final class CheckpointPipeline: @unchecked Sendable {
         progress(1)
     }
 
+    // MARK: Compact cache
+
+    /// Builds the networks from a single-file checkpoint with the U-Net
+    /// quantized to `bits`, and writes them to `destination` as one
+    /// safetensors file in this network's own layout — the "on-device copy"
+    /// an iPhone runs, about half the size of the original. Peak memory is
+    /// close to the compact size: tensors are read lazily and quantized as
+    /// they are evaluated.
+    public static func writeCompactCache(
+        from url: URL,
+        checkpoint: CheckpointDescription,
+        bits: Int = 4,
+        to destination: URL,
+        progress: (Double) -> Void = { _ in }
+    ) throws {
+        let pipeline = try CheckpointPipeline(
+            checkpointAt: url, checkpoint: checkpoint,
+            options: CheckpointLoadOptions(unetBits: bits),
+            progress: { progress($0 * 0.85) }
+        )
+        var arrays: [String: MLXArray] = [:]
+        func add(_ prefix: String, _ module: Module) {
+            for (key, value) in module.parameters().flattened() { arrays[prefix + key] = value }
+        }
+        add("unet.", pipeline.unet)
+        add("te.", pipeline.textEncoder)
+        if let second = pipeline.textEncoder2 { add("te2.", second) }
+        add("vae.", pipeline.autoencoder)
+        let metadata = CompactCacheInfo(family: checkpoint.family, prediction: checkpoint.prediction, unetBits: bits).metadata
+        try save(arrays: arrays, metadata: metadata, url: destination)
+        progress(1)
+    }
+
+    /// Loads a compact cache written by `writeCompactCache`.
+    public init(compactCacheAt url: URL, progress: (Double) -> Void = { _ in }) throws {
+        guard Self.isSupported else { throw CheckpointPipelineError.unsupportedDevice }
+        let (arrays, metadata) = try loadArraysAndMetadata(url: url)
+        guard let info = CompactCacheInfo(metadata: metadata) else {
+            throw CheckpointPipelineError.missingWeights(.unet, ["ari cache metadata"])
+        }
+        let family = info.family
+        self.checkpoint = CheckpointDescription(
+            family: family, prediction: info.prediction, unetDType: "Q\(info.unetBits)",
+            parameterCount: 0, fileSize: (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+        )
+        self.tokenizer = try CLIPTokenizer.bundled()
+
+        func part(_ prefix: String) -> [String: MLXArray] {
+            var out: [String: MLXArray] = [:]
+            for (key, value) in arrays where key.hasPrefix(prefix) { out[String(key.dropFirst(prefix.count))] = value }
+            return out
+        }
+        func fill(_ model: Module, _ weights: [String: MLXArray], _ component: CheckpointComponent) throws {
+            let expected = Set(model.parameters().flattened().map(\.0))
+            let missing = expected.subtracting(weights.keys).sorted()
+            guard missing.isEmpty else { throw CheckpointPipelineError.missingWeights(component, missing) }
+            try model.update(parameters: ModuleParameters.unflattened(weights.filter { expected.contains($0.key) }), verify: [.shapeMismatch])
+            eval(model)
+        }
+
+        progress(0)
+        let unet = UNetModel(configuration: FamilyConfiguration.unet(family))
+        quantize(model: unet, groupSize: 64, bits: info.unetBits, filter: { _, module in module is Linear })
+        try fill(unet, part("unet."), .unet)
+        self.unet = unet
+        progress(0.6)
+
+        let textEncoder = CLIPTextModel(configuration: family == .sd2 ? FamilyConfiguration.clipH : FamilyConfiguration.clipL)
+        try fill(textEncoder, part("te."), .textEncoder)
+        self.textEncoder = textEncoder
+        if family == .sdxl {
+            let second = CLIPTextModel(configuration: FamilyConfiguration.clipG)
+            try fill(second, part("te2."), .textEncoder2)
+            self.textEncoder2 = second
+        } else {
+            self.textEncoder2 = nil
+        }
+        let autoencoder = Autoencoder(configuration: FamilyConfiguration.autoencoder(family))
+        try fill(autoencoder, part("vae."), .vae)
+        self.autoencoder = autoencoder
+        progress(1)
+    }
+
     static func load(
         _ model: Module,
         from tensors: [(String, MLXArray)],

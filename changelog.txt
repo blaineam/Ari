@@ -27,7 +27,7 @@ Ari Changelog
   Generation runs off the main thread, shows its progress and can be
   cancelled; Ari checks free memory first, lets go of a loaded language model
   if that makes room, and says so plainly rather than slowing the Mac to a
-  crawl. Needs 16 GB of memory; under 24 GB the U-Net is held at 8 bits.
+  crawl. Under 24 GB of memory the U-Net is held at 8 bits.
   Every picture model — downloaded, imported, copied or used in place — is
   listed both under On-Device Pictures and on the Local Models page where
   Import Model… lives, with its size, whether it is a copy or a reference,
@@ -36,9 +36,22 @@ Ari Changelog
   negative prompt, 8-bit U-Net) starting from its architecture's defaults,
   and a referenced file that has moved or whose drive is unplugged says so,
   with Locate… and Remove, instead of disappearing.
-  iPhone and iPad keep the Core ML downloads: an SDXL checkpoint needs more
-  memory than they give an app, and iOS stops GPU work the moment an app
-  leaves the screen. .ckpt files are Python pickles and are never opened.
+  On a Mac it needs 16 GB of memory. .ckpt files are Python pickles and are
+  never opened.
+* Checkpoints on iPhone and iPad with 12 GB of memory or more. Import Model…
+  reads the checkpoint once — from Files or iCloud Drive, after showing its
+  size and the free space — and keeps a compact on-device copy, about 3.5 GB
+  for SDXL, with the U-Net at 4 bits; the 7 GB original isn't needed on the
+  device afterwards. Pictures default to 768 pixels and 20 steps there. It
+  runs on the graphics processor, which iOS takes from apps that leave the
+  screen, so leaving Ari stops a picture or a copy at once and says so.
+  Devices with less memory keep the Core ML downloads.
+* Or let the Mac make it. A Mac's picture models — checkpoints included —
+  appear in the iPhone's "Use for pictures" picker as "<model> on <Mac>".
+  Choose one and a picture request is sent to that Mac through Ari's remote
+  dispatch (the same transport and privacy rules as any dispatched prompt),
+  with the step count, estimate and preview streaming back while it works,
+  and the finished picture landing in the conversation.
 * Watching a picture form. Every picture made inside Ari — Core ML or a
   checkpoint — shows a live preview in the chat that sharpens every couple
   of steps, a bar, "Step 12 of 25" and an estimate of the time left. The

@@ -56,7 +56,7 @@ Bilder direkt auf diesem Gerät. Unter Einstellungen › Stimme & Medien › Bil
 
 „Modell importieren …“ holt ein Modell, das du schon hast: einen MLX-Sprachmodellordner oder Core-ML-Ressourcen für Stable Diffusion. Ari prüft den Ordner, bevor etwas kopiert wird, und sagt, was fehlt oder warum er nicht passt.
 
-Neu: SDXL-Checkpoints (.safetensors) importieren, auch Pony-, Illustrious- und NoobAI-Modelle, und damit Bilder direkt auf dem Gerät erstellen. Benötigt 16 GB Arbeitsspeicher.
+Neu: SDXL-Checkpoints (.safetensors) importieren, auch Pony-, Illustrious- und NoobAI-Modelle, und damit Bilder auf Geräten mit genug Arbeitsspeicher erstellen – oder von einem deiner anderen Geräte erstellen lassen. Sieh jedem Bild beim Entstehen zu, mit Schritten und verbleibender Zeit.
 
 „Was die Tools können“ friert die App nicht mehr ein. Das Filmbeispiel lief Bild für Bild im Hauptthread; jetzt arbeitet es im Hintergrund, und die Bilder scrollen mit der Seite.
 

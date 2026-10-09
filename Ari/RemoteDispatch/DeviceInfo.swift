@@ -50,6 +50,10 @@ struct DeviceInfo: Codable, Identifiable, Equatable {
         var customEndpointLabel: String? = nil  // Friendly name for that endpoint, shown in the remote model picker
         var availableDrawThingsModels: [String]? = nil  // Model display names from Draw Things
         var availableProjectPaths: [String]? = nil  // Discovered project directories on macOS (for remote dispatch workspace browsing)
+        /// Picture models this device can make pictures with right now, as
+        /// "<model id>\u{1F}<display name>" — so another device's picker can
+        /// offer them as "on <this device>".
+        var availablePictureModels: [String]? = nil
     }
 }
 

@@ -26,6 +26,7 @@ final class DispatchQueueStoreTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        TestEncryptionKey.ensure()
         processor.stopMonitoring()
         container = FileManager.default.temporaryDirectory
             .appendingPathComponent("DispatchQueueStoreTests-\(UUID().uuidString)", isDirectory: true)

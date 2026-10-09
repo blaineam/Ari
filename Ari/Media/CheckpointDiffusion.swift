@@ -44,8 +44,13 @@ struct CheckpointInfo: Codable, Hashable, Sendable {
     /// Where the original was when it was imported or last located, for
     /// showing — the bookmark, not this, is what finds it.
     var originalPath: String?
+    /// The on-device copy (a compact cache with a quantized U-Net) inside
+    /// the model's folder, for iPhone and iPad; nil for a full checkpoint.
+    var compactCache: String?
+    var compactBits: Int?
 
     var isReferenced: Bool { bookmark != nil }
+    var isCompact: Bool { compactCache != nil }
 }
 
 /// The two ways a checkpoint can come in.
@@ -55,30 +60,76 @@ enum CheckpointImportMode: Sendable, Equatable {
     /// Left where it is; Ari keeps a bookmark. Saves the gigabytes, but the
     /// model disappears if the file is moved or deleted.
     case reference
+    /// Read once and stored as a compact on-device copy (U-Net at 4 bits),
+    /// which is what an iPhone or iPad runs. The original isn't kept.
+    case compactCopy
 }
 
 enum CheckpointSupport {
 
-    /// Whether this platform runs checkpoints at all.
-    static var isAvailable: Bool {
-        #if os(macOS) && !SCREENSHOT_BUILD && canImport(MLXDiffusionKit)
-        return true
+    /// Whether this build can run MLX at all (not the Simulator, not the
+    /// screenshot build).
+    static var hasRuntime: Bool {
+        #if !SCREENSHOT_BUILD && canImport(MLXDiffusionKit)
+        return CheckpointPipeline.isSupported
         #else
         return false
         #endif
     }
 
-    /// Why a checkpoint of this family can't run here, or nil when it can.
+    /// The Mac runs the checkpoint itself, at full precision or 8 bits.
+    static var runsOriginals: Bool {
+        #if os(macOS)
+        return hasRuntime
+        #else
+        return false
+        #endif
+    }
+
+    /// iPhone and iPad run a compact on-device copy, and only with the memory
+    /// for it: a 4-bit XL copy peaks at about 7 GB for a 768-pixel picture.
+    static let compactMinimumGigabytes: Double = 12
+
+    static func makesCompactCopies(memoryGigabytes: Double = LocalDiffusionCatalog.deviceMemoryGigabytes) -> Bool {
+        #if os(iOS)
+        return hasRuntime && memoryGigabytes + 0.5 >= compactMinimumGigabytes
+        #else
+        return false
+        #endif
+    }
+
+    /// Whether Import Model… takes checkpoints here, in one form or another.
+    static var isAvailable: Bool { runsOriginals || makesCompactCopies() }
+
+    /// Why a checkpoint of this family can't be used here, or nil when it
+    /// can. `compact` asks about an on-device copy rather than the original.
     static func unsupportedReason(
         _ family: CheckpointFamily,
-        memoryGigabytes: Double = LocalDiffusionCatalog.deviceMemoryGigabytes
+        compact: Bool = false,
+        memoryGigabytes: Double = LocalDiffusionCatalog.deviceMemoryGigabytes,
+        platformIsMac: Bool = isMac,
+        hasRuntime: Bool = hasRuntime
     ) -> String? {
-        guard isAvailable else {
-            return String(localized: "Stable Diffusion checkpoints need a Mac with at least 16 GB of memory. On this device, download one of the models under On-Device Pictures instead.")
+        guard hasRuntime else {
+            return String(localized: "Stable Diffusion checkpoints can't run on this device. Download one of the models under On-Device Pictures instead.")
         }
-        let needed = minimumMemoryGigabytes(family)
-        guard memoryGigabytes + 0.25 < needed else { return nil }
-        return String(localized: "Needs \(Int(needed)) GB of memory; this device has \(Int(memoryGigabytes.rounded())) GB.")
+        if platformIsMac {
+            let needed = compact ? 8 : minimumMemoryGigabytes(family)
+            guard memoryGigabytes + 0.25 < needed else { return nil }
+            return String(localized: "Needs \(Int(needed)) GB of memory; this device has \(Int(memoryGigabytes.rounded())) GB.")
+        }
+        guard memoryGigabytes + 0.5 >= compactMinimumGigabytes else {
+            return String(localized: "Stable Diffusion checkpoints need a device with at least \(Int(compactMinimumGigabytes)) GB of memory; this one has \(Int(memoryGigabytes.rounded())) GB. Download one of the models under On-Device Pictures instead.")
+        }
+        return nil
+    }
+
+    static var isMac: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return false
+        #endif
     }
 
     static func minimumMemoryGigabytes(_ family: CheckpointFamily) -> Double {
@@ -96,14 +147,18 @@ enum CheckpointSupport {
     /// Memory one generation needs on top of what is already in use:
     /// weights (float16, VAE in float32) and the activations of a picture
     /// at `size` pixels with guidance.
-    static func requiredBytes(_ info: CheckpointInfo, size: Int, unetBits: Int?) -> Int64 {
+    static func requiredBytes(_ info: CheckpointInfo, size: Int, unetBits: Int?, compactBytes: Int64? = nil) -> Int64 {
         var weights = Int64(info.parameterCount) * 2
-        if let unetBits, info.family == .sdxl {
+        if let compactBytes {
+            weights = compactBytes
+        } else if let unetBits, info.family == .sdxl {
             // The U-Net is about three quarters of an XL checkpoint.
             weights -= Int64(Double(weights) * 0.74 * (1 - Double(unetBits) / 16))
         }
+        // Measured on XL with guidance: about 5 GB of activations and decode
+        // at 1024 pixels on top of the weights, 3.5 GB at 768.
         let pixels = Double(size * size) / Double(1024 * 1024)
-        let activations = Int64((info.family == .sdxl ? 3.0 : 1.5) * pixels * 1_073_741_824)
+        let activations = Int64((info.family == .sdxl ? 5.5 : 2.0) * pixels * 1_073_741_824)
         return weights + activations
     }
 
@@ -147,6 +202,16 @@ struct CheckpointGenerationSettings: Codable, Equatable {
 
     /// What the model family (and its prediction type) was trained for.
     static func defaults(for info: CheckpointInfo) -> CheckpointGenerationSettings {
+        var settings = architectureDefaults(for: info)
+        if info.isCompact {
+            // On a phone: smaller and fewer, for memory and for the wait.
+            settings.size = min(settings.size, info.family == .sdxl ? 768 : 512)
+            settings.steps = min(settings.steps, 20)
+        }
+        return settings
+    }
+
+    private static func architectureDefaults(for info: CheckpointInfo) -> CheckpointGenerationSettings {
         switch (info.family, info.prediction) {
         case (.sdxl, .epsilon):
             return .init(steps: 25, guidance: 6, size: 1024, sampler: .dpmPlusPlus2MKarras, negativePrompt: "", eightBitUNet: nil)
@@ -206,6 +271,10 @@ enum CheckpointFiles {
     /// moved, deleted, on a volume that isn't mounted, or its bookmark no
     /// longer resolves. A stale bookmark that still resolves is renewed.
     static func resolve(_ info: CheckpointInfo, in folder: URL) -> (url: URL, scoped: Bool)? {
+        if let cache = info.compactCache {
+            let url = folder.appendingPathComponent(cache)
+            return FileManager.default.fileExists(atPath: url.path) ? (url, false) : nil
+        }
         if let bookmark = info.bookmark {
             var stale = false
             let url: URL
@@ -326,6 +395,29 @@ extension LocalDiffusion {
 
 #if !SCREENSHOT_BUILD && canImport(MLXDiffusionKit)
 
+/// Makes the on-device copy of a checkpoint.
+enum CheckpointCompactor {
+    static let fileName = "ari-compact.safetensors"
+    static let bits = 4
+
+    /// Reads `source` (its security scope already open) and writes the
+    /// compact copy to `destination`.
+    static func write(
+        from source: URL, description: CheckpointDescription, to destination: URL,
+        progress: @escaping (Double) -> Void
+    ) throws {
+        do {
+            try CheckpointPipeline.writeCompactCache(
+                from: source, checkpoint: description, bits: bits, to: destination, progress: progress
+            )
+        } catch {
+            MLX.Memory.clearCache()
+            throw error
+        }
+        MLX.Memory.clearCache()
+    }
+}
+
 /// Owns a loaded checkpoint pipeline. Lives inside `LocalDiffusionEngine`, so
 /// it is only ever touched from that actor.
 final class CheckpointRunner {
@@ -349,7 +441,7 @@ final class CheckpointRunner {
         seed: UInt64,
         report: DiffusionReporter
     ) throws -> CGImage {
-        let bits = settings.unetBits()
+        let bits = info.isCompact ? info.compactBits : settings.unetBits()
         let pipeline: CheckpointPipeline
         if let loaded, loaded.id == model.id, loaded.bits == bits {
             pipeline = loaded.pipeline
@@ -359,7 +451,10 @@ final class CheckpointRunner {
             guard let file = CheckpointFiles.resolve(info, in: folder) else {
                 throw CheckpointGenerationError.fileMissing(model.displayName)
             }
-            try ensureMemory(info: info, size: settings.size, bits: bits)
+            let compactBytes: Int64? = info.isCompact
+                ? (try? file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init)
+                : nil
+            try ensureMemory(info: info, size: settings.size, bits: bits, compactBytes: compactBytes)
             let description = CheckpointDescription(
                 family: info.family, prediction: info.prediction, unetDType: "",
                 parameterCount: info.parameterCount, fileSize: info.fileSize
@@ -368,10 +463,12 @@ final class CheckpointRunner {
             defer { if scoped { file.url.stopAccessingSecurityScopedResource() } }
             let started = Date()
             do {
-                pipeline = try CheckpointPipeline(
-                    checkpointAt: file.url, checkpoint: description,
-                    options: CheckpointLoadOptions(unetBits: bits)
-                )
+                pipeline = info.isCompact
+                    ? try CheckpointPipeline(compactCacheAt: file.url)
+                    : try CheckpointPipeline(
+                        checkpointAt: file.url, checkpoint: description,
+                        options: CheckpointLoadOptions(unetBits: bits)
+                    )
             } catch {
                 MLX.Memory.clearCache()
                 throw LocalDiffusionError.pipelineFailed(error.localizedDescription)
@@ -408,8 +505,8 @@ final class CheckpointRunner {
 
     /// Frees what can be freed, then refuses rather than letting the system
     /// start paging gigabytes of weights (or, on a small machine, kill Ari).
-    private func ensureMemory(info: CheckpointInfo, size: Int, bits: Int?) throws {
-        let needed = CheckpointSupport.requiredBytes(info, size: size, unetBits: bits)
+    private func ensureMemory(info: CheckpointInfo, size: Int, bits: Int?, compactBytes: Int64?) throws {
+        let needed = CheckpointSupport.requiredBytes(info, size: size, unetBits: bits, compactBytes: compactBytes)
         MLX.Memory.clearCache()
         var available = CheckpointSupport.availableBytes()
         if available < needed {

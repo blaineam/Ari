@@ -76,12 +76,12 @@ final class RealCheckpointLiveTests: XCTestCase {
                 negativePrompt: "blurry, low quality",
                 width: size, height: size, steps: steps,
                 guidance: description.family.defaultGuidance, seed: 42
-            )
-        ) { done, total in
+            ),
+            onStep: { done, total in
             if done == 1 { firstStep = Date().timeIntervalSince(clock) }
             print("[live] step \(done)/\(total)")
             return true
-        }
+        })
         let generateSeconds = Date().timeIntervalSince(clock)
         let afterGenerate = Memory.snapshot()
         print("[live] \(size)×\(size), \(steps) steps in \(String(format: "%.1f", generateSeconds)) s (first step incl. text encoding \(String(format: "%.1f", firstStep ?? 0)) s); MLX peak \(afterGenerate.peakMemory >> 20) MB")
@@ -94,6 +94,42 @@ final class RealCheckpointLiveTests: XCTestCase {
         XCTAssertGreaterThan(statistics.deviation, 12, "picture is nearly flat")
         XCTAssertGreaterThan(statistics.mean, 10)
         XCTAssertLessThan(statistics.mean, 245)
+        Memory.clearCache()
+    }
+
+    /// The iPhone path, run on the Mac: write the 4-bit on-device copy, drop
+    /// the original, load the copy and generate at the phone's 768 pixels.
+    func testCompactOnDeviceCopyGeneratesAPicture() throws {
+        guard let path = ProcessInfo.processInfo.environment["ARI_CHECKPOINT"], !path.isEmpty else {
+            throw XCTSkip("Set ARI_CHECKPOINT to a .safetensors checkpoint to run this.")
+        }
+        let source = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        let manager = FileManager.default
+        let folder = manager.temporaryDirectory.appendingPathComponent("ari-live-compact-\(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: folder) }
+
+        let description = try CheckpointInspector.inspect(fileAt: source)
+        let cache = folder.appendingPathComponent("ari-compact.safetensors")
+        var clock = Date()
+        try CheckpointPipeline.writeCompactCache(from: source, checkpoint: description, bits: 4, to: cache)
+        let bytes = try XCTUnwrap(try cache.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        print("[live] compact copy in \(String(format: "%.1f", Date().timeIntervalSince(clock))) s, \(bytes >> 20) MB")
+        XCTAssertEqual(CompactCacheInfo.read(fileAt: cache)?.unetBits, 4)
+        XCTAssertLessThan(Int64(bytes), description.fileSize * 6 / 10)
+
+        Memory.clearCache()
+        clock = Date()
+        let pipeline = try CheckpointPipeline(compactCacheAt: cache)
+        let image = try pipeline.generate(
+            CheckpointGenerationParameters(
+                prompt: "a lighthouse on a cliff at sunset, oil painting",
+                width: 768, height: 768, steps: 8, guidance: description.family.defaultGuidance, seed: 42
+            )
+        )
+        print("[live] compact 768×768 in \(String(format: "%.1f", Date().timeIntervalSince(clock))) s; MLX peak \(Memory.peakMemory >> 20) MB")
+        let statistics = try XCTUnwrap(Self.statistics(of: image))
+        XCTAssertGreaterThan(statistics.deviation, 12)
         Memory.clearCache()
     }
 

@@ -73,6 +73,11 @@ struct QueuedPrompt: Codable, Identifiable, Equatable {
     // Draw Things generation settings (passthrough from sender)
     var drawThingsSettings: DrawThingsSettings?
 
+    /// A picture model on the executing device (LocalDiffusion model id) to
+    /// make this prompt's picture with — "<model> on <Mac>" in the sender's
+    /// picture picker.
+    var pictureModelID: String?
+
     // Code session state (for remote dispatch to macOS with code execution)
     var codeSessionIsActive: Bool = false
     var codeSessionWorkspacePaths: [String]? = nil

@@ -204,15 +204,15 @@ final class CheckpointImportTests: XCTestCase {
         }
     }
 
-    func testOnIPhoneTheImporterSaysCheckpointsNeedAMac() throws {
-        #if os(iOS)
-        XCTAssertFalse(CheckpointSupport.isAvailable)
+    func testWhereMLXCantRunTheImporterSaysSo() throws {
+        #if targetEnvironment(simulator)
+        XCTAssertFalse(CheckpointSupport.isAvailable, "the Simulator has no MLX")
         let xl = try checkpoint("xl.safetensors", sdxl())
         XCTAssertThrowsError(try ModelImporter.plan(for: xl)) { error in
             guard case .checkpointUnsupported(let reason) = error as? ModelImportError else {
                 return XCTFail("\(error)")
             }
-            XCTAssertTrue(reason.contains("16 GB"))
+            XCTAssertFalse(reason.isEmpty)
         }
         #endif
     }
@@ -588,11 +588,105 @@ final class CheckpointImportTests: XCTestCase {
         XCTAssertGreaterThan(full, 9_000_000_000)
         XCTAssertLessThan(quantized, full - 2_000_000_000)
         XCTAssertLessThan(CheckpointSupport.requiredBytes(info, size: 512, unetBits: nil), full)
-        #if os(macOS)
-        XCTAssertNil(CheckpointSupport.unsupportedReason(.sdxl, memoryGigabytes: 16))
-        XCTAssertNotNil(CheckpointSupport.unsupportedReason(.sdxl, memoryGigabytes: 8))
-        #else
-        XCTAssertNotNil(CheckpointSupport.unsupportedReason(.sdxl, memoryGigabytes: 64))
-        #endif
+        // A 4-bit on-device copy at 768: its 3.5 GB plus about 3 GB of work —
+        // inside what a 12 GB iPhone gives an app with the larger memory limit.
+        let compact = CheckpointSupport.requiredBytes(info, size: 768, unetBits: 4, compactBytes: 3_700_000_000)
+        XCTAssertLessThan(compact, 7_500_000_000)
+        XCTAssertGreaterThan(compact, 6_000_000_000)
+
+        // The Mac runs originals from 16 GB.
+        XCTAssertNil(CheckpointSupport.unsupportedReason(.sdxl, memoryGigabytes: 16, platformIsMac: true, hasRuntime: true))
+        XCTAssertNotNil(CheckpointSupport.unsupportedReason(.sdxl, memoryGigabytes: 8, platformIsMac: true, hasRuntime: true))
+        // iPhone and iPad: on-device copies from 12 GB.
+        XCTAssertNil(CheckpointSupport.unsupportedReason(.sdxl, compact: true, memoryGigabytes: 12, platformIsMac: false, hasRuntime: true))
+        XCTAssertNil(CheckpointSupport.unsupportedReason(.sdxl, compact: true, memoryGigabytes: 11.6, platformIsMac: false, hasRuntime: true),
+                     "a 12 GB device reports a little under 12")
+        XCTAssertNotNil(CheckpointSupport.unsupportedReason(.sdxl, compact: true, memoryGigabytes: 8, platformIsMac: false, hasRuntime: true))
+        // No MLX (Simulator, screenshot build): never.
+        XCTAssertNotNil(CheckpointSupport.unsupportedReason(.sdxl, memoryGigabytes: 64, platformIsMac: true, hasRuntime: false))
+    }
+
+    // MARK: On-device copies
+
+    func testAnOnDeviceCopyDefaultsToPhoneSizes() {
+        var compact = info(.sdxl)
+        compact.compactCache = "ari-compact.safetensors"
+        compact.compactBits = 4
+        let settings = CheckpointGenerationSettings.defaults(for: compact)
+        XCTAssertEqual(settings.size, 768)
+        XCTAssertEqual(settings.steps, 20)
+        XCTAssertEqual(CheckpointGenerationSettings.defaults(for: info(.sdxl)).size, 1024, "the Mac keeps 1024")
+    }
+
+    func testTheCompactCacheIsRecognisedFromItsHeader() throws {
+        let meta = CompactCacheInfo(family: .sdxl, prediction: .velocity, unetBits: 4)
+        XCTAssertEqual(CompactCacheInfo(metadata: meta.metadata), meta)
+        let url = root.appendingPathComponent("ari-compact.safetensors")
+        try SafetensorsHeader.encode([("unet.conv_in.weight", "F16", [2, 3, 3, 4])], metadata: meta.metadata).write(to: url)
+        XCTAssertEqual(CompactCacheInfo.read(fileAt: url), meta)
+
+        var wrong = meta.metadata
+        wrong["ari.version"] = "99"
+        XCTAssertNil(CompactCacheInfo(metadata: wrong), "a future format isn't misread")
+        XCTAssertNil(CompactCacheInfo.read(fileAt: try checkpoint("plain.safetensors", sdxl())), "a checkpoint isn't a cache")
+
+        // Measured 3.5 GB for a 3.47 B-parameter XL checkpoint at 4 bits.
+        let estimate = CompactCacheInfo.estimatedBytes(parameterCount: 3_468_837_945, family: .sdxl, bits: 4)
+        XCTAssertEqual(Double(estimate), 3.55e9, accuracy: 0.4e9)
+    }
+
+    func testAnOnDeviceCopyIsFoundInItsFolder() throws {
+        var compact = info(.sdxl)
+        compact.compactCache = "ari-compact.safetensors"
+        let folder = root.appendingPathComponent("imported-x", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        XCTAssertNil(CheckpointFiles.resolve(compact, in: folder))
+        try Data([0]).write(to: folder.appendingPathComponent("ari-compact.safetensors"))
+        XCTAssertEqual(CheckpointFiles.resolve(compact, in: folder)?.url.lastPathComponent, "ari-compact.safetensors")
+    }
+
+    // MARK: Pictures on another device
+
+    private func device(_ id: String, _ name: String, online: Bool, models: [String]?) -> DeviceInfo {
+        var capabilities = DeviceInfo.DeviceCapabilities()
+        capabilities.availablePictureModels = models
+        return DeviceInfo(id: id, name: name, platform: .macOS,
+                          lastHeartbeat: online ? Date() : Date(timeIntervalSinceNow: -3600),
+                          capabilities: capabilities)
+    }
+
+    func testRemotePictureModelsComeFromOnlineDevicesOnly() throws {
+        let model = LocalDiffusionModel(
+            id: "imported-ym", displayName: "ym", summary: "", architecture: .stableDiffusionXL,
+            repository: nil, resourcePath: "", resources: [], prefersNeuralEngine: false,
+            approximateGigabytes: 0, nativeSize: 1024, licence: ""
+        )
+        let advertised = RemotePictureModel.advertised([model])
+        let devices = [
+            device("mac", "Studio", online: true, models: advertised),
+            device("old", "Old Mac", online: false, models: advertised),
+            device("me", "This iPhone", online: true, models: advertised),
+        ]
+        let remote = RemotePictureModel.available(on: devices, excluding: "me")
+        XCTAssertEqual(remote.map(\.deviceName), ["Studio"])
+        let chosen = try XCTUnwrap(remote.first)
+        XCTAssertEqual(chosen.modelID, "imported-ym")
+        XCTAssertEqual(chosen.name, "ym")
+        let parsed = try XCTUnwrap(RemotePictureModel.parse(tag: chosen.id))
+        XCTAssertEqual(parsed.deviceID, "mac")
+        XCTAssertEqual(parsed.modelID, "imported-ym")
+        XCTAssertNil(RemotePictureModel.parse(tag: "imported-ym"), "a local model id isn't a remote tag")
+    }
+
+    func testAQueuedPromptCarriesThePictureModelAndOldOnesStillDecode() throws {
+        var prompt = QueuedPrompt(prompt: "a lighthouse")
+        prompt.pictureModelID = "imported-ym"
+        let decoded = try JSONDecoder().decode(QueuedPrompt.self, from: JSONEncoder().encode(prompt))
+        XCTAssertEqual(decoded.pictureModelID, "imported-ym")
+
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(prompt)) as? [String: Any])
+        json.removeValue(forKey: "pictureModelID")
+        let old = try JSONDecoder().decode(QueuedPrompt.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(old.pictureModelID)
     }
 }

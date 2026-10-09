@@ -32,6 +32,9 @@
 //
 
 import Foundation
+#if os(iOS)
+import UIKit
+#endif
 import CoreGraphics
 import CoreML
 import ImageIO
@@ -193,7 +196,7 @@ enum LocalDiffusionCatalog {
         memoryGigabytes: Double = deviceMemoryGigabytes
     ) -> String? {
         if let checkpoint = model.checkpoint {
-            return CheckpointSupport.unsupportedReason(checkpoint.family, memoryGigabytes: memoryGigabytes)
+            return CheckpointSupport.unsupportedReason(checkpoint.family, compact: checkpoint.isCompact, memoryGigabytes: memoryGigabytes)
         }
         guard memoryGigabytes + 0.25 < model.minimumMemoryGigabytes else { return nil }
         let needed = Int(model.minimumMemoryGigabytes.rounded())
@@ -208,6 +211,7 @@ enum LocalDiffusionError: LocalizedError {
     case noImage
     case cancelled
     case unsupportedDevice(String)
+    case leftTheScreen
 
     var errorDescription: String? {
         switch self {
@@ -221,6 +225,8 @@ enum LocalDiffusionError: LocalizedError {
             return String(localized: "Generation was cancelled.")
         case .unsupportedDevice(let reason):
             return reason
+        case .leftTheScreen:
+            return String(localized: "Stopped because Ari left the screen: iPhone and iPad don't let apps use the graphics processor in the background. Ask again with Ari open.")
         }
     }
 }
@@ -283,8 +289,16 @@ struct DiffusionReporter: Sendable {
 final class CancelFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
+    private var background = false
     var isSet: Bool { lock.withLock { value } }
-    func set() { lock.withLock { value = true } }
+    /// True when it was set because the app left the screen.
+    var leftTheScreen: Bool { lock.withLock { background } }
+    func set(leftTheScreen: Bool = false) {
+        lock.withLock {
+            value = true
+            background = background || leftTheScreen
+        }
+    }
 }
 
 /// Times the steps as they are reported and keeps the latest preview, so
@@ -537,11 +551,27 @@ final class LocalDiffusion: ObservableObject {
     /// progress row. Set by whoever started the generation.
     var progressHandler: (@MainActor (LocalGenerationProgress) -> Void)?
     private var currentCancel: CancelFlag?
+    private var currentRunUsesGPU = false
 
     private let engine = LocalDiffusionEngine()
     private var downloads: [String: Task<Void, Error>] = [:]
 
-    private init() {}
+    private init() {
+        #if os(iOS)
+        // Checkpoints run on the GPU, which iOS takes from an app the moment
+        // it leaves the screen — and may end the app for using it. Stop at
+        // the next step instead, and say why.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in
+                let diffusion = LocalDiffusion.shared
+                // Core ML runs on the Neural Engine here, which may carry on.
+                if diffusion.currentRunUsesGPU { diffusion.currentCancel?.set(leftTheScreen: true) }
+            }
+        }
+        #endif
+    }
 
     nonisolated static var directory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -837,7 +867,8 @@ final class LocalDiffusion: ObservableObject {
         progress = nil
         let cancel = CancelFlag()
         currentCancel = cancel
-        defer { stage = nil; progress = nil; currentCancel = nil }
+        currentRunUsesGPU = model.checkpoint != nil
+        defer { stage = nil; progress = nil; currentCancel = nil; currentRunUsesGPU = false }
 
         let totalSteps = model.checkpoint.map { CheckpointGenerationSettings.load(modelID: model.id, info: $0).steps } ?? steps
         let size = model.checkpoint.map { CheckpointGenerationSettings.load(modelID: model.id, info: $0).size } ?? model.nativeSize
@@ -866,6 +897,7 @@ final class LocalDiffusion: ObservableObject {
         )
 
         let image: CGImage
+        do {
         if let checkpoint = model.checkpoint {
             var settings = CheckpointGenerationSettings.load(modelID: model.id, info: checkpoint)
             if !negativePrompt.isEmpty { settings.negativePrompt = negativePrompt }
@@ -889,6 +921,11 @@ final class LocalDiffusion: ObservableObject {
                 seed: seed ?? UInt32.random(in: 0...UInt32.max),
                 report: report
             )
+        }
+        } catch LocalDiffusionError.cancelled where cancel.leftTheScreen {
+            throw LocalDiffusionError.leftTheScreen
+        } catch LocalDiffusionError.pipelineFailed(_) where cancel.leftTheScreen {
+            throw LocalDiffusionError.leftTheScreen
         }
         // Remember how long the decode after the last step took, so the next
         // estimate includes it.
@@ -962,4 +999,60 @@ final class LocalDiffusion: ObservableObject {
     /// Frees the loaded weights. Worth doing: a pipeline holds gigabytes, and
     /// nothing else on the machine can use that memory while it sits idle.
     func unload() async { await engine.unload() }
+}
+
+// MARK: - Picture models on another device
+
+/// A picture model another of the person's devices can run — offered in the
+/// picture picker as "<name> on <device>" and run there through remote
+/// dispatch, with the picture coming back to this conversation.
+struct RemotePictureModel: Identifiable, Hashable, Sendable {
+    var deviceID: String
+    var deviceName: String
+    var modelID: String
+    var name: String
+
+    static let separator: Character = "\u{1F}"
+    static let tagPrefix = "remote:"
+
+    /// The picker tag, stored as the preferred picture model.
+    var id: String { Self.tagPrefix + deviceID + "\n" + modelID }
+
+    static func parse(tag: String) -> (deviceID: String, modelID: String)? {
+        guard tag.hasPrefix(tagPrefix) else { return nil }
+        let parts = tag.dropFirst(tagPrefix.count).split(separator: "\n", maxSplits: 1).map(String.init)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return nil }
+        return (parts[0], parts[1])
+    }
+
+    /// What this device advertises in its heartbeat.
+    static func advertised(_ models: [LocalDiffusionModel]) -> [String] {
+        models.map { $0.id + String(separator) + $0.displayName }
+    }
+
+    /// Every picture model on the other online devices.
+    static func available(on devices: [DeviceInfo], excluding currentDeviceID: String) -> [RemotePictureModel] {
+        devices
+            .filter { $0.id != currentDeviceID && $0.isOnline }
+            .flatMap { device in
+                (device.capabilities.availablePictureModels ?? []).compactMap { entry -> RemotePictureModel? in
+                    let parts = entry.split(separator: separator, maxSplits: 1).map(String.init)
+                    guard parts.count == 2 else { return nil }
+                    return RemotePictureModel(deviceID: device.id, deviceName: device.name, modelID: parts[0], name: parts[1])
+                }
+            }
+    }
+}
+
+extension LocalDiffusion {
+    /// The remote picture model chosen in the picker, if it is still offered
+    /// by a device that is online.
+    var preferredRemotePictureModel: RemotePictureModel? {
+        guard let tag = UserDefaults.standard.string(forKey: Self.preferredModelKey),
+              let parsed = RemotePictureModel.parse(tag: tag)
+        else { return nil }
+        return RemotePictureModel.available(
+            on: AriHelpersRegistry.shared.registeredDevices, excluding: DeviceIdentification.deviceID
+        ).first { $0.deviceID == parsed.deviceID && $0.modelID == parsed.modelID }
+    }
 }

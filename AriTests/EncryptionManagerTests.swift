@@ -15,6 +15,7 @@ final class EncryptionManagerTests: XCTestCase {
 
     override func setUpWithError() throws {
         try super.setUpWithError()
+        TestEncryptionKey.ensure()
         tempDirectory = try createTempDirectory()
     }
 

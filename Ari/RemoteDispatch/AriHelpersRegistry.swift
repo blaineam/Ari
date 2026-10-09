@@ -269,6 +269,9 @@ class AriHelpersRegistry: ObservableObject {
         projectPaths = await discoverProjectPaths()
         #endif
 
+        // Picture models that can run here, for "on <this device>" elsewhere.
+        let pictureModels = RemotePictureModel.advertised(LocalDiffusion.shared.selectableModels())
+
         let currentDevice = DeviceIdentification.currentDeviceInfo(
             canExecuteCode: DeviceIdentification.platform == .macOS,
             availableLocalModels: localModels.isEmpty ? nil : localModels,
@@ -279,7 +282,8 @@ class AriHelpersRegistry: ObservableObject {
                 ? nil
                 : CustomEndpointRegistry.endpoints.map(\.displayName).joined(separator: ", "),
             availableDrawThingsModels: drawThingsModels,
-            availableProjectPaths: projectPaths
+            availableProjectPaths: projectPaths,
+            availablePictureModels: pictureModels.isEmpty ? nil : pictureModels
         )
 
         // Write ONLY this device's info — no reading/modifying shared state

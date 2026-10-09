@@ -56,7 +56,7 @@ Créez des images sur cet appareil. Dans Réglages › Voix et médias › Image
 
 Importer un modèle… ajoute un modèle que vous avez déjà : un dossier de modèle de langage MLX, ou des ressources Core ML Stable Diffusion. Ari vérifie le dossier avant de copier quoi que ce soit et indique ce qui manque ou pourquoi il ne convient pas.
 
-Nouveau : importez un checkpoint SDXL (.safetensors), y compris les modèles Pony, Illustrious et NoobAI, et créez des images avec sur l'appareil. Nécessite 16 Go de mémoire.
+Nouveau : importez un checkpoint SDXL (.safetensors), y compris les modèles Pony, Illustrious et NoobAI, et créez des images avec sur les appareils dotés d'assez de mémoire, ou confiez-les à un autre de vos appareils. Regardez chaque image se former, avec ses étapes et le temps restant.
 
 « Rôle de chaque outil » ne fige plus l'app. Son exemple de film traitait chaque image sur le fil principal ; il travaille désormais en arrière-plan, et les images défilent avec le reste de la page.
 

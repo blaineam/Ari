@@ -32,8 +32,34 @@ final class ModelImportCenter: ObservableObject {
         var url: URL
         var displayName: String
         var bytes: Int64
+        /// About how big the on-device copy will be (iPhone and iPad).
+        var compactBytes: Int64 = 0
+        var freeBytes: Int64?
         var id: URL { url }
     }
+
+    /// What is being imported, so leaving the screen can stop an on-device
+    /// copy (it runs on the GPU, which iOS takes away from background apps).
+    private var runningMode: CheckpointImportMode?
+
+    #if os(iOS)
+    private var resignObserver: NSObjectProtocol?
+
+    private func observeLeavingTheScreen() {
+        guard resignObserver == nil else { return }
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.runningMode == .compactCopy, let task = self.task else { return }
+                task.cancel()
+                self.stoppedForBackground = true
+            }
+        }
+    }
+    #endif
+
+    private var stoppedForBackground = false
 
     private var task: Task<Void, Never>?
 
@@ -67,7 +93,14 @@ final class ModelImportCenter: ObservableObject {
                 }.value
                 switch result {
                 case .success(let plan):
-                    self?.pendingCheckpoint = PendingCheckpoint(url: url, displayName: plan.displayName, bytes: plan.totalBytes)
+                    let compact = plan.checkpoint.map {
+                        CompactCacheInfo.estimatedBytes(parameterCount: $0.parameterCount, family: $0.family, bits: 4)
+                    } ?? 0
+                    self?.pendingCheckpoint = PendingCheckpoint(
+                        url: url, displayName: plan.displayName, bytes: plan.totalBytes,
+                        compactBytes: compact,
+                        freeBytes: ModelImporter.availableCapacity(at: LocalDiffusion.directory)
+                    )
                 case .failure(let error):
                     self?.lastError = error.localizedDescription
                 }
@@ -86,6 +119,11 @@ final class ModelImportCenter: ObservableObject {
 
     private func begin(_ url: URL, mode: CheckpointImportMode) {
         guard task == nil else { return }
+        runningMode = mode
+        stoppedForBackground = false
+        #if os(iOS)
+        if mode == .compactCopy { observeLeavingTheScreen() }
+        #endif
         importingName = url.lastPathComponent
         progress = 0
         let report: @Sendable (Double) -> Void = { [weak self] fraction in
@@ -96,8 +134,13 @@ final class ModelImportCenter: ObservableObject {
                 let result = try await ModelImporter.importModel(from: url, mode: mode, progress: report)
                 self?.finished(result.plan, at: result.location, mode: mode)
             } catch {
-                self?.lastError = error.localizedDescription
+                if self?.stoppedForBackground == true {
+                    self?.lastError = String(localized: "Stopped because Ari left the screen: iPhone and iPad don't let apps use the graphics processor in the background. Import again and keep Ari open until it finishes.")
+                } else {
+                    self?.lastError = error.localizedDescription
+                }
             }
+            self?.runningMode = nil
             self?.importingName = nil
             self?.progress = nil
             self?.task = nil
@@ -159,11 +202,19 @@ struct ModelImportControl: View {
                 ),
                 titleVisibility: .visible
             ) {
-                Button("Copy into Ari") { center.importPending(.copy) }
-                Button("Use the File Where It Is") { center.importPending(.reference) }
+                if CheckpointSupport.runsOriginals {
+                    Button("Copy into Ari") { center.importPending(.copy) }
+                    Button("Use the File Where It Is") { center.importPending(.reference) }
+                } else {
+                    Button("Make On-Device Copy") { center.importPending(.compactCopy) }
+                }
                 Button("Cancel", role: .cancel) { center.pendingCheckpoint = nil }
             } message: {
-                Text("A copy keeps working if the original is moved or deleted, and takes another \(ByteCountFormatter.string(fromByteCount: center.pendingCheckpoint?.bytes ?? 0, countStyle: .file)). Using the file where it is takes no extra space.")
+                if CheckpointSupport.runsOriginals {
+                    Text("A copy keeps working if the original is moved or deleted, and takes another \(ByteCountFormatter.string(fromByteCount: center.pendingCheckpoint?.bytes ?? 0, countStyle: .file)). Using the file where it is takes no extra space.")
+                } else {
+                    Text("Ari reads the \(ByteCountFormatter.string(fromByteCount: center.pendingCheckpoint?.bytes ?? 0, countStyle: .file)) file once and keeps a compact copy of about \(ByteCountFormatter.string(fromByteCount: center.pendingCheckpoint?.compactBytes ?? 0, countStyle: .file)) for this device (\(ByteCountFormatter.string(fromByteCount: center.pendingCheckpoint?.freeBytes ?? 0, countStyle: .file)) free). You can delete the original afterwards. Keep Ari open until it finishes.")
+                }
             }
 
             if let name = center.importingName {
@@ -253,19 +304,33 @@ struct PictureModelPicker: View {
     @ObservedObject private var diffusion = LocalDiffusion.shared
     @AppStorage(LocalDiffusion.preferredModelKey) private var preferredID = ""
 
+    @ObservedObject private var registry = AriHelpersRegistry.shared
+
     var body: some View {
         let _ = diffusion.revision
         let choices = diffusion.selectableModels()
-        if !choices.isEmpty {
+        let remote = RemotePictureModel.available(on: registry.registeredDevices, excluding: DeviceIdentification.deviceID)
+        if !choices.isEmpty || !remote.isEmpty {
             Picker("Use for pictures", selection: Binding(
-                get: { diffusion.preferredInstalledModel?.id ?? choices[0].id },
+                get: {
+                    if let chosen = diffusion.preferredRemotePictureModel { return chosen.id }
+                    return diffusion.preferredInstalledModel?.id ?? choices.first?.id ?? remote[0].id
+                },
                 set: { preferredID = $0 }
             )) {
                 ForEach(choices) { model in
                     Text(model.displayName).tag(model.id)
                 }
+                ForEach(remote) { model in
+                    Text("\(model.name) on \(model.deviceName)").tag(model.id)
+                }
             }
             .accessibilityIdentifier("pictureModelPicker")
+            if diffusion.preferredRemotePictureModel != nil {
+                Text("Pictures you ask for are made on that device and come back here, with their progress.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -362,7 +427,11 @@ struct PictureModelRow: View {
             HStack(spacing: 6) {
                 Text(ByteCountFormatter.string(fromByteCount: checkpoint.fileSize, countStyle: .file))
                 Text("·")
-                checkpoint.isReferenced ? Text("Referenced") : Text("Copied")
+                if checkpoint.isCompact {
+                    Text("On-device copy, \(checkpoint.compactBits ?? 4)-bit")
+                } else {
+                    checkpoint.isReferenced ? Text("Referenced") : Text("Copied")
+                }
                 if let unsupported, !missing {
                     Text("·")
                     Text(unsupported)
@@ -498,7 +567,7 @@ struct CheckpointModelSettingsView: View {
                     }
                     TextField("Negative prompt", text: $settings.negativePrompt, axis: .vertical)
                         .lineLimit(1...4)
-                    if CheckpointSupport.isAvailable, model.checkpoint?.family == .sdxl {
+                    if CheckpointSupport.runsOriginals, model.checkpoint?.isCompact == false, model.checkpoint?.family == .sdxl {
                         Toggle(isOn: Binding(
                             get: { settings.unetBits() == 8 },
                             set: { settings.eightBitUNet = $0 }

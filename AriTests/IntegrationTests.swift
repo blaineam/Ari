@@ -142,6 +142,11 @@ final class MessageMediaIntegrationTests: XCTestCase {
 
 final class EncryptionIntegrationTests: XCTestCase {
 
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        TestEncryptionKey.ensure()
+    }
+
     func testEncryptDecryptConversation() throws {
         // Create a conversation
         var conversation = Conversation()
@@ -336,6 +341,11 @@ final class ConversationMigrationIntegrationTests: XCTestCase {
 // MARK: - Full Workflow Integration Tests
 
 final class FullWorkflowIntegrationTests: XCTestCase {
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        TestEncryptionKey.ensure()
+    }
 
     func testCreateEditSaveConversation() throws {
         // Create

@@ -35,9 +35,7 @@ final class PrivateConversationRecoveryTests: XCTestCase {
         // on disk — and earlier suites leave some in the simulator's container,
         // so in a full run this class failed with keyUnavailable while passing
         // alone. Give it a key of its own (the keychain is in-memory in tests).
-        if PassphraseManager.shared.getCurrentPassphrase() == nil {
-            PassphraseManager.shared.setPassphrase(SymmetricKey(size: .bits256), isNewCreation: true)
-        }
+        TestEncryptionKey.ensure()
     }
 
     override func tearDownWithError() throws {

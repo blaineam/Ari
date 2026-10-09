@@ -66,7 +66,8 @@ struct DeviceIdentification {
         availableCustomEndpointModels: [String]? = nil,
         customEndpointLabel: String? = nil,
         availableDrawThingsModels: [String]? = nil,
-        availableProjectPaths: [String]? = nil
+        availableProjectPaths: [String]? = nil,
+        availablePictureModels: [String]? = nil
     ) -> DeviceInfo {
         DeviceInfo(
             id: deviceID,
@@ -84,7 +85,8 @@ struct DeviceIdentification {
                 availableCustomEndpointModels: availableCustomEndpointModels,
                 customEndpointLabel: customEndpointLabel,
                 availableDrawThingsModels: availableDrawThingsModels,
-                availableProjectPaths: availableProjectPaths
+                availableProjectPaths: availableProjectPaths,
+                availablePictureModels: availablePictureModels
             )
         )
     }

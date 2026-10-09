@@ -90370,58 +90370,6 @@
         }
       }
     },
-    "Stable Diffusion checkpoints need a Mac with at least 16 GB of memory. On this device, download one of the models under On-Device Pictures instead.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable-Diffusion-Checkpoints brauchen einen Mac mit mindestens 16 GB Arbeitsspeicher. Lade auf diesem Gerät stattdessen eines der Modelle unter „Bilder auf dem Gerät“."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los checkpoints de Stable Diffusion necesitan un Mac con al menos 16 GB de memoria. En este dispositivo, descarga uno de los modelos de Imágenes en el dispositivo."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les checkpoints Stable Diffusion nécessitent un Mac avec au moins 16 Go de mémoire. Sur cet appareil, téléchargez plutôt l’un des modèles sous Images sur l’appareil."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I checkpoint di Stable Diffusion richiedono un Mac con almeno 16 GB di memoria. Su questo dispositivo, scarica invece uno dei modelli in Immagini sul dispositivo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable Diffusion のチェックポイントには、16 GB 以上のメモリを搭載した Mac が必要です。このデバイスでは、代わりに「デバイス上の画像」にあるモデルをダウンロードしてください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable Diffusion 체크포인트에는 메모리가 16GB 이상인 Mac이 필요합니다. 이 기기에서는 대신 '기기 내 그림'에 있는 모델 중 하나를 다운로드하세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Checkpoints do Stable Diffusion precisam de um Mac com pelo menos 16 GB de memória. Neste dispositivo, baixe um dos modelos em Imagens no Dispositivo."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stable Diffusion 检查点需要至少配备 16 GB 内存的 Mac。在此设备上，请改为下载“设备端图片”中的模型。"
-          }
-        }
-      }
-    },
     "The checkpoint file for %@ has been moved or deleted. Remove the model and import it again.": {
       "localizations": {
         "de": {
@@ -92238,6 +92186,474 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在生成的图片预览"
+          }
+        }
+      }
+    },
+    "%@ on %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ auf %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ en %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sur %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ su %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ の %1$@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@의 %1$@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ em %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ 上的 %1$@"
+          }
+        }
+      }
+    },
+    "Pictures you ask for are made on that device and come back here, with their progress.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder, nach denen du fragst, entstehen auf diesem Gerät und kommen mit ihrem Fortschritt hierher zurück."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las imágenes que pidas se crean en ese dispositivo y vuelven aquí, con su progreso."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les images demandées sont créées sur cet appareil et reviennent ici, avec leur progression."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le immagini che chiedi vengono create su quel dispositivo e tornano qui, con il loro avanzamento."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "頼んだ画像はそのデバイスで作成され、進捗とともにここに戻ってきます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "요청한 그림은 그 기기에서 만들어지고, 진행 상황과 함께 여기로 돌아옵니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As imagens que você pedir são criadas naquele dispositivo e voltam para cá, com o progresso."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你请求的图片会在该设备上生成，并连同进度一起回到这里。"
+          }
+        }
+      }
+    },
+    "Make On-Device Copy": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopie für dieses Gerät erstellen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crear copia para el dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créer une copie pour l’appareil"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea copia per il dispositivo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイス用コピーを作成"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기용 사본 만들기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar cópia para o dispositivo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建设备端副本"
+          }
+        }
+      }
+    },
+    "Ari reads the %@ file once and keeps a compact copy of about %@ for this device (%@ free). You can delete the original afterwards. Keep Ari open until it finishes.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari liest die %1$@ große Datei einmal und behält eine kompakte Kopie von etwa %2$@ für dieses Gerät (%3$@ frei). Das Original kannst du danach löschen. Lass Ari geöffnet, bis es fertig ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari lee el archivo de %1$@ una vez y guarda una copia compacta de unos %2$@ para este dispositivo (%3$@ libres). Después puedes eliminar el original. Mantén Ari abierta hasta que termine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari lit une fois le fichier de %1$@ et garde une copie compacte d’environ %2$@ pour cet appareil (%3$@ disponibles). Vous pourrez ensuite supprimer l’original. Gardez Ari ouverte jusqu’à la fin."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari legge una volta il file da %1$@ e conserva una copia compatta di circa %2$@ per questo dispositivo (%3$@ liberi). Poi puoi eliminare l’originale. Tieni Ari aperta finché non ha finito."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari は %1$@ のファイルを一度読み込み、このデバイス用に約 %2$@ のコンパクトなコピーを保存します（空き %3$@）。元のファイルはその後削除できます。完了するまで Ari を開いたままにしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari가 %1$@ 파일을 한 번 읽고 이 기기용으로 약 %2$@의 압축 사본을 보관합니다(여유 공간 %3$@). 원본은 나중에 삭제해도 됩니다. 끝날 때까지 Ari를 열어 두세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Ari lê o arquivo de %1$@ uma vez e guarda uma cópia compacta de cerca de %2$@ para este dispositivo (%3$@ livres). Depois você pode apagar o original. Mantenha o Ari aberto até terminar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari 会读取一次这个 %1$@ 的文件，并为此设备保存约 %2$@ 的精简副本（可用空间 %3$@）。之后可以删除原文件。请在完成前保持 Ari 打开。"
+          }
+        }
+      }
+    },
+    "Stopped because Ari left the screen: iPhone and iPad don't let apps use the graphics processor in the background. Import again and keep Ari open until it finishes.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angehalten, weil Ari nicht mehr im Vordergrund war: iPhone und iPad erlauben Apps im Hintergrund keinen Grafikprozessor. Importiere erneut und lass Ari geöffnet, bis es fertig ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se detuvo porque Ari salió de la pantalla: el iPhone y el iPad no permiten que las apps usen el procesador gráfico en segundo plano. Vuelve a importar y mantén Ari abierta hasta que termine."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêté, car Ari a quitté l’écran : l’iPhone et l’iPad ne laissent pas les apps utiliser le processeur graphique en arrière-plan. Importez à nouveau et gardez Ari ouverte jusqu’à la fin."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrotto perché Ari ha lasciato lo schermo: iPhone e iPad non consentono alle app di usare il processore grafico in background. Importa di nuovo e tieni Ari aperta finché non ha finito."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari が画面から離れたため停止しました。iPhone と iPad では、バックグラウンドのアプリはグラフィックプロセッサを使えません。もう一度読み込み、完了するまで Ari を開いたままにしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari가 화면을 벗어나 중지되었습니다. iPhone과 iPad에서는 백그라운드 앱이 그래픽 프로세서를 사용할 수 없습니다. 다시 가져오고 끝날 때까지 Ari를 열어 두세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parou porque o Ari saiu da tela: iPhone e iPad não deixam apps usarem o processador gráfico em segundo plano. Importe de novo e mantenha o Ari aberto até terminar."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "因 Ari 离开了屏幕而停止：iPhone 和 iPad 不允许后台 App 使用图形处理器。请重新导入，并在完成前保持 Ari 打开。"
+          }
+        }
+      }
+    },
+    "Stopped because Ari left the screen: iPhone and iPad don't let apps use the graphics processor in the background. Ask again with Ari open.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angehalten, weil Ari nicht mehr im Vordergrund war: iPhone und iPad erlauben Apps im Hintergrund keinen Grafikprozessor. Frag erneut, während Ari geöffnet ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se detuvo porque Ari salió de la pantalla: el iPhone y el iPad no permiten que las apps usen el procesador gráfico en segundo plano. Vuelve a pedirlo con Ari abierta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêté, car Ari a quitté l’écran : l’iPhone et l’iPad ne laissent pas les apps utiliser le processeur graphique en arrière-plan. Redemandez avec Ari ouverte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrotto perché Ari ha lasciato lo schermo: iPhone e iPad non consentono alle app di usare il processore grafico in background. Richiedilo con Ari aperta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari が画面から離れたため停止しました。iPhone と iPad では、バックグラウンドのアプリはグラフィックプロセッサを使えません。Ari を開いたまま、もう一度頼んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ari가 화면을 벗어나 중지되었습니다. iPhone과 iPad에서는 백그라운드 앱이 그래픽 프로세서를 사용할 수 없습니다. Ari를 연 상태로 다시 요청하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parou porque o Ari saiu da tela: iPhone e iPad não deixam apps usarem o processador gráfico em segundo plano. Peça de novo com o Ari aberto."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "因 Ari 离开了屏幕而停止：iPhone 和 iPad 不允许后台 App 使用图形处理器。请在 Ari 打开时重新请求。"
+          }
+        }
+      }
+    },
+    "Stable Diffusion checkpoints can't run on this device. Download one of the models under On-Device Pictures instead.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable-Diffusion-Checkpoints können auf diesem Gerät nicht laufen. Lade stattdessen eines der Modelle unter „Bilder auf dem Gerät“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los checkpoints de Stable Diffusion no pueden ejecutarse en este dispositivo. Descarga uno de los modelos de Imágenes en el dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les checkpoints Stable Diffusion ne peuvent pas s’exécuter sur cet appareil. Téléchargez plutôt l’un des modèles sous Images sur l’appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I checkpoint di Stable Diffusion non possono essere eseguiti su questo dispositivo. Scarica invece uno dei modelli in Immagini sul dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスでは Stable Diffusion のチェックポイントを実行できません。代わりに「デバイス上の画像」にあるモデルをダウンロードしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기기에서는 Stable Diffusion 체크포인트를 실행할 수 없습니다. 대신 '기기 내 그림'에 있는 모델 중 하나를 다운로드하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoints do Stable Diffusion não rodam neste dispositivo. Baixe um dos modelos em Imagens no Dispositivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备无法运行 Stable Diffusion 检查点。请改为下载“设备端图片”中的模型。"
+          }
+        }
+      }
+    },
+    "Stable Diffusion checkpoints need a device with at least %lld GB of memory; this one has %lld GB. Download one of the models under On-Device Pictures instead.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable-Diffusion-Checkpoints brauchen ein Gerät mit mindestens %1$lld GB Arbeitsspeicher; dieses hat %2$lld GB. Lade stattdessen eines der Modelle unter „Bilder auf dem Gerät“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los checkpoints de Stable Diffusion necesitan un dispositivo con al menos %1$lld GB de memoria; este tiene %2$lld GB. Descarga uno de los modelos de Imágenes en el dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les checkpoints Stable Diffusion nécessitent un appareil avec au moins %1$lld Go de mémoire ; celui-ci en a %2$lld Go. Téléchargez plutôt l’un des modèles sous Images sur l’appareil."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I checkpoint di Stable Diffusion richiedono un dispositivo con almeno %1$lld GB di memoria; questo ne ha %2$lld GB. Scarica invece uno dei modelli in Immagini sul dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion のチェックポイントには %1$lld GB 以上のメモリを搭載したデバイスが必要です（このデバイスは %2$lld GB）。代わりに「デバイス上の画像」にあるモデルをダウンロードしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion 체크포인트에는 메모리가 %1$lldGB 이상인 기기가 필요합니다. 이 기기는 %2$lldGB입니다. 대신 '기기 내 그림'에 있는 모델 중 하나를 다운로드하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkpoints do Stable Diffusion precisam de um dispositivo com pelo menos %1$lld GB de memória; este tem %2$lld GB. Baixe um dos modelos em Imagens no Dispositivo."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable Diffusion 检查点需要至少 %1$lld GB 内存的设备，此设备为 %2$lld GB。请改为下载“设备端图片”中的模型。"
+          }
+        }
+      }
+    },
+    "On-device copy, %lld-bit": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopie auf dem Gerät, %lld Bit"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia en el dispositivo, %lld bits"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie sur l’appareil, %lld bits"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia sul dispositivo, %lld bit"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイス用コピー（%lld ビット）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "기기용 사본, %lld비트"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cópia no dispositivo, %lld bits"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备端副本，%lld 位"
           }
         }
       }

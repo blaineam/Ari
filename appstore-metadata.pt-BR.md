@@ -56,7 +56,7 @@ Crie imagens neste dispositivo. Em Ajustes › Voz e mídia › Imagens no dispo
 
 Importar modelo… traz um modelo que você já tem: uma pasta de modelo de linguagem MLX ou recursos Core ML do Stable Diffusion. O Ari verifica a pasta antes de copiar qualquer coisa e diz o que falta ou por que ela não serve.
 
-Novidade: importe um checkpoint SDXL (.safetensors), incluindo modelos Pony, Illustrious e NoobAI, e crie imagens com ele no dispositivo. Requer 16 GB de memória.
+Novidade: importe um checkpoint SDXL (.safetensors), incluindo modelos Pony, Illustrious e NoobAI, e crie imagens com ele em dispositivos com memória suficiente, ou deixe outro dos seus dispositivos criá-las. Veja cada imagem se formar, com os passos e o tempo restante.
 
 “O que cada ferramenta faz” não congela mais o app. O exemplo de filme processava cada quadro na thread principal; agora trabalha em segundo plano, e as imagens rolam junto com a página.
 

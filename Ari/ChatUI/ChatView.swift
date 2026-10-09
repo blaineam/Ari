@@ -9263,6 +9263,14 @@ struct ChatView: View {
             }
         }
 
+        // A picture model named by the sender: make this prompt's picture with
+        // it, then put the device's own choice back.
+        var origPictureModel: String?? = nil
+        if let pictureModelID = queuedPrompt.pictureModelID {
+            origPictureModel = .some(UserDefaults.standard.string(forKey: LocalDiffusion.preferredModelKey))
+            UserDefaults.standard.set(pictureModelID, forKey: LocalDiffusion.preferredModelKey)
+        }
+
         // If Draw Things provider is selected, temporarily set the selected model via AppStorage
         // (image generation reads from selectedDrawThingsModel AppStorage, not Bot instance)
         var origDrawThingsModel: String? = nil
@@ -9420,6 +9428,7 @@ struct ChatView: View {
             overrideProvider: overrideProvider,
             overrideModel: overrideModel,
             imageData: queuedPrompt.imageData,
+            forceImageGeneration: queuedPrompt.pictureModelID != nil,
             targetConversationID: conversationID
         )
 
@@ -9491,6 +9500,15 @@ struct ChatView: View {
                 self.veoAspectRatio = orig.5
                 self.veoResolution = orig.6
                 self.veoDuration = orig.7
+            }
+
+            // Restore this device's own picture model choice
+            if let orig = origPictureModel {
+                if let value = orig {
+                    UserDefaults.standard.set(value, forKey: LocalDiffusion.preferredModelKey)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: LocalDiffusion.preferredModelKey)
+                }
             }
 
             // Restore original Draw Things model
@@ -9858,6 +9876,31 @@ struct ChatView: View {
         try? FileManager.default.removeItem(at: encryptedURL)
     }
 
+    /// When the picture picker names a model on another device and this
+    /// conversation would make pictures on-device, queue the request to that
+    /// device (the normal dispatch path: same transport, same privacy rules
+    /// for private conversations). Returns true when it was sent.
+    @discardableResult
+    private func sendPictureToRemoteModelIfChosen(_ text: String) -> Bool {
+        guard let conv = chatModel.current,
+              conv.selectedProvider == .local || conv.selectedProvider == .appleIntelligence,
+              selectedImages.isEmpty,
+              !text.isEmpty,
+              let remote = LocalDiffusion.shared.preferredRemotePictureModel
+        else { return false }
+        if inputText.isEmpty { inputText = text }
+        queuePromptForRemoteDispatch(
+            deviceID: remote.deviceID,
+            executionType: .single,
+            repeatCount: 1,
+            modelProvider: conv.selectedProvider.rawValue,
+            modelID: conv.selectedModel,
+            disableTemplate: true,
+            pictureModelID: remote.modelID
+        )
+        return true
+    }
+
     // MARK: - Image Generation Dialog Handlers
 
     /// Dismiss without sending anything, restoring the user's text so a
@@ -9888,6 +9931,10 @@ struct ChatView: View {
         // is tagged with the model the user was actually answering about.
         if let conv = chatModel.current {
             rememberedImageChoice[conv.id] = ImageGenerationChoice(model: conv.selectedModel, generateImage: true)
+        }
+        if sendPictureToRemoteModelIfChosen(pendingImageGenerationText) {
+            pendingImageGenerationText = ""
+            return
         }
         // User confirmed image generation - switch to image model for current provider
         pendingIsImageRequest = true
@@ -11969,7 +12016,8 @@ struct ChatView: View {
         videoSettings: QueuedPrompt.VideoSettings? = nil,
         imageSettings: QueuedPrompt.ImageSettings? = nil,
         drawThingsSettings: QueuedPrompt.DrawThingsSettings? = nil,
-        workspacePath: String? = nil
+        workspacePath: String? = nil,
+        pictureModelID: String? = nil
     ) {
         guard !inputText.isEmpty else { return }
         guard let conversationID = chatModel.current?.id else { return }
@@ -12076,6 +12124,7 @@ struct ChatView: View {
             qp.videoSettings = videoSettings  // Attach video settings for video-capable models
             qp.imageSettings = imageSettings  // Attach image settings (size, quality)
             qp.drawThingsSettings = drawThingsSettings  // Attach Draw Things settings (steps, guidance, etc.)
+            qp.pictureModelID = pictureModelID  // A picture model on the target device
 
             // Attach code session state for remote macOS execution
             if let conv = chatModel.current {
@@ -12405,6 +12454,13 @@ struct ChatView: View {
 
         // Use CONVERSATION-SPECIFIC settings to determine model type
         let currentConvProvider = currentConv.selectedProvider
+
+        // A picture model on another of the person's devices was chosen: send
+        // the request there through dispatch; the picture and its progress
+        // come back to this conversation.
+        if isImageRequest && !isVideoRequest && sendPictureToRemoteModelIfChosen(inputText) {
+            return
+        }
 
         // A local picture request stays on the device when an on-device image
         // model is installed — no cloud switch, no privacy warning. Only text

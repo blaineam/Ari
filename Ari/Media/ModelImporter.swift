@@ -374,6 +374,10 @@ enum ModelImporter {
             let parent = destination.deletingLastPathComponent()
             try manager.createDirectory(at: parent, withIntermediateDirectories: true)
 
+            if let description = plan.checkpoint, mode == .compactCopy {
+                return try ModelImporter.importCompactCopy(plan, description, from: url, parent: parent, destination: destination, progress: progress)
+            }
+
             if let description = plan.checkpoint, mode == .reference {
                 let bookmark: Data
                 do {
@@ -444,6 +448,71 @@ enum ModelImporter {
             importLog.notice("Imported \(plan.displayName, privacy: .public) (\(plan.totalBytes) bytes)")
             return (plan, destination)
         }.value
+    }
+
+    /// iPhone and iPad: read the checkpoint once and keep only the compact
+    /// copy (U-Net at 4 bits). The original stays where it was.
+    static func importCompactCopy(
+        _ plan: ModelImportPlan, _ description: CheckpointDescription, from url: URL,
+        parent: URL, destination: URL, progress: @escaping @Sendable (Double) -> Void
+    ) throws -> (plan: ModelImportPlan, location: URL) {
+        #if !SCREENSHOT_BUILD && canImport(MLXDiffusionKit)
+        let estimate = CompactCacheInfo.estimatedBytes(
+            parameterCount: description.parameterCount, family: description.family, bits: CheckpointCompactor.bits
+        )
+        if let available = availableCapacity(at: parent), available < estimate + 300_000_000 {
+            throw ModelImportError.notEnoughSpace(needed: estimate, available: available)
+        }
+        let manager = FileManager.default
+        let staging = parent.appendingPathComponent(".importing-\(UUID().uuidString)", isDirectory: true)
+        try manager.createDirectory(at: staging, withIntermediateDirectories: true)
+        do {
+            progress(0)
+            let cache = staging.appendingPathComponent(CheckpointCompactor.fileName)
+            var coordinationError: NSError?
+            var writeError: Error?
+            // Coordinated, so a file still in iCloud Drive is downloaded first.
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readable in
+                do {
+                    try CheckpointCompactor.write(from: readable, description: description, to: cache, progress: progress)
+                } catch {
+                    writeError = error
+                }
+            }
+            if let coordinationError { throw ModelImportError.unreadable(coordinationError.localizedDescription) }
+            if let writeError { throw writeError }
+            try Task.checkCancellation()
+            guard CompactCacheInfo.read(fileAt: cache) != nil else {
+                throw ModelImportError.unreadable(CheckpointCompactor.fileName)
+            }
+            let info = CheckpointInfo(
+                family: description.family, prediction: description.prediction,
+                fileName: "", bookmark: nil,
+                fileSize: Int64((try? cache.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0),
+                parameterCount: description.parameterCount,
+                originalPath: nil,
+                compactCache: CheckpointCompactor.fileName,
+                compactBits: CheckpointCompactor.bits
+            )
+            let manifest = LocalDiffusion.ImportedManifest(
+                displayName: plan.displayName,
+                architecture: description.family == .sdxl ? .stableDiffusionXL : .stableDiffusion,
+                importedAt: Date(),
+                checkpoint: info
+            )
+            try JSONEncoder().encode(manifest).write(to: staging.appendingPathComponent(LocalDiffusion.manifestName))
+            try manager.moveItem(at: staging, to: destination)
+        } catch {
+            try? manager.removeItem(at: staging)
+            if error is CancellationError { throw ModelImportError.cancelled }
+            throw error
+        }
+        progress(1)
+        importLog.notice("Made an on-device copy of \(plan.displayName, privacy: .public)")
+        return (plan, destination)
+        #else
+        throw ModelImportError.checkpointUnsupported(CheckpointSupport.unsupportedReason(description.family) ?? "")
+        #endif
     }
 
     static func writeCheckpointManifest(
