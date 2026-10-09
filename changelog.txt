@@ -61,6 +61,21 @@ Ari Changelog
   showing for each whether the value comes from the conversation, the
   model's own settings or the model type's default, with a reset per
   setting. The choices are saved with the conversation and sync with it.
+* Fixed in the same release (TestFlight build 731): choosing a picture model
+  in that menu now shows as chosen — the rows were buttons whose checkmark a
+  menu item drops, so a choice looked as if it hadn't taken on both iPhone
+  and Mac. They are a proper picker now. The choice also carries its own
+  time, so an older copy of the conversation — a picture still being made
+  when it was changed, or a synced copy from a dispatch — can no longer put
+  the previous model back. Picture Settings… opens on the Mac too; its sheet
+  had been left out of the Mac build.
+* Fixed in the same release: a 12 GB iPhone or iPad was told it had too
+  little memory for checkpoints. The system reports memory net of what it
+  keeps for itself — about 11.2 GB on a 12 GB iPhone 17 Pro Max — and that
+  figure was compared with 12. Every "needs N GB" check (checkpoint import,
+  Browse Models, the Core ML downloads) now uses the size the device is sold
+  with; whether there is room at that moment is still checked right before a
+  model loads, after letting go of a chat model if one is held.
 * The Local Models page lines up: on the Mac every section shares one inset
   and one rounded card for its rows (Vision Support, the Hugging Face token
   and Custom Model no longer sit at their own indents, and Import Model…
@@ -108,6 +123,17 @@ Ari Changelog
   .local name) and connects to 127.0.0.1 on the same port instead; the status
   row says "Connected (this Mac, via localhost)". The saved URL doesn't change,
   so your other devices keep using it. HTTPS addresses are left alone.
+* "What each tool does" no longer locks up the app (TestFlight builds 725 to
+  731 still did, every time). The cause was in the before/after picture:
+  its "After" label was meant to call a small helper, but the name it used
+  is also one of SwiftUI's own, and that one won — so as soon as a demo had
+  a result, the picture put a copy of itself in its own corner, which did
+  the same, without end. The first example finished, its picture never
+  appeared, and the app stopped answering. Examples now also run one at a
+  time and only while their card is on screen, stop when you scroll away or
+  close the sheet, load the damage-repair model once for the two examples
+  that use it, decode their pictures before they reach the screen, and a
+  model download no longer redraws the sheet thousands of times.
 
 7.0.3
 --------------------

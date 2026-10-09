@@ -155,9 +155,14 @@ enum LocalDiffusionCatalog {
     static var sd21Mobile: LocalDiffusionModel { model(id: "sd-2-1-base-palettized")! }
     static var sdxlMobile: LocalDiffusionModel { model(id: "sdxl-base-ios")! }
 
-    /// Physical memory in gigabytes.
+    /// The device's memory as it is sold — 8, 12, 16 GB — for every
+    /// "needs N GB" gate. Not the raw `physicalMemory`, which the OS reports
+    /// net of what it keeps for itself: a 12 GB iPhone 17 Pro Max reads about
+    /// 11.2 GiB, and comparing that with 12 refused it checkpoints it was
+    /// built for (7.1.0, build 731). Whether there is room right now is a
+    /// separate, run-time check (`os_proc_available_memory`, before loading).
     static var deviceMemoryGigabytes: Double {
-        Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
+        DeviceMemoryTier.marketedGigabytes(physicalBytes: ProcessInfo.processInfo.physicalMemory)
     }
 
     /// Why this device can't run a model, or nil when it can.
@@ -1170,5 +1175,26 @@ extension LocalDiffusion {
         return RemotePictureModel.available(
             on: AriHelpersRegistry.shared.registeredDevices, excluding: DeviceIdentification.deviceID
         ).first { $0.deviceID == parsed.deviceID && $0.modelID == parsed.modelID }
+    }
+}
+
+// MARK: - Memory tier
+
+/// Snaps the reported physical memory to the size the device is sold with.
+enum DeviceMemoryTier {
+    /// Every memory size Apple has shipped an iPhone, iPad or Mac with.
+    static let tiers: [Double] = [1, 2, 3, 4, 6, 8, 12, 16, 18, 24, 32, 36, 48, 64, 96, 128, 192, 256, 512]
+
+    /// The smallest standard size at or above `gibibytes` — the OS only ever
+    /// reports less than what is installed, never more. Past the table,
+    /// whole gigabytes rounded up.
+    static func marketedGigabytes(gibibytes: Double) -> Double {
+        let raw = max(gibibytes, 0)
+        // A hair of tolerance so an exact 16.0 reading stays 16, not 18.
+        return tiers.first { raw <= $0 + 0.01 } ?? raw.rounded(.up)
+    }
+
+    static func marketedGigabytes(physicalBytes: UInt64) -> Double {
+        marketedGigabytes(gibibytes: Double(physicalBytes) / 1_073_741_824)
     }
 }

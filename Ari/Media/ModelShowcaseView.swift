@@ -53,7 +53,7 @@ struct ModelShowcaseView: View {
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
-                        Task { await showcase.runEverything() }
+                        showcase.runEverything()
                     } label: {
                         if remainingDownload > 0 {
                             Text("Run All (\(remainingDownload) MB)")
@@ -67,16 +67,20 @@ struct ModelShowcaseView: View {
                           : "Runs every example that hasn't been run")
                 }
             }
-            .task {
-                // The automatic part: whatever can run without a download does.
-                // `-AriShowcaseRunAll` runs everything, downloads included — for
-                // producing the website's before/afters unattended.
+            .onAppear {
+                // The automatic part is per card now: a demo whose models are
+                // already here runs when its card comes on screen (see
+                // ShowcaseCard). `-AriShowcaseRunAll` runs everything,
+                // downloads included — for producing the website's
+                // before/afters unattended.
                 if ProcessInfo.processInfo.arguments.contains("-AriShowcaseRunAll") {
-                    await showcase.runEverything()
-                } else {
-                    await showcase.runWhatIsReady()
+                    showcase.runEverything()
                 }
             }
+            // Closing the sheet stops what it started. A model left running
+            // behind whatever was opened next is how "the app locked up" kept
+            // outliving the sheet that caused it.
+            .onDisappear { showcase.cancelAll() }
         }
     }
 }
@@ -126,9 +130,11 @@ private struct ShowcaseCard: View {
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
+        .onAppear { showcase.cardAppeared(demo) }
+        .onDisappear { showcase.cardDisappeared(demo) }
         .task(id: demo.id) {
             guard !demo.isFilm else { return }
-            let pair = await Task.detached(priority: .utility) {
+            let pair = await Task.detached(priority: .userInitiated) {
                 (ShowcaseMedia.original(for: demo), ShowcaseMedia.input(for: demo))
             }.value
             original = pair.0
@@ -139,7 +145,7 @@ private struct ShowcaseCard: View {
                 output = nil
                 return
             }
-            output = await Task.detached(priority: .utility) { ShowcaseMedia.load(url) }.value
+            output = await Task.detached(priority: .userInitiated) { ShowcaseMedia.load(url) }.value
         }
     }
 
@@ -226,7 +232,7 @@ private struct ShowcaseCard: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    Button("Run again") { Task { await showcase.run(demo) } }
+                    Button("Run again") { showcase.run(demo) }
                         .controlSize(.small)
                         .disabled(showcase.running != nil)
                 }
@@ -237,13 +243,13 @@ private struct ShowcaseCard: View {
                         .foregroundStyle(.red)
                         .lineLimit(2)
                         .frame(maxWidth: 220, alignment: .trailing)
-                    Button("Retry") { Task { await showcase.run(demo) } }
+                    Button("Retry") { showcase.run(demo) }
                         .controlSize(.small)
                 }
             case nil:
                 let download = showcase.downloadMegabytes(for: [demo])
                 Button(download > 0 ? "Download \(download) MB & Run" : "Run") {
-                    Task { await showcase.run(demo) }
+                    showcase.run(demo)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
@@ -254,6 +260,16 @@ private struct ShowcaseCard: View {
 
 /// A picture with a draggable divider: the left side is before, the right is
 /// after.
+///
+/// The corner labels go through `cornerLabel`, never a helper called `tag`:
+/// inside a View, `tag("After")` with a string literal resolves to SwiftUI's
+/// `View.tag(_:)` (String is the literal's default type), not to a private
+/// `tag(_: LocalizedStringKey)`. That made this view its own overlay, which
+/// contained it again, without end. It only happened once a result existed
+/// (`if after != nil`), so the sheet opened fine, the first demo finished,
+/// and the main thread then built copies of the card forever until
+/// AttributeGraph ran out of space ("exhausted data space"): the freeze in
+/// "What each tool does" on 7.1.0, builds 725–731.
 private struct BeforeAfter: View {
     let before: CGImage
     let after: CGImage?
@@ -297,16 +313,15 @@ private struct BeforeAfter: View {
                         .frame(width: 44)
                         .contentShape(Rectangle())
                         .offset(x: width * split - 22)
-                        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
-                            .onChanged { value in
-                                split = min(max(value.location.x / max(width, 1), 0), 1)
-                            })
+                        .modifier(DividerDrag(space: Self.space) { x in
+                            split = min(max(x / max(width, 1), 0), 1)
+                        })
                         .accessibilityHidden(true)
                 }
             }
             .coordinateSpace(.named(Self.space))
-            .overlay(alignment: .topLeading) { tag(beforeLabel) }
-            .overlay(alignment: .topTrailing) { if after != nil { tag("After") } }
+            .overlay(alignment: .topLeading) { cornerLabel(beforeLabel) }
+            .overlay(alignment: .topTrailing) { if after != nil { cornerLabel("After") } }
             // A tap anywhere puts the divider there; it never claims a swipe.
             .onTapGesture(coordinateSpace: .named(Self.space)) { location in
                 guard after != nil else { return }
@@ -324,7 +339,7 @@ private struct BeforeAfter: View {
             .aspectRatio(contentMode: .fit)
     }
 
-    private func tag(_ text: LocalizedStringKey) -> some View {
+    private func cornerLabel(_ text: LocalizedStringKey) -> some View {
         Text(text)
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 8)
@@ -333,6 +348,54 @@ private struct BeforeAfter: View {
             .padding(8)
     }
 }
+
+/// Moves the divider. On iPhone and iPad it only ever starts for a sideways
+/// drag: SwiftUI's DragGesture on the strip claimed every touch that began
+/// there, so a vertical swipe starting on the divider — the middle of the
+/// picture, where a thumb lands — never scrolled the sheet, and a sheet that
+/// won't move reads as a frozen app. A UIKit pan can decline to begin, which
+/// leaves the touch to the scroll view.
+private struct DividerDrag: ViewModifier {
+    let space: String
+    let onChange: (CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content.gesture(SidewaysPan(space: space, onChange: onChange))
+        #else
+        content.gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named(space))
+            .onChanged { onChange($0.location.x) })
+        #endif
+    }
+}
+
+#if os(iOS)
+private struct SidewaysPan: UIGestureRecognizerRepresentable {
+    let space: String
+    let onChange: (CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        guard recognizer.state == .began || recognizer.state == .changed else { return }
+        onChange(context.converter.location(in: .named(space)).x)
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+}
+#endif
 
 /// A muted clip that plays on a loop.
 private struct LoopingClip: View {

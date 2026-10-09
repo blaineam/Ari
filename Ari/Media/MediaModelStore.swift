@@ -309,7 +309,21 @@ final class MediaModelStore: ObservableObject {
     /// Application Support stays the fallback for the case where the group is
     /// unavailable, and anything already downloaded there is moved across once
     /// rather than fetched again.
+    /// Resolved once. The getter used to look the group container up and
+    /// create the folder on every call, and `isInstalled` — which the
+    /// showcase sheet asks about every model on every redraw — goes through
+    /// it, so a download's progress ticks became thousands of container
+    /// lookups on the main thread.
+    private var cachedDirectory: URL?
+
     private var directory: URL {
+        if let cachedDirectory { return cachedDirectory }
+        let resolved = resolveDirectory()
+        cachedDirectory = resolved
+        return resolved
+    }
+
+    private func resolveDirectory() -> URL {
         let legacy = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Ari/MediaModels", isDirectory: true)
 
@@ -388,6 +402,7 @@ final class MediaModelStore: ObservableObject {
     /// Fetches the model if it isn't here, and returns the compiled URL.
     @discardableResult
     func install(_ model: MediaModel) async throws -> URL {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let destination = compiledURL(for: model)
         if FileManager.default.fileExists(atPath: destination.path) { return destination }
 
@@ -462,12 +477,16 @@ final class MediaModelStore: ObservableObject {
         defer { try? FileManager.default.removeItem(at: staging) }
 
         let hub = HubApi(downloadBase: staging)
+        let modelID = model.id
+        let reporter = ThrottledProgress { [weak self] fraction in
+            Task { @MainActor in self?.downloadProgress[modelID] = fraction }
+        }
         let downloaded: URL
         do {
             downloaded = try await hub.snapshot(
                 from: Hub.Repo(id: repository), matching: [matching]
             ) { fraction in
-                Task { @MainActor in self.downloadProgress[model.id] = fraction.fractionCompleted }
+                reporter.report(fraction.fractionCompleted)
             }
         } catch {
             throw MediaModelError.downloadFailed(error.localizedDescription)
@@ -500,9 +519,15 @@ final class MediaModelStore: ObservableObject {
         // the whole file at network speed and reports progress from the
         // system's own accounting.
         let progress = Progress(totalUnitCount: Int64(max(expectedBytes, 1)))
-        let observer = progress.observe(\.fractionCompleted) { [weak self] progress, _ in
-            let fraction = progress.fractionCompleted
-            Task { @MainActor in self?.downloadProgress[model.id] = fraction }
+        let modelID = model.id
+        let reporter = ThrottledProgress { [weak self] fraction in
+            Task { @MainActor in self?.downloadProgress[modelID] = fraction }
+        }
+        // One report per written chunk is thousands for a 200 MB model, and
+        // each one redrew every view watching the store. Coalesced to about a
+        // hundred.
+        let observer = progress.observe(\.fractionCompleted) { progress, _ in
+            reporter.report(progress.fractionCompleted)
         }
         defer { observer.invalidate() }
 
@@ -559,6 +584,41 @@ final class MediaModelStore: ObservableObject {
             if let nested = findModelPackage(in: entry) { return nested }
         }
         return nil
+    }
+}
+
+// MARK: - Progress
+
+/// Decides which progress values are worth publishing: a whole percent of
+/// movement, a quarter of a second since the last one, or the end.
+struct DownloadProgressThrottle {
+    private var lastValue = -1.0
+    private var lastTime = Date.distantPast
+
+    mutating func shouldPublish(_ value: Double, now: Date = Date()) -> Bool {
+        let publish = value >= 1
+            || lastValue < 0
+            || value - lastValue >= 0.01
+            || (value != lastValue && now.timeIntervalSince(lastTime) >= 0.25)
+        if publish {
+            lastValue = value
+            lastTime = now
+        }
+        return publish
+    }
+}
+
+/// A throttle that progress callbacks on any thread can share.
+final class ThrottledProgress: @unchecked Sendable {
+    private let lock = NSLock()
+    private var throttle = DownloadProgressThrottle()
+    private let publish: @Sendable (Double) -> Void
+
+    init(_ publish: @escaping @Sendable (Double) -> Void) { self.publish = publish }
+
+    func report(_ value: Double) {
+        let should = lock.withLock { throttle.shouldPublish(value) }
+        if should { publish(value) }
     }
 }
 

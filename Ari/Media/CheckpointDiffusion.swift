@@ -500,6 +500,27 @@ extension LocalDiffusion {
         }
         LocalDiffusion.shared.didImport()
     }
+
+    /// The "picture-model-menu" UI-test scene: two imported Core ML picture
+    /// models — folders with the right file names and nothing in them. Enough
+    /// to be listed and chosen on a simulator (a checkpoint isn't offered on
+    /// iOS without its compact copy); never enough to generate with.
+    static func seedUITestCoreMLModels() {
+        for name in ["UITest Pictures A", "UITest Pictures B"] {
+            let folder = directory.appendingPathComponent("uitest-" + name.replacingOccurrences(of: " ", with: "-"), isDirectory: true)
+            let manager = FileManager.default
+            try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            for piece in ["TextEncoder.mlmodelc", "VAEDecoder.mlmodelc", "Unet.mlmodelc"] {
+                try? manager.createDirectory(at: folder.appendingPathComponent(piece), withIntermediateDirectories: true)
+            }
+            for file in LocalDiffusionResources.tokenizerFiles {
+                try? Data("{}".utf8).write(to: folder.appendingPathComponent(file))
+            }
+            let manifest = ImportedManifest(displayName: name, architecture: .stableDiffusion, importedAt: Date(), checkpoint: nil)
+            try? JSONEncoder().encode(manifest).write(to: folder.appendingPathComponent(manifestName))
+        }
+        LocalDiffusion.shared.didImport()
+    }
 }
 #endif
 

@@ -348,9 +348,12 @@ final class MediaEnhancementService: ObservableObject {
         }
 
         let processor = try await CoreMLImageProcessor.make(descriptor)
-        let report: @Sendable (Double) -> Void = { [weak self] fraction in
+        // One report per tile; coalesced so a many-tile picture doesn't
+        // redraw every view watching the service on each one.
+        let reporter = ThrottledProgress { [weak self] fraction in
             Task { @MainActor in self?.progress = fraction }
         }
+        let report: @Sendable (Double) -> Void = { reporter.report($0) }
         return try await processor.process(image, progress: report)
     }
 

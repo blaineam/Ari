@@ -790,7 +790,13 @@ struct ChatView: View {
     @State private var showingPhotoStudio = false
     /// Screenshot scene only; people reach the showcase from the studios.
     @State private var showingShowcase = false
-    @State private var showingPictureSettings = false
+    /// Picture Settings… for one conversation. Presented on the value, never
+    /// a Bool beside an optional (see the empty-sheet trap); attached outside
+    /// the iOS-only block so the Mac presents it too.
+    @State private var pictureSettingsTarget: PictureSettingsTarget?
+    struct PictureSettingsTarget: Identifiable {
+        let id: UUID
+    }
     #if os(macOS)
     // Both of these open windows rather than sheets on the Mac; the booleans
     // above are what the iOS covers bind to.
@@ -1329,6 +1335,10 @@ struct ChatView: View {
                             await LocalDiffusion.seedUITestCheckpoints()
                             showingModelDownload = true
                         }
+                    case "picture-model-menu":
+                        // QA: two picture models to choose between in the
+                        // cog menu; the chat itself stays on screen.
+                        Task { @MainActor in LocalDiffusion.seedUITestCoreMLModels() }
                     #endif
                     case "api-settings":     showingAPISettings = true
                     #if os(iOS)
@@ -2199,13 +2209,6 @@ struct ChatView: View {
                 NavigationStack { PhotoStudioHost() }
             }
         }
-        .sheet(isPresented: $showingPictureSettings) {
-            if let conversation = chatModel.current {
-                ConversationPictureSettingsView(conversation: conversation) { updated in
-                    chatModel.update(updated)
-                }
-            }
-        }
         .sheet(isPresented: $showingShowcase) {
             ModelShowcaseView()
         }
@@ -2228,6 +2231,25 @@ struct ChatView: View {
                 .frame(width: 660, height: 600)
         }
         #endif
+        // Picture Settings… from the cog menu, on both platforms. A menu can't
+        // present anything itself; the item only sets the target.
+        .sheet(item: $pictureSettingsTarget) { target in
+            if let conversation = chatModel.conversations.first(where: { $0.id == target.id })
+                ?? chatModel.privateConversations.first(where: { $0.id == target.id })
+                ?? (chatModel.current?.id == target.id ? chatModel.current : nil) {
+                PrivacyBlurWrapper {
+                    ConversationPictureSettingsView(conversation: conversation) { updated in
+                        // Only the settings: the sheet's copy of the rest of
+                        // the conversation is as old as the sheet.
+                        chatModel.setPictureOverrides(updated.pictureOverrides, for: target.id)
+                    }
+                }
+            } else {
+                // Deleted while the menu was open: nothing to show.
+                Color.clear.frame(width: 1, height: 1)
+                    .onAppear { pictureSettingsTarget = nil }
+            }
+        }
         .sheet(isPresented: $showingDocumentation) {
             PrivacyBlurWrapper {
                 DocumentationView()
@@ -2724,10 +2746,13 @@ struct ChatView: View {
 
             if LocalDiffusion.shared.pictureModel(for: chatModel.current) != nil {
                 Button {
-                    showingPictureSettings = true
+                    if let id = chatModel.current?.id {
+                        pictureSettingsTarget = PictureSettingsTarget(id: id)
+                    }
                 } label: {
                     Label("Picture Settings…", systemImage: "slider.horizontal.3")
                 }
+                .accessibilityIdentifier("chat.menu.pictureSettings")
             }
             
             Divider()
@@ -3329,45 +3354,35 @@ struct ChatView: View {
         let remote = RemotePictureModel.available(on: AriHelpersRegistry.shared.registeredDevices,
                                                   excluding: DeviceIdentification.deviceID)
         if !local.isEmpty || !remote.isEmpty {
-            let chosen = chatModel.current?.pictureModelID
             Divider()
-            Section("Picture Models") {
-                Button {
-                    setConversationPictureModel(nil)
-                } label: {
-                    HStack {
-                        Text("Default (\(LocalDiffusion.shared.preferredInstalledModel?.displayName ?? LocalDiffusion.shared.preferredRemotePictureModel?.name ?? "—"))")
-                        if chosen == nil { Image(systemName: "checkmark") }
-                    }
-                }
+            // An inline Picker, not Buttons with a checkmark Image in an
+            // HStack: a menu item has one image, and for these rows that was
+            // the Label's own icon, so the checkmark was dropped on the Mac
+            // and iOS alike and a choice looked as if it hadn't taken.
+            Picker(selection: Binding<String?>(
+                get: { chatModel.current?.pictureModelID },
+                set: { setConversationPictureModel($0) }
+            )) {
+                Text("Default (\(LocalDiffusion.shared.preferredInstalledModel?.displayName ?? LocalDiffusion.shared.preferredRemotePictureModel?.name ?? "—"))")
+                    .tag(String?.none)
                 ForEach(local) { model in
-                    Button {
-                        setConversationPictureModel(model.id)
-                    } label: {
-                        HStack {
-                            Label(model.displayName, systemImage: "photo")
-                            if chosen == model.id { Image(systemName: "checkmark") }
-                        }
-                    }
+                    Label(model.displayName, systemImage: "photo")
+                        .tag(String?.some(model.id))
                 }
                 ForEach(remote) { model in
-                    Button {
-                        setConversationPictureModel(model.id)
-                    } label: {
-                        HStack {
-                            Label("\(model.name) on \(model.deviceName)", systemImage: "desktopcomputer")
-                            if chosen == model.id { Image(systemName: "checkmark") }
-                        }
-                    }
+                    Label("\(model.name) on \(model.deviceName)", systemImage: "desktopcomputer")
+                        .tag(String?.some(model.id))
                 }
+            } label: {
+                Text("Picture Models")
             }
+            .pickerStyle(.inline)
         }
     }
 
     private func setConversationPictureModel(_ id: String?) {
-        guard var conversation = chatModel.current else { return }
-        conversation.pictureModelID = id
-        chatModel.update(conversation)
+        guard let conversationID = chatModel.current?.id else { return }
+        chatModel.setPictureModel(id, for: conversationID)
     }
 
     // MARK: - Model Selection Menu

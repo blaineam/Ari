@@ -187,7 +187,8 @@ enum ShowcaseMedia {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: demo.workingSide
+            kCGImageSourceThumbnailMaxPixelSize: demo.workingSide,
+            kCGImageSourceShouldCacheImmediately: true,
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
@@ -397,9 +398,13 @@ enum ShowcaseMedia {
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
+    /// Decoded here, on the caller's thread. Without asking, ImageIO hands back
+    /// an image that decodes the first time it is drawn — on the main thread.
     static func load(_ url: URL) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        return CGImageSourceCreateImageAtIndex(
+            source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+        )
     }
 }
 
@@ -465,20 +470,73 @@ final class ModelShowcase: ObservableObject {
             .reduce(0) { $0 + $1.approximateMegabytes }
     }
 
-    /// The part that happens by itself: every demo whose models are already
-    /// on the device and that has no result yet. Nothing is downloaded
-    /// without being asked for.
-    func runWhatIsReady() async {
+    // MARK: The queue
+    //
+    // One demo at a time, in a queue this object owns rather than in whatever
+    // task happened to start it. The sheet used to drain the queue from its
+    // own `.task`, so closing it left nothing able to stop a model that was
+    // mid-run, and opening it started every downloaded demo at once whether
+    // its card was anywhere near the screen.
+
+    /// Demos queued because their card came on screen, not because someone
+    /// asked. Only these are dropped again when the card scrolls away.
+    private var automatic: Set<String> = []
+    private var worker: Task<Void, Never>?
+    private var current: Task<Void, Never>?
+
+    /// A card came on screen: run its demo if its models are already here and
+    /// it has no result. Nothing is downloaded without being asked for.
+    func cardAppeared(_ demo: ShowcaseDemo) {
+        guard outcomes[demo.id] == nil, isReady(demo),
+              running != demo.id, !queued.contains(demo.id) else { return }
+        automatic.insert(demo.id)
+        enqueue([demo])
+    }
+
+    /// A card left the screen: forget a demo it queued by itself, and stop it
+    /// if it is the one running.
+    func cardDisappeared(_ demo: ShowcaseDemo) {
+        guard automatic.contains(demo.id) else { return }
+        automatic.remove(demo.id)
+        queued.removeAll { $0 == demo.id }
+        if running == demo.id { stopCurrent() }
+    }
+
+    /// Kept for the screenshot rig and older callers: every ready demo.
+    func runWhatIsReady() {
         let pending = ShowcaseDemo.all.filter { outcomes[$0.id] == nil && isReady($0) }
-        await runInOrder(pending)
+        enqueue(pending)
     }
 
-    func runEverything() async {
-        await runInOrder(ShowcaseDemo.all.filter { outcomes[$0.id] == nil || isFailure($0) })
+    func runEverything() {
+        let pending = ShowcaseDemo.all.filter { outcomes[$0.id] == nil || isFailure($0) }
+        pending.forEach { automatic.remove($0.id) }
+        enqueue(pending)
     }
 
-    func run(_ demo: ShowcaseDemo) async {
-        await runInOrder([demo])
+    func run(_ demo: ShowcaseDemo) {
+        automatic.remove(demo.id)
+        enqueue([demo])
+    }
+
+    /// The sheet closed: stop the demo in flight and drop the rest.
+    func cancelAll() {
+        queued.removeAll()
+        automatic.removeAll()
+        stopCurrent()
+        if running == nil { loadedInpainter = nil }
+    }
+
+    /// Cancels the demo in flight. The video pipeline's frame loop watches its
+    /// own flag rather than the task, so a film demo is stopped there too —
+    /// only a film demo: the pipeline is shared with Photo Studio's own
+    /// "Process video…", which closing this sheet must not touch.
+    private func stopCurrent() {
+        guard let running else { return }
+        current?.cancel()
+        if ShowcaseDemo.all.first(where: { $0.id == running })?.isFilm == true {
+            VideoPipeline.shared.cancel()
+        }
     }
 
     private func isFailure(_ demo: ShowcaseDemo) -> Bool {
@@ -486,19 +544,30 @@ final class ModelShowcase: ObservableObject {
         return false
     }
 
-    private func runInOrder(_ demos: [ShowcaseDemo]) async {
+    private func enqueue(_ demos: [ShowcaseDemo]) {
         let fresh = demos.map(\.id).filter { !queued.contains($0) && $0 != running }
         guard !fresh.isEmpty else { return }
         queued.append(contentsOf: fresh)
-        // Only one run at a time: whoever started the queue drains it.
-        guard running == nil else { return }
+        guard worker == nil else { return }
+        worker = Task { [weak self] in
+            await self?.drain()
+        }
+    }
+
+    private func drain() async {
         while let next = queued.first {
             queued.removeFirst()
             guard let demo = ShowcaseDemo.all.first(where: { $0.id == next }) else { continue }
             running = demo.id
-            await perform(demo)
+            let item = Task { await self.perform(demo) }
+            current = item
+            await item.value
+            current = nil
             running = nil
+            automatic.remove(demo.id)
         }
+        worker = nil
+        loadedInpainter = nil
     }
 
     private func perform(_ demo: ShowcaseDemo) async {
@@ -506,11 +575,18 @@ final class ModelShowcase: ObservableObject {
         let destination = resultURL(for: demo)
         do {
             try await produce(demo, to: destination)
+            try Task.checkCancellation()
             let seconds = Date().timeIntervalSince(started)
             UserDefaults.standard.set(seconds, forKey: "Showcase.seconds.\(demo.id)")
             outcomes[demo.id] = .done(destination, seconds: seconds)
             showcaseLog.notice("Showcase \(demo.id, privacy: .public) done in \(seconds, format: .fixed(precision: 1))s")
         } catch {
+            if Task.isCancelled {
+                // Stopped on purpose, not a failure: leave it to run next time.
+                try? FileManager.default.removeItem(at: destination)
+                showcaseLog.notice("Showcase \(demo.id, privacy: .public) cancelled")
+                return
+            }
             outcomes[demo.id] = .failed(error.localizedDescription)
             showcaseLog.error("Showcase \(demo.id, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
         }
@@ -524,6 +600,7 @@ final class ModelShowcase: ObservableObject {
                 throw MediaEnhancementError.processingFailed("the \(id) model isn't in the catalog")
             }
             let input = try await Self.prepared(demo)
+            try Task.checkCancellation()
             let output = try await MediaEnhancementService.shared.run(model, on: input)
             try await Self.write(output, to: destination)
 
@@ -538,14 +615,18 @@ final class ModelShowcase: ObservableObject {
                 }
                 return ShowcaseMedia.changedMask(from: original, to: input)
             }.value
-            let restorer = try await PhotoRestorer.make()
+            let restorer = try await inpainter()
+            try Task.checkCancellation()
             let output = try await restorer.restore(input, mask: mask).image
             try await Self.write(output, to: destination)
 
         case .remove(let region):
             let input = try await Self.prepared(demo)
-            let mask = ShowcaseMedia.mask(for: region, width: input.width, height: input.height)
-            let restorer = try await PhotoRestorer.make()
+            let mask = await Task.detached(priority: .userInitiated) {
+                ShowcaseMedia.mask(for: region, width: input.width, height: input.height)
+            }.value
+            let restorer = try await inpainter()
+            try Task.checkCancellation()
             let output = try await restorer.restore(input, mask: mask).image
             try await Self.write(output, to: destination)
 
@@ -561,6 +642,21 @@ final class ModelShowcase: ObservableObject {
             )
             try FileManager.default.moveItem(at: finished, to: destination)
         }
+    }
+
+    /// The inpainter, loaded once for however many demos in a row need it —
+    /// the first two both do — and let go when the queue empties or the
+    /// sheet closes. The load is detached so it can never run on the main
+    /// actor, whatever isolation `make` ends up inheriting.
+    private var loadedInpainter: PhotoRestorer?
+
+    private func inpainter() async throws -> PhotoRestorer {
+        if let loadedInpainter { return loadedInpainter }
+        let restorer = try await Task.detached(priority: .userInitiated) {
+            try await PhotoRestorer.make()
+        }.value
+        loadedInpainter = restorer
+        return restorer
     }
 
     private static func prepared(_ demo: ShowcaseDemo) async throws -> CGImage {

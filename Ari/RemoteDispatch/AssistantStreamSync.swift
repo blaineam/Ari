@@ -92,6 +92,15 @@ enum ConversationMerge {
             result.remoteDispatchWorkspacePath = local.remoteDispatchWorkspacePath
         }
 
+        // The picture model and settings go to whichever copy chose them
+        // last, not to the snapshot: a sync file written by a device that
+        // started a dispatch before this one changed the picture model would
+        // otherwise change it straight back (7.1.0, build 731).
+        result.pictureModelID = local.pictureModelID
+        result.pictureOverrides = local.pictureOverrides
+        result.pictureChoiceModified = local.pictureChoiceModified
+        result.adoptPictureChoice(from: incoming.pictureChoice)
+
         return changed(from: local, to: result) ? result : nil
     }
 

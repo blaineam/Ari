@@ -110,6 +110,13 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
     var pictureModelID: String? = nil
     /// This conversation's own picture settings, over the model's.
     var pictureOverrides: PictureOverrides? = nil
+    /// When the picture model or settings above were last chosen, on any
+    /// device. The two fields are reconciled on this rather than on
+    /// `lastModified`: a snapshot taken before the choice — a sync file from a
+    /// dispatch, a generation that captured the conversation when it started
+    /// — is often newer by `lastModified` (it appended a message) and would
+    /// otherwise put the old choice straight back.
+    var pictureChoiceModified: Date? = nil
 
     // Explicit memberwise initializer (needed because custom init(from:) suppresses the default one)
     init(
@@ -170,7 +177,7 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         case lastSelectedDeviceID
         case codeSessionWorkspacePaths, codeSessionIsActive
         case remoteDispatchIsSticky, remoteDispatchTargetDeviceID, remoteDispatchWorkspacePath
-        case pictureModelID, pictureOverrides
+        case pictureModelID, pictureOverrides, pictureChoiceModified
     }
 
     // Custom decoder to handle missing keys from older conversation files
@@ -214,6 +221,32 @@ struct Conversation: Identifiable, Hashable, Codable, Sendable {
         remoteDispatchWorkspacePath = try container.decodeIfPresent(String.self, forKey: .remoteDispatchWorkspacePath)
         pictureModelID = try container.decodeIfPresent(String.self, forKey: .pictureModelID)
         pictureOverrides = try? container.decodeIfPresent(PictureOverrides.self, forKey: .pictureOverrides)
+        pictureChoiceModified = try? container.decodeIfPresent(Date.self, forKey: .pictureChoiceModified)
+    }
+}
+
+// MARK: - Picture choice
+
+extension Conversation {
+    /// The picture model and settings this conversation was given, with when.
+    struct PictureChoice: Equatable, Sendable {
+        var modelID: String?
+        var overrides: PictureOverrides?
+        var modified: Date
+    }
+
+    var pictureChoice: PictureChoice? {
+        pictureChoiceModified.map { PictureChoice(modelID: pictureModelID, overrides: pictureOverrides, modified: $0) }
+    }
+
+    /// Takes `other`'s picture model and settings when they were chosen more
+    /// recently than this copy's. Never-chosen (nil date) loses to any choice.
+    mutating func adoptPictureChoice(from other: PictureChoice?) {
+        guard let other else { return }
+        if let mine = pictureChoiceModified, mine >= other.modified { return }
+        pictureModelID = other.modelID
+        pictureOverrides = other.overrides
+        pictureChoiceModified = other.modified
     }
 }
 
@@ -336,6 +369,12 @@ class ChatModel: ObservableObject {
     @Published var current: Conversation? {
         didSet {
             ChatModel.notePublish("current")
+            // Whoever assigned this may hold a copy from before the latest
+            // picture choice. Assigning inside didSet doesn't re-enter it.
+            if let id = current?.id, let choice = latestPictureChoices[id],
+               (current?.pictureChoiceModified ?? .distantPast) < choice.modified {
+                current?.adoptPictureChoice(from: choice)
+            }
             // Only run the heavy path when conversation actually changes (not during streaming updates)
             guard current?.id != oldValue?.id else { return }
             let newIDString = current?.id.uuidString ?? "nil"
@@ -1785,10 +1824,12 @@ class ChatModel: ObservableObject {
         var indexNeedsUpdate = false
 
         for dirtyID in dirtyIDs {
-            if let convo = conversations.first(where: { $0.id == dirtyID }) {
+            if var convo = conversations.first(where: { $0.id == dirtyID }) {
+                convo.adoptPictureChoice(from: latestPictureChoices[dirtyID])
                 conversationsToSave.append(convo)
                 indexNeedsUpdate = true
-            } else if let convo = privateConversations.first(where: { $0.id == dirtyID }) {
+            } else if var convo = privateConversations.first(where: { $0.id == dirtyID }) {
+                convo.adoptPictureChoice(from: latestPictureChoices[dirtyID])
                 conversationsToSave.append(convo)
                 indexNeedsUpdate = true
             } else if deletedConversationIDs.contains(dirtyID) {
@@ -2174,6 +2215,9 @@ if let contents = contents {
 
         // Use a mutable copy of the input conversation
         var convo = inputConvo
+        // A snapshot taken before the picture model was last chosen must not
+        // put the old choice back.
+        convo.adoptPictureChoice(from: latestPictureChoices[convo.id])
 
         // Update timestamp to track modification
         convo.lastModified = Date()
@@ -2198,6 +2242,37 @@ if let contents = contents {
         }
         dirtyConversationIDs.insert(convo.id)
         save()
+    }
+
+    // MARK: Picture model per conversation
+
+    /// The newest picture choice made on this device, per conversation. Many
+    /// paths write a whole conversation they captured earlier (a generation
+    /// in flight, a dispatch result); `update` and `current` reconcile against
+    /// this so none of them can undo a choice made since.
+    private(set) var latestPictureChoices: [UUID: Conversation.PictureChoice] = [:]
+
+    /// Makes `modelID` the conversation's picture model (nil: the default).
+    func setPictureModel(_ modelID: String?, for conversationID: UUID, at date: Date = Date()) {
+        changePictureChoice(of: conversationID, at: date) { $0.pictureModelID = modelID }
+    }
+
+    /// Sets the conversation's own picture settings (nil: the model's own).
+    func setPictureOverrides(_ overrides: PictureOverrides?, for conversationID: UUID, at date: Date = Date()) {
+        changePictureChoice(of: conversationID, at: date) { $0.pictureOverrides = overrides }
+    }
+
+    private func changePictureChoice(of conversationID: UUID, at date: Date, _ change: (inout Conversation) -> Void) {
+        // The STORED copy, so nothing else about the conversation goes back
+        // to an older snapshot. `current` only for a conversation not stored yet.
+        guard var convo = privateConversations.first(where: { $0.id == conversationID })
+                ?? conversations.first(where: { $0.id == conversationID })
+                ?? (current?.id == conversationID ? current : nil)
+        else { return }
+        change(&convo)
+        convo.pictureChoiceModified = date
+        if let choice = convo.pictureChoice { latestPictureChoices[conversationID] = choice }
+        update(convo)
     }
 
     public func select(_ conversation: Conversation) {
